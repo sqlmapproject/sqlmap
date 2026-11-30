@@ -1516,6 +1516,13 @@ class TestCommonParseSqliteSchema(unittest.TestCase):
         cols = kb.data.cachedColumns[conf.db][conf.tbl]
         self.assertEqual(tuple(cols.items()), (("supplier_id", "INTEGER"), ("name", "TEXT")))
 
+    def test_bracket_quoted_columns(self):
+        from lib.core.common import parseSqliteTableSchema
+        self.assertTrue(parseSqliteTableSchema(
+            "CREATE TABLE users(\n\t[user id] INTEGER,\n\t[real name] TEXT,\n\tplain BLOB\n);"))
+        cols = kb.data.cachedColumns[conf.db][conf.tbl]
+        self.assertEqual(tuple(cols.items()), (("user id", "INTEGER"), ("real name", "TEXT"), ("plain", "BLOB")))
+
 
 # =========================================================================== #
 # from tests/test_core_final.py (common.py classes)
