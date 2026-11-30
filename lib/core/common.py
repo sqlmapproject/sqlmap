@@ -2444,7 +2444,7 @@ def isHexEncodedString(subject):
     False
     """
 
-    return re.match(r"\A[0-9a-fA-Fx]+\Z", subject) is not None
+    return re.match(r"\A(?:0[xX])?[0-9a-fA-F]+\Z", subject) is not None
 
 @cachedmethod
 def getConsoleWidth(default=80):
