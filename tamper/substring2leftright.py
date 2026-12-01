@@ -28,12 +28,14 @@ def tamper(payload, **kwargs):
     'LEFT((SELECT usename FROM pg_user)::text,1)'
     >>> tamper('SUBSTRING((SELECT usename FROM pg_user)::text FROM 3 FOR 1)')
     'LEFT(RIGHT((SELECT usename FROM pg_user)::text,-2),1)'
+    >>> tamper('SUBSTRING((SELECT usename FROM pg_user)::text FROM 12 FOR 1)')
+    'LEFT(RIGHT((SELECT usename FROM pg_user)::text,-11),1)'
     """
 
     retVal = payload
 
     if payload:
-        match = re.search(r"SUBSTRING\((.+?)\s+FROM[^)]+(\d+)[^)]+FOR[^)]+1\)", payload)
+        match = re.search(r"SUBSTRING\((.+?)\s+FROM[^)\d]+(\d+)[^)]+FOR[^)]+1\)", payload)
 
         if match:
             pos = int(match.group(2))
