@@ -36,6 +36,12 @@ sqlmap работи самостоятелно с [Python](https://www.python.or
 Може да намерите пример за използване на sqlmap [тук](https://asciinema.org/a/46601).
 За да разберете възможностите на sqlmap, списък на поддържаните функции и описание на всички опции, заедно с примери, се препоръчва да се разгледа [упътването](https://github.com/sqlmapproject/sqlmap/wiki/Usage).
 
+Автори
+----
+
+* Miroslav Stampar ([@stamparm](https://github.com/stamparm)) — съавтор, водещ разработчик и поддръжка на проекта
+* Bernardo Damele Assumpcao Guimaraes ([@inquisb](https://github.com/inquisb)) — съавтор и водещ разработчик в ранните години
+
 Връзки
 ----
 

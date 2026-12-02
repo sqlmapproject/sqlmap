@@ -38,6 +38,12 @@ Sử dụng
 Bạn có thể xem video demo [tại đây](https://asciinema.org/a/46601).
 Để có cái nhìn tổng quan về sqlmap, danh sách các tính năng được hỗ trợ và mô tả về tất cả các tùy chọn, cùng với các ví dụ, bạn nên tham khảo [hướng dẫn sử dụng](https://github.com/sqlmapproject/sqlmap/wiki/Usage) (Tiếng Anh).
 
+Tác giả
+----
+
+* Miroslav Stampar ([@stamparm](https://github.com/stamparm)) — đồng tác giả, nhà phát triển chính và người duy trì
+* Bernardo Damele Assumpcao Guimaraes ([@inquisb](https://github.com/inquisb)) — đồng tác giả và nhà phát triển chính giai đoạn đầu
+
 Liên kết
 ----
 

@@ -36,6 +36,12 @@ To get a list of all options and switches use:
 You can find a sample run [here](https://asciinema.org/a/46601).
 To get an overview of sqlmap capabilities, a list of supported features, and a description of all options and switches, along with examples, you are advised to consult the [user's manual](https://github.com/sqlmapproject/sqlmap/wiki/Usage).
 
+Authors
+----
+
+* Miroslav Stampar ([@stamparm](https://github.com/stamparm)) — co-author, lead developer and maintainer
+* Bernardo Damele Assumpcao Guimaraes ([@inquisb](https://github.com/inquisb)) — co-author and early lead developer
+
 Links
 ----
 

@@ -39,6 +39,12 @@ Anda dapat mendapatkan contoh penggunaan [di sini](https://asciinema.org/a/46601
 
 Untuk mendapatkan gambaran singkat kemampuan sqlmap, daftar fitur yang didukung, deskripsi dari semua opsi, berikut dengan contohnya. Anda disarankan untuk membaca [Panduan Pengguna](https://github.com/sqlmapproject/sqlmap/wiki/Usage).
 
+Penulis
+----
+
+* Miroslav Stampar ([@stamparm](https://github.com/stamparm)) — rekan penulis, pengembang utama dan pengelola
+* Bernardo Damele Assumpcao Guimaraes ([@inquisb](https://github.com/inquisb)) — rekan penulis dan pengembang utama di masa awal
+
 Tautan
 ----
 

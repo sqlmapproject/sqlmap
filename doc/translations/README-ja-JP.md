@@ -37,6 +37,12 @@ sqlmapは、 [Python](https://www.python.org/download/) バージョン **2.7** 
 実行例を [こちら](https://asciinema.org/a/46601) で見ることができます。
 sqlmapの概要、機能の一覧、全てのオプションやスイッチの使用方法を例とともに、 [ユーザーマニュアル](https://github.com/sqlmapproject/sqlmap/wiki/Usage) で確認することができます。
 
+作者
+----
+
+* Miroslav Stampar ([@stamparm](https://github.com/stamparm)) — 共同作者、リード開発者兼メンテナー
+* Bernardo Damele Assumpcao Guimaraes ([@inquisb](https://github.com/inquisb)) — 共同作者、初期のリード開発者
+
 リンク
 ----
 

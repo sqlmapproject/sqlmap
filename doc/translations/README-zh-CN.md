@@ -35,6 +35,12 @@ sqlmap 可以运行在 [Python](https://www.python.org/download/)  **2.7**  和 
 
 你可以从 [这里](https://asciinema.org/a/46601) 看到一个 sqlmap 的使用样例。除此以外，你还可以查看 [使用手册](https://github.com/sqlmapproject/sqlmap/wiki/Usage)。获取 sqlmap 所有支持的特性、参数、命令行选项开关及详细的使用帮助。
 
+作者
+----
+
+* Miroslav Stampar ([@stamparm](https://github.com/stamparm)) — 联合作者、首席开发者及维护者
+* Bernardo Damele Assumpcao Guimaraes ([@inquisb](https://github.com/inquisb)) — 联合作者、早期首席开发者
+
 链接
 ----
 

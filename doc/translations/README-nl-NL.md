@@ -36,6 +36,12 @@ Om een lijst van alle opties en switches te krijgen gebruik:
 Je kunt [hier](https://asciinema.org/a/46601) een proefrun vinden.
 Voor een overzicht van de mogelijkheden van sqlmap, een lijst van ondersteunde functies, en een beschrijving van alle opties en switches, samen met voorbeelden, wordt u aangeraden de [gebruikershandleiding](https://github.com/sqlmapproject/sqlmap/wiki/Usage) te raadplegen.
 
+Auteurs
+----
+
+* Miroslav Stampar ([@stamparm](https://github.com/stamparm)) — co-auteur, hoofdontwikkelaar en maintainer
+* Bernardo Damele Assumpcao Guimaraes ([@inquisb](https://github.com/inquisb)) — co-auteur en hoofdontwikkelaar in de beginjaren
+
 Links
 ----
 

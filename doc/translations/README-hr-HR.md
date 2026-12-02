@@ -36,6 +36,12 @@ Kako biste dobili listu svih opcija i prekidača koristite:
 Možete pronaći primjer izvršavanja [ovdje](https://asciinema.org/a/46601).
 Kako biste dobili pregled mogućnosti sqlmap-a, liste podržanih značajki te opis svih opcija i prekidača, zajedno s primjerima, preporučen je uvid u [korisnički priručnik](https://github.com/sqlmapproject/sqlmap/wiki/Usage).
 
+Autori
+----
+
+* Miroslav Stampar ([@stamparm](https://github.com/stamparm)) — suautor, glavni programer i održavatelj
+* Bernardo Damele Assumpcao Guimaraes ([@inquisb](https://github.com/inquisb)) — suautor i glavni programer u ranim godinama
+
 Poveznice
 ----
 

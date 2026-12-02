@@ -47,6 +47,12 @@ SQLMap-এর সম্পূর্ণ ফিচার, ক্ষমতা, এ�
 
 
 
+লেখকগণ
+---
+
+* Miroslav Stampar ([@stamparm](https://github.com/stamparm)) — সহ-লেখক, প্রধান ডেভেলপার ও রক্ষণাবেক্ষণকারী
+* Bernardo Damele Assumpcao Guimaraes ([@inquisb](https://github.com/inquisb)) — সহ-লেখক ও প্রাথমিক পর্যায়ের প্রধান ডেভেলপার
+
 লিঙ্কসমূহ
 ---
 

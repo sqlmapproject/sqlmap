@@ -36,6 +36,12 @@ Per una lista di tutte le opzioni e di tutti i controlli:
 Puoi trovare un esempio di esecuzione [qui](https://asciinema.org/a/46601).
 Per una panoramica delle capacità di sqlmap, una lista delle sue funzionalità e la descrizione di tutte le sue opzioni e controlli, insieme ad un gran numero di esempi, siete pregati di visitare lo [user's manual](https://github.com/sqlmapproject/sqlmap/wiki/Usage) (disponibile solo in inglese).
 
+Autori
+----
+
+* Miroslav Stampar ([@stamparm](https://github.com/stamparm)) — coautore, sviluppatore principale e manutentore
+* Bernardo Damele Assumpcao Guimaraes ([@inquisb](https://github.com/inquisb)) — coautore e sviluppatore principale dei primi anni
+
 Link
 ----
 

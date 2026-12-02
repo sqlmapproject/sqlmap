@@ -39,6 +39,12 @@ Bütün seçenekleri gösterir
 
 Program ile ilgili örnekleri [burada](https://asciinema.org/a/46601) bulabilirsiniz. Daha fazlası için sqlmap'in bütün açıklamaları ile birlikte bütün özelliklerinin, örnekleri ile bulunduğu [manuel sayfamıza](https://github.com/sqlmapproject/sqlmap/wiki/Usage) bakmanızı tavsiye ediyoruz
 
+Yazarlar
+----
+
+* Miroslav Stampar ([@stamparm](https://github.com/stamparm)) — ortak yazar, baş geliştirici ve proje sorumlusu
+* Bernardo Damele Assumpcao Guimaraes ([@inquisb](https://github.com/inquisb)) — ortak yazar ve ilk dönem baş geliştiricisi
+
 Bağlantılar
 ----
 

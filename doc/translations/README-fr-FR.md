@@ -35,6 +35,12 @@ Pour afficher une liste complète des options et des commutateurs (switches), ta
 Vous pouvez regarder une vidéo [ici](https://asciinema.org/a/46601) pour plus d'exemples.
 Pour obtenir un aperçu des ressources de __sqlmap__, une liste des fonctionnalités prises en charge, la description de toutes les options, ainsi que des exemples, nous vous recommandons de consulter [le wiki](https://github.com/sqlmapproject/sqlmap/wiki/Usage).
 
+Auteurs
+----
+
+* Miroslav Stampar ([@stamparm](https://github.com/stamparm)) — coauteur, développeur principal et mainteneur
+* Bernardo Damele Assumpcao Guimaraes ([@inquisb](https://github.com/inquisb)) — coauteur et développeur principal des débuts
+
 Liens
 ----
 

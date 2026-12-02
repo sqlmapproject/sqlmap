@@ -35,6 +35,12 @@ Um eine Liste alles Optionen und Switches zu bekommen, nutze diesen Befehl:
     
 Ein Probelauf ist [hier](https://asciinema.org/a/46601) zu finden. Um einen Überblick über sqlmap's Fähigkeiten, unterstütze Funktionen und eine Erklärung aller Optionen und Switches, zusammen mit Beispielen, zu erhalten, wird das [Benutzerhandbuch](https://github.com/sqlmapproject/sqlmap/wiki/Usage) empfohlen.
 
+Autoren
+---
+
+* Miroslav Stampar ([@stamparm](https://github.com/stamparm)) — Mitautor, leitender Entwickler und Maintainer
+* Bernardo Damele Assumpcao Guimaraes ([@inquisb](https://github.com/inquisb)) — Mitautor und leitender Entwickler der Anfangsjahre
+
 Links
 ---
 

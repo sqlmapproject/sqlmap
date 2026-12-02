@@ -35,6 +35,12 @@ sqlmap [Python](https://www.python.org/download/) संस्करण **2.7** 
 
 आप [यहां](https://asciinema.org/a/46601) एक नमूना चलाने का पता लगा सकते हैं। sqlmap की क्षमताओं की एक अवलोकन प्राप्त करने, समर्थित फीचर्स की सूची और सभी विकल्पों और स्विच का वर्णन, साथ ही उदाहरणों के साथ, आपको [उपयोगकर्ता मैन्युअल](https://github.com/sqlmapproject/sqlmap/wiki/Usage) पर परामर्श दिया जाता है।
 
+लेखक
+----
+
+* Miroslav Stampar ([@stamparm](https://github.com/stamparm)) — सह-लेखक, मुख्य डेवलपर और अनुरक्षक
+* Bernardo Damele Assumpcao Guimaraes ([@inquisb](https://github.com/inquisb)) — सह-लेखक और प्रारंभिक दौर के मुख्य डेवलपर
+
 लिंक
 ----
 

@@ -154,6 +154,15 @@ description of all options and switches, along with examples, you are
 advised to consult the `user's
 manual <https://github.com/sqlmapproject/sqlmap/wiki/Usage>`__.
 
+Authors
+-------
+
+-  Miroslav Stampar (`@stamparm <https://github.com/stamparm>`__) — co-author,
+   lead developer and maintainer
+-  Bernardo Damele Assumpcao Guimaraes
+   (`@inquisb <https://github.com/inquisb>`__) — co-author and early lead
+   developer
+
 Links
 -----
 

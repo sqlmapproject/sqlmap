@@ -51,6 +51,12 @@ sqlmap لە دەرەوەی سندوق کاردەکات لەگەڵ [Python](https
 دەتوانن نمونەی ڕانکردنێک بدۆزنەوە [لێرە](https://asciinema.org/a/46601).
 بۆ بەدەستهێنانی تێڕوانینێکی گشتی لە تواناکانی sqlmap، لیستی تایبەتمەندییە پشتگیریکراوەکان، و وەسفکردنی هەموو هەڵبژاردن و سویچەکان، لەگەڵ نموونەکان، ئامۆژگاریت دەکرێت کە ڕاوێژ بە [دەستنووسی بەکارهێنەر](https://github.com/sqlmapproject/sqlmap/wiki/Usage).
 
+نووسەران
+----
+
+* Miroslav Stampar ([@stamparm](https://github.com/stamparm)) — هاونووسەر، گەشەپێدەری سەرەکی و چاودێری پڕۆژە
+* Bernardo Damele Assumpcao Guimaraes ([@inquisb](https://github.com/inquisb)) — هاونووسەر و گەشەپێدەری سەرەکی لە قۆناغە سەرەتاییەکاندا
+
 بەستەرەکان
 ----
 

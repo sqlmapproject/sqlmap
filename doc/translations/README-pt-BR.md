@@ -36,6 +36,12 @@ Para obter a lista completa de opções faça:
 Você pode encontrar alguns exemplos [aqui](https://asciinema.org/a/46601).
 Para ter uma visão geral dos recursos do sqlmap, lista de recursos suportados e a descrição de todas as opções, juntamente com exemplos, aconselhamos que você consulte o [manual do usuário](https://github.com/sqlmapproject/sqlmap/wiki).
 
+Autores
+----
+
+* Miroslav Stampar ([@stamparm](https://github.com/stamparm)) — coautor, desenvolvedor principal e mantenedor
+* Bernardo Damele Assumpcao Guimaraes ([@inquisb](https://github.com/inquisb)) — coautor e desenvolvedor principal nos primeiros anos
+
 Links
 ----
 

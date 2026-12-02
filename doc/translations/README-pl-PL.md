@@ -36,6 +36,12 @@ Aby uzyskać listę wszystkich funkcji i parametrów użyj polecenia:
 Przykładowy wynik działania można znaleźć [tutaj](https://asciinema.org/a/46601).
 Aby uzyskać listę wszystkich dostępnych funkcji, parametrów oraz opisów ich działania wraz z przykładami użycia sqlmap zalecamy odwiedzić [instrukcję użytkowania](https://github.com/sqlmapproject/sqlmap/wiki/Usage).
 
+Autorzy
+----
+
+* Miroslav Stampar ([@stamparm](https://github.com/stamparm)) — współautor, główny programista i opiekun projektu
+* Bernardo Damele Assumpcao Guimaraes ([@inquisb](https://github.com/inquisb)) — współautor i główny programista we wczesnym okresie
+
 Odnośniki
 ----
 

@@ -35,6 +35,12 @@ Para obtener una lista de todas las opciones:
 Se puede encontrar una muestra de su funcionamiento [aquí](https://asciinema.org/a/46601).
 Para obtener una visión general de las capacidades de sqlmap, así como un listado funciones soportadas y descripción de todas las opciones y modificadores, junto con ejemplos, se recomienda consultar el [manual de usuario](https://github.com/sqlmapproject/sqlmap/wiki/Usage).
 
+Autores
+---
+
+* Miroslav Stampar ([@stamparm](https://github.com/stamparm)) — coautor, desarrollador principal y responsable del mantenimiento
+* Bernardo Damele Assumpcao Guimaraes ([@inquisb](https://github.com/inquisb)) — coautor y desarrollador principal en las primeras etapas
+
 Enlaces
 ---
 

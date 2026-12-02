@@ -36,6 +36,12 @@ Na získanie zoznamu všetkých možností a prepínačov, použite:
 Vzorku behu nájdete [tu](https://asciinema.org/a/46601).
 Ak chcete získať prehľad o možnostiach sqlmap, zoznam podporovaných funkcií a opis všetkých možností a prepínačov spolu s príkladmi, odporúčame vám nahliadnuť do [Používateľskej príručky](https://github.com/sqlmapproject/sqlmap/wiki/Usage).
 
+Autori
+----
+
+* Miroslav Stampar ([@stamparm](https://github.com/stamparm)) — spoluautor, hlavný vývojár a správca
+* Bernardo Damele Assumpcao Guimaraes ([@inquisb](https://github.com/inquisb)) — spoluautor a hlavný vývojár v počiatočnom období
+
 Linky
 ----
 

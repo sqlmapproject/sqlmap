@@ -36,6 +36,12 @@ sqlmap «працює з коробки» з [Python](https://www.python.org/dow
 Ви можете знайти приклад виконання [тут](https://asciinema.org/a/46601).
 Для того, щоб ознайомитися з можливостями sqlmap, списком підтримуваних функцій та описом всіх параметрів і перемикачів, а також прикладами, вам рекомендується скористатися [інструкцією користувача](https://github.com/sqlmapproject/sqlmap/wiki/Usage).
 
+Автори
+----
+
+* Miroslav Stampar ([@stamparm](https://github.com/stamparm)) — співавтор, провідний розробник і супровідник
+* Bernardo Damele Assumpcao Guimaraes ([@inquisb](https://github.com/inquisb)) — співавтор і провідний розробник на ранньому етапі
+
 Посилання
 ----
 

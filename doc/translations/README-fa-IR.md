@@ -69,6 +69,12 @@
 برای اجرای سریع و ساده ابزار می توانید از [اینجا](https://asciinema.org/a/46601) استفاده کنید. برای دریافت اطلاعات بیشتر در رابطه با قابلیت ها ، امکانات قابل پشتیبانی و لیست کامل امکانات و دستورات همراه با مثال می‌ توانید به [راهنمای](https://github.com/sqlmapproject/sqlmap/wiki/Usage) `sqlmap` سر بزنید.
 
 
+نویسندگان
+----
+
+* Miroslav Stampar ([@stamparm](https://github.com/stamparm)) — هم‌نویسنده، توسعه‌دهنده‌ی ارشد و نگهدارنده‌ی پروژه
+* Bernardo Damele Assumpcao Guimaraes ([@inquisb](https://github.com/inquisb)) — هم‌نویسنده و توسعه‌دهنده‌ی ارشد در سال‌های نخست
+
 لینک‌ها
 ----
 

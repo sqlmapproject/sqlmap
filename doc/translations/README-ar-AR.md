@@ -54,6 +54,12 @@
 يمكنك العثور على مثال للتشغيل [هنا](https://asciinema.org/a/46601).
 للحصول على نظرة عامة على إمكانيات sqlmap، وقائمة الميزات المدعومة، ووصف لجميع الخيارات والمفاتيح، مع الأمثلة، ننصحك بمراجعة [دليل المستخدم](https://github.com/sqlmapproject/sqlmap/wiki/Usage).
 
+المؤلفون
+----
+
+* Miroslav Stampar ([@stamparm](https://github.com/stamparm)) — مؤلف مشارك، والمطوّر الرئيسي والمشرف على صيانة المشروع
+* Bernardo Damele Assumpcao Guimaraes ([@inquisb](https://github.com/inquisb)) — مؤلف مشارك، والمطوّر الرئيسي في المراحل الأولى
+
 الروابط
 ----
 
