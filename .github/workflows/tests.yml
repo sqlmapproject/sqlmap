@@ -104,7 +104,7 @@ jobs:
         # on the Py3 jobs. Same for h2/cryptography (vulnserver's HTTP/2 endpoint for --timeless and
         # the reference-peer checks in test_http2).
         if: matrix.python-version != 'pypy-2.7'
-        run: python -m pip install -q lxml jinja2 h2 cryptography
+        run: python -m pip install -q "lxml<6.2; python_version<'3.9'" "lxml; python_version>='3.9'" jinja2 h2 cryptography   # Note: lxml 6.2+ fails to build on 3.8 (no macOS arm64 wheel)
 
       - name: Unit tests
         # -B: do not write .pyc files. On Python 2 / PyPy a cached .pyc makes a module's __file__
