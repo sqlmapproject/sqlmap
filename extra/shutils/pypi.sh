@@ -31,8 +31,8 @@ setup(
     description='Automatic SQL injection and database takeover tool',
     long_description=open('README.rst').read(),
     long_description_content_type='text/x-rst',
-    author='Bernardo Damele Assumpcao Guimaraes, Miroslav Stampar',
-    author_email='bernardo@sqlmap.org, miroslav@sqlmap.org',
+    author='Miroslav Stampar, Bernardo Damele Assumpcao Guimaraes',
+    author_email='miroslav@sqlmap.org, bernardo@sqlmap.org',
     url='https://sqlmap.org',
     project_urls={
         'Documentation': 'https://github.com/sqlmapproject/sqlmap/wiki',
