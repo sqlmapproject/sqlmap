@@ -27,7 +27,7 @@ class Fingerprint(GenericFingerprint):
         GenericFingerprint.__init__(self, DBMS.ACCESS)
 
     def _sandBoxCheck(self):
-        # Reference: http://milw0rm.com/papers/198
+        # Reference: https://web.archive.org/web/20100205143906/http://milw0rm.com/papers/198
         retVal = None
         table = None
 

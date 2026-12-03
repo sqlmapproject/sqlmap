@@ -22,9 +22,9 @@ from plugins.generic.connector import Connector as GenericConnector
 
 class Connector(GenericConnector):
     """
-    Homepage: http://www.pymssql.org/en/stable/
-    User guide: http://www.pymssql.org/en/stable/pymssql_examples.html
-    API: http://www.pymssql.org/en/stable/ref/pymssql.html
+    Homepage: https://pymssql.readthedocs.io/en/stable/
+    User guide: https://pymssql.readthedocs.io/en/stable/pymssql_examples.html
+    API: https://pymssql.readthedocs.io/en/stable/ref/pymssql.html
     Debian package: python-pymssql
     License: LGPL
 

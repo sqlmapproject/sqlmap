@@ -24,7 +24,7 @@ def tamper(payload, **kwargs):
     Notes:
         * Useful to bypass several web application firewalls
         * Used during the ZeroNights SQL injection challenge,
-          https://proton.onsec.ru/contest/
+          https://web.archive.org/web/20131126024334/https://proton.onsec.ru/contest/
 
     >>> random.seed(0)
     >>> tamper('1 AND 9227=9227')

@@ -118,7 +118,7 @@ def dirtyPatches():
         pass
 
     # Reference: https://github.com/bottlepy/bottle/blob/df67999584a0e51ec5b691146c7fa4f3c87f5aac/bottle.py
-    # Reference: https://python.readthedocs.io/en/v2.7.2/library/inspect.html#inspect.getargspec
+    # Reference: https://docs.python.org/2.7/library/inspect.html#inspect.getargspec
     if not hasattr(inspect, "getargspec") and hasattr(inspect, "getfullargspec"):
         ArgSpec = collections.namedtuple("ArgSpec", ("args", "varargs", "keywords", "defaults"))
 

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 
-<!-- Reference: http://www.http-stats.com/X-AspNet-Version -->
+<!-- Reference: https://web.archive.org/web/20101227045729/http://www.http-stats.com/X-AspNet-Version -->
 
 <root>
     <regexp value="([\d\.]+)">

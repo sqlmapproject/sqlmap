@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 
-<!-- Reference: http://www.http-stats.com/Set-Cookie2 -->
+<!-- Reference: https://web.archive.org/web/20101227050442/http://www.http-stats.com/Set-Cookie2 -->
 
 <root>
     <regexp value="([\d\.]+)">

@@ -20,9 +20,9 @@ from plugins.generic.connector import Connector as GenericConnector
 
 class Connector(GenericConnector):
     """
-    Homepage: http://initd.org/psycopg/
-    User guide: http://initd.org/psycopg/docs/
-    API: http://initd.org/psycopg/docs/genindex.html
+    Homepage: https://www.psycopg.org/
+    User guide: https://www.psycopg.org/docs/
+    API: https://www.psycopg.org/docs/genindex.html
     Debian package: python-psycopg2
     License: GPL
 

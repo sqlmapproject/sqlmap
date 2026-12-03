@@ -237,7 +237,7 @@ def round(x, d=0):
     else:
         return float(math.ceil((x * p) - 0.5)) / p
 
-# Reference: https://code.activestate.com/recipes/576653-convert-a-cmp-function-to-a-key-function/
+# Reference: https://web.archive.org/web/20260121172706/https://code.activestate.com/recipes/576653-convert-a-cmp-function-to-a-key-function/
 def cmp_to_key(mycmp):
     """Convert a cmp= function into a key= function"""
     class K(object):

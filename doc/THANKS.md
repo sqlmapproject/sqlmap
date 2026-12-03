@@ -37,7 +37,7 @@ Simon Baker, <simonb(at)sec-1.com>
 * for reporting some bugs
 
 Ryan Barnett, <RBarnett(at)trustwave.com>
-* for organizing the ModSecurity SQL injection challenge, https://modsecurity.org/demo/challenge.html
+* for organizing the ModSecurity SQL injection challenge, https://web.archive.org/web/20140108003637/http://modsecurity.org/demo/challenge.html
 
 Emiliano Bazaes, <emiliano(at)7espejos.com>
 * for reporting a minor bug
@@ -73,7 +73,7 @@ Roberto Castrogiovanni, <castrogiovanni.roberto(at)gmail.com>
 * for reporting a minor bug
 
 Cesar Cerrudo, <cesar(at)argeniss.com>
-* for his Windows access token kidnapping tool Churrasco formerly included in sqlmap tree as a contrib library and used to run the stand-alone payload stager on the target Windows machine as SYSTEM user if the user wants to perform a privilege escalation attack, https://www.argeniss.com/research/TokenKidnapping.pdf
+* for his Windows access token kidnapping tool Churrasco formerly included in sqlmap tree as a contrib library and used to run the stand-alone payload stager on the target Windows machine as SYSTEM user if the user wants to perform a privilege escalation attack, https://web.archive.org/web/20150316071817/http://www.argeniss.com/research/TokenKidnapping.pdf
 
 Karl Chen, <quarl(at)cs.berkeley.edu>
 * for contributing the initial multi-threading patch for the inference algorithm
@@ -798,19 +798,19 @@ zhouhx, <zhouhx(at)knownsec.com>
 
 Black Hat team, <info(at)blackhat.com>
 * for the opportunity to present my research titled 'Advanced SQL injection to operating system full control' at Black Hat Europe 2009 Briefings on April 16, 2009 in Amsterdam (NL). I unveiled and demonstrated some of the sqlmap 0.7 release candidate version new features during my presentation
- * Homepage: https://goo.gl/BKfs7
- * Slides: https://goo.gl/Dh65t
- * White paper: https://goo.gl/spX3N
+ * Homepage: https://www.blackhat.com/html/bh-europe-09/bh-eu-09-archives.html#Damele
+ * Slides: https://www.slideshare.net/slideshow/advanced-sql-injection-to-operating-system-full-control-slides/1316179
+ * White paper: https://www.slideshare.net/slideshow/advanced-sql-injection-to-operating-system-full-control-whitepaper-4633857/4633857
 
 SOURCE Conference team, <press(at)sourceconference.com>
 * for the opportunity to present my research titled 'Expanding the control over the operating system from the database' at SOURCE Conference 2009 on September 21, 2009 in Barcelona (ES). I unveiled and demonstrated some of the sqlmap 0.8 release candidate version new features during my presentation
- * Homepage: https://goo.gl/IeXV4
- * Slides: https://goo.gl/OKnfj
+ * Homepage: https://web.archive.org/web/20160113074004/http://www.sourceconference.com/barcelona/speakers_2009.asp#bernardo
+ * Slides: https://www.slideshare.net/slideshow/expanding-the-control-over-the-operating-system-from-the-database/2060797
 
 AthCon Conference team, <cfp(at)athcon.org>
 * for the opportunity to present my research titled 'Got database access? Own the network!' at AthCon Conference 2010 on June 3, 2010 in Athens (GR). I unveiled and demonstrated some of the sqlmap 0.8 version features during my presentation
- * Homepage: https://goo.gl/Fs71I
- * Slides: https://goo.gl/QMfjO
+ * Homepage: https://web.archive.org/web/20110907201607/http://www.athcon.org/archives/2010-2/speakers/
+ * Slides: https://www.slideshare.net/slideshow/ath-con-2010bernardodamelegotdbownnet/4633898
 
 Metasploit Framework development team, <msfdev(at)metasploit.com>
 * for their powerful tool Metasploit Framework, used by sqlmap, among other things, to create the shellcode and establish an out-of-band connection between sqlmap and the database server

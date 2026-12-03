@@ -22,7 +22,7 @@ from plugins.generic.connector import Connector as GenericConnector
 
 class Connector(GenericConnector):
     """
-    Homepage: https://pysqlite.googlecode.com/ and http://packages.ubuntu.com/quantal/python-sqlite
+    Homepage: https://github.com/ghaering/pysqlite and https://web.archive.org/web/20130705090352/http://packages.ubuntu.com/quantal/python-sqlite
     User guide: https://docs.python.org/release/2.5/lib/module-sqlite3.html
     API: https://docs.python.org/library/sqlite3.html
     Debian package: python-sqlite (SQLite 2), python-pysqlite3 (SQLite 3)

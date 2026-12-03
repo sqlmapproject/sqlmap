@@ -67,7 +67,7 @@ def blockingWriteToFD(fd, data):
 
         break
 
-# the following code is taken from http://code.activestate.com/recipes/440554-module-to-allow-asynchronous-subprocess-use-on-win/
+# the following code is taken from https://web.archive.org/web/20250815114221/https://code.activestate.com/recipes/440554-module-to-allow-asynchronous-subprocess-use-on-win/
 class Popen(subprocess.Popen):
     def recv(self, maxsize=None):
         return self._recv('stdout', maxsize)

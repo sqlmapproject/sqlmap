@@ -2,7 +2,7 @@
 
 """
 Copyright (c) 2006-2026 sqlmap developers (https://sqlmap.org)
-See the file 'doc/COPYING' for copying permission
+See the file 'LICENSE' for copying permission
 """
 
 from lib.core.compat import xrange

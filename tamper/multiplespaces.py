@@ -33,7 +33,7 @@ def tamper(payload, **kwargs):
         * Useful to bypass very weak and bespoke web application firewalls
           that have poorly written permissive regular expressions
 
-    Reference: https://www.owasp.org/images/7/74/Advanced_SQL_Injection.ppt
+    Reference: https://web.archive.org/web/20170227124217/https://www.owasp.org/images/7/74/Advanced_SQL_Injection.ppt
 
     >>> random.seed(0)
     >>> tamper('1 UNION SELECT foobar')

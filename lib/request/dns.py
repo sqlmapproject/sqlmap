@@ -98,7 +98,7 @@ class DNSServer(object):
     raw request
 
     Reference(s):
-        https://code.activestate.com/recipes/491264-mini-fake-dns-server/
+        https://web.archive.org/web/20260308235604/https://code.activestate.com/recipes/491264-mini-fake-dns-server/
         https://web.archive.org/web/20150418152405/https://code.google.com/p/marlon-tools/source/browse/tools/dnsproxy/dnsproxy.py
     """
 

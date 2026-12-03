@@ -10,7 +10,7 @@ import numbers
 class xrange(object):
     """
     Advanced (re)implementation of xrange (supports slice/copy/etc.)
-    Reference: http://code.activestate.com/recipes/521885-a-pythonic-implementation-of-xrange/
+    Reference: https://web.archive.org/web/20240614031724/https://code.activestate.com/recipes/521885-a-pythonic-implementation-of-xrange/
 
     >>> list(xrange(1, 9)) == list(range(1, 9))
     True

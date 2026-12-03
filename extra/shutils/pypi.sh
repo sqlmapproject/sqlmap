@@ -45,7 +45,7 @@ setup(
     package_dir={'sqlmap':'sqlmap'},
     include_package_data=True,
     zip_safe=False,
-    # https://pypi.python.org/pypi?%3Aaction=list_classifiers
+    # https://pypi.org/classifiers/
     classifiers=[
         'Development Status :: 5 - Production/Stable',
         'License :: OSI Approved :: GNU General Public License v2 (GPLv2)',
@@ -94,10 +94,10 @@ sqlmap
 sqlmap is an open source penetration testing tool that automates the
 process of detecting and exploiting SQL injection flaws and taking over
 database servers. It comes with a powerful detection engine, many
-niche features for the ultimate penetration tester and a broad range of
-switches lasting from database fingerprinting, over data fetching from
-the database, to accessing the underlying file system and executing
-commands on the operating system via out-of-band connections.
+niche features for the ultimate penetration tester, and a broad range of
+switches including database fingerprinting, data fetching from the
+database, accessing the underlying file system, and executing commands
+on the operating system via out-of-band connections.
 
 Screenshots
 -----------
@@ -108,17 +108,17 @@ Screenshots
 
 You can visit the `collection of
 screenshots <https://github.com/sqlmapproject/sqlmap/wiki/Screenshots>`__
-demonstrating some of features on the wiki.
+demonstrating some of the features on the wiki.
 
 Installation
 ------------
 
-You can use pip to install and/or upgrade the sqlmap to latest (monthly) tagged version with: ::
+You can use pip to install and/or upgrade sqlmap to the latest (monthly) tagged version with: ::
 
     pip install --upgrade sqlmap
 
 Alternatively, you can download the latest tarball by clicking
-`here <https://github.com/sqlmapproject/sqlmap/tarball/master>`__ or
+`here <https://github.com/sqlmapproject/sqlmap/tarball/master>`__ or the
 latest zipball by clicking
 `here <https://github.com/sqlmapproject/sqlmap/zipball/master>`__.
 
@@ -149,7 +149,7 @@ To get a list of all options and switches use:
     sqlmap -hh
 
 You can find a sample run `here <https://asciinema.org/a/46601>`__. To
-get an overview of sqlmap capabilities, list of supported features and
+get an overview of sqlmap capabilities, a list of supported features, and a
 description of all options and switches, along with examples, you are
 advised to consult the `user's
 manual <https://github.com/sqlmapproject/sqlmap/wiki/Usage>`__.
@@ -188,7 +188,7 @@ Links
    :target: https://x.com/sqlmap
 
 .. pandoc --from=markdown --to=rst --output=README.rst sqlmap/README.md
-.. http://rst.ninjs.org/
+.. https://web.archive.org/web/20151231145306/http://rst.ninjs.org/
 EOF
 sed -i "s/^VERSION =.*/VERSION = \"$VERSION\"/g" sqlmap/lib/core/settings.py
 sed -i "s/^TYPE =.*/TYPE = \"$TYPE\"/g" sqlmap/lib/core/settings.py

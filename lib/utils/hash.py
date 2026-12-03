@@ -131,7 +131,7 @@ def mysql_old_passwd(password, uppercase=True):  # prior to version '4.1'
     """
     Reference(s):
         https://web.archive.org/web/20091205000600/http://www.sfr-fresh.com/unix/privat/tpop3d-1.5.5.tar.gz:a/tpop3d-1.5.5/password.c
-        https://github.com/pwnieexpress/pwn_plug_sources/blob/master/src/darkmysqli/DarkMySQLi.py
+        https://github.com/g13net/PwnBerryPi/blob/master/src/pentest/darkmysqli/DarkMySQLi.py
 
     >>> mysql_old_passwd(password='testpass', uppercase=True)
     '7DCDA0D57290B453'
@@ -204,7 +204,7 @@ def mssql_passwd(password, salt, uppercase=False):  # versions '2005' and '2008'
     """
     Reference(s):
         https://www.leidecker.info/projects/phrasendrescher/mssql.c
-        https://www.evilfingers.com/tools/GSAuditor.php
+        https://web.archive.org/web/20140330181520/https://www.evilfingers.com/tools/GSAuditor.php
 
     >>> mssql_passwd(password='testpass', salt='4086ceb6', uppercase=False)
     '0x01004086ceb60c90646a8ab9889fe3ed8e5c150b5460ece8425a'
@@ -222,7 +222,7 @@ def mssql_old_passwd(password, salt, uppercase=True):  # version '2000' and befo
     Reference(s):
         www.exploit-db.com/download_pdf/15537/
         https://www.leidecker.info/projects/phrasendrescher/mssql.c
-        https://www.evilfingers.com/tools/GSAuditor.php
+        https://web.archive.org/web/20140330181520/https://www.evilfingers.com/tools/GSAuditor.php
 
     >>> mssql_old_passwd(password='testpass', salt='4086ceb6', uppercase=True)
     '0x01004086CEB60C90646A8AB9889FE3ED8E5C150B5460ECE8425AC7BB7255C0C81D79AA5D0E93D4BB077FB9A51DA0'
@@ -238,8 +238,8 @@ def mssql_old_passwd(password, salt, uppercase=True):  # version '2000' and befo
 def oracle_passwd(password, salt, uppercase=True):
     """
     Reference(s):
-        https://www.evilfingers.com/tools/GSAuditor.php
-        https://www.notesbit.com/index.php/scripts-oracle/oracle-11g-new-password-algorithm-is-revealed-by-seclistsorg/
+        https://web.archive.org/web/20140330181520/https://www.evilfingers.com/tools/GSAuditor.php
+        https://web.archive.org/web/20110708031420/http://www.notesbit.com/index.php/scripts-oracle/oracle-11g-new-password-algorithm-is-revealed-by-seclistsorg/
         https://seclists.org/bugtraq/2007/Sep/304
 
     >>> oracle_passwd(password='SHAlala', salt='1B7B5F82B7235E9E182C', uppercase=True)
@@ -256,7 +256,7 @@ def oracle_passwd(password, salt, uppercase=True):
 def oracle_12c_passwd(password, salt, uppercase=False, **kwargs):  # 'T:' verifier since version '12c' (PBKDF2-HMAC-SHA512 then SHA-512)
     """
     Reference(s):
-        https://www.trustwave.com/en-us/resources/blogs/spiderlabs-blog/changes-in-oracle-database-12c-password-hashes/
+        https://web.archive.org/web/20250806151158/https://www.trustwave.com/en-us/resources/blogs/spiderlabs-blog/changes-in-oracle-database-12c-password-hashes/
         https://hashcat.net/wiki/doku.php?id=example_hashes (mode 12300)
 
     >>> oracle_12c_passwd(password='hashcat', salt='34141655046766111066420254008225', uppercase=True)
@@ -272,7 +272,7 @@ def oracle_12c_passwd(password, salt, uppercase=False, **kwargs):  # 'T:' verifi
 def oracle_old_passwd(password, username, uppercase=True):  # prior to version '11g'
     """
     Reference(s):
-        https://www.notesbit.com/index.php/scripts-oracle/oracle-11g-new-password-algorithm-is-revealed-by-seclistsorg/
+        https://web.archive.org/web/20110708031420/http://www.notesbit.com/index.php/scripts-oracle/oracle-11g-new-password-algorithm-is-revealed-by-seclistsorg/
 
     >>> oracle_old_passwd(password='tiger', username='scott', uppercase=True)
     'F894844C34402B67'
@@ -619,7 +619,7 @@ def joomla_passwd(password, salt, **kwargs):
 
 def django_md5_passwd(password, salt, **kwargs):
     """
-    Reference: https://github.com/jay0lee/GAM/blob/master/src/passlib/handlers/django.py
+    Reference: https://foss.heptapod.net/python-libs/passlib/-/blob/branch/stable/passlib/handlers/django.py
 
     >>> django_md5_passwd(password='testpass', salt='salt')
     'md5$salt$972141bcbcb6a0acc96e92309175b3c5'
@@ -629,7 +629,7 @@ def django_md5_passwd(password, salt, **kwargs):
 
 def django_sha1_passwd(password, salt, **kwargs):
     """
-    Reference: https://github.com/jay0lee/GAM/blob/master/src/passlib/handlers/django.py
+    Reference: https://foss.heptapod.net/python-libs/passlib/-/blob/branch/stable/passlib/handlers/django.py
 
     >>> django_sha1_passwd(password='testpass', salt='salt')
     'sha1$salt$6ce0e522aba69d8baa873f01420fccd0250fc5b2'
@@ -711,7 +711,7 @@ def phpass_passwd(password, salt, count, prefix, **kwargs):
     """
     Reference(s):
         https://web.archive.org/web/20120219120128/packetstormsecurity.org/files/74448/phpassbrute.py.txt
-        http://scriptserver.mainframe8.com/wordpress_password_hasher.php
+        https://web.archive.org/web/20240918071506/http://scriptserver.mainframe8.com/wordpress_password_hasher.php
         https://www.openwall.com/phpass/
         https://github.com/jedie/django-phpBB3/blob/master/django_phpBB3/hashers.py
 

@@ -8,7 +8,7 @@ See the file 'LICENSE' for copying permission
 class _Getch(object):
     """
     Gets a single character from standard input.  Does not echo to
-    the screen (reference: http://code.activestate.com/recipes/134892/)
+    the screen (reference: https://web.archive.org/web/20260509174314/https://code.activestate.com/recipes/134892/)
     """
     def __init__(self):
         try:

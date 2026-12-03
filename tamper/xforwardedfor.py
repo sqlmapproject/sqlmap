@@ -35,7 +35,7 @@ def tamper(payload, **kwargs):
     headers["CF-Connecting-IP"] = randomIP()
     headers["True-Client-IP"] = randomIP()
 
-    # Reference: https://developer.chrome.com/multidevice/data-compression-for-isps#proxy-connection
+    # Reference: https://web.archive.org/web/20200427230216/https://developer.chrome.com/multidevice/data-compression-for-isps#proxy-connection
     headers["Via"] = "1.1 Chrome-Compression-Proxy"
 
     # Reference: https://wordpress.org/support/topic/blocked-country-gaining-access-via-cloudflare/#post-9812007

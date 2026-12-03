@@ -2646,7 +2646,7 @@ def stdev(values):
     """
     Computes standard deviation of a list of numbers.
 
-    # Reference: http://www.goldb.org/corestats.html
+    # Reference: https://web.archive.org/web/20130921114655/http://goldb.org/corestats.html
 
     >>> "%.3f" % stdev([0.9, 0.9, 0.9, 1.0, 0.8, 0.9])
     '0.063'
@@ -2824,7 +2824,7 @@ def getPartRun(alias=True):
             if retVal is not None:
                 break
 
-    # Reference: http://coding.derkeiler.com/Archive/Python/comp.lang.python/2004-06/2267.html
+    # Reference: https://web.archive.org/web/20080611053647/http://coding.derkeiler.com/Archive/Python/comp.lang.python/2004-06/2267.html
     except TypeError:
         pass
 
@@ -4088,7 +4088,7 @@ def decodeIntToUnicode(value):
                     # Reference: https://docs.microsoft.com/en-us/sql/relational-databases/collations/collation-and-unicode-support?view=sql-server-2017 and https://stackoverflow.com/a/14488478
                     # supplementary codepoints (>0xFFFF, _SC collations) aren't 2-byte UTF-16; decode direct
                     retVal = _unichr(value) if value > 0xFFFF else getUnicode(raw, "UTF-16-BE")
-                elif Backend.getIdentifiedDbms() in (DBMS.PGSQL, DBMS.ORACLE, DBMS.SQLITE, DBMS.DB2, DBMS.PRESTO, DBMS.H2, DBMS.HSQLDB, DBMS.DERBY, DBMS.MONETDB, DBMS.VERTICA, DBMS.SPANNER):     # Note: cases with Unicode code points (e.g. https://www.postgresqltutorial.com/postgresql-ascii/); Spanner via TO_CODE_POINTS
+                elif Backend.getIdentifiedDbms() in (DBMS.PGSQL, DBMS.ORACLE, DBMS.SQLITE, DBMS.DB2, DBMS.PRESTO, DBMS.H2, DBMS.HSQLDB, DBMS.DERBY, DBMS.MONETDB, DBMS.VERTICA, DBMS.SPANNER):     # Note: cases with Unicode code points (e.g. https://web.archive.org/web/20220128025348/https://www.postgresqltutorial.com/postgresql-ascii/); Spanner via TO_CODE_POINTS
                     retVal = _unichr(value)
                 else:
                     retVal = getUnicode(raw, conf.encoding)
@@ -4895,7 +4895,7 @@ def asciifyUrl(url, forceQuote=False):
 
     See also RFC 3987.
 
-    # Reference: http://blog.elsdoerfer.name/2008/12/12/opening-iris-in-python/
+    # Reference: https://web.archive.org/web/20230331191135/https://blog.elsdoerfer.name/2008/12/12/opening-iris-in-python/
 
     >>> asciifyUrl(u'http://www.\\u0161u\\u0107uraj.com')
     'http://www.xn--uuraj-gxa24d.com'
@@ -5211,7 +5211,7 @@ def checkSystemEncoding():
         except LookupError:
             errMsg = "there is a known Python issue (#1616979) related "
             errMsg += "to support for charset 'cp720'. Please visit "
-            errMsg += "'http://blog.oneortheother.info/tip/python-fix-cp720-encoding/index.html' "
+            errMsg += "'https://web.archive.org/web/20160711002832/http://blog.oneortheother.info/tip/python-fix-cp720-encoding/index.html' "
             errMsg += "and follow the instructions to be able to fix it"
             logger.critical(errMsg)
 

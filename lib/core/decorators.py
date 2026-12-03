@@ -37,7 +37,7 @@ def cachedmethod(f):
     >>> __(foobar=3)
     3
 
-    Reference: http://code.activestate.com/recipes/325205-cache-decorator-in-python-24/
+    Reference: https://web.archive.org/web/20240723174007/https://code.activestate.com/recipes/325205-cache-decorator-in-python-24/
     """
 
     _cache[f] = LRUDict(capacity=MAX_CACHE_ITEMS)

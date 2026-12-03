@@ -203,7 +203,7 @@ class LRUDict(object):
     def keys(self):
         return self.cache.keys()
 
-# Reference: https://code.activestate.com/recipes/576694/
+# Reference: https://web.archive.org/web/20260216233707/https://code.activestate.com/recipes/576694/
 class OrderedSet(_collections.MutableSet):
     """
     This class defines the set with ordered (as added) items
