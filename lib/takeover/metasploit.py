@@ -481,7 +481,7 @@ class Metasploit(object):
             infoMsg = "displaying the list of available Access Tokens. "
             infoMsg += "Choose which user you want to impersonate by "
             infoMsg += "using incognito's command 'impersonate_token' if "
-            infoMsg += "'getsystem' does not success to elevate privileges"
+            infoMsg += "'getsystem' fails to elevate privileges"
             logger.info(infoMsg)
 
             send_all(proc, "list_tokens -u\n")

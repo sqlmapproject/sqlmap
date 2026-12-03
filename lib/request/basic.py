@@ -128,7 +128,7 @@ def forgeHeaders(items=None, base=None):
                     if conf.loadCookies:
                         conf.httpHeaders = filterNone((item if item[0] != HTTP_HEADER.COOKIE else None) for item in conf.httpHeaders)
                     elif kb.mergeCookies is None:
-                        message = "you provided a HTTP %s header value, while " % HTTP_HEADER.COOKIE
+                        message = "you provided an HTTP %s header value, while " % HTTP_HEADER.COOKIE
                         message += "target URL provides its own cookies within "
                         message += "HTTP %s header which intersect with yours. " % HTTP_HEADER.SET_COOKIE
                         message += "Do you want to merge them in further requests? [Y/n] "
@@ -477,7 +477,7 @@ def processResponse(page, responseHeaders, code=None, status=None):
         kb.browserVerification = True
         warnMsg = "potential browser verification protection mechanism detected"
         if re.search(r"(?i)CloudFlare", page):
-            warnMsg += " (CloudFlare)"
+            warnMsg += " (Cloudflare)"
         singleTimeWarnMessage(warnMsg)
 
     if not kb.captchaDetected and re.search(r"(?i)captcha", page or ""):
@@ -492,7 +492,7 @@ def processResponse(page, responseHeaders, code=None, status=None):
         if kb.captchaDetected:
             warnMsg = "potential CAPTCHA protection mechanism detected"
             if re.search(r"(?i)<title>[^<]*CloudFlare", page):
-                warnMsg += " (CloudFlare)"
+                warnMsg += " (Cloudflare)"
             singleTimeWarnMessage(warnMsg)
 
     if re.search(BLOCKED_IP_REGEX, page):

@@ -61,7 +61,7 @@ def buildHandler():
             # in action(). Leading underscore excluded so internal/dunder lookups behave normally.
             if name.startswith("_"):
                 raise AttributeError(name)
-            raise SqlmapUnsupportedFeatureException("Esperanto does not support '%s' (DBMS-agnostic engine covers enumeration/dump only)" % name)
+            raise SqlmapUnsupportedFeatureException("Esperanto does not support '%s' (only enumeration and dump are available)" % name)
 
         def _engine(self):
             if self._esp is None:
@@ -169,7 +169,7 @@ def buildHandler():
                 logger.warning("Esperanto could not retrieve %s (oracle undecided)" % expr)
                 return None
             if res.value is not None and not res.exact:
-                logger.warning("Esperanto: %s not recovered exactly (%s) - not used for scoping" % (expr, res.integrity))
+                logger.warning("Esperanto could not reliably retrieve %s (%s), ignoring it" % (expr, res.integrity))
                 return None
             return res.value
 
@@ -270,7 +270,7 @@ def buildHandler():
                     limit = self._engine().extractInteger("(SELECT COUNT(*) FROM %s)" % qtable) or 10
                 except (OracleUndecided, OverflowError):
                     limit = 1 << 30             # unknown count -> effectively "all" (keyset stops at end)
-                logger.info("no --stop given; dumping all %s rows" % (limit if limit < (1 << 30) else "(count unknown)"))
+                logger.info("option '--stop' not used, dumping all %s" % ("%d rows" % limit if limit < (1 << 30) else "rows (count unknown)"))
             result = self._engine().dump(conf.tbl, columns=cols, schema=db, limit=limit)
             if not result or not result["columns"]:
                 logger.error("Esperanto could not dump table '%s'" % conf.tbl)

@@ -38,8 +38,8 @@ class Filesystem(GenericFilesystem):
 
         if kb.injection.place == PLACE.GET and fcEncodedStrLen > 8000:
             warnMsg = "as the injection is on a GET parameter and the file "
-            warnMsg += "to be written hexadecimal value is %d " % fcEncodedStrLen
-            warnMsg += "bytes, this might cause errors in the file "
+            warnMsg += "to be written is %d bytes long (hex-encoded), " % fcEncodedStrLen
+            warnMsg += "this might cause errors in the file "
             warnMsg += "writing process"
             logger.warning(warnMsg)
 
@@ -55,6 +55,6 @@ class Filesystem(GenericFilesystem):
         delQuery = "DROP PROCEDURE %s" % func_name
         inject.goStacked(delQuery)
 
-        message = "the local file '%s' has been written on the back-end DBMS" % localFile
+        message = "the local file '%s' has been written on the back-end DBMS " % localFile
         message += "file system ('%s')" % remoteFile
         logger.info(message)

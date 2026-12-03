@@ -213,7 +213,7 @@ def _dumpSingle(tbl, colList, count, cursor, tableRef, entries, lengths):
 
         # safety latch against a non-advancing cursor (e.g. encoding edge cases)
         if value == pivotValue:
-            singleTimeWarnMessage("keyset cursor stopped advancing prematurely")
+            singleTimeWarnMessage("keyset pagination stopped advancing prematurely")
             return False
 
         pivotValue = value
@@ -279,7 +279,7 @@ def _dumpComposite(tbl, colList, count, cursorCols, tableRef, entries, lengths):
             return False
 
         if prev is not None and tup == prev:
-            singleTimeWarnMessage("keyset cursor stopped advancing prematurely")
+            singleTimeWarnMessage("keyset pagination stopped advancing prematurely")
             return False
 
         prev = tup

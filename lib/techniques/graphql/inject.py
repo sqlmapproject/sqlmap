@@ -1377,7 +1377,7 @@ def _catList(infer, dialect, col, fromClause, label="catalog"):
     if missing:
         logger.warning("%s: %d of %d name(s) were inconclusive and omitted" % (label, missing, min(count, DUMP_MAX_ROWS)))
     if count > DUMP_MAX_ROWS:
-        logger.warning("catalog lists %d names; enumerating the first %d (DUMP_MAX_ROWS cap)" % (count, DUMP_MAX_ROWS))
+        logger.warning("catalog lists %d names, enumerating only the first %d" % (count, DUMP_MAX_ROWS))
 
     return names
 
@@ -1780,7 +1780,7 @@ def graphqlScan():
             found = True
         if slotOracle and not oracle:
             oracle = slotOracle
-            logger.info("retaining %s.%s(%s:) as the blind-SQLi oracle for back-end enumeration" % (
+            logger.info("using %s.%s(%s:) for further enumeration" % (
                 slot.parentType, slot.fieldName, slot.targetArg))
 
     # 5b. Mutation slots are tested AUTOMATICALLY - but only when the (safer) query slots yielded no
@@ -1813,10 +1813,8 @@ def graphqlScan():
                     logger.info("retaining %s mutation %s.%s(%s:) as the enumeration oracle; stopping further mutation probes" % (
                         impact, slot.parentType, slot.fieldName, slot.targetArg))
                     break
-                logger.warning("mutation %s.%s(%s:) is injectable but is WRITE-LIKE/UNKNOWN with unverified "
-                               "non-persistence; reporting it WITHOUT driving bulk blind enumeration through it "
-                               "(that would execute the write resolver many times). Re-target a read-like vector, "
-                               "or expose a verified dry-run/rollback argument, to auto-enumerate through it." % (
+                logger.warning("mutation %s.%s(%s:) is injectable but might modify data, so it will not be used "
+                               "for enumeration (each request would run the mutation)" % (
                                    slot.parentType, slot.fieldName, slot.targetArg))
 
     # 6. Back-end enumeration through the retained oracle

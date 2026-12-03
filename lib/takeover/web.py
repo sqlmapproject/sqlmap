@@ -394,7 +394,7 @@ class Web(object):
                     warnMsg = "backdoor has not been successfully uploaded "
                     warnMsg += "through the file stager possibly because "
                     warnMsg += "the user running the web server process "
-                    warnMsg += "has not write privileges over the folder "
+                    warnMsg += "does not have write privileges on the folder "
                     warnMsg += "where the user running the DBMS process "
                     warnMsg += "was able to upload the file stager or "
                     warnMsg += "because the DBMS and web server sit on "

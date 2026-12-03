@@ -53,6 +53,6 @@ class Filesystem(GenericFilesystem):
         return localFilePaths
 
     def writeFile(self, localFile, remoteFile, fileType=None, forceCheck=False):
-        errMsg = "File system write access not yet implemented for "
+        errMsg = "file system write access not yet implemented for "
         errMsg += "Oracle"
         raise SqlmapUnsupportedFeatureException(errMsg)

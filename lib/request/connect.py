@@ -193,7 +193,7 @@ class Connect(object):
             # timed based payloads can cause web server unresponsiveness
             # if the injectable piece of code is some kind of JOIN-like query
             warnMsg = "most likely web server instance hasn't recovered yet "
-            warnMsg += "from previous timed based payload. If the problem "
+            warnMsg += "from the previous time-based payload. If the problem "
             warnMsg += "persists please wait for a few minutes and rerun "
             warnMsg += "without flag 'T' in option '--technique' "
             warnMsg += "(e.g. '--flush-session --technique=BEUS') or try to "
@@ -842,7 +842,7 @@ class Connect(object):
                     refresh = extractRegexResult(JAVASCRIPT_HREF_REGEX, page)
 
                     if refresh:
-                        debugMsg = "got Javascript redirect logic"
+                        debugMsg = "got JavaScript redirect logic"
                         logger.debug(debugMsg)
 
                 if refresh:
@@ -984,7 +984,7 @@ class Connect(object):
                     return Connect.getPage(**kwargs)
                 elif ex.code == _http_client.REQUEST_URI_TOO_LONG:
                     warnMsg = "request URI is marked as too long by the target. "
-                    warnMsg += "you are advised to try a switch '--no-cast' and/or '--no-escape'"
+                    warnMsg += "You are advised to try switch '--no-cast' and/or '--no-escape'"
                     singleTimeWarnMessage(warnMsg)
                 elif ex.code == _http_client.NOT_FOUND:
                     if raise404:

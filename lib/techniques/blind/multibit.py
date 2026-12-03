@@ -695,9 +695,9 @@ def hint():
         rows = max([len(_) for _ in _identifiers(kb.originalPage).values()] or [0])
 
         if rows > MULTIBIT_MIN_BITS and _atoms():
-            singleTimeLogMessage("target renders %d rows that a single response could carry data in. You can try switch "
-                                  "'--multi-bit' to read several characters per request instead of one bit. Though "
-                                  "it widens the result set with OR payloads, as '--risk=%d' does" % (rows, MULTIBIT_WIDEN_RISK), level=logging.INFO)
+            singleTimeLogMessage("target response contains %d rows, so switch '--multi-bit' could retrieve "
+                                  "several bits per request instead of one (note: it uses OR payloads, "
+                                  "like '--risk=%d')" % (rows, MULTIBIT_WIDEN_RISK), level=logging.INFO)
     except Exception:
         pass
 

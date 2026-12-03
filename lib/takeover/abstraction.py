@@ -65,7 +65,7 @@ class Abstraction(Web, UDF, XP_cmdshell):
             self.h2ExecCmd(cmd, silent=silent)
 
         else:
-            errMsg = "Feature not yet implemented for the back-end DBMS"
+            errMsg = "feature not yet implemented for the back-end DBMS"
             raise SqlmapUnsupportedFeatureException(errMsg)
 
     def evalCmd(self, cmd, first=None, last=None):
@@ -90,7 +90,7 @@ class Abstraction(Web, UDF, XP_cmdshell):
             retVal = self.h2EvalCmd(cmd, first, last)
 
         else:
-            errMsg = "Feature not yet implemented for the back-end DBMS"
+            errMsg = "feature not yet implemented for the back-end DBMS"
             raise SqlmapUnsupportedFeatureException(errMsg)
 
         return safechardecode(retVal)
@@ -192,7 +192,7 @@ class Abstraction(Web, UDF, XP_cmdshell):
             msg = "on Microsoft SQL Server 2005 and 2008, OPENROWSET function "
             msg += "is disabled by default. This function is needed to execute "
             msg += "statements as another DBMS user since you provided the "
-            msg += "option '--dbms-creds'. If you are DBA, you can enable it. "
+            msg += "option '--dbms-cred'. If you are DBA, you can enable it. "
             msg += "Do you want to enable it? [Y/n] "
 
             if readInput(msg, default='Y', boolean=True):
@@ -223,7 +223,7 @@ class Abstraction(Web, UDF, XP_cmdshell):
                     warnMsg += ". You can try to use option '--dbms-cred' "
                     warnMsg += "to execute statements as a DBA user if you "
                     warnMsg += "were able to extract and crack a DBA "
-                    warnMsg += "password by any mean"
+                    warnMsg += "password by any means"
 
                 logger.warning(warnMsg)
 

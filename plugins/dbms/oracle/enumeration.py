@@ -117,10 +117,10 @@ class Enumeration(GenericEnumeration):
 
                 if not isNumPosStrValue(count):
                     if count != 0 and not query2:
-                        infoMsg = "trying with table 'USER_SYS_PRIVS'"
+                        infoMsg = "trying with table 'USER_ROLE_PRIVS'"
                         logger.info(infoMsg)
 
-                        return self.getPrivileges(query2=True)
+                        return self.getRoles(query2=True)
 
                     warnMsg = "unable to retrieve the number of "
                     warnMsg += "roles for user '%s'" % user

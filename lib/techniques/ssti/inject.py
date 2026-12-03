@@ -610,8 +610,8 @@ def _fingerprint(place, parameter):
 
     # weak signals only (parser reachable, but NO evaluation proof) -> informational, NOT confirmed
     if bestEngine and bestScore >= 1:
-        logger.info("%s parameter '%s' reaches a template parser (evidence: %s) but SSTI is NOT "
-                    "confirmed - no arithmetic/boolean evaluation proof" % (place, parameter, ",".join(sorted(bestEvidence)) or "error"))
+        logger.info("%s parameter '%s' reaches a template parser (evidence: %s) but SSTI could not "
+                    "be confirmed (no expression evaluation)" % (place, parameter, ",".join(sorted(bestEvidence)) or "error"))
         return None, None
 
     # generic parser-family error only -> informational, never a confirmed engine
@@ -655,7 +655,7 @@ def sstiScan():
 
     if not conf.paramDict:
         if not struts2:
-            logger.error("no request parameters to test (use --data, GET params, or similar)")
+            logger.error("no parameter(s) found for testing (e.g. provide GET parameters or option '--data')")
         else:
             logger.info("SSTI scan complete")
         return
@@ -1057,8 +1057,8 @@ def _executeCommand(place, parameter, engine, cmd):
         page = _send(place, parameter, original + payload)
         output = _commandOutput(page, baseline, original, payload, engine)
         if output is not None:
-            logger.warning("blind execution confirmed but no reflection-proof output channel; the text "
-                           "below is an UNVERIFIED baseline diff and may include dynamic page material")
+            logger.warning("command execution confirmed, but its output could not be reliably "
+                           "retrieved (text below might contain unrelated page content)")
             conf.dumper.singleString("\nos-shell (%s) [%s, UNVERIFIED diff]:\n%s" % (cmd, description, output))
             return
 

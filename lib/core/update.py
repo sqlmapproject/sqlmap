@@ -72,7 +72,7 @@ def update():
             logger.info("already at the latest revision '%s'" % (getRevisionNumber() or VERSION))
             return
 
-        message = "do you want to try to fetch the latest 'zipball' from repository and extract it (experimental) ? [y/N]"
+        message = "do you want to try to fetch the latest 'zipball' from repository and extract it (experimental)? [y/N] "
         if readInput(message, default='N', boolean=True):
             directory = os.path.abspath(paths.SQLMAP_ROOT_PATH)
 

@@ -67,7 +67,7 @@ class Filesystem(GenericFilesystem):
 
             if conf.direct or isTechniqueAvailable(PAYLOAD.TECHNIQUE.UNION):
                 if not kb.bruteMode:
-                    warnMsg += ", going to fall-back to simpler UNION technique"
+                    warnMsg += ", going to fall back to simpler UNION technique"
                     logger.warning(warnMsg)
                 result = self.nonStackedReadFile(remoteFile)
             else:
@@ -97,8 +97,8 @@ class Filesystem(GenericFilesystem):
 
         if kb.injection.place == PLACE.GET and fcEncodedStrLen > 8000:
             warnMsg = "as the injection is on a GET parameter and the file "
-            warnMsg += "to be written hexadecimal value is %d " % fcEncodedStrLen
-            warnMsg += "bytes, this might cause errors in the file "
+            warnMsg += "to be written is %d bytes long (hex-encoded), " % fcEncodedStrLen
+            warnMsg += "this might cause errors in the file "
             warnMsg += "writing process"
             logger.warning(warnMsg)
 
@@ -126,8 +126,8 @@ class Filesystem(GenericFilesystem):
 
         if kb.injection.place == PLACE.GET and fcEncodedStrLen > 8000:
             warnMsg = "the injection is on a GET parameter and the file "
-            warnMsg += "to be written hexadecimal value is %d " % fcEncodedStrLen
-            warnMsg += "bytes, this might cause errors in the file "
+            warnMsg += "to be written is %d bytes long (hex-encoded), " % fcEncodedStrLen
+            warnMsg += "this might cause errors in the file "
             warnMsg += "writing process"
             logger.warning(warnMsg)
 

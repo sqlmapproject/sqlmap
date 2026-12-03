@@ -1905,7 +1905,7 @@ def runGui(parser):
         from thirdparty.six.moves import tkinter_filedialog as _filedialog
         from thirdparty.six.moves import tkinter_font as _font
     except ImportError as ex:
-        raise SqlmapMissingDependence("missing dependence ('%s')" % getSafeExString(ex))
+        raise SqlmapMissingDependence("missing dependency ('%s')" % getSafeExString(ex))
 
     app = SqlmapGui(parser, _tkinter, _ttk, _scrolledtext, _messagebox, _filedialog, _font)
     app.window.mainloop()

@@ -555,7 +555,7 @@ def xsltScan():
     logger.debug(debugMsg)
 
     if not conf.paramDict:
-        logger.error("no request parameters to test (use --data, GET params, or similar)")
+        logger.error("no parameter(s) found for testing (e.g. provide GET parameters or option '--data')")
         return
 
     tested = found = 0
@@ -649,8 +649,8 @@ def xsltScan():
                 if content:
                     logger.info("XSLT file read succeeded via %s (%d characters)" % (how, len(content)))
                     if how.startswith("string(document("):
-                        logger.warning("document() parses its target as XML, so this is the file's TEXT "
-                                       "CONTENT rather than its raw bytes")
+                        logger.warning("file was read through document() (XML parsing), so its "
+                                       "content might differ from the raw file")
                     _dumpFileRead(conf.fileRead, content)
                 else:
                     logger.warning("XSLT file read of '%s' failed. Without an extension bridge, document() "

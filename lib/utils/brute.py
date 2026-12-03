@@ -96,7 +96,7 @@ def tableExists(tableFile, regex=None):
         message = "what's the custom common tables file location?\n"
         tableFile = readInput(message) or tableFile
 
-    infoMsg = "performing table existence using items from '%s'" % tableFile
+    infoMsg = "checking table existence using items from '%s'" % tableFile
     logger.info(infoMsg)
 
     tables = getFileItems(tableFile, lowercase=Backend.getIdentifiedDbms() in (DBMS.ACCESS,), unique=True)
@@ -338,7 +338,7 @@ def fileExists(pathFile):
         message = "what's the custom common files file location?\n"
         pathFile = readInput(message) or pathFile
 
-    infoMsg = "checking files existence using items from '%s'" % pathFile
+    infoMsg = "checking file existence using items from '%s'" % pathFile
     logger.info(infoMsg)
 
     paths = getFileItems(pathFile, unique=True)

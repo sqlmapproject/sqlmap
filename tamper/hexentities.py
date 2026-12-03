@@ -14,7 +14,7 @@ def dependencies():
 
 def tamper(payload, **kwargs):
     """
-    HTML encode in hexadecimal (using code points) all characters (e.g. ' -> &#x31;)
+    HTML encode in hexadecimal (using code points) all characters (e.g. ' -> &#x27;)
 
     >>> tamper("1' AND SLEEP(5)#")
     '&#x31;&#x27;&#x20;&#x41;&#x4e;&#x44;&#x20;&#x53;&#x4c;&#x45;&#x45;&#x50;&#x28;&#x35;&#x29;&#x23;'

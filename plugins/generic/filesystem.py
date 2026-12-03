@@ -94,10 +94,10 @@ class Filesystem(object):
                     infoMsg += "'%s' have the same size (%d B)" % (remoteFile, localFileSize)
                 elif remoteFileSize > localFileSize:
                     infoMsg = "the remote file '%s' is larger (%d B) than " % (remoteFile, remoteFileSize)
-                    infoMsg += "the local file '%s' (%dB)" % (localFile, localFileSize)
+                    infoMsg += "the local file '%s' (%d B)" % (localFile, localFileSize)
                 else:
                     infoMsg = "the remote file '%s' is smaller (%d B) than " % (remoteFile, remoteFileSize)
-                    infoMsg += "file '%s' (%d B)" % (localFile, localFileSize)
+                    infoMsg += "the local file '%s' (%d B)" % (localFile, localFileSize)
 
                 logger.info(infoMsg)
             else:
@@ -311,33 +311,33 @@ class Filesystem(object):
 
         if conf.direct or isStackingAvailable():
             if isStackingAvailable():
-                debugMsg = "going to upload the file '%s' with " % fileType
+                debugMsg = "going to upload the file '%s' with " % localFile
                 debugMsg += "stacked query technique"
                 logger.debug(debugMsg)
 
             written = self.stackedWriteFile(localFile, remoteFile, fileType, forceCheck)
             self.cleanup(onlyFileTbl=True)
         elif Backend.isDbms(DBMS.PGSQL) and inject.getGadget():
-            debugMsg = "going to upload the file '%s' with " % fileType
+            debugMsg = "going to upload the file '%s' with " % localFile
             debugMsg += "large object technique through a gadget"
             logger.debug(debugMsg)
 
             written = self.stackedWriteFile(localFile, remoteFile, fileType, forceCheck)
             self.cleanup(onlyFileTbl=True)
         elif isTechniqueAvailable(PAYLOAD.TECHNIQUE.UNION) and Backend.isDbms(DBMS.MYSQL):
-            debugMsg = "going to upload the file '%s' with " % fileType
+            debugMsg = "going to upload the file '%s' with " % localFile
             debugMsg += "UNION query technique"
             logger.debug(debugMsg)
 
             written = self.unionWriteFile(localFile, remoteFile, fileType, forceCheck)
         elif Backend.isDbms(DBMS.MYSQL):
-            debugMsg = "going to upload the file '%s' with " % fileType
+            debugMsg = "going to upload the file '%s' with " % localFile
             debugMsg += "LINES TERMINATED BY technique"
             logger.debug(debugMsg)
 
             written = self.linesTerminatedWriteFile(localFile, remoteFile, fileType, forceCheck)
         elif Backend.isDbms(DBMS.SQLITE):
-            debugMsg = "going to upload the file '%s' with " % fileType
+            debugMsg = "going to upload the file '%s' with " % localFile
             debugMsg += "'writefile' function"
             logger.debug(debugMsg)
 

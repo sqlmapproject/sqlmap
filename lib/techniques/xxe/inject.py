@@ -823,8 +823,8 @@ def _tryOobExfil(xml, rootName):
 
     # Note: provided (own) OOB server is not a consent for contacting a public service (needed for hosting of the external DTD)
     if conf.get("oobServer"):
-        message = "file exfiltration requires hosting of an external DTD, which provided OOB server can't do. "
-        message += "Do you want to use public service (webhook.site) for that? [y/N] "
+        message = "file exfiltration requires hosting an external DTD, which the provided OOB server can't do. "
+        message += "Do you want to use a public service (webhook.site) for that? [y/N] "
         if not readInput(message, default='N', boolean=True):
             return None
 
@@ -1062,7 +1062,7 @@ def xxeScan():
         payload = _tryTimeBlind(xml, rootName)
         if payload:
             found = True
-            logger.info("the XML body is vulnerable to XXE injection (time-based blind, external entity resolution reaches out-of-band)")
+            logger.info("the XML body is vulnerable to XXE injection (time-based blind, parser tries to resolve external entities)")
             _report("Time-based blind (external entity to non-routable host)", payload)
 
     # T7: out-of-band tiers - THIRD PARTY, so only on explicit consent (default NO). Also blind-only

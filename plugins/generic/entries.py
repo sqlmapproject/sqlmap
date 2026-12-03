@@ -598,8 +598,8 @@ class Entries(object):
                         try:
                             attackDumpedTable()
                         except (IOError, OSError) as ex:
-                            errMsg = "an error occurred while attacking "
-                            errMsg += "table dump ('%s')" % getSafeExString(ex)
+                            errMsg = "an error occurred while cracking password hashes "
+                            errMsg += "from the table dump ('%s')" % getSafeExString(ex)
                             logger.critical(errMsg)
 
                     conf.dumper.dbTableValues(kb.data.dumpedTable)

@@ -97,8 +97,8 @@ def _reshape(payload, opener, tail, build):
 
 def tamper(payload, **kwargs):
     """
-    Rewrites blind single-character reads into a firewall-transparent, byte-ordered comparison that
-    sheds the function names anomaly-scoring WAFs key on:
+    Replaces blind single-character reads (e.g. ORD(MID())) with byte-ordered comparisons, avoiding
+    the function names commonly flagged by WAFs
 
       * MySQL:      ORD(MID((<q>),<p>,1))><n>
                  -> RIGHT(LEFT((<q>),<p>),(<p><=LENGTH(CONVERT((<q>) USING ascii))))>BINARY 0x<nn>

@@ -788,8 +788,8 @@ def _setTechnique():
 
         for letter in conf.technique.upper():
             if letter not in validLetters:
-                errMsg = "value for --technique must be a string composed "
-                errMsg += "by the letters %s. Refer to the " % ", ".join(validLetters)
+                errMsg = "value for option '--technique' must be a string composed "
+                errMsg += "of the letters %s. Refer to the " % ", ".join(validLetters)
                 errMsg += "user's manual for details"
                 raise SqlmapSyntaxException(errMsg)
 
@@ -822,7 +822,7 @@ def _setDBMS():
         errMsg = "you provided an unsupported back-end database management "
         errMsg += "system. Supported DBMSes are as follows: %s. " % ', '.join(sorted((_ for _ in (list(DBMS_DICT) + getPublicTypeMembers(FORK, True))), key=str.lower))
         errMsg += "If you do not know the back-end DBMS, do not provide "
-        errMsg += "it and sqlmap will fingerprint it for you."
+        errMsg += "it and sqlmap will fingerprint it for you"
         raise SqlmapUnsupportedDBMSException(errMsg)
 
     for dbms, aliases in DBMS_ALIASES:
@@ -1581,8 +1581,8 @@ def _setHTTPAuthentication():
             errMsg = "HTTP %s authentication credentials value must " % authType
             errMsg += "be in format 'DOMAIN\\username:password'"
         elif authType == AUTH_TYPE.PKI:
-            errMsg = "HTTP PKI authentication require "
-            errMsg += "usage of option `--auth-file`"
+            errMsg = "HTTP PKI authentication requires "
+            errMsg += "usage of option '--auth-file'"
             raise SqlmapSyntaxException(errMsg)
 
         aCredRegExp = re.search(regExp, conf.authCred)
@@ -1760,7 +1760,7 @@ def _setHostname():
             conf.hostname = _urllib.parse.urlsplit(conf.url).netloc.split(':')[0]
         except ValueError as ex:
             errMsg = "problem occurred while "
-            errMsg += "parsing an URL '%s' ('%s')" % (conf.url, getSafeExString(ex))
+            errMsg += "parsing URL '%s' ('%s')" % (conf.url, getSafeExString(ex))
             raise SqlmapDataException(errMsg)
 
 def _setHTTPTimeout():
@@ -1776,7 +1776,7 @@ def _setHTTPTimeout():
 
         if conf.timeout < 3.0:
             warnMsg = "the minimum HTTP timeout is 3 seconds, sqlmap "
-            warnMsg += "will going to reset it"
+            warnMsg += "will reset it"
             logger.warning(warnMsg)
 
             conf.timeout = 3.0
@@ -2048,7 +2048,7 @@ def _cleanupOptions():
             re.compile(conf.csrfToken)
 
             if re.escape(conf.csrfToken) != conf.csrfToken:
-                message = "provided value for option '--csrf-token' is a regular expression? [y/N] "
+                message = "is the provided value for option '--csrf-token' a regular expression? [y/N] "
                 if not readInput(message, default='N', boolean=True):
                     conf.csrfToken = re.escape(conf.csrfToken)
         except re.error:
@@ -2792,8 +2792,8 @@ def _setTorHttpProxySettings():
         conf.proxy = "http://%s:%d" % (LOCALHOST, port)
     else:
         errMsg = "can't establish connection with the Tor HTTP proxy. "
-        errMsg += "Please make sure that you have Tor (bundle) installed and setup "
-        errMsg += "so you could be able to successfully use switch '--tor' "
+        errMsg += "Please make sure that you have Tor (bundle) installed and set up "
+        errMsg += "so you can successfully use switch '--tor' "
         raise SqlmapConnectionException(errMsg)
 
     if not conf.checkTor:
@@ -2812,8 +2812,8 @@ def _setTorSocksProxySettings():
 
     if not port:
         errMsg = "can't establish connection with the Tor SOCKS proxy. "
-        errMsg += "Please make sure that you have Tor service installed and setup "
-        errMsg += "so you could be able to successfully use switch '--tor' "
+        errMsg += "Please make sure that you have Tor service installed and set up "
+        errMsg += "so you can successfully use switch '--tor' "
         raise SqlmapConnectionException(errMsg)
 
     # SOCKS5 to prevent DNS leaks (http://en.wikipedia.org/wiki/Tor_%28anonymity_network%29)
@@ -2861,8 +2861,7 @@ def _checkTor():
 def _basicOptionValidation():
     _nonSqlTechniques = ["--%s" % _ for _ in NONSQL_TECHNIQUES if conf.get(_)]
     if len(_nonSqlTechniques) > 1:
-        errMsg = "only one non-SQL technique switch may be used at a time (found: %s). " % ", ".join(_nonSqlTechniques)
-        errMsg += "each is a self-contained scan for a different back-end class - pick one"
+        errMsg = "only one non-SQL technique switch may be used at a time (found: %s)" % ", ".join(_nonSqlTechniques)
         raise SqlmapSyntaxException(errMsg)
 
     if conf.limitStart is not None and not (isinstance(conf.limitStart, int) and conf.limitStart > 0):
@@ -2883,12 +2882,12 @@ def _basicOptionValidation():
 
     if isinstance(conf.limitStart, int) and conf.limitStart > 0 and \
        isinstance(conf.limitStop, int) and conf.limitStop < conf.limitStart:
-        warnMsg = "usage of option '--start' (limitStart) which is bigger than value for --stop (limitStop) option is considered unstable"
+        warnMsg = "usage of option '--start' (limitStart) which is bigger than value for option '--stop' (limitStop) is considered unstable"
         logger.warning(warnMsg)
 
     if isinstance(conf.firstChar, int) and conf.firstChar > 0 and \
        isinstance(conf.lastChar, int) and conf.lastChar < conf.firstChar:
-        errMsg = "value for option '--first' (firstChar) must be smaller than or equal to value for --last (lastChar) option"
+        errMsg = "value for option '--first' (firstChar) must be smaller than or equal to value for option '--last' (lastChar)"
         raise SqlmapSyntaxException(errMsg)
 
     if conf.proxyFile and not any((conf.randomAgent, conf.mobile, conf.agent, conf.requestFile)):
@@ -2922,7 +2921,7 @@ def _basicOptionValidation():
         raise SqlmapSyntaxException(errMsg)
 
     if conf.secondUrl and conf.secondReq:
-        errMsg = "option '--second-url' is incompatible with option '--second-req')"
+        errMsg = "option '--second-url' is incompatible with option '--second-req'"
         raise SqlmapSyntaxException(errMsg)
 
     if conf.direct and conf.url:
@@ -2976,7 +2975,7 @@ def _basicOptionValidation():
         raise SqlmapSyntaxException(errMsg)
 
     if conf.tor and conf.osPwn:
-        errMsg = "option '--tor' is incompatible with switch '--os-pwn'"
+        errMsg = "switch '--tor' is incompatible with switch '--os-pwn'"
         raise SqlmapSyntaxException(errMsg)
 
     if conf.noCast and conf.hexConvert:
@@ -2995,7 +2994,7 @@ def _basicOptionValidation():
         raise SqlmapSyntaxException(errMsg)
 
     if conf.string and conf.notString:
-        errMsg = "option '--string' is incompatible with switch '--not-string'"
+        errMsg = "option '--string' is incompatible with option '--not-string'"
         raise SqlmapSyntaxException(errMsg)
 
     if conf.regexp and conf.nullConnection:
@@ -3125,7 +3124,7 @@ def _basicOptionValidation():
         raise SqlmapSyntaxException(errMsg)
 
     if conf.proxy and conf.proxyFile:
-        errMsg = "switch '--proxy' is incompatible with option '--proxy-file'"
+        errMsg = "option '--proxy' is incompatible with option '--proxy-file'"
         raise SqlmapSyntaxException(errMsg)
 
     if conf.proxyFreq and not conf.proxyFile:
@@ -3160,7 +3159,7 @@ def _basicOptionValidation():
 
     if conf.rParam and conf.testParameter:
         if intersect(conf.rParam, conf.testParameter):
-            errMsg = "option '--randomize' is incompatible with option '-p'"
+            errMsg = "option '--randomize' can't be used on parameter(s) given with option '-p'"
             raise SqlmapSyntaxException(errMsg)
 
     if conf.mobile and conf.agent:
@@ -3180,12 +3179,12 @@ def _basicOptionValidation():
         raise SqlmapSyntaxException(errMsg)
 
     if conf.hashFile and any((conf.direct, conf.url, conf.logFile, conf.bulkFile, conf.googleDork, conf.configFile, conf.requestFile, conf.updateAll, conf.smokeTest, conf.wizard, conf.dependencies, conf.purge, conf.listTampers)):
-        errMsg = "option '--crack' should be used as a standalone"
+        errMsg = "option '--crack' must be used on its own"
         raise SqlmapSyntaxException(errMsg)
 
     if isinstance(conf.uCols, six.string_types):
         if not conf.uCols.isdigit() and ("-" not in conf.uCols or len(conf.uCols.split("-")) != 2):
-            errMsg = "value for option '--union-cols' must be a range with hyphon "
+            errMsg = "value for option '--union-cols' must be a range with hyphen "
             errMsg += "(e.g. 1-10) or integer value (e.g. 5)"
             raise SqlmapSyntaxException(errMsg)
 

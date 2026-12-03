@@ -535,7 +535,7 @@ def _dumpEntity(oracle, place, parameter, entity):
             break
         after = pinValue
     else:
-        logger.warning("entity '%s' hit the HQL_MAX_RECORDS (%d) cap; some records may be omitted" % (entity, HQL_MAX_RECORDS))
+        logger.warning("entity '%s' reached the limit of %d records, some records might be omitted" % (entity, HQL_MAX_RECORDS))
         partial = True                              # a truncated cap is NOT a complete dump
 
     completeness = ", PARTIAL - row enumeration aborted before the end" if partial else ""
@@ -552,7 +552,7 @@ def hqlScan():
     logger.debug(debugMsg)
 
     if not conf.paramDict:
-        logger.error("no request parameters to test (use --data, GET params, or similar)")
+        logger.error("no parameter(s) found for testing (e.g. provide GET parameters or option '--data')")
         return
 
     tested = 0
@@ -586,9 +586,9 @@ def hqlScan():
             if not backendHint:
                 if _confirmHql(place, parameter, boundary, original):
                     backendHint = "Hibernate (HQL/JPQL)"
-                    logger.info("%s parameter '%s' confirmed HQL/JPQL via ORM-only constructs (no error leakage needed)" % (place, parameter))
+                    logger.info("HQL/JPQL injection confirmed for %s parameter '%s'" % (place, parameter))
                 else:
-                    logger.info("%s parameter '%s' yields a boolean oracle but shows no ORM/Hibernate evidence - indistinguishable from classic SQL injection; not reporting as HQL (re-run without '--hql' to test for SQLi)" % (place, parameter))
+                    logger.info("%s parameter '%s' appears to be injectable, but not specifically through HQL (probably SQL injection). Rerun without switch '--hql'" % (place, parameter))
                     continue
 
             backend = backendHint

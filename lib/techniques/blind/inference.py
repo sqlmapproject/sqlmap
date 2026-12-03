@@ -607,7 +607,7 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
                         if trueCode:
                             result = threadData.lastCode == trueCode
                             if not result:
-                                warnMsg = "detected HTTP code '%s' in validation phase is differing from expected '%s'" % (threadData.lastCode, trueCode)
+                                warnMsg = "HTTP code '%s' detected in validation phase differs from expected '%s'" % (threadData.lastCode, trueCode)
                                 singleTimeWarnMessage(warnMsg)
                     # A boolean validation confirmed under an UNEXPECTED HTTP code (a transient 5xx/403/429/..
                     # landing on the validation request itself) is not trustworthy - fail it so the character is
@@ -1029,9 +1029,8 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
                                 if timeBasedCompare and kb.responseTimeMode is None and not conf.disableStats:
                                     kb.responseTimeMode = expression
 
-                                    warnMsg = "all inference probes for the current value answered "
-                                    warnMsg += "positively. Recalibrating the time-based response model "
-                                    warnMsg += "against the payload's own query cost"
+                                    warnMsg = "all time-based checks for the current value were delayed. "
+                                    warnMsg += "Adjusting the response time model to the cost of the query"
                                     logger.warning(warnMsg)
 
                                     return getChar(idx, originalTbl, continuousOrder, expand, shiftTable, retried, restricted)
@@ -1425,8 +1424,8 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
             due = (kb.litmusCounter == 1 or kb.litmusCounter % ORACLE_LITMUS_CHECK_EVERY == 0)
         if due and not oracleReliabilityLitmus(expressionUnescaped, finalValue, timeBasedCompare):
             kb.reliabilityAlarm = True
-            warnMsg = "the target's responses are inconsistent for known-true/known-false probes "
-            warnMsg += "(reads-everything-true, WAF, or a flaky/degraded channel); extracted data may "
+            warnMsg = "the target's responses are inconsistent for known true/false checks "
+            warnMsg += "(e.g. WAF or unstable connection), so the extracted data might "
             warnMsg += "be unreliable. Consider raising '--time-sec', lowering '--threads', or retrying"
             singleTimeWarnMessage(warnMsg)
 

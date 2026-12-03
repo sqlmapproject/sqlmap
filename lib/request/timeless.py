@@ -468,8 +468,8 @@ def hintTimeless():
         # source address under '--tor'/'--proxy' (proxyProfile() refuses outright on SOCKS, so no hint).
         conn = connect(parts.hostname, parts.port or 443, proxyProfile(), conf.timeout or 30)
         conn.close()
-        singleTimeWarnMessage("target speaks HTTP/2 - switch '--timeless' can extract this time-based injection "
-                              "by relative response order (no delay), typically far faster. Consider re-running with '--timeless'")
+        singleTimeWarnMessage("target supports HTTP/2. Switch '--timeless' can retrieve data from this time-based injection "
+                              "by response order instead of delays (much faster)")
     except Exception:
         pass
 
@@ -514,7 +514,7 @@ def _doAutoEngage(conf, kb, logger, Backend):
             from urlparse import urlsplit
         parts = urlsplit(conf.url or "")
         if parts.scheme != "https":
-            logger.warning("'--timeless' requires an https/HTTP-2 target. Falling back to classic time-based")
+            logger.warning("switch '--timeless' requires an HTTPS target with HTTP/2 support. Falling back to classic time-based")
             return False
 
         # '--chunked' rewrites the entity body into HTTP/1.1 chunked wire format, which buildOnly hands back
@@ -526,7 +526,7 @@ def _doAutoEngage(conf, kb, logger, Backend):
         try:
             proxy = proxyProfile()
         except ValueError:
-            logger.warning("'--timeless' cannot use a SOCKS proxy (including '--tor'), and will not connect around it. Falling back to classic time-based")
+            logger.warning("switch '--timeless' can't be used with a SOCKS proxy (including '--tor'). Falling back to classic time-based")
             return False
 
         host, port = parts.hostname, parts.port or 443
@@ -554,7 +554,7 @@ def _doAutoEngage(conf, kb, logger, Backend):
             dataToStdout(" (done)\n")
 
         if not vector:
-            logger.warning("HTTP/2 timeless timing is not usable on this target (confidence %.2f, backend likely serializes streams). Falling back to classic time-based" % confidence)
+            logger.warning("HTTP/2 timeless timing is not usable on this target (confidence %.2f). Falling back to classic time-based" % confidence)
             return False
 
         # A sweep that did not miss a single trial licenses the CLEAN decision model (votes are
@@ -572,7 +572,7 @@ def _doAutoEngage(conf, kb, logger, Backend):
         # does that and publishes the oracle as one all-or-nothing step; disengage() undoes it.
         engage(oracle, PAYLOAD.TECHNIQUE.TIME, vector)
 
-        logger.info("turning on HTTP/2 timeless timing (heavy cost %d, calibration %.2f) - reading bits by response order, no delay" % (cost, confidence))
+        logger.info("turning on HTTP/2 timeless timing (cost %d, confidence %.2f)" % (cost, confidence))
         return True
     except Exception as ex:
         from lib.core.common import getSafeExString

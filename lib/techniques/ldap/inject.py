@@ -642,7 +642,7 @@ def _enumerateEntryKeys(oracle, builder):
 
         if values:
             if len(values) >= LDAP_MAX_RECORDS:
-                logger.warning("directory enumeration hit the LDAP_MAX_RECORDS (%d) cap; some entries may be omitted" % LDAP_MAX_RECORDS)
+                logger.warning("directory enumeration reached the limit of %d records, some entries might be omitted" % LDAP_MAX_RECORDS)
                 partial = True                          # a truncated cap is NOT a complete dump
             return keyAttr, values, partial
 
@@ -751,7 +751,7 @@ def ldapScan():
     logger.debug(debugMsg)
 
     if not conf.paramDict:
-        logger.error("no request parameters to test (use --data, GET params, or similar)")
+        logger.error("no parameter(s) found for testing (e.g. provide GET parameters or option '--data')")
         return
 
     tested = found = 0
@@ -798,7 +798,7 @@ def ldapScan():
             # Report it as INFORMATIONAL only - a confirmed bypass needs a real authenticated-state proof.
             bypass = _detectAuthBypass(place, parameter)
             if bypass:
-                logger.info("%s parameter '%s': wildcard '*' changes the response (possible LDAP filter influence / auth-bypass surface) - INFORMATIONAL, not a confirmed injection (no authenticated-state transition verified)" % (place, parameter))
+                logger.info("%s parameter '%s': wildcard '*' changes the response (possible LDAP injection, not confirmed)" % (place, parameter))
                 continue
 
             # Parser-error alone is not exploitable -- log it but do not

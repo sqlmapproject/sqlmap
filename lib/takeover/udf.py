@@ -48,7 +48,7 @@ class UDF(object):
         return readInput(message, default='N', boolean=True)
 
     def _checkExistUdf(self, udf):
-        logger.info("checking if UDF '%s' already exist" % udf)
+        logger.info("checking if UDF '%s' already exists" % udf)
 
         query = agent.forgeCaseStatement(queries[Backend.getIdentifiedDbms()].check_udf.query % (udf, udf))
         return inject.getValue(query, resumeValue=False, expected=EXPECTED.BOOL, charsetType=CHARSET_TYPE.BINARY)
@@ -269,8 +269,8 @@ class UDF(object):
 
             self.udfs[udfName]["input"] = []
 
-            msg = "how many input parameters takes UDF "
-            msg += "'%s'? (default: 1) " % udfName
+            msg = "how many input parameters does UDF "
+            msg += "'%s' take? (default: 1) " % udfName
 
             while True:
                 parCount = readInput(msg, default='1')

@@ -108,7 +108,7 @@ class Databases(object):
 
         if Backend.isDbms(DBMS.MYSQL) and not kb.data.has_information_schema:
             warnMsg = "information_schema not available, "
-            warnMsg += "back-end DBMS is MySQL < 5. database "
+            warnMsg += "back-end DBMS is MySQL < 5.0. Database "
             warnMsg += "names will be fetched from 'mysql' database"
             logger.warning(warnMsg)
 

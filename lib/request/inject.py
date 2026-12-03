@@ -117,7 +117,7 @@ def _goInference(payload, expression, charsetType=None, firstChar=None, lastChar
         else:
             msg = "multi-threading is considered unsafe in "
             msg += "time-based data retrieval. Are you sure "
-            msg += "of your choice (breaking warranty) [y/N] "
+            msg += "of your choice (breaking warranty)? [y/N] "
 
             kb.forceThreads = readInput(msg, default='N', boolean=True)
 
@@ -863,7 +863,7 @@ def getGadget():
                     available = False
 
                 if available:
-                    infoMsg = "using '%s' gadget to run statement(s) as " % name
+                    infoMsg = "using '%s' gadget to run statement(s) because " % name
                     infoMsg += "stacked queries are not available"
                     logger.info(infoMsg)
 

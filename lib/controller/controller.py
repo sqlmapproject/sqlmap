@@ -219,7 +219,7 @@ def _autoWafBypass(place, parameter, value):
         if retVal is None:      # nothing worked - leave tampering untouched
             kb.tamperFunctions = savedTamper
             # honest bail: say it could not be bypassed and what to try manually
-            logger.warning("unable to automatically bypass the WAF/IPS; it might be using behavioral or rate-based detection (consider a manual '--tamper' selection, '--delay', or '--proxy' rotation)")
+            logger.warning("unable to automatically bypass the WAF/IPS. You are advised to try options '--tamper', '--delay' and/or '--proxy'")
 
     return retVal
 
@@ -339,7 +339,7 @@ def _saveToResultsFile():
 
         conf.resultsFP.flush()
     except IOError as ex:
-        errMsg = "unable to write to the results file '%s' ('%s'). " % (conf.resultsFile, getSafeExString(ex))
+        errMsg = "unable to write to the results file '%s' ('%s')" % (conf.resultsFile, getSafeExString(ex))
         raise SqlmapSystemException(errMsg)
 
 @stackedmethod

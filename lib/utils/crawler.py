@@ -209,14 +209,14 @@ def crawl(target, post=None, cookie=None):
                     if current:
                         content = Request.getPage(url=current, post=post, cookie=None, crawling=True, raise404=False)[0]
                 except SqlmapConnectionException as ex:
-                    errMsg = "connection exception detected ('%s'). skipping " % getSafeExString(ex)
+                    errMsg = "connection exception detected ('%s'), skipping " % getSafeExString(ex)
                     errMsg += "URL '%s'" % current
                     logger.critical(errMsg)
                 except SqlmapSyntaxException:
-                    errMsg = "invalid URL detected. skipping '%s'" % current
+                    errMsg = "invalid URL detected, skipping '%s'" % current
                     logger.critical(errMsg)
                 except _http_client.InvalidURL as ex:
-                    errMsg = "invalid URL detected ('%s'). skipping " % getSafeExString(ex)
+                    errMsg = "invalid URL detected ('%s'), skipping " % getSafeExString(ex)
                     errMsg += "URL '%s'" % current
                     logger.critical(errMsg)
 
@@ -409,7 +409,7 @@ def crawl(target, post=None, cookie=None):
 
         if kb.checkSitemap is None:
             message = "do you want to check for the existence of "
-            message += "site's sitemap(.xml) [y/N] "
+            message += "site's sitemap(.xml)? [y/N] "
             kb.checkSitemap = readInput(message, default='N', boolean=True)
 
         url = _urllib.parse.urljoin(target, "/sitemap.xml")
@@ -474,7 +474,7 @@ def crawl(target, post=None, cookie=None):
         if kb.targets:
             if kb.normalizeCrawlingChoice is None:
                 message = "do you want to normalize "
-                message += "crawling results [Y/n] "
+                message += "crawling results? [Y/n] "
 
                 kb.normalizeCrawlingChoice = readInput(message, default='Y', boolean=True)
 

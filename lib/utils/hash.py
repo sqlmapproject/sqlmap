@@ -920,7 +920,7 @@ def storeHashesToFile(attack_dict):
 
     if kb.choices.storeHashes is None:
         message = "do you want to store hashes to a temporary file "
-        message += "for eventual further processing with other tools [y/N] "
+        message += "for further processing with other tools? [y/N] "
 
         kb.choices.storeHashes = readInput(message, default='N', boolean=True)
 

@@ -150,7 +150,7 @@ def _commit(found, baseGet, baseCode):
             safe.append(name)
 
     if disruptive:
-        logger.warning("held back parameter(s) that break the base request with a test value (test them explicitly with '-p'): %s" % ", ".join("'%s'" % _ for _ in disruptive))
+        logger.warning("skipping parameter(s) that break the original request when changed (you can test them with option '-p'): %s" % ", ".join("'%s'" % _ for _ in disruptive))
 
     if not safe:
         return

@@ -132,7 +132,7 @@ class Takeover(Abstraction, Metasploit, ICMPsh, Registry):
             tunnel = 1
 
             debugMsg = "the tunnel can be established only via TCP when "
-            debugMsg += "the back-end DBMS is not Windows"
+            debugMsg += "the back-end DBMS operating system is not Windows"
             logger.debug(debugMsg)
 
         if tunnel == 2:
@@ -167,9 +167,9 @@ class Takeover(Abstraction, Metasploit, ICMPsh, Registry):
                 errMsg = "you need to disable ICMP replies by your machine "
                 errMsg += "system-wide. For example run on Linux/Unix:\n"
                 errMsg += "# sysctl -w net.ipv4.icmp_echo_ignore_all=1\n"
-                errMsg += "If you miss doing that, you will receive "
-                errMsg += "information from the database server and it "
-                errMsg += "is unlikely to receive commands sent from you"
+                errMsg += "If you skip that, your system's own ICMP replies "
+                errMsg += "will interfere and the commands you send are "
+                errMsg += "unlikely to reach the database server"
                 logger.error(errMsg)
 
             if Backend.getIdentifiedDbms() in (DBMS.MYSQL, DBMS.PGSQL):
@@ -314,7 +314,7 @@ class Takeover(Abstraction, Metasploit, ICMPsh, Registry):
             warnMsg += "because by default MySQL on Windows runs as "
             warnMsg += "Local System which is not a real user, it does "
             warnMsg += "not send the NTLM session hash when connecting to "
-            warnMsg += "a SMB service"
+            warnMsg += "an SMB service"
 
         elif Backend.isDbms(DBMS.PGSQL):
             warnMsg += "because by default PostgreSQL on Windows runs "
@@ -325,7 +325,7 @@ class Takeover(Abstraction, Metasploit, ICMPsh, Registry):
             warnMsg += "because often Microsoft SQL Server %s " % Backend.getVersion()
             warnMsg += "runs as Network Service which is not a real user, "
             warnMsg += "it does not send the NTLM session hash when "
-            warnMsg += "connecting to a SMB service"
+            warnMsg += "connecting to an SMB service"
 
         else:
             printWarn = False
@@ -352,7 +352,7 @@ class Takeover(Abstraction, Metasploit, ICMPsh, Registry):
         logger.info(infoMsg)
 
         msg = "this technique is likely to DoS the DBMS process, are you "
-        msg += "sure that you want to carry with the exploit? [y/N] "
+        msg += "sure that you want to carry on with the exploit? [y/N] "
 
         if readInput(msg, default='N', boolean=True):
             self.initEnv(mandatory=False, detailed=True)
@@ -473,7 +473,7 @@ class Takeover(Abstraction, Metasploit, ICMPsh, Registry):
             regVal = conf.regVal
 
         message = "are you sure that you want to delete the Windows "
-        message += "registry path '%s\\%s? [y/N] " % (regKey, regVal)
+        message += "registry path '%s\\%s'? [y/N] " % (regKey, regVal)
 
         if not readInput(message, default='N', boolean=True):
             return

@@ -851,7 +851,7 @@ def getManualDirectories():
         choice = readInput(message, default='1')
 
         if choice == '2':
-            message = "please provide a comma separate list of absolute directory paths: "
+            message = "please provide a comma-separated list of absolute directory paths: "
             directories = readInput(message, default="").split(',')
         elif choice == '3':
             message = "what's the list file location?\n"
@@ -4055,7 +4055,7 @@ def openFile(filename, mode='r', encoding=UNICODE_ENCODING, errors="reversible",
             return codecs_open(filename, mode, encoding, errors, buffering)
         except IOError:
             errMsg = "there has been a file opening error for filename '%s'. " % filename
-            errMsg += "Please check %s permissions on a file " % ("write" if mode and ('w' in mode or 'a' in mode or '+' in mode) else "read")
+            errMsg += "Please check %s permissions on the file " % ("write" if mode and ('w' in mode or 'a' in mode or '+' in mode) else "read")
             errMsg += "and that it's not locked by another process"
             raise SqlmapSystemException(errMsg)
 
@@ -4267,7 +4267,7 @@ def createGithubIssue(errMsg, excMsg):
 
     msg = "\ndo you want to automatically create a new (anonymized) issue "
     msg += "with the unhandled exception information at "
-    msg += "the official Github repository? [y/N] "
+    msg += "the official GitHub repository? [y/N] "
     try:
         choice = readInput(msg, default='N', checkBatch=False, boolean=True)
     except:
@@ -4306,7 +4306,7 @@ def createGithubIssue(errMsg, excMsg):
 
         issueUrl = re.search(r"https://github.com/sqlmapproject/sqlmap/issues/\d+", content or "")
         if issueUrl:
-            infoMsg = "created Github issue can been found at the address '%s'" % issueUrl.group(0)
+            infoMsg = "created GitHub issue can be found at the address '%s'" % issueUrl.group(0)
             logger.info(infoMsg)
 
             try:
@@ -4315,7 +4315,7 @@ def createGithubIssue(errMsg, excMsg):
             except:
                 pass
         else:
-            warnMsg = "something went wrong while creating a Github issue"
+            warnMsg = "something went wrong while creating a GitHub issue"
             if _excMsg:
                 warnMsg += " ('%s')" % _excMsg
             if "Unauthorized" in warnMsg:
@@ -4756,7 +4756,7 @@ def expandMnemonics(mnemonics, parser, args):
                 logger.warning(warnMsg)
             elif name in options:
                 found = name
-                debugMsg = "mnemonic '%s' resolved to %s). " % (name, found)
+                debugMsg = "mnemonic '%s' resolved to '%s'" % (name, found)
                 logger.debug(debugMsg)
             else:
                 found = sorted(options.keys(), key=len)[0]
@@ -4768,7 +4768,7 @@ def expandMnemonics(mnemonics, parser, args):
                 found = options[found]
         else:
             found = pointer.current[0]
-            debugMsg = "mnemonic '%s' resolved to %s). " % (name, found)
+            debugMsg = "mnemonic '%s' resolved to '%s'" % (name, found)
             logger.debug(debugMsg)
 
         if found:
@@ -5215,7 +5215,7 @@ def checkSystemEncoding():
             errMsg += "and follow the instructions to be able to fix it"
             logger.critical(errMsg)
 
-            warnMsg = "temporary switching to charset 'cp1256'"
+            warnMsg = "temporarily switching to charset 'cp1256'"
             logger.warning(warnMsg)
 
             _reload_module(sys)
@@ -5708,7 +5708,7 @@ def parseRequestFile(reqFile, checkParams=True):
             if method.upper() == HTTPMETHOD.POST:
                 warnMsg = "POST requests from WebScarab logs aren't supported "
                 warnMsg += "as their body content is stored in separate files. "
-                warnMsg += "Nevertheless you can use -r to load them individually."
+                warnMsg += "Nevertheless, you can use option '-r' to load them individually"
                 logger.warning(warnMsg)
                 continue
 

@@ -877,7 +877,7 @@ def _cypherDump(place, parameter):
                     complete = False
             lastId = nodeId
         else:
-            logger.warning("hit the NOSQL_MAX_RECORDS (%d) cap; some records may be omitted" % NOSQL_MAX_RECORDS)
+            logger.warning("reached the limit of %d records, some records might be omitted" % NOSQL_MAX_RECORDS)
             complete = False
     except InconclusiveError:
         # the node-id walk hit a persistently unusable oracle: stop and return what was recovered so
@@ -1275,10 +1275,10 @@ def nosqlScan():
                     status = []
                     if not bound:
                         status.append("REPRESENTATIVE: record identity unproven")
-                        logger.warning("no unique-record binding (no native record id / cardinality-one proof); fields below are REPRESENTATIVE and may not all belong to the same document")
+                        logger.warning("unable to identify individual documents, so the fields below might belong to different documents")
                     if not complete:
                         status.append("PARTIAL: oracle inconclusive / cap reached")
-                        logger.warning("the document dump is INCOMPLETE")
+                        logger.warning("the document dump is incomplete")
                     header = "documents" if len(rows) != 1 else "document"
                     tag = (" [%s]" % "; ".join(status)) if status else " [COMPLETE]"
                     conf.dumper.singleString("NoSQL: %s parameter '%s' %s%s:\n%s" % (place, key, header, tag, _grid(columns, rows)))
@@ -1297,8 +1297,8 @@ def nosqlScan():
                 # would be one-sided (an unrelated usable page -> a fabricated false bit), so DISABLE
                 # extraction rather than risk corrupt data (the reviewer's invariant)
                 if vector.truth is None and vector.falseModel is None:
-                    logger.warning("%s parameter '%s': content extraction disabled - could not calibrate a false model "
-                                   "(one-sided classification risks fabricated values)" % (place, key))
+                    logger.warning("%s parameter '%s': content extraction disabled (unable to reliably "
+                                   "tell true from false responses)" % (place, key))
                 else:
                     value = _extract(vector.template, vector.fetch, vector.lengthValue, vector.charValue,
                                      vector.truth, falseModel=vector.falseModel)
@@ -1310,7 +1310,7 @@ def nosqlScan():
                 if vector.template is None and vector.truth is None and vector.dump is None:
                     warnMsg = "injection is detection-only for back-end '%s' (no extraction oracle for this engine)" % vector.dbms
                 else:
-                    warnMsg = "injection on '%s' is confirmed but yielded no data here: this point exposes only a boolean oracle on a non-extractable (e.g. numeric) field. Target a string-compared parameter (e.g. a login/search field) to blindly read a value" % key
+                    warnMsg = "injection on '%s' is confirmed, but no data can be retrieved through it (non-string field). Try a string parameter instead (e.g. login or search field)" % key
                 logger.warning(warnMsg)
 
     if not found:

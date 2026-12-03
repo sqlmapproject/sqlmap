@@ -216,6 +216,9 @@ def cmdLineParser(argv=None):
         request.add_argument("--auth-file", dest="authFile",
             help="HTTP authentication PEM cert/private key file")
 
+        request.add_argument("--auth-refresh", dest="authRefresh",
+            help="Run script to refresh authentication on HTTP 401")
+
         request.add_argument("--abort-code", dest="abortCode",
             help="Abort on (problematic) HTTP error code(s) (e.g. 401)")
 
@@ -262,7 +265,7 @@ def cmdLineParser(argv=None):
             help="Seconds to wait before timeout connection (default %d)" % defaults.timeout)
 
         request.add_argument("--retries", dest="retries", type=int,
-            help="Retries when the connection timeouts (default %d)" % defaults.retries)
+            help="Retries when the connection times out (default %d)" % defaults.retries)
 
         request.add_argument("--retry-on", dest="retryOn",
             help="Retry request on regexp matching content (e.g. \"drop\")")
@@ -341,7 +344,7 @@ def cmdLineParser(argv=None):
             help="Skip testing for given parameter(s)")
 
         injection.add_argument("--skip-static", dest="skipStatic", action="store_true",
-            help="Skip testing parameters that do not appear to be dynamic")
+            help="Skip testing parameters that do not seem dynamic")
 
         injection.add_argument("--param-exclude", dest="paramExclude",
             help="Regexp to exclude parameters from testing (e.g. \"ses\")")
@@ -356,7 +359,7 @@ def cmdLineParser(argv=None):
             help="DBMS authentication credentials (user:password)")
 
         injection.add_argument("--esperanto", dest="esperanto", action="store_true",
-            help="Use the DBMS-agnostic enumeration engine")
+            help="Use DBMS-agnostic enumeration engine")
 
         injection.add_argument("--os", dest="os",
             help="Force back-end DBMS operating system to provided value")
@@ -452,7 +455,7 @@ def cmdLineParser(argv=None):
             help="Column values to use for UNION query SQL injection")
 
         techniques.add_argument("--dns-domain", dest="dnsDomain",
-            help="Domain name used for DNS exfiltration attack (or 'interactsh' for zero-setup OOB)")
+            help="Domain name for DNS exfiltration (or \"interactsh\")")
 
         techniques.add_argument("--second-url", dest="secondUrl",
             help="Resulting page URL searched for second-order response")
@@ -730,9 +733,6 @@ def cmdLineParser(argv=None):
         general.add_argument("--forms", dest="forms", action="store_true",
             help="Parse and test forms on target URL")
 
-        general.add_argument("--mine-params", dest="mineParams", action="store_true",
-            help="Mine for hidden (unlinked) GET parameters to test")
-
         general.add_argument("--fresh-queries", dest="freshQueries", action="store_true",
             help="Ignore query results stored in session file")
 
@@ -745,14 +745,14 @@ def cmdLineParser(argv=None):
         general.add_argument("--hex", dest="hexConvert", action="store_true",
             help="Use hex conversion during data retrieval")
 
+        general.add_argument("--mine-params", dest="mineParams", action="store_true",
+            help="Mine for hidden (unlinked) GET parameters to test")
+
         general.add_argument("--output-dir", dest="outputDir", action="store",
             help="Custom output directory path")
 
         general.add_argument("--parse-errors", dest="parseErrors", action="store_true",
             help="Parse and display DBMS error messages from responses")
-
-        general.add_argument("--auth-refresh", dest="authRefresh",
-            help="Run script to refresh auth on HTTP 401")
 
         general.add_argument("--preprocess", dest="preprocess",
             help="Use given script(s) for preprocessing (request)")
@@ -779,7 +779,7 @@ def cmdLineParser(argv=None):
             help="Skip heuristic detection of WAF/IPS protection")
 
         general.add_argument("--table-prefix", dest="tablePrefix",
-            help="Prefix used for temporary tables (default: \"%s\")" % defaults.tablePrefix)
+            help="Prefix used for temporary tables (default \"%s\")" % defaults.tablePrefix)
 
         general.add_argument("--test-filter", dest="testFilter",
             help="Select tests by payloads and/or titles (e.g. ROW)")
@@ -802,35 +802,35 @@ def cmdLineParser(argv=None):
         nonsql.add_argument("--graphql", dest="graphql", action="store_true",
             help="Test for GraphQL injection")
 
+        nonsql.add_argument("--hql", dest="hql", action="store_true",
+            help="Test for HQL/JPQL (Hibernate ORM) injection")
+
+        nonsql.add_argument("--jwt", dest="jwt", action="store_true",
+            help="Audit JSON Web Tokens (JWT) for weaknesses")
+
         nonsql.add_argument("--ldap", dest="ldap", action="store_true",
             help="Test for LDAP injection")
 
         nonsql.add_argument("--nosql", dest="nosql", action="store_true",
             help="Test for NoSQL injection")
 
-        nonsql.add_argument("--xpath", dest="xpath", action="store_true",
-            help="Test for XPath injection")
+        nonsql.add_argument("--odata", dest="odata", action="store_true",
+            help="Test for OData $filter injection")
+
+        nonsql.add_argument("--sparql", dest="sparql", action="store_true",
+            help="Test for SPARQL injection")
 
         nonsql.add_argument("--ssti", dest="ssti", action="store_true",
             help="Test for server-side template injection")
+
+        nonsql.add_argument("--xpath", dest="xpath", action="store_true",
+            help="Test for XPath injection")
 
         nonsql.add_argument("--xslt", dest="xslt", action="store_true",
             help="Test for XSLT injection")
 
         nonsql.add_argument("--xxe", dest="xxe", action="store_true",
             help="Test for XML External Entity (XXE) injection")
-
-        nonsql.add_argument("--hql", dest="hql", action="store_true",
-            help="Test for HQL/JPQL (Hibernate ORM) injection")
-
-        nonsql.add_argument("--sparql", dest="sparql", action="store_true",
-            help="Test for SPARQL injection")
-
-        nonsql.add_argument("--odata", dest="odata", action="store_true",
-            help="Test for OData $filter injection")
-
-        nonsql.add_argument("--jwt", dest="jwt", action="store_true",
-            help="Audit JSON Web Tokens (JWT) for weaknesses")
 
         nonsql.add_argument("--oob-server", dest="oobServer",
             help="Out-of-band server for blind '--xxe'")
@@ -1117,10 +1117,10 @@ def cmdLineParser(argv=None):
             elif i == 1 and re.search(r"\A(http|www\.|\w[\w.-]+\.\w{2,})", argv[i]) is not None:
                 argv[i] = "--url=%s" % argv[i]
             elif len(argv[i]) > 1 and all(ord(_) in xrange(0x2018, 0x2020) for _ in ((argv[i].split('=', 1)[-1].strip() or ' ')[0], argv[i][-1])):
-                dataToStdout("[!] copy-pasting illegal (non-console) quote characters from Internet is illegal (%s)\n" % argv[i])
+                dataToStdout("[!] copy-pasting non-console quote characters from the Internet is not supported (%s)\n" % argv[i])
                 raise SystemExit
             elif len(argv[i]) > 1 and u"\uff0c" in argv[i].split('=', 1)[-1]:
-                dataToStdout("[!] copy-pasting illegal (non-console) comma characters from Internet is illegal (%s)\n" % argv[i])
+                dataToStdout("[!] copy-pasting non-console comma characters from the Internet is not supported (%s)\n" % argv[i])
                 raise SystemExit
             elif re.search(r"\A-\w=.+", argv[i]):
                 dataToStdout("[!] potentially miswritten (illegal '=') short option detected ('%s')\n" % argv[i])
@@ -1233,7 +1233,7 @@ def cmdLineParser(argv=None):
             args.stdinPipe = None
 
         if not any((args.direct, args.url, args.logFile, args.bulkFile, args.googleDork, args.configFile, args.requestFile, args.openApiFile, args.updateAll, args.smokeTest, args.vulnTest, args.fpTest, args.payloadLint, args.apiTest, args.wizard, args.dependencies, args.purge, args.listTampers, args.hashFile, args.stdinPipe)):
-            errMsg = "missing a mandatory option (-d, -u, -l, -m, -r, -g, -c, --wizard, --shell, --update, --purge, --list-tampers or --dependencies). "
+            errMsg = "missing a mandatory option (-d, -u, -l, -m, -r, -g, -c, --openapi, --wizard, --shell, --update, --purge, --list-tampers or --dependencies). "
             errMsg += "Use -h for basic and -hh for advanced help\n"
             parser.error(errMsg)
 

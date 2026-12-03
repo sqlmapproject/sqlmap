@@ -136,7 +136,7 @@ def checkEnvironment():
         os.path.isdir(modulePath())
     except UnicodeEncodeError:
         errMsg = "your system does not properly handle non-ASCII paths. "
-        errMsg += "Please move the sqlmap's directory to the other location"
+        errMsg += "Please move sqlmap's directory to another location"
         logger.critical(errMsg)
         raise SystemExit
 
@@ -158,8 +158,8 @@ def checkEnvironment():
 
     if repackaged:
         errMsg = "this sqlmap instance appears to be running from inside a third-party "
-        errMsg += "repackage. sqlmap is free and open source under the GPL (https://sqlmap.org). "
-        errMsg += "embedding it into proprietary or paid software requires a separate commercial "
+        errMsg += "repackaged distribution. sqlmap is free and open source under the GPL (https://sqlmap.org). "
+        errMsg += "Embedding it into proprietary or paid software requires a separate commercial "
         errMsg += "license (sales@sqlmap.org)"
         logger.critical(errMsg)
         raise SystemExit
@@ -406,7 +406,7 @@ def main():
             raise SystemExit
 
         elif all(_ in excMsg for _ in ("scramble_caching_sha2", "TypeError")):
-            errMsg = "please downgrade the 'PyMySQL' package (=< 0.8.1) "
+            errMsg = "please downgrade the 'PyMySQL' package (<= 0.8.1) "
             errMsg += "(Reference: 'https://github.com/PyMySQL/PyMySQL/issues/700')"
             logger.critical(errMsg)
             raise SystemExit
@@ -457,7 +457,7 @@ def main():
             raise SystemExit
 
         elif all(_ in excMsg for _ in ("pymysql", "configparser")):
-            errMsg = "wrong initialization of 'pymsql' detected (using Python3 dependencies)"
+            errMsg = "wrong initialization of 'pymysql' detected (using Python3 dependencies)"
             logger.critical(errMsg)
             raise SystemExit
 
@@ -567,7 +567,7 @@ def main():
 
         elif "bad marshal data (unknown type code)" in excMsg:
             match = re.search(r"\s*(.+)\s+ValueError", excMsg)
-            errMsg = "one of your .pyc files are corrupted%s" % (" ('%s')" % match.group(1) if match else "")
+            errMsg = "one of your .pyc files is corrupted%s" % (" ('%s')" % match.group(1) if match else "")
             errMsg += ". Please delete .pyc files on your system to fix the problem"
             logger.critical(errMsg)
             raise SystemExit

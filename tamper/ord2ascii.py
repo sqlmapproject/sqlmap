@@ -16,7 +16,8 @@ def dependencies():
 
 def tamper(payload, **kwargs):
     """
-    Replaces ORD() occurences with equivalent ASCII() calls
+    Replaces ORD() occurrences with equivalent ASCII() calls
+
     Requirement:
         * MySQL
     >>> tamper("ORD('42')")

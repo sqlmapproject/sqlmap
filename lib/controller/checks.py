@@ -628,7 +628,7 @@ def checkSqlInjection(place, parameter, value):
                                 # status-code asymmetry is the classic false positive - refuse it here.
                                 if not kb.negativeLogic and trueCode in WAF_BLOCK_HTTP_CODES and (falseCode or 0) < 400 and (kb.heuristicCode or 200) < 400:
                                     warnMsg = "%sparameter '%s' TRUE/FALSE responses differ only by a blocked HTTP %d vs %s status, " % ("%s " % paramType if paramType != parameter else "", parameter, trueCode, falseCode)
-                                    warnMsg += "which is characteristic of a WAF/IPS block rather than a SQL injection; skipping as a likely false positive"
+                                    warnMsg += "skipping as a likely WAF/IPS false positive"
                                     logger.warning(warnMsg)
                                     injectable = False
                                     continue
@@ -1198,7 +1198,7 @@ def heuristicCheckSqlInjection(place, parameter):
         logger.error(errMsg)
 
         if kb.ignoreCasted is None:
-            message = "do you want to skip those kind of cases (and save scanning time)? %s " % ("[Y/n]" if conf.multipleTargets else "[y/N]")
+            message = "do you want to skip these kinds of cases (and save scanning time)? %s " % ("[Y/n]" if conf.multipleTargets else "[y/N]")
             kb.ignoreCasted = readInput(message, default='Y' if conf.multipleTargets else 'N', boolean=True)
 
     elif result:
@@ -1862,7 +1862,7 @@ def checkConnection(suppressOutput=False):
             if conf.multipleTargets:
                 return False
 
-            msg = "it is not recommended to continue in this kind of cases. Do you want to quit and make sure that everything is set up properly? [Y/n] "
+            msg = "it is not recommended to continue in such cases. Do you want to quit and make sure that everything is set up properly? [Y/n] "
             if readInput(msg, default='Y', boolean=True):
                 raise SqlmapSilentQuitException
             else:
@@ -1878,7 +1878,7 @@ def checkConnection(suppressOutput=False):
 
         message = "you have not declared cookie(s), while "
         message += "server wants to set its own ('%s'). " % re.sub(r"(=[^=;]{10}[^=;])[^=;]+([^=;]{10})", r"\g<1>...\g<2>", candidate)
-        message += "Do you want to use those [Y/n] "
+        message += "Do you want to use those? [Y/n] "
         if readInput(message, default='Y', boolean=True):
             kb.mergeCookies = True
             conf.httpHeaders.append((HTTP_HEADER.COOKIE, candidate))

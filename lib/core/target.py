@@ -453,8 +453,8 @@ def _setRequestParams():
                     testableParameters = True
 
     if not conf.parameters:
-        errMsg = "you did not provide any GET, POST and Cookie "
-        errMsg += "parameter, neither an User-Agent, Referer or Host header value"
+        errMsg = "you did not provide any GET, POST or Cookie "
+        errMsg += "parameter, nor a User-Agent, Referer or Host header value"
         raise SqlmapGenericException(errMsg)
 
     elif not testableParameters:
@@ -590,7 +590,7 @@ def _resumeDBMS():
 
         if not check:
             message = "you provided '%s' as a back-end DBMS, " % conf.dbms
-            message += "but from a past scan information on the target URL "
+            message += "but based on past scan information on the target URL "
             message += "sqlmap assumes the back-end DBMS is '%s'. " % dbms
             message += "Do you really want to force the back-end "
             message += "DBMS value? [y/N] "
@@ -625,7 +625,7 @@ def _resumeOS():
 
         if conf.os and conf.os.lower() != os.lower():
             message = "you provided '%s' as back-end DBMS operating " % conf.os
-            message += "system, but from a past scan information on the "
+            message += "system, but based on past scan information on the "
             message += "target URL sqlmap assumes the back-end DBMS "
             message += "operating system is %s. " % os
             message += "Do you really want to force the back-end DBMS "
