@@ -22,6 +22,7 @@
 * Added the switch `--timeless`. It reads each blind bit from the HTTP/2 response order. It does not use a delay. sqlmap calibrates the target first, and it uses the usual time-based technique if the target is not applicable.
 * Added the switch `--multi-bit`. On a page that renders rows, one request reads a bit from each row that comes back instead of a single bit altogether.
 * Added set-membership (Huffman) retrieval for blind dumps. It needs fewer requests for each character. Use `--no-huffman` to stop it.
+* Made the blind dumps faster. sqlmap learns how long the values of each column are and which values repeat, so it guesses the end of a value and the likely next characters. On our test targets this took a third to a half fewer requests.
 * Added keyset (seek) pagination for blind table dumps. Use `--no-keyset` to stop it.
 * Added parallel retrieval of values in blind mode. Each thread retrieves a different value.
 * Made Keep-Alive the default. Use the switch `--no-keep-alive` to stop it.
@@ -38,6 +39,11 @@
 * Added the option `--report-json`. It writes the results of the run to a JSON file.
 * Added the switch `--procs`. It retrieves the stored procedures and their source code.
 * Added the option `--exclude`. It gives the databases that sqlmap must not enumerate.
+* Added the switch `--links`. It enumerates the database links (Microsoft SQL Server linked servers and Oracle database links).
+* Added the switch `--audit`. It audits the security configuration of MySQL, PostgreSQL, Microsoft SQL Server, and Oracle.
+* Added the option `--auth-refresh`. It runs a script that refreshes the authentication when the target answers with HTTP 401.
+* The option `-l` now also reads HAR logs (e.g. from ZAP or a browser).
+* The option `-T` now also limits the `--graphql` dumps.
 * Added JSONL as a dump format.
 * Added the use of sqlmap as a library.
 * Added experimental support for gRPC-Web (text) requests.
@@ -53,6 +59,8 @@
 * Added XQuery support to the switch `--xpath`. XQuery is a superset of XPath, so the same injection point gives more. On a back-end that supports it, sqlmap reads a file through `unparsed-text()`.
 * Added error-based payloads for CUBRID, InterSystems Cache, Virtuoso, H2, Firebird, and Vertica.
 * Added time-based payloads for CUBRID.
+* Added a boolean-based blind payload for the MySQL ORDER BY clause.
+* The option `--suffix` now also applies to the DNS exfiltration queries.
 * Added out-of-band DNS channels for H2 and ClickHouse.
 * Added PostgreSQL command execution through a PL extension.
 * Added the running of non-query statements without stacked queries through a gadget. On PostgreSQL, when the `dblink` extension is there and the current user can run it, `--sql-query`, `--file-write`, `--os-cmd`, and `--os-shell` now work from a plain (e.g. boolean-based) injection point.
@@ -103,6 +111,13 @@
 * Corrected the cracking of the old Oracle password hashes when the user name or the password does not come in as text.
 * sqlmap now skips a UNION test whose request holds no character instead of stopping with an exception. Only a hand-edited `payloads/union_query.xml` can hold such a test.
 * The gadget check now runs the gadget itself instead of only looking for the extension. A user that can not use it no longer gets a false success.
+* Corrected more than 70 smaller issues. They were in the request handling (cookies, anti-CSRF tokens, `--param-del`, `-p`, HTTP/2, proxies), in the handling of the SQL queries (`--sql-query` with LIMIT and OFFSET, MIN() and MAX(), string literals), and in the dumps (`--dump-format`, `--start` and `--stop`, `--count`).
+* Corrected the retrieval of rows on Microsoft SQL Server 2012+ and Azure. Duplicate rows were lost.
+* Corrected the REST API results of a scan with many targets. Only the results of the last target came back. Each target now also has its own group in `--report-json`.
+* A Cookie header given with `-H` or `--headers` is now tested in the same way as `--cookie`.
+* Corrected a hang on Ctrl-C with Python 3.14.
+* sqlmap now turns off an attached debugger, profiler, or coverage tool (`sys.monitoring`) at the start, because with one attached CPython can corrupt the local variables. When sqlmap crashes with the experimental Python JIT compiler on, it asks to run again without it.
+* The crash report now shows the CPU and the JIT or free-threading mode of the interpreter. sqlmap also warns about the Vmin Shift instability of Intel 13th and 14th generation CPUs.
 
 ## Quality
 
