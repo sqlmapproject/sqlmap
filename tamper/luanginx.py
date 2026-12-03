@@ -17,7 +17,7 @@ __priority__ = PRIORITY.NORMAL
 
 def tamper(payload, **kwargs):
     """
-    LUA-Nginx WAFs Bypass (e.g. Cloudflare)
+    Bypasses Lua-Nginx WAFs (e.g. Cloudflare)
 
     Reference:
         * https://opendatasecurity.io/cloudflare-vulnerability-allows-waf-be-disabled/

@@ -532,7 +532,7 @@ def _inferAttribute(oracle, builder, attr, constraint=None, exclusions=None, max
         # is NOT end-of-data; a per-value caller instead gets None and renders an inconclusive marker
         if strict:
             raise
-        logger.warning("LDAP extraction aborted for attribute '%s' (oracle inconclusive after retries)" % attr)
+        logger.warning("LDAP extraction aborted for attribute '%s' (responses still inconclusive after retries)" % attr)
         return None
 
     logger.debug("LDAP blind inference: %d probes for attribute '%s' (length=%d)" % (probes, attr, len(value)))
@@ -631,7 +631,7 @@ def _enumerateEntryKeys(oracle, builder):
                 value = _inferAttribute(oracle, builder, keyAttr, exclusions=exclusions, strict=True)
             except InconclusiveError:
                 partial = True
-                logger.warning("directory entry enumeration became inconclusive after %d entr%s; the dump is PARTIAL" % (len(values), "y" if len(values) == 1 else "ies"))
+                logger.warning("directory entry enumeration became inconclusive after %d entr%s, so the dump is partial" % (len(values), "y" if len(values) == 1 else "ies"))
                 break
 
             if not value or value in values:            # "" / repeat -> genuine end
@@ -684,7 +684,7 @@ def _dumpEntries(oracle, builder, place, parameter):
     columns = [keyAttr] + [_ for _ in DUMP_ATTRIBUTES if _ != keyAttr and _ in discovered]
     tableRows = [tuple(row.get(column, "") for column in columns) for row in rows]
 
-    completeness = " (PARTIAL - entry enumeration aborted, oracle inconclusive)" if partial else ""
+    completeness = " (partial, entry enumeration aborted due to inconclusive responses)" if partial else ""
     logger.info("dumped %d entr%s%s" % (len(rows), "y" if len(rows) == 1 else "ies", completeness))
     _dumpTable("LDAP: %s parameter '%s' directory entries%s" % (place, parameter, completeness), columns, tableRows)
     return True
@@ -708,8 +708,8 @@ def _dumpMultiValues(oracle, builder, place, parameter):
         value = _inferAttribute(oracle, builder, attr)
         if value:
             logger.info("recovered one matching value of multi-valued attribute '%s' "
-                        "(full per-value enumeration is not proven over entry-scoped LDAP filters)" % attr)
-            _dumpTable("LDAP: %s parameter '%s' '%s' (one matching value, NOT full multi-value enumeration)" % (place, parameter, attr),
+                        "(other values cannot be reliably enumerated)" % attr)
+            _dumpTable("LDAP: %s parameter '%s' '%s' (one matching value, other values not enumerated)" % (place, parameter, attr),
                        [attr], [(value,)])
             dumped = True
 
@@ -784,8 +784,8 @@ def ldapScan():
                 if oracle is None:
                     # detection confirmed, but the extraction true/false models are not reliably
                     # separable -> report the finding WITHOUT dumping (never fabricate directory data)
-                    logger.info("%s parameter '%s' is vulnerable to LDAP injection (back-end: '%s'); "
-                                "extraction disabled (true/false models not reliably separable)" % (place, parameter, backend or "Generic"))
+                    logger.info("%s parameter '%s' is vulnerable to LDAP injection (back-end: '%s'), but "
+                                "data extraction is disabled (true and false responses are not reliably distinguishable)" % (place, parameter, backend or "Generic"))
                     conf.dumper.singleString("---\nParameter: %s (%s)\n    Type: LDAP injection\n    Title: LDAP boolean-based blind (extraction unavailable)\n    Payload: %s\n---" % (parameter, place, payload))
                     continue
                 logger.info("%s parameter '%s' is vulnerable to LDAP injection (back-end: '%s')" % (place, parameter, backend or "Generic"))
@@ -804,7 +804,7 @@ def ldapScan():
             # Parser-error alone is not exploitable -- log it but do not
             # create a vulnerability report.
             if backendHint:
-                logger.info("%s parameter '%s' reaches an LDAP filter parser (back-end: '%s'), but no exploitable boolean oracle was established" % (place, parameter, backendHint))
+                logger.info("%s parameter '%s' reaches an LDAP filter parser (back-end: '%s'), but no exploitable boolean-based blind injection could be established" % (place, parameter, backendHint))
 
     if not slots:
         if tested:
@@ -860,8 +860,8 @@ def ldapScan():
         dumped = _dumpMultiValues(oracle, builder, slot.place, slot.parameter) or dumped
 
     if not dumped:
-        warnMsg = "LDAP injection is confirmed but no directory data could be extracted. "
-        warnMsg += "The injection point may expose only a limited boolean oracle or ACLs restrict reads"
+        warnMsg = "LDAP injection is confirmed, but no directory data could be extracted. "
+        warnMsg += "The injection point might allow only limited inference, or access controls (ACLs) might restrict reads"
         logger.warning(warnMsg)
 
     logger.info("LDAP scan complete")

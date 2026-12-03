@@ -150,7 +150,7 @@ class Takeover(Abstraction, Metasploit, ICMPsh, Registry):
             except ImportError:
                 errMsg = "sqlmap requires 'python-impacket' third-party library "
                 errMsg += "in order to run icmpsh master. You can get it at "
-                errMsg += "https://github.com/SecureAuthCorp/impacket"
+                errMsg += "https://github.com/fortra/impacket"
                 raise SqlmapMissingDependence(errMsg)
 
             filename = "/proc/sys/net/ipv4/icmp_echo_ignore_all"
@@ -164,8 +164,8 @@ class Takeover(Abstraction, Metasploit, ICMPsh, Registry):
                     errMsg += "for filename '%s' ('%s')" % (filename, getSafeExString(ex))
                     raise SqlmapSystemException(errMsg)
             else:
-                errMsg = "you need to disable ICMP replies by your machine "
-                errMsg += "system-wide. For example run on Linux/Unix:\n"
+                errMsg = "you need to disable ICMP replies on your machine "
+                errMsg += "system-wide. For example, run on Linux/Unix:\n"
                 errMsg += "# sysctl -w net.ipv4.icmp_echo_ignore_all=1\n"
                 errMsg += "If you skip that, your system's own ICMP replies "
                 errMsg += "will interfere and the commands you send are "
@@ -223,7 +223,7 @@ class Takeover(Abstraction, Metasploit, ICMPsh, Registry):
 
                 if Backend.isOs(OS.WINDOWS) and Backend.isDbms(DBMS.MYSQL) and conf.privEsc:
                     debugMsg = "by default MySQL on Windows runs as SYSTEM "
-                    debugMsg += "user, no need to privilege escalate"
+                    debugMsg += "user, no need for privilege escalation"
                     logger.debug(debugMsg)
 
             elif tunnel == 2:

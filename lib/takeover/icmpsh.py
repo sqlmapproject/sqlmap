@@ -112,13 +112,13 @@ class ICMPsh(object):
             written = self.writeFile(self._icmpslave, self._icmpslaveRemote, "binary", forceCheck=True)
 
         if written is not True:
-            errMsg = "there has been a problem uploading icmpsh, it "
+            errMsg = "there has been a problem uploading icmpsh. It "
             errMsg += "looks like the binary file has not been written "
             errMsg += "on the database underlying file system or an AV has "
             errMsg += "flagged it as malicious and removed it. In such a case "
             errMsg += "it is recommended to recompile icmpsh with slight "
             errMsg += "modification to the source code or pack it with an "
-            errMsg += "obfuscator software"
+            errMsg += "obfuscator"
             logger.error(errMsg)
 
             return False

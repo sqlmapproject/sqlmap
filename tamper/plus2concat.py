@@ -25,7 +25,7 @@ def tamper(payload, **kwargs):
     Tested against:
         * Microsoft SQL Server 2012
 
-    Requirements:
+    Requirement:
         * Microsoft SQL Server 2012+
 
     Notes:

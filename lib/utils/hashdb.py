@@ -135,7 +135,7 @@ class HashDB(object):
                 retVal = unserializeObject(retVal)
             except:
                 retVal = None
-                warnMsg = "error occurred while unserializing value for session key '%s'. " % key
+                warnMsg = "error occurred while deserializing value for session key '%s'. " % key
                 warnMsg += "If the problem persists please rerun with '--flush-session'"
                 logger.warning(warnMsg)
 

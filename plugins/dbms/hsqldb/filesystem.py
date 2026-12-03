@@ -24,7 +24,7 @@ class Filesystem(GenericFilesystem):
         func_name = randomStr()
         max_bytes = 1024 * 1024
 
-        debugMsg = "creating JLP procedure '%s'" % func_name
+        debugMsg = "creating Java procedure '%s'" % func_name
         logger.debug(debugMsg)
 
         addFuncQuery = "CREATE PROCEDURE %s (IN paramString VARCHAR, IN paramArrayOfByte VARBINARY(%s)) " % (func_name, max_bytes)

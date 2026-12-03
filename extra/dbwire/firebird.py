@@ -347,7 +347,7 @@ def _check_status(wire):
                 message += " " + s.decode("utf-8", "replace")
         n = wire.recv_int()
     if gds:
-        message = ("(remote) firebird error %s%s" % (sorted(gds), message)).strip()
+        message = ("(remote) Firebird error %s%s" % (sorted(gds), message)).strip()
         if gds & _GDS_INTEGRITY:
             raise IntegrityError(message)
         if gds & _GDS_DATA:

@@ -83,7 +83,7 @@ class Entries(object):
 
             if ',' in conf.db:
                 errMsg = "only one database name is allowed when enumerating "
-                errMsg += "the tables' columns"
+                errMsg += "the tables' entries"
                 raise SqlmapMissingMandatoryOptionException(errMsg)
 
             if conf.exclude and re.search(conf.exclude, conf.db, re.I) is not None:
@@ -585,7 +585,7 @@ class Entries(object):
                 if len(kb.data.dumpedTable) == 0 or (entriesCount == 0 and kb.permissionFlag):
                     warnMsg = "unable to retrieve the entries "
                     if conf.col:
-                        warnMsg += "of columns '%s' " % colNames
+                        warnMsg += "of column(s) '%s' " % colNames
                     warnMsg += "for table '%s' " % unsafeSQLIdentificatorNaming(tbl)
                     warnMsg += "in database '%s'%s" % (unsafeSQLIdentificatorNaming(conf.db), " (permission denied)" if kb.permissionFlag else "")
                     logger.warning(warnMsg)

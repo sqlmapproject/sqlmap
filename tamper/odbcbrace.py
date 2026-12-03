@@ -45,7 +45,7 @@ def tamper(payload, **kwargs):
         * libinjection folds away a left brace followed by a bareword ("weird ODBC / MYSQL
           {foo expr} --> expr") and restarts folding, so the fingerprint of the remaining
           payload no longer matches its database and the whole payload is rated benign
-        * The inner expression has to start with an unary operator, as '{x 1}' is still being
+        * The inner expression has to start with a unary operator, as '{x 1}' is still being
           detected, while '{x !0}' is not
         * The brace has to lead the payload, hence only payloads starting with a number are
           being processed (i.e. numeric injection points), while payloads starting with a

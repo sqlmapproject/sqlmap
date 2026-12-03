@@ -720,7 +720,7 @@ components:
         api_version:
           type: integer
           description: >-
-            MAJOR API-contract version (integer), independent of the sqlmap version. Only the major
+            MAJOR API-contract version (integer), independent of the sqlmap version. Only the major version
             is exposed at runtime because only a major bump breaks clients; the full semantic version
             is this document's info.version. Clients compare e.g. api_version == 2.
           example: 2

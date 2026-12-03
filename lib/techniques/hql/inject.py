@@ -461,7 +461,7 @@ def _inferValue(truth, entity, attribute, pin, after=None, maxLen=HQL_MAX_LENGTH
             chars.append(_CS_LITERAL[lo - 1])
     except InconclusiveError:
         # abort this value rather than emit a length/char chosen from an ambiguous bit
-        logger.warning("HQL extraction aborted for '%s.%s' (oracle inconclusive after retries)" % (entity, attribute))
+        logger.warning("HQL extraction aborted for '%s.%s' (responses still inconclusive after retries)" % (entity, attribute))
         return None
 
     return "".join(chars)
@@ -493,7 +493,7 @@ def _dumpEntity(oracle, place, parameter, entity):
     logger.info("enumerating mapped attributes of entity '%s'" % entity)
     fields = _enumFields(oracle, entity)
     if not fields:
-        logger.warning("entity '%s' confirmed but no common attribute resolved; the model may use non-standard names" % entity)
+        logger.warning("entity '%s' confirmed, but none of its attributes could be identified (it might use non-standard attribute names)" % entity)
         return
 
     pin = "id" if "id" in fields else fields[0]
@@ -511,7 +511,7 @@ def _dumpEntity(oracle, place, parameter, entity):
             # None => the NEXT-row pin was INCONCLUSIVE (oracle aborted), NOT "no more rows". Stop, but
             # flag the table PARTIAL rather than silently presenting it as the complete set.
             partial = True
-            logger.warning("next-row pin for entity '%s' is inconclusive; the dumped table is PARTIAL" % entity)
+            logger.warning("could not determine the next row of entity '%s', so the dumped table is partial" % entity)
             break
         if not pinValue:                            # "" => genuine end (no further row)
             break
@@ -531,14 +531,14 @@ def _dumpEntity(oracle, place, parameter, entity):
             # the first row is recovered - flag the table PARTIAL rather than imply it is complete
             if len(rows) == 1:
                 partial = True
-                logger.warning("entity '%s' pin '%s' is non-numeric; only the first row is enumerable (table is PARTIAL)" % (entity, pin))
+                logger.warning("entity '%s' has non-numeric key attribute '%s', so only its first row can be retrieved (table is partial)" % (entity, pin))
             break
         after = pinValue
     else:
         logger.warning("entity '%s' reached the limit of %d records, some records might be omitted" % (entity, HQL_MAX_RECORDS))
         partial = True                              # a truncated cap is NOT a complete dump
 
-    completeness = ", PARTIAL - row enumeration aborted before the end" if partial else ""
+    completeness = ", partial due to aborted row enumeration" if partial else ""
     conf.dumper.singleString("HQL: %s parameter '%s' entity '%s' (%d record%s%s, ordered by %s):\n%s" % (place, parameter, entity, len(rows), "s" if len(rows) != 1 else "", completeness, pin, _grid(columns, rows)))
 
 
@@ -573,7 +573,7 @@ def hqlScan():
             template, payload, boundary = _detectBoolean(place, parameter)
             if not template:
                 if backendHint:
-                    logger.info("%s parameter '%s' errors in the ORM parser but no boolean oracle was established" % (place, parameter))
+                    logger.info("%s parameter '%s' triggers ORM parser errors, but no boolean-based blind injection could be established" % (place, parameter))
                 continue
 
             # CRITICAL: HQL compiles TO SQL, so a bare boolean break-out (`' or '1'='1`) is IDENTICAL
@@ -601,8 +601,8 @@ def hqlScan():
             if oracle is None:
                 # confirmed HQL, but the extraction true/false models are not reliably separable ->
                 # report the finding WITHOUT dumping (never fabricate entity/field data)
-                logger.info("%s parameter '%s' is vulnerable to HQL injection (back-end: '%s'%s); "
-                            "extraction disabled (true/false models not reliably separable)" % (place, parameter, backend, ", entity: '%s'" % entity if entity else ""))
+                logger.info("%s parameter '%s' is vulnerable to HQL injection (back-end: '%s'%s), but "
+                            "data extraction is disabled (true and false responses are not reliably distinguishable)" % (place, parameter, backend, ", entity: '%s'" % entity if entity else ""))
                 conf.dumper.singleString("---\nParameter: %s (%s)\n    Type: HQL injection\n    Title: HQL boolean-based blind (extraction unavailable)\n    Payload: %s=%s\n---" % (parameter, place, parameter, payload))
                 continue
             logger.info("%s parameter '%s' is vulnerable to HQL injection (back-end: '%s'%s)" % (place, parameter, backend, ", entity: '%s'" % entity if entity else ""))
@@ -628,13 +628,13 @@ def hqlScan():
     if leaked:
         entities.append(leaked)
 
-    logger.info("recovering mapped entities through the boolean oracle")
+    logger.info("recovering mapped entities through boolean-based blind injection")
     for entity in _bruteEntities(slot.oracle):
         if entity not in entities:
             entities.append(entity)
 
     if not entities:
-        logger.info("HQL injection confirmed; could not resolve a mapped entity for blind extraction")
+        logger.info("HQL injection confirmed, but no mapped entity could be identified for data extraction")
         logger.info("HQL scan complete")
         return
 

@@ -15,7 +15,7 @@ The runner creates an isolated `sqlmap-audit-<pid>` Compose project. Database po
 are internal; deliberately injectable HTTP endpoints bind to random localhost
 ports. Credentials are synthetic and fixed for these disposable databases. The
 runner does not access the remote sqlmap testbed or existing database services.
-It removes its own containers, networks and volumes on completion, including a
+It removes its own containers, networks and volumes on completion, including after a
 failed assertion. `--keep` retains them for investigation; remove the retained
 project with `docker compose -p <project> -f tests/integration/audit/compose.yml down --volumes`.
 

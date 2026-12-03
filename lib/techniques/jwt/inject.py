@@ -267,7 +267,7 @@ def jwtScan():
     # 2. active oracle: which forgeries does the server actually accept?
     oracle = _makeOracle()
     if oracle is None:
-        logger.warning("the endpoint does not distinguish a valid token from a broken one - cannot actively confirm forgeries (offline findings still apply)")
+        logger.warning("the endpoint does not distinguish a valid token from a broken one, so forged tokens cannot be confirmed (offline findings still apply)")
     else:
         # signature not verified: same claims, wrong signature (skip when the token is already unsigned - the
         # 'alg:none' finding below covers that, and signing an unsigned token proves nothing)
@@ -363,4 +363,4 @@ def _report(findings):
     if conf.beep:
         beep()
 
-    logger.info("JWT audit is self-contained; SQL enumeration switches (e.g. --banner, --dbs, --tables) do not apply here")
+    logger.info("JWT audit is self-contained, so SQL enumeration switches (e.g. --banner, --dbs, --tables) do not apply here")

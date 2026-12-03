@@ -661,7 +661,7 @@ def _finish(profile, key):
     else:
         width = "%d bits" % len(profile["keys"])
 
-    logger.info("parameter '%s' carries a multi-bit channel (%s, %d rows, %s per request)" % (kb.injection.parameter, profile["mode"], len(profile["rows"]), width))
+    logger.info("parameter '%s' supports multi-bit retrieval (%s, %d rows, %s per request)" % (kb.injection.parameter, profile["mode"], len(profile["rows"]), width))
 
     return profile
 
@@ -929,7 +929,7 @@ def attempt(expression, bisectChar, length=None, charsetType=None, partial=False
         if _verbose():
             dataToStdout("\r[%s] [INFO] retrieved: %s\r[%s] [INFO] retrieved: " % (time.strftime("%X"), " " * len(retVal), time.strftime("%X")))
 
-        singleTimeWarnMessage("multi-bit inference could not confirm a value, falling back to single-bit")
+        singleTimeWarnMessage("multi-bit inference could not confirm a value, falling back to single-bit inference")
 
         # a value the channel cannot carry (non-ASCII, or data the unescaper stands down on) is
         # nobody's fault; a channel that keeps disagreeing costs a full read plus a confirmation on

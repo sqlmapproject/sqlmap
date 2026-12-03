@@ -58,7 +58,7 @@ class Filesystem(GenericFilesystem):
         fcEncodedStrLen = len(fcEncodedStr)
 
         if kb.injection.place == PLACE.GET and fcEncodedStrLen > 8000:
-            warnMsg = "the injection is on a GET parameter and the file "
+            warnMsg = "as the injection is on a GET parameter and the file "
             warnMsg += "to be written is %d bytes long (hex-encoded), " % fcEncodedStrLen
             warnMsg += "this might cause errors in the file "
             warnMsg += "writing process"
@@ -73,7 +73,7 @@ class Filesystem(GenericFilesystem):
         if self._checkFunction("unhex"):
             content = "unhex('%s')" % fcEncodedStr
         else:
-            warnMsg = "back-end DBMS does not have the 'unhex' function "
+            warnMsg = "the back-end DBMS does not have the 'unhex' function "
             warnMsg += "(SQLite >= 3.41.0); the file will be written from a "
             warnMsg += "textual value and non-ASCII bytes may get corrupted"
             singleTimeWarnMessage(warnMsg)

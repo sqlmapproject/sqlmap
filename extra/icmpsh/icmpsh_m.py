@@ -137,7 +137,7 @@ def main(src, dst):
 if __name__ == '__main__':
     if len(sys.argv) < 3:
         msg = 'missing mandatory options. Execute as root:\n'
-        msg += './icmpsh-m.py <source IP address> <destination IP address>\n'
+        msg += './icmpsh_m.py <source IP address> <destination IP address>\n'
         sys.stderr.write(msg)
         sys.exit(1)
 

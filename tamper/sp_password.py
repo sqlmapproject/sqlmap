@@ -14,7 +14,7 @@ def tamper(payload, **kwargs):
     Appends (MsSQL) function 'sp_password' to the end of the payload for automatic obfuscation from DBMS logs
 
     Requirement:
-        * MSSQL
+        * Microsoft SQL Server
 
     Notes:
         * Appending sp_password to the end of the query will hide it from T-SQL logs as a security measure

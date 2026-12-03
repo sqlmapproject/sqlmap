@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 
 <root>
-    <!-- Time-based boolean tests -->
+    <!-- Time-based blind tests -->
 
-    <!-- Prefering "query SLEEP" over "SLEEP" because of JOIN-alike cases where SLEEPs get called multiple times (e.g. http://testphp.vulnweb.com/listproducts.php?cat=1) -->
+    <!-- Preferring "query SLEEP" over "SLEEP" because of JOIN-like cases where SLEEPs get called multiple times (e.g. http://testphp.vulnweb.com/listproducts.php?cat=1) -->
     <test>
         <title>MySQL &gt;= 5.0.12 AND time-based blind (query SLEEP)</title>
         <stype>5</stype>
@@ -1609,9 +1609,9 @@
         </details>
     </test>
 
-    <!-- End of time-based boolean tests -->
+    <!-- End of time-based blind tests -->
 
-    <!-- Time-based boolean tests - Numerous clauses -->
+    <!-- Time-based blind tests - Numerous clauses -->
     <!-- This payload does not work with SLEEP() -->
     <test>
         <title>MySQL &gt;= 5.1 time-based blind (heavy query) - PROCEDURE ANALYSE (EXTRACTVALUE)</title>
@@ -1653,9 +1653,9 @@
             <dbms_version>&gt;= 5.0.12</dbms_version>
         </details>
     </test>
-    <!-- End of time-based boolean tests - Numerous clauses -->
+    <!-- End of time-based blind tests - Numerous clauses -->
 
-    <!-- Time-based boolean tests - Parameter replace -->
+    <!-- Time-based blind tests - Parameter replace -->
     <test>
         <title>MySQL &gt;= 5.0.12 time-based blind - Parameter replace</title>
         <stype>5</stype>
@@ -1833,7 +1833,7 @@
     </test>
 
     <test>
-        <title>Microsoft SQL Server/Sybase time-based blind - Parameter replace (heavy queries)</title>
+        <title>Microsoft SQL Server/Sybase time-based blind - Parameter replace (heavy query)</title>
         <stype>5</stype>
         <level>4</level>
         <risk>2</risk>
@@ -1852,7 +1852,7 @@
         </details>
     </test>
 
-    <!-- Without parentesis because it never works with them, useful to exploit SQL injection in Oracle E-Business Suite Financials -->
+    <!-- Without parentheses because it never works with them, useful to exploit SQL injection in Oracle E-Business Suite Financials -->
     <!-- DBMS_SESSION.SLEEP is granted to PUBLIC on Oracle 18c+ (unlike DBMS_LOCK.SLEEP, which needs an explicit grant); tried first so modern targets get a no-privilege delay, falling back to DBMS_LOCK.SLEEP on older releases -->
     <test>
         <title>Oracle time-based blind - Parameter replace (DBMS_SESSION.SLEEP)</title>
@@ -1912,7 +1912,7 @@
     </test>
 
     <test>
-        <title>Oracle time-based blind - Parameter replace (heavy queries)</title>
+        <title>Oracle time-based blind - Parameter replace (heavy query)</title>
         <stype>5</stype>
         <level>4</level>
         <risk>2</risk>
@@ -2067,9 +2067,9 @@
             <dbms>Informix</dbms>
         </details>
     </test>
-    <!-- End of time-based boolean tests - Parameter replace -->
+    <!-- End of time-based blind tests - Parameter replace -->
 
-    <!-- Time-based boolean tests - ORDER BY, GROUP BY clause -->
+    <!-- Time-based blind tests - ORDER BY, GROUP BY clause -->
     <test>
         <title>MySQL &gt;= 5.0.12 time-based blind - ORDER BY, GROUP BY clause</title>
         <stype>5</stype>
@@ -2363,5 +2363,5 @@
         </details>
     </test>
 
-    <!-- End of time-based boolean tests - ORDER BY, GROUP BY clause -->
+    <!-- End of time-based blind tests - ORDER BY, GROUP BY clause -->
 </root>

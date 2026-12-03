@@ -155,7 +155,7 @@ def _sendReceive(host, port, request):
         sock.sendall(struct.pack(">I", len(request)) + request)
         length = struct.unpack(">I", _recvExactly(sock, 4))[0]
         if length > MAX_KDC_RESPONSE:
-            raise KerberosError(-1, "KDC reply length %d exceeds the sane maximum" % length)
+            raise KerberosError(-1, "KDC reply length %d exceeds the allowed maximum" % length)
         return _recvExactly(sock, length)
     finally:
         sock.close()

@@ -192,7 +192,7 @@ class Connect(object):
         if kb.testMode and kb.previousMethod == PAYLOAD.METHOD.TIME:
             # timed based payloads can cause web server unresponsiveness
             # if the injectable piece of code is some kind of JOIN-like query
-            warnMsg = "most likely web server instance hasn't recovered yet "
+            warnMsg = "most likely the web server instance hasn't recovered yet "
             warnMsg += "from the previous time-based payload. If the problem "
             warnMsg += "persists please wait for a few minutes and rerun "
             warnMsg += "without flag 'T' in option '--technique' "
@@ -204,7 +204,7 @@ class Connect(object):
             if conf.tor:
                 warnMsg = "please make sure that you have "
                 warnMsg += "Tor installed and running so "
-                warnMsg += "you could successfully use "
+                warnMsg += "you can successfully use "
                 warnMsg += "switch '--tor' "
                 if IS_WIN:
                     warnMsg += "(e.g. 'https://www.torproject.org/download/')"
@@ -271,7 +271,7 @@ class Connect(object):
         # so a lost concurrent update across threads self-heals on the next hit.
         conf.delay = max(conf.delay or 0, min(RATE_LIMIT_MAX_DELAY, (conf.delay or 0) + RATE_LIMIT_DELAY_STEP))
 
-        singleTimeWarnMessage("target appears to be rate-limiting requests; sqlmap is backing off and throttling accordingly (consider raising '--delay' or lowering '--threads')")
+        singleTimeWarnMessage("target appears to be rate-limiting requests. sqlmap is backing off accordingly (consider raising the value of option '--delay' or lowering the value of option '--threads')")
         logger.debug("rate-limited (HTTP %d)%s; sleeping %.1f second(s), inter-request delay now %.1f second(s)" % (code, " honoring 'Retry-After'" if retryAfter is not None else "", backoff, conf.delay))
 
         time.sleep(backoff)
@@ -313,7 +313,7 @@ class Connect(object):
                         break
 
                     if sum(len(_) for _ in parts) > MAX_CONNECTION_TOTAL_SIZE:
-                        warnMsg = "too large response detected. Automatically trimming it"
+                        warnMsg = "response too large. Automatically trimming it"
                         singleTimeWarnMessage(warnMsg)
                         kb.respTruncated = True
                         break
@@ -560,7 +560,7 @@ class Connect(object):
                 headers[HTTP_HEADER.CONTENT_TYPE] = POST_HINT_CONTENT_TYPES.get(kb.postHint, DEFAULT_CONTENT_TYPE if unArrayizeValue(conf.base64Parameter) != HTTPMETHOD.POST else PLAIN_TEXT_CONTENT_TYPE)
 
             if headers.get(HTTP_HEADER.CONTENT_TYPE) == POST_HINT_CONTENT_TYPES[POST_HINT.MULTIPART]:
-                warnMsg = "missing 'boundary parameter' in '%s' header. " % HTTP_HEADER.CONTENT_TYPE
+                warnMsg = "missing 'boundary' parameter in '%s' header. " % HTTP_HEADER.CONTENT_TYPE
                 warnMsg += "Will try to reconstruct"
                 singleTimeWarnMessage(warnMsg)
 
@@ -626,7 +626,7 @@ class Connect(object):
                             try:
                                 _page.append(ws.recv())
                                 if sum(len(_) for _ in _page) > MAX_CONNECTION_TOTAL_SIZE:
-                                    warnMsg = "too large websocket response detected. Automatically trimming it"
+                                    warnMsg = "WebSocket response too large. Automatically trimming it"
                                     singleTimeWarnMessage(warnMsg)
                                     break
                             except (websocket.WebSocketTimeoutException, websocket.WebSocketNormalClosureException):
@@ -753,7 +753,7 @@ class Connect(object):
                     try:
                         h2proxy = proxy_tuple(conf.proxy, conf.proxyCred)
                     except ValueError:
-                        raise SqlmapMissingDependence("native HTTP/2 client does not support SOCKS proxies (omit '--http2' or use an HTTP proxy)")
+                        raise SqlmapMissingDependence("native HTTP/2 client does not support SOCKS proxies (omit switch '--http2' or use an HTTP proxy)")
 
                     # Note: cookie jar handling (i.e. Set-Cookie), as urllib's HTTPCookieProcessor is bypassed
                     if conf.cj is not None and HTTP_HEADER.COOKIE not in headers:
@@ -848,8 +848,8 @@ class Connect(object):
                 if refresh:
                     if kb.alwaysRefresh is None:
                         msg = "got a refresh intent "
-                        msg += "(redirect like response common to login pages) to '%s'. " % refresh
-                        msg += "Do you want to apply it from now on? [Y/n]"
+                        msg += "(redirect-like response common to login pages) to '%s'. " % refresh
+                        msg += "Do you want to apply it from now on? [Y/n] "
 
                         kb.alwaysRefresh = readInput(msg, default='Y', boolean=True)
 
@@ -971,7 +971,7 @@ class Connect(object):
                     debugMsg = "target kept rate-limiting after %d retries (%d)" % (conf.retries, code)
                     logger.debug(debugMsg)
                 elif ex.code == _http_client.UNAUTHORIZED:
-                    errMsg = "not authorized, try to provide right HTTP "
+                    errMsg = "not authorized. Try to provide the right HTTP "
                     errMsg += "authentication type and valid credentials (%d). " % code
                     errMsg += "If this is intended, try to rerun by providing "
                     errMsg += "a valid value for option '--ignore-code'"
@@ -984,7 +984,7 @@ class Connect(object):
                     return Connect.getPage(**kwargs)
                 elif ex.code == _http_client.REQUEST_URI_TOO_LONG:
                     warnMsg = "request URI is marked as too long by the target. "
-                    warnMsg += "You are advised to try switch '--no-cast' and/or '--no-escape'"
+                    warnMsg += "You are advised to try switches '--no-cast' and/or '--no-escape'"
                     singleTimeWarnMessage(warnMsg)
                 elif ex.code == _http_client.NOT_FOUND:
                     if raise404:
@@ -1068,7 +1068,7 @@ class Connect(object):
                 warnMsg += "from the target URL"
             elif "Handshake status" in tbMsg:
                 status = re.search(r"Handshake status ([\d]{3})", tbMsg)
-                errMsg = "websocket handshake status %s" % status.group(1) if status else "unknown"
+                errMsg = "WebSocket handshake status %s" % (status.group(1) if status else "unknown")
                 raise SqlmapConnectionException(errMsg)
             elif "SqlmapCompressionException" in tbMsg:
                 warnMsg = "problems with response (de)compression"
@@ -1795,7 +1795,7 @@ class Connect(object):
             elif not kb.testMode:
                 warnMsg = "it is very important to not stress the network connection "
                 warnMsg += "during usage of time-based payloads to prevent potential "
-                warnMsg += "disruptions "
+                warnMsg += "disruptions"
                 singleTimeWarnMessage(warnMsg)
 
             if not kb.laggingChecked:
@@ -1852,7 +1852,7 @@ class Connect(object):
                 page, headers, code = Connect.getPage(url=uri, get=get, post=post, method=method, cookie=cookie, ua=ua, referer=referer, host=host, silent=silent, auxHeaders=auxHeaders, response=response, raise404=raise404, ignoreTimeout=timeBasedCompare)
             except MemoryError:
                 page, headers, code = None, None, None
-                warnMsg = "site returned insanely large response"
+                warnMsg = "site returned an insanely large response"
                 if kb.testMode:
                     warnMsg += " in testing phase. This is a common "
                     warnMsg += "behavior in custom WAF/IPS solutions"

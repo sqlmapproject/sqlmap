@@ -418,8 +418,8 @@ def _findKeyAndEntities(place, parameter, boundary, emptyPage, errorSurface=True
                 misses += 1
         if present:
             if len(present) >= ODATA_MAX_RECORDS:
-                logger.warning("stopped at the %d-entity cap, so further entities are left undumped "
-                               "(raise it with %s_ODATA_MAX_RECORDS)" % (ODATA_MAX_RECORDS, SQLMAP_ENVIRONMENT_PREFIX))
+                logger.warning("reached the limit of %d entities, so the remaining ones are not dumped "
+                               "(raise it with environment variable '%s_ODATA_MAX_RECORDS')" % (ODATA_MAX_RECORDS, SQLMAP_ENVIRONMENT_PREFIX))
             return candidate, present
     return None, []
 
@@ -470,8 +470,8 @@ def _inferField(oracle, key, keyValue, field, maxLen=ODATA_MAX_LENGTH, useIn=Non
         if length >= maxLen:
             # the bisection is bounded, so a value at the bound is a FLOOR, not a measurement - saying
             # nothing here hands back a prefix that reads exactly like a complete value
-            logger.warning("property '%s' is at least %d characters; the recovered value is truncated "
-                           "at the cap (raise it with %s_ODATA_MAX_LENGTH)" % (field, maxLen, SQLMAP_ENVIRONMENT_PREFIX))
+            logger.warning("property '%s' is at least %d characters long, so the recovered value is truncated "
+                           "(raise the limit with environment variable '%s_ODATA_MAX_LENGTH')" % (field, maxLen, SQLMAP_ENVIRONMENT_PREFIX))
 
         chars = []
         for pos in xrange(length):
@@ -493,7 +493,7 @@ def _inferField(oracle, key, keyValue, field, maxLen=ODATA_MAX_LENGTH, useIn=Non
                 break
             chars.append(recovered)
     except InconclusiveError:
-        logger.warning("OData extraction aborted for '%s' (oracle inconclusive after retries)" % field)
+        logger.warning("OData extraction aborted for '%s' (responses still inconclusive after retries)" % field)
         return None
     return "".join(chars)
 
@@ -524,12 +524,12 @@ def _dumpEntities(place, parameter, boundary, emptyPage):
 
     errorSurface = _hasErrorSurface(place, parameter, boundary)
     if not errorSurface:
-        logger.debug("this endpoint swallows the service's $filter errors, so property existence is "
-                     "decided through the boolean oracle instead of an error/no-error split")
+        logger.debug("this endpoint suppresses '$filter' errors, so property existence is "
+                     "checked through boolean-based inference instead")
 
     key, keys = _findKeyAndEntities(place, parameter, boundary, emptyPage, errorSurface)
     if not key:
-        logger.info("no numeric key property found among %s; reporting detection only"
+        logger.info("no numeric key property found among %s, reporting detection only"
                     % ", ".join(ODATA_KEY_CANDIDATES[:4]))
         return
 
@@ -538,13 +538,13 @@ def _dumpEntities(place, parameter, boundary, emptyPage):
     else:
         probe = _makeOracle(place, parameter, boundary, truePredicate="(%s eq %d)" % (key, keys[0]))
         if probe is None:
-            logger.info("property enumeration needs a per-entity oracle this endpoint does not support; "
+            logger.info("this endpoint does not support the per-entity inference needed for property enumeration, "
                         "reporting detection only")
             return
         reachable = [_ for _ in ODATA_COMMON_FIELDS if _ != key and _fieldExistsBlind(probe, key, keys[0], _)]
 
     fields = [key] + reachable
-    logger.info("key property '%s'; %d entit%s; reachable properties: %s"
+    logger.info("key property '%s' (%d entit%s), reachable properties: %s"
                 % (key, len(keys), "y" if len(keys) == 1 else "ies", ", ".join(fields)))
 
     rows = []
@@ -557,7 +557,7 @@ def _dumpEntities(place, parameter, boundary, emptyPage):
             # a property of the service, not of the entity, so it is settled once for the whole dump
             useIn = _supportsIn(oracle, "%s eq %d and " % (key, value))
             logger.debug("service %s the 'in' operator, so one probe covers %d candidate character(s)"
-                         % ("speaks" if useIn else "does not speak", len(_CS_ORDS) if useIn else ODATA_CHARSET_BLOCK))
+                         % ("supports" if useIn else "does not support", len(_CS_ORDS) if useIn else ODATA_CHARSET_BLOCK))
         row = [str(value)]
         for field in fields[1:]:
             recovered = _inferField(oracle, key, value, field, useIn=useIn)
@@ -602,8 +602,8 @@ def odataScan():
 
             isOData = _confirmOData(place, parameter, boundary) or bool(backendHint)
             if not isOData:
-                logger.info("%s parameter '%s' shows a boolean differential but no OData-only construct "
-                            "confirmed it; not attributing to OData (may be plain SQL injection)"
+                logger.info("%s parameter '%s' appears to be injectable, but not specifically through OData "
+                            "(probably SQL injection). Rerun without switch '--odata'"
                             % (place, parameter))
                 continue
 
@@ -622,7 +622,7 @@ def odataScan():
                                      % (parameter, place, parameter, payload))
 
             if detectOracle is None:
-                logger.info("extraction disabled (true/false models not reliably separable); detection stands")
+                logger.info("data extraction disabled (true and false responses are not reliably distinguishable)")
                 continue
 
             emptyPage = _send(place, parameter, _wrap(boundary, "(1 eq 2)"))

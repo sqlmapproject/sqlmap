@@ -638,7 +638,7 @@ def getValue(expression, blind=True, union=True, error=True, time=True, fromUser
 
     if conf.hexConvert and expected != EXPECTED.BOOL and Backend.getIdentifiedDbms():
         if not hasattr(queries[Backend.getIdentifiedDbms()], "hex"):
-            warnMsg = "switch '--hex' is currently not supported on DBMS %s" % Backend.getIdentifiedDbms()
+            warnMsg = "switch '--hex' is currently not supported on DBMS '%s'" % Backend.getIdentifiedDbms()
             singleTimeWarnMessage(warnMsg)
             conf.hexConvert = False
         else:
@@ -756,7 +756,7 @@ def getValue(expression, blind=True, union=True, error=True, time=True, fromUser
                     _ = "".join(filterNone(key if isTechniqueAvailable(value) else None for key, value in {'E': PAYLOAD.TECHNIQUE.ERROR, 'Q': PAYLOAD.TECHNIQUE.QUERY, 'U': PAYLOAD.TECHNIQUE.UNION}.items()))
                     warnMsg = "option '--dns-domain' will be ignored "
                     warnMsg += "as faster techniques are usable "
-                    warnMsg += "(%s) " % _
+                    warnMsg += "(%s)" % _
                     singleTimeWarnMessage(warnMsg)
 
             if blind and isTechniqueAvailable(PAYLOAD.TECHNIQUE.BOOLEAN) and not found:
@@ -785,7 +785,7 @@ def getValue(expression, blind=True, union=True, error=True, time=True, fromUser
                     value = _goInferenceProxy(query, fromUser, batch, unpack, charsetType, firstChar, lastChar, dump)
         else:
             errMsg = "none of the injection types identified can be "
-            errMsg += "leveraged to retrieve queries output"
+            errMsg += "leveraged to retrieve query output"
             raise SqlmapNotVulnerableException(errMsg)
 
     finally:
@@ -807,8 +807,8 @@ def getValue(expression, blind=True, union=True, error=True, time=True, fromUser
             raise SystemExit
         else:
             warnMsg = "in case of continuous data retrieval problems you are advised to try "
-            warnMsg += "a switch '--no-cast' "
-            warnMsg += "or switch '--hex'" if hasattr(queries[Backend.getIdentifiedDbms()], "hex") else ""
+            warnMsg += "switch '--no-cast'"
+            warnMsg += " or switch '--hex'" if hasattr(queries[Backend.getIdentifiedDbms()], "hex") else ""
             singleTimeWarnMessage(warnMsg)
 
     # Dirty patch (MSSQL --binary-fields with 0x31003200...)
@@ -892,7 +892,7 @@ def goStacked(expression, silent=False):
 
         if gadget:
             warnMsg = "statement execution through a gadget is best-effort "
-            warnMsg += "and its result (if any) can not be retrieved"
+            warnMsg += "and its result (if any) cannot be retrieved"
             singleTimeWarnMessage(warnMsg)
 
             payload = getUnicode(gadget.command) % getUnicode(encodeHex(getBytes(expression), binary=False))

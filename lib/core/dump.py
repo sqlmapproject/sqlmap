@@ -547,7 +547,7 @@ class Dump(object):
         count = int(tableValues["__infos__"]["count"])
         if count > TRIM_STDOUT_DUMP_SIZE:
             warnMsg = "console output will be trimmed to "
-            warnMsg += "last %d rows due to " % TRIM_STDOUT_DUMP_SIZE
+            warnMsg += "the last %d rows due to " % TRIM_STDOUT_DUMP_SIZE
             warnMsg += "large table size"
             logger.warning(warnMsg)
 
@@ -715,7 +715,7 @@ class Dump(object):
 
                             _ = re.sub(r"[^\w]", UNSAFE_DUMP_FILEPATH_REPLACEMENT, normalizeUnicode(safeColumn))
                             filepath = os.path.join(dumpDbPath, "%s-%d.bin" % (_, randomInt(8)))
-                            warnMsg = "writing binary ('%s') content to file '%s' " % (mimetype, filepath)
+                            warnMsg = "writing binary ('%s') content to file '%s'" % (mimetype, filepath)
                             logger.warning(warnMsg)
 
                             with openFile(filepath, "w+b", None) as f:

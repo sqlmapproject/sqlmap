@@ -43,7 +43,7 @@ def parseSitemap(url, retVal=None, visited=None, urlFilter=None):
 
         if len(visited) > MAX_SITEMAP_FETCHES or len(retVal) >= MAX_SITEMAP_URLS:   # bound a hostile sitemap graph
             if not abortedFlag:                                                     # warn once on the False->True transition
-                logger.warning("sitemap parsing stopped after reaching the fetch/URL limit. sqlmap will use partial list")
+                logger.warning("sitemap parsing stopped after reaching the fetch/URL limit. sqlmap will use a partial list")
             abortedFlag = True
             return retVal
 
@@ -79,7 +79,7 @@ def parseSitemap(url, retVal=None, visited=None, urlFilter=None):
     except KeyboardInterrupt:
         abortedFlag = True
         warnMsg = "user aborted during sitemap parsing. sqlmap "
-        warnMsg += "will use partial list"
+        warnMsg += "will use a partial list"
         logger.warning(warnMsg)
 
     return retVal

@@ -265,7 +265,7 @@ def _setMultipleTargets():
                     seen.add(key)
 
     else:
-        errMsg = "the specified list of targets is not a file "
+        errMsg = "the specified list of targets is neither a file "
         errMsg += "nor a directory"
         raise SqlmapFilePathException(errMsg)
 
@@ -416,7 +416,7 @@ def _doSearch():
             message = "found %d results " % len(links)
             message += "for your search dork expression, but none of them "
             message += "have GET parameters to test for SQL injection. "
-            message += "Do you want to skip to the next result page? [Y/n]"
+            message += "Do you want to skip to the next result page? [Y/n] "
 
             if not readInput(message, default='Y', boolean=True):
                 raise SqlmapSilentQuitException
@@ -541,8 +541,8 @@ def _setOpenApiTargets():
 
     if re.search(r"(?i)securitySchemes|securityDefinitions", content) and not any((conf.authType, conf.authCred, conf.authFile)) and not any((_[0] or "").lower() == HTTP_HEADER.AUTHORIZATION.lower() for _ in (conf.httpHeaders or [])):
         warnMsg = "the OpenAPI/Swagger specification declares authentication (security schemes) but no credentials were provided. "
-        warnMsg += "If the API requires authentication, requests are likely to be rejected. Provide credentials with "
-        warnMsg += "'--auth-type'/'--auth-cred' or a header (e.g. --headers=\"Authorization: Bearer ...\")"
+        warnMsg += "If the API requires authentication, requests are likely to be rejected. Provide credentials with options "
+        warnMsg += "'--auth-type'/'--auth-cred' or option '--headers' (e.g. '--headers=\"Authorization: Bearer ...\"')"
         logger.warning(warnMsg)
 
     before = len(kb.targets)                               # openapi carries per-target bodies -> no conf.data fallback
@@ -566,7 +566,7 @@ def _setOpenApiTargets():
     else:
         warnMsg = "no usable targets derived from the OpenAPI/Swagger specification"
         if not conf.openApiBase:
-            warnMsg += " (if it uses relative 'servers', provide a base with '--openapi-base' or fetch it by URL)"
+            warnMsg += " (if it uses relative 'servers', provide a base URL with option '--openapi-base' or load the specification by URL)"
         logger.warning(warnMsg)
 
 def _findPageForms():
@@ -633,7 +633,7 @@ def _setDBMSAuthentication():
 
     if not match:
         errMsg = "DBMS authentication credentials value must be in format "
-        errMsg += "username:password"
+        errMsg += "'username:password'"
         raise SqlmapSyntaxException(errMsg)
 
     conf.dbmsUsername = match.group(1)
@@ -669,7 +669,7 @@ def _setMetasploit():
 
         if not isAdmin:
             errMsg = "you need to run sqlmap as an administrator "
-            errMsg += "if you want to perform a SMB relay attack because "
+            errMsg += "if you want to perform an SMB relay attack because "
             errMsg += "it will need to listen on a user-specified SMB "
             errMsg += "TCP port for incoming connection attempts"
             raise SqlmapMissingPrivileges(errMsg)
@@ -1149,8 +1149,8 @@ def _setPostprocessFunctions():
 
                     errMsg = "function 'postprocess(page, headers=None, code=None)' "
                     errMsg += "in postprocess script '%s' " % script
-                    errMsg += "should return a tuple '(page, headers, code)' "
-                    errMsg += "(Note: find template script at '%s')" % filename
+                    errMsg += "should return a tuple '(page, headers, code)'. "
+                    errMsg += "You can find a template script at '%s'" % filename
                     raise SqlmapGenericException(errMsg)
 
 def _setAuthRefreshFunction():
@@ -1354,7 +1354,7 @@ def _setHTTPHandlers():
                 _ = re.search(r"\A(.*?):(.*?)\Z", conf.proxyCred)
                 if not _:
                     errMsg = "proxy authentication credentials "
-                    errMsg += "value must be in format username:password"
+                    errMsg += "value must be in format 'username:password'"
                     raise SqlmapSyntaxException(errMsg)
                 else:
                     username = _.group(1)
@@ -1490,7 +1490,7 @@ def _setSafeVisit():
                 conf.safeUrl = "http://%s" % conf.safeUrl
 
     if (conf.safeFreq or 0) <= 0:
-        errMsg = "please provide a valid value (>0) for safe frequency ('--safe-freq') while using safe visit features"
+        errMsg = "please provide a valid value (>0) for option '--safe-freq' while using safe visit features"
         raise SqlmapSyntaxException(errMsg)
 
 def _setPrefixSuffix():
@@ -1613,7 +1613,7 @@ def _setHTTPAuthentication():
             realm, _, user = conf.authUsername.partition('\\')
             authHandler = HTTPNegotiateAuthHandler(realm, user, conf.authPassword)
     else:
-        debugMsg = "setting the HTTP(s) authentication PEM private key"
+        debugMsg = "setting the HTTP(S) authentication PEM private key"
         logger.debug(debugMsg)
 
         _ = safeExpandUser(conf.authFile)
@@ -1775,7 +1775,7 @@ def _setHTTPTimeout():
         conf.timeout = float(conf.timeout)
 
         if conf.timeout < 3.0:
-            warnMsg = "the minimum HTTP timeout is 3 seconds, sqlmap "
+            warnMsg = "the minimum HTTP timeout is 3 seconds. sqlmap "
             warnMsg += "will reset it"
             logger.warning(warnMsg)
 
@@ -2799,7 +2799,7 @@ def _setTorHttpProxySettings():
     if not conf.checkTor:
         warnMsg = "use switch '--check-tor' at "
         warnMsg += "your own convenience when accessing "
-        warnMsg += "Tor anonymizing network because of "
+        warnMsg += "the Tor anonymizing network because of "
         warnMsg += "known issues with default settings of various 'bundles' "
         warnMsg += "(e.g. Vidalia)"
         logger.warning(warnMsg)
@@ -2852,7 +2852,7 @@ def _checkTor():
         tor_status = None
 
     if not tor_status or not tor_status.get("IsTor"):
-        errMsg = "it appears that Tor is not properly set. Please try using options '--tor-type' and/or '--tor-port'"
+        errMsg = "it appears that Tor is not properly set up. Please try using options '--tor-type' and/or '--tor-port'"
         raise SqlmapConnectionException(errMsg)
     else:
         infoMsg = "Tor is properly being used"
@@ -2943,14 +2943,14 @@ def _basicOptionValidation():
     if conf.alert and os.environ.get("SQLMAP_UNSAFE_ALERT") != '1':
         errMsg = "for security reasons, to prevent execution of potentially malicious "
         errMsg += "OS commands via configuration files or copy-paste attacks, "
-        errMsg += "the '--alert' option requires the environment variable "
+        errMsg += "option '--alert' requires the environment variable "
         errMsg += "'SQLMAP_UNSAFE_ALERT=1' to be explicitly set"
         raise SqlmapSystemException(errMsg)
 
     if conf.evalCode and os.environ.get("SQLMAP_UNSAFE_EVAL") != '1':
         errMsg = "for security reasons, to prevent execution of potentially malicious "
         errMsg += "Python code via configuration files or copy-paste attacks, "
-        errMsg += "the '--eval' option requires the environment variable "
+        errMsg += "option '--eval' requires the environment variable "
         errMsg += "'SQLMAP_UNSAFE_EVAL=1' to be explicitly set"
         raise SqlmapSystemException(errMsg)
 
@@ -3056,7 +3056,7 @@ def _basicOptionValidation():
         raise SqlmapSyntaxException(errMsg)
 
     if conf.threads > MAX_NUMBER_OF_THREADS and not conf.get("skipThreadCheck"):
-        errMsg = "maximum number of used threads is %d avoiding potential connection issues" % MAX_NUMBER_OF_THREADS
+        errMsg = "maximum number of threads is %d (to avoid potential connection issues)" % MAX_NUMBER_OF_THREADS
         raise SqlmapSyntaxException(errMsg)
 
     if conf.forms and not any((conf.url, conf.googleDork, conf.bulkFile)):
@@ -3140,11 +3140,11 @@ def _basicOptionValidation():
         raise SqlmapSyntaxException(errMsg)
 
     if conf.torType not in getPublicTypeMembers(PROXY_TYPE, True):
-        errMsg = "option '--tor-type' accepts one of following values: %s" % ", ".join(getPublicTypeMembers(PROXY_TYPE, True))
+        errMsg = "option '--tor-type' accepts one of the following values: %s" % ", ".join(getPublicTypeMembers(PROXY_TYPE, True))
         raise SqlmapSyntaxException(errMsg)
 
     if conf.dumpFormat not in getPublicTypeMembers(DUMP_FORMAT, True):
-        errMsg = "option '--dump-format' accepts one of following values: %s" % ", ".join(getPublicTypeMembers(DUMP_FORMAT, True))
+        errMsg = "option '--dump-format' accepts one of the following values: %s" % ", ".join(getPublicTypeMembers(DUMP_FORMAT, True))
         raise SqlmapSyntaxException(errMsg)
 
     if conf.uValues and (not re.search(r"\A['\w\s.,()%s-]+\Z" % CUSTOM_INJECTION_MARK_CHAR, conf.uValues) or conf.uValues.count(CUSTOM_INJECTION_MARK_CHAR) != 1):

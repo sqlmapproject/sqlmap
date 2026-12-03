@@ -18,7 +18,7 @@ def dependencies():
 
 def tamper(payload, **kwargs):
     """
-    Embraces complete query with (MySQL) zero-versioned comment
+    Encloses the complete query with (MySQL) zero-versioned comment
 
     Requirement:
         * MySQL

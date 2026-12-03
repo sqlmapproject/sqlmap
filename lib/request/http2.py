@@ -940,7 +940,7 @@ class _H2Connection(object):
         try:
             selected = getattr(self.sock, "selected_alpn_protocol", lambda: None)()
             if selected != "h2":
-                raise H2Error("server did not negotiate h2 (ALPN=%r)" % selected)
+                raise H2Error("server did not negotiate HTTP/2 (ALPN '%s')" % selected)
             tls_version = getattr(self.sock, "version", lambda: None)()
             if tls_version not in ("TLSv1.2", "TLSv1.3"):
                 raise H2Error("HTTP/2 requires TLS 1.2 or newer (negotiated %r)" % tls_version)

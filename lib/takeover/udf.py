@@ -149,8 +149,8 @@ class UDF(object):
             written = self.writeFile(self.udfLocalFile, self.udfRemoteFile, "binary", forceCheck=True)
 
             if written is not True:
-                errMsg = "there has been a problem uploading the shared library, "
-                errMsg += "it looks like the binary file has not been written "
+                errMsg = "there has been a problem uploading the shared library. "
+                errMsg += "It looks like the binary file has not been written "
                 errMsg += "on the database underlying file system"
                 logger.error(errMsg)
 

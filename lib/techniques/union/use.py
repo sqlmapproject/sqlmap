@@ -237,12 +237,12 @@ def configUnion(char=None, columns=None):
             colsStart, colsStop = columns, columns
 
         if not isDigit(colsStart) or not isDigit(colsStop):
-            raise SqlmapSyntaxException("--union-cols must be a range of integers")
+            raise SqlmapSyntaxException("option '--union-cols' must be a range of integers")
 
         conf.uColsStart, conf.uColsStop = int(colsStart), int(colsStop)
 
         if conf.uColsStart > conf.uColsStop:
-            errMsg = "--union-cols range has to represent lower to "
+            errMsg = "option '--union-cols' range has to represent lower to "
             errMsg += "higher number of columns"
             raise SqlmapSyntaxException(errMsg)
 
@@ -291,7 +291,7 @@ def _chunkedJsonAggUse(expression, expressionFields, expressionFieldsList, count
         aggExpr = "LIST('%s'||%s||'%s','')" % (start, ("||'%s'||" % delimiter).join(nulled), stop)
         window = lambda o, k: "%s ROWS %d TO %d" % (orderBy, o + 1, o + k)
 
-    debugMsg = "single-shot UNION dump output was too large; switching to "
+    debugMsg = "single-shot UNION dump output was too large, switching to "
     debugMsg += "chunked (windowed) JSON aggregation of %d entries" % count
     singleTimeDebugMessage(debugMsg)
 

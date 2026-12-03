@@ -611,7 +611,7 @@ def _fingerprint(place, parameter):
     # weak signals only (parser reachable, but NO evaluation proof) -> informational, NOT confirmed
     if bestEngine and bestScore >= 1:
         logger.info("%s parameter '%s' reaches a template parser (evidence: %s) but SSTI could not "
-                    "be confirmed (no expression evaluation)" % (place, parameter, ",".join(sorted(bestEvidence)) or "error"))
+                    "be confirmed (no expression evaluation)" % (place, parameter, ", ".join(sorted(bestEvidence)) or "error"))
         return None, None
 
     # generic parser-family error only -> informational, never a confirmed engine
@@ -619,8 +619,8 @@ def _fingerprint(place, parameter):
         page = _send(place, parameter, _originalValue(place, parameter) + suffix)
         backend = _backendFromError(page) if page else None
         if backend:
-            logger.info("%s parameter '%s' triggers a %s template-parser error, but SSTI is NOT "
-                        "confirmed (no evaluation proof)" % (place, parameter, backend))
+            logger.info("%s parameter '%s' triggers a template parser error (%s), but SSTI could not be "
+                        "confirmed (no expression evaluation)" % (place, parameter, backend))
             break
 
     return None, None
@@ -646,8 +646,8 @@ def sstiScan():
                   "    Payload: %s: %%{(#_memberAccess=...).(...)}\n---" % (HTTP_HEADER.CONTENT_TYPE, HTTP_HEADER.CONTENT_TYPE))
         conf.dumper.singleString(report)
         if not any(conf.get(_) for _ in ("osCmd", "osShell")):
-            logger.info("the back-end 'Struts2 (OGNL)' allows OS command execution via this injection; "
-                        "you are advised to try '--os-shell' (interactive) or '--os-cmd=<command>' (single command)")
+            logger.info("the back-end 'Struts2 (OGNL)' allows OS command execution via this injection. "
+                        "You are advised to try switch '--os-shell' (interactive) or option '--os-cmd' (single command)")
         if conf.get("osCmd"):
             _dumpS2045(conf.url, conf.osCmd)
         if conf.get("osShell"):
@@ -693,9 +693,9 @@ def sstiScan():
                 conf.dumper.singleString(report)
 
                 if evidence.get("arithmetic"):
-                    logger.info("in-band arithmetic proof confirmed (control-pair)")
+                    logger.info("template expression evaluation confirmed (arithmetic)")
                 if evidence.get("boolean"):
-                    logger.info("boolean oracle confirmed")
+                    logger.info("boolean-based inference confirmed")
 
     if not found:
         if tested:
@@ -731,13 +731,13 @@ def sstiScan():
         if not wantsTakeover:
             if rceSlot:
                 _, _, en, _ = rceSlot
-                logger.info("the back-end '%s' allows OS command execution via %s parameter '%s'; you "
-                            "are advised to try '--os-shell' (interactive) or '--os-cmd=<command>' "
+                logger.info("the back-end '%s' allows OS command execution via %s parameter '%s'. You "
+                            "are advised to try switch '--os-shell' (interactive) or option '--os-cmd' "
                             "(single command)" % (en.name, rceSlot[0], rceSlot[1]))
         # --os-cmd / --os-shell: RCE via SSTI (reuses existing SQL takeover flags)
         elif not candidates:
-            logger.error("takeover requires an exact engine fingerprint and confirmed proof "
-                         "(arithmetic or boolean oracle); none of the confirmed vectors qualify")
+            logger.error("OS takeover requires an exact template engine fingerprint and a confirmed expression evaluation "
+                         "(arithmetic or boolean-based), which none of the vulnerable parameters provide")
         else:
             # prefer the capability-verified vector; fall back to the first takeover-capable candidate
             # (the user explicitly asked, and _executeCommand carries its own capture fallbacks)

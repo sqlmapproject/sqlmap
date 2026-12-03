@@ -125,7 +125,7 @@ class Filesystem(GenericFilesystem):
         fcEncodedStrLen = len(fcEncodedStr)
 
         if kb.injection.place == PLACE.GET and fcEncodedStrLen > 8000:
-            warnMsg = "the injection is on a GET parameter and the file "
+            warnMsg = "as the injection is on a GET parameter and the file "
             warnMsg += "to be written is %d bytes long (hex-encoded), " % fcEncodedStrLen
             warnMsg += "this might cause errors in the file "
             warnMsg += "writing process"

@@ -180,7 +180,7 @@ class Abstraction(Web, UDF, XP_cmdshell):
             return
 
         if not conf.direct and not isStackingAvailable():
-            errMsg = "stacked queries are not supported hence sqlmap cannot "
+            errMsg = "stacked queries are not supported, hence sqlmap cannot "
             errMsg += "execute statements as another user. The execution "
             errMsg += "will continue and the DBMS credentials provided "
             errMsg += "will simply be ignored"
@@ -192,7 +192,7 @@ class Abstraction(Web, UDF, XP_cmdshell):
             msg = "on Microsoft SQL Server 2005 and 2008, OPENROWSET function "
             msg += "is disabled by default. This function is needed to execute "
             msg += "statements as another DBMS user since you provided the "
-            msg += "option '--dbms-cred'. If you are DBA, you can enable it. "
+            msg += "option '--dbms-cred'. If you are a DBA, you can enable it. "
             msg += "Do you want to enable it? [Y/n] "
 
             if readInput(msg, default='Y', boolean=True):

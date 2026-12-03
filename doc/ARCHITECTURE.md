@@ -24,7 +24,7 @@ non-ASCII byte is unavoidable. Compatibility shims live in `lib/core/compat.py` 
 `main()` (sqlmap.py) does, in order: `dirtyPatches()` (monkey-patches stdlib for
 quirks/security - see below), `setPaths()`, `init()` (option parsing + environment
 setup), then dispatches to `start()` for a normal scan, or to the self-tests
-(`--smoke` / `--vuln-test` / `--api-test`) in `lib/core/testing.py`.
+(`--smoke-test` / `--vuln-test` / `--api-test`) in `lib/core/testing.py`.
 
 ---
 
@@ -38,7 +38,7 @@ both `AttribDict` (attribute-accessible dicts; missing keys read back as `None`)
 - **`kb`** ("knowledge base") - mutable runtime state discovered during a run
   (identified DBMS, injection points, page templates, caches, locks, counters).
 
-The configuration pipeline (`lib/core/`):
+The configuration pipeline (`lib/`):
 
 - `parse/cmdline.py` - argparse definition of every CLI option.
 - `core/optiondict.py` - option name -> type map (used for config-file/API coercion).
@@ -116,7 +116,7 @@ Detection behavior lives in **data, not code** - `data/xml/`, loaded by
 `getSortedInjectionTests()` (`lib/core/common.py`) orders the candidate tests by the
 identified/likely DBMS, `--level`, and `--risk`. The **agent** (`lib/core/agent.py`)
 forges the actual payload string - applying boundary prefix/suffix, the `[RANDNUM]`/
-`[DELIMITER]`-style markers, comments, and tamper scripts. Requests go out via
+`[DELIMITER_START]`-style markers, comments, and tamper scripts. Requests go out via
 `lib/request/connect.py`; the **oracle** `lib/request/comparison.py` decides true/false
 by comparing the response against `kb.pageTemplate` (difflib ratio vs. `kb.matchRatio`,
 plus titles/errors/HTTP-code signals).
@@ -212,7 +212,7 @@ a candidate is adopted only if re-running the detection through it brings the in
 subprocesses and exposes them over HTTP. Key pieces: `DataStore`/`Task` (task registry),
 an IPC SQLite `Database` (the subprocess writes results/logs/errors back through
 `StdDbOut`), and the route handlers (`/task/*`, `/option/*`, `/scan/*`, `/version`, ...).
-The contract is documented in `sqlmapapi.yaml` (OpenAPI) and `REST-API.md`.
+The contract is documented in `sqlmapapi.yaml` (OpenAPI).
 
 `--report-json` reuses the *same* assembly code (`_assembleData` / `_sanitizeScanData`)
 that the `/scan/<id>/data` endpoint uses, so the CLI report and the API result can't

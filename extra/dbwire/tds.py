@@ -95,7 +95,7 @@ def _prelogin(sock):
         token = _u8(body, off)
         toff, tlen = struct.unpack(">HH", body[off + 1:off + 5])
         if token == 0x01 and _u8(body, toff) == 0x03:  # server requires encryption
-            raise NotSupportedError("server requires TDS encryption; the dependency-free client supports cleartext only")
+            raise NotSupportedError("server requires TDS encryption, which is not supported (cleartext connections only)")
         off += 5
 
 # ---- LOGIN7 ------------------------------------------------------------------------------------------

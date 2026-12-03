@@ -275,7 +275,7 @@ def _dumpComposite(tbl, colList, count, cursorCols, tableRef, entries, lengths):
         # seeked on, and its equality would pin the rest of the row to a NULL - so the walk stops
         # here rather than emitting a row of empty cells and carrying the hole into the next seek
         if any(isNoneValue(_) for _ in tup):
-            singleTimeWarnMessage("keyset cursor could not be retrieved for one of the key column(s)")
+            singleTimeWarnMessage("unable to retrieve the value of one of the key column(s)")
             return False
 
         if prev is not None and tup == prev:

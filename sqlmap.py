@@ -431,7 +431,7 @@ def main():
             raise SystemExit
 
         elif any(_ in excMsg for _ in ("AttributeError:", "TypeError:")) and re.search(r"3\.11\.\d+a", sys.version):
-            errMsg = "there is a known issue when sqlmap is run with ALPHA versions of Python 3.11. "
+            errMsg = "there is a known issue when sqlmap is run with alpha versions of Python 3.11. "
             errMsg += "Please download a stable Python version"
             logger.critical(errMsg)
             raise SystemExit
@@ -457,12 +457,12 @@ def main():
             raise SystemExit
 
         elif all(_ in excMsg for _ in ("pymysql", "configparser")):
-            errMsg = "wrong initialization of 'pymysql' detected (using Python3 dependencies)"
+            errMsg = "wrong initialization of 'pymysql' detected (using Python 3 dependencies)"
             logger.critical(errMsg)
             raise SystemExit
 
         elif all(_ in excMsg for _ in ("drda", "to_bytes")):
-            errMsg = "wrong initialization of 'drda' detected (using Python3 syntax)"
+            errMsg = "wrong initialization of 'drda' detected (using Python 3 syntax)"
             logger.critical(errMsg)
             raise SystemExit
 
@@ -473,7 +473,7 @@ def main():
             raise SystemExit
 
         elif all(_ in excMsg for _ in ("window = tkinter.Tk()",)):
-            errMsg = "there has been a problem in initialization of GUI interface "
+            errMsg = "there has been a problem in initialization of the GUI "
             errMsg += "('%s')" % excMsg.strip().split('\n')[-1]
             logger.critical(errMsg)
             raise SystemExit
@@ -496,7 +496,7 @@ def main():
 
         elif valid is False:
             errMsg = "code checksum failed (turning off automatic issue creation). "
-            errMsg += "You should retrieve the latest development version from official GitHub "
+            errMsg += "You should retrieve the latest development version from the official GitHub "
             errMsg += "repository at '%s'" % GIT_PAGE
             logger.critical(errMsg)
             print()
@@ -532,7 +532,7 @@ def main():
 
         elif all(_ in excMsg for _ in ("No such file", "_'")):
             errMsg = "corrupted installation detected ('%s'). " % excMsg.strip().split('\n')[-1]
-            errMsg += "You should retrieve the latest development version from official GitHub "
+            errMsg += "You should retrieve the latest development version from the official GitHub "
             errMsg += "repository at '%s'" % GIT_PAGE
             logger.critical(errMsg)
             raise SystemExit
@@ -544,7 +544,7 @@ def main():
 
         elif "'DictObject' object has no attribute '" in excMsg and all(_ in errMsg for _ in ("(fingerprinted)", "(identified)")):
             errMsg = "there has been a problem in enumeration. "
-            errMsg += "Because of a considerable chance of false-positive case "
+            errMsg += "Because of a considerable chance of a false positive, "
             errMsg += "you are advised to rerun with switch '--flush-session'"
             logger.critical(errMsg)
             raise SystemExit
@@ -560,7 +560,7 @@ def main():
             raise SystemExit
 
         elif "AttributeError: 'module' object has no attribute 'F_GETFD'" in excMsg:
-            errMsg = "invalid runtime (\"%s\") " % excMsg.split("Error: ")[-1].strip()
+            errMsg = "invalid runtime ('%s') " % excMsg.split("Error: ")[-1].strip()
             errMsg += "(Reference: 'https://stackoverflow.com/a/38841364' & 'https://bugs.python.org/issue24944#msg249231')"
             logger.critical(errMsg)
             raise SystemExit

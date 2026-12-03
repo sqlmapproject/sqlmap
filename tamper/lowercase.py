@@ -29,7 +29,7 @@ def tamper(payload, **kwargs):
 
     Notes:
         * Useful to bypass very weak and bespoke web application firewalls
-          that has poorly written permissive regular expressions
+          that have poorly written permissive regular expressions
 
     >>> tamper('INSERT')
     'insert'

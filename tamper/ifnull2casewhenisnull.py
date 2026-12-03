@@ -27,7 +27,7 @@ def tamper(payload, **kwargs):
 
     Notes:
         * Useful to bypass very weak and bespoke web application firewalls
-          that filter the IFNULL() functions
+          that filter the IFNULL() function
         * NOT usable against SQLite, despite it having IFNULL(): the replacement
           needs ISNULL(), which SQLite does not provide
 

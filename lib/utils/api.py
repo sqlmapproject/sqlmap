@@ -898,7 +898,7 @@ def download(taskid, target, filename):
             content = f.read()
         return jsonize({"success": True, "file": encodeBase64(content, binary=False)})
     else:
-        logger.warning("[%s] File does not exist %s" % (taskid, target))
+        logger.warning("[%s] File does not exist (%s)" % (taskid, target))
         return jsonize({"success": False, "message": "File does not exist"})
 
 @get("/version")
@@ -953,7 +953,7 @@ def server(host=RESTAPI_DEFAULT_ADDRESS, port=RESTAPI_DEFAULT_PORT, adapter=REST
         elif adapter == "eventlet":
             import eventlet
             eventlet.monkey_patch()
-        logger.debug("Using adapter '%s' to run bottle" % adapter)
+        logger.debug("Using adapter '%s' to run Bottle" % adapter)
         run(host=host, port=port, quiet=True, debug=True, server=adapter)
     except socket.error as ex:
         if "already in use" in getSafeExString(ex):
@@ -1025,7 +1025,7 @@ def client(host=RESTAPI_DEFAULT_ADDRESS, port=RESTAPI_DEFAULT_PORT, username=Non
     autoCompletion(AUTOCOMPLETE_TYPE.API, commands=commands)
 
     taskid = None
-    logger.info("Type 'help' or '?' for list of available commands")
+    logger.info("Type 'help' or '?' for a list of available commands")
 
     while True:
         try:
@@ -1133,7 +1133,7 @@ def client(host=RESTAPI_DEFAULT_ADDRESS, port=RESTAPI_DEFAULT_PORT, username=Non
         elif command in ("help", "?"):
             msg = "help           Show this help message\n"
             msg += "new ARGS       Start a new scan task with provided arguments (e.g. 'new -u \"https://sekumart.sekuripy.hr/product.php?id=1\"')\n"
-            msg += "use TASKID     Switch current context to different task (e.g. 'use c04d8c5c7582efb4')\n"
+            msg += "use TASKID     Switch current context to a different task (e.g. 'use c04d8c5c7582efb4')\n"
             msg += "data           Retrieve and show data for current task\n"
             msg += "log            Retrieve and show log for current task\n"
             msg += "status         Retrieve and show status for current task\n"

@@ -465,7 +465,7 @@ def processResponse(page, responseHeaders, code=None, status=None):
                     if conf.paramDict[PLACE.POST][name] in page:
                         continue
                     else:
-                        msg = "do you want to automatically adjust the value of '%s'? [y/N]" % name
+                        msg = "do you want to automatically adjust the value of '%s'? [y/N] " % name
 
                         if not readInput(msg, default='N', boolean=True):
                             continue

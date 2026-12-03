@@ -625,8 +625,8 @@ def xsltScan():
                     # this engine drives it read-only on purpose (no stdout comes back), so a target
                     # with ONLY the java bridge confirmed was told to look for something it already had
                     readOnly = ", ".join(_[0] for _ in bridges if not _[5])
-                    errMsg = "OS command execution needs a confirmed exec bridge (php:function); "
-                    errMsg += ("the '%s' bridge is read-only here" % readOnly) if readOnly else "none is available on this target"
+                    errMsg = "OS command execution requires a confirmed command execution extension (php:function), but "
+                    errMsg += ("the '%s' extension is read-only here" % readOnly) if readOnly else "none is available on this target"
                     logger.error(errMsg)
                 else:
                     if conf.get("osCmd"):
@@ -637,8 +637,8 @@ def xsltScan():
                         _osShell(lambda command: conf.dumper.singleString(
                             "%s\n%s" % (command, _bridgeExec(place, parameter, execBridge, command) or "(no output captured)")))
             elif execBridge is not None:
-                logger.info("the '%s' bridge allows OS command execution; you are advised to try "
-                            "'--os-shell' (interactive) or '--os-cmd=<command>' (single command)" % execBridge[0])
+                logger.info("the '%s' extension allows OS command execution. You are advised to try "
+                            "switch '--os-shell' (interactive) or option '--os-cmd' (single command)" % execBridge[0])
 
             # A confirmed finding is exploited automatically, like every other non-SQL switch: whoever
             # reaches for '--xslt' should not need to know that '--file-read' exists to see impact. An
@@ -653,7 +653,7 @@ def xsltScan():
                                        "content might differ from the raw file")
                     _dumpFileRead(conf.fileRead, content)
                 else:
-                    logger.warning("XSLT file read of '%s' failed. Without an extension bridge, document() "
+                    logger.warning("XSLT file read of '%s' failed. Without an extension function, document() "
                                    "only reads well-formed XML and unparsed-text() needs an XSLT 2.0+ engine "
                                    "(this one reports '%s')" % (conf.fileRead, vendor))
             else:
@@ -668,10 +668,10 @@ def xsltScan():
                     logger.info("read '%s' via %s (%d characters)" % (path, how, len(content)))
                     _dumpFileRead(path, content)
                 if not harvested:
-                    logger.info("no file could be read automatically (a bridge reads any file, else "
+                    logger.info("no file could be read automatically (without an extension function, "
                                 "document() needs well-formed XML and unparsed-text() needs XSLT 2.0+)")
                 if source or harvested:
-                    logger.info("use '--file-read' to target one specific file instead of this harvest")
+                    logger.info("use option '--file-read' to read a specific file")
 
     if not found:
         if tested:

@@ -102,7 +102,7 @@ class Filesystem(object):
                 logger.info(infoMsg)
             else:
                 sameFile = False
-                warnMsg = "it looks like the file has not been written (usually "
+                warnMsg = "it looks like the file has not been written (this usually "
                 warnMsg += "occurs if the DBMS process user has no write "
                 warnMsg += "privileges in the destination path)"
                 logger.warning(warnMsg)

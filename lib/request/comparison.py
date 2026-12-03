@@ -56,7 +56,7 @@ def _isJsonResponse(headers):
 
 def comparison(page, headers, code=None, getRatioValue=False, pageLength=None):
     if not isinstance(page, (six.text_type, six.binary_type, type(None))):
-        logger.critical("got page of type %s; repr(page)[:200]=%s" % (type(page), repr(page)[:200]))
+        logger.critical("got page of unexpected type %s (%s)" % (type(page), repr(page)[:200]))
 
         try:
             page = b"".join(page)

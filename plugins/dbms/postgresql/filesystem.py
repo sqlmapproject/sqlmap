@@ -56,7 +56,7 @@ class Filesystem(GenericFilesystem):
 
         self.createSupportTbl(self.fileTblName, self.tblField, "text")
 
-        debugMsg = "create a new OID for a large object, it implicitly "
+        debugMsg = "creating a new OID for a large object, which implicitly "
         debugMsg += "adds an entry in the large objects system table"
         logger.debug(debugMsg)
 

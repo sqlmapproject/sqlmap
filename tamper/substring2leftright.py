@@ -21,7 +21,7 @@ def tamper(payload, **kwargs):
     Tested against:
         * PostgreSQL 9.6.12
 
-    Note:
+    Notes:
         * Useful to bypass weak web application firewalls that filter SUBSTRING (but not LEFT and RIGHT)
 
     >>> tamper('SUBSTRING((SELECT usename FROM pg_user)::text FROM 1 FOR 1)')

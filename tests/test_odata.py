@@ -383,7 +383,7 @@ class TestCapsAreDisclosed(unittest.TestCase):
 
         self.assertEqual(key, "Id")
         self.assertEqual(keys, [1, 2])          # the third entity exists but is beyond the cap...
-        self.assertTrue(any("2-entity cap" in _ for _ in self.warnings), self.warnings)
+        self.assertTrue(any("limit of 2 entities" in _ for _ in self.warnings), self.warnings)
 
 
 _LITERAL = r"'(?:[^']|'')*'"

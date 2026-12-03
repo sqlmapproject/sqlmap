@@ -698,13 +698,13 @@ class _Enumeration(object):
         note = None
         if rows and not exact:
             note = ("dump %s: values recovered via a collation-dependent comparison "
-                    "(no byte-exact primitive) - case/accents may be inexact" % table)
+                    "(no exact binary comparison available), so letter case and accents might be inaccurate" % table)
         elif exact and self.dialect.hexfn is not None and not effenc and self._hasNonAscii(rows):
             # bytes are faithful (hex), but with no PROVEN codec the TEXT reading of non-ASCII
             # cells is a guess (utf-8 vs a single-byte codepage) -> content is not provably exact
             exact = False
             note = ("dump %s: non-ASCII values decoded under an undetermined character set "
-                    "- text may be inexact" % table)
+                    "(text might be inaccurate)" % table)
         elif exact and self.dialect.textcast and not self._castPreservesAccents():
             # bytes are faithful, but they are the output of a text cast NOT proven to preserve a
             # canary accented char -> a narrowing cast may have folded unrepresentable chars to "?"
@@ -712,8 +712,8 @@ class _Enumeration(object):
             # ALREADY-folded output) -> content is not provably source-exact
             exact = False
             note = ("dump %s: values extracted through a text cast not proven to preserve accented "
-                    "characters (possible lossy/narrowing cast) - content is not provably "
-                    "source-exact" % table)
+                    "characters (possible lossy cast), so the content might differ from the "
+                    "original" % table)
         if note:
             self.dialect.notes.append(note)
         return {"columns": cols, "rows": rows, "complete": complete, "exact": exact, "keyed_by": keyed_by}

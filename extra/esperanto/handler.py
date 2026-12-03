@@ -82,14 +82,14 @@ def buildHandler():
                     # no usable boolean-blind vector on this target - retry with any technique
                     # sqlmap detected (UNION/error/time); may hit the CONCAT limitation above
                     esp = Esperanto(lambda condition: checkBooleanExpression(condition), retries=2)
-                    logger.info("Esperanto retrying discovery via any available inference technique")
+                    logger.info("Esperanto is retrying discovery through any available inference technique")
                     try:
                         esp.discover()
                     except RuntimeError as ex:
                         # genuinely unusable (unstable target, or no substring/pattern
                         # primitive) - stop cleanly instead of surfacing an internal traceback
-                        raise SqlmapDataException("Esperanto could not establish a reliable extraction oracle on this target (%s)" % ex)
-                logger.info("Esperanto dialect verdict: %s" % (esp.identify().get("product") or "unknown"))
+                        raise SqlmapDataException("Esperanto could not establish reliable data extraction on this target (%s)" % ex)
+                logger.info("Esperanto identified the back-end SQL dialect: %s" % (esp.identify().get("product") or "unknown"))
                 esp._progress = lambda value: logger.info("retrieved: %s" % _sanitize(value))  # live feedback (sanitized)
                 self._esp = esp
                 self._notesLogged = 0
@@ -166,7 +166,7 @@ def buildHandler():
             try:
                 res = self._esp.extractResult(expr)
             except OracleUndecided:
-                logger.warning("Esperanto could not retrieve %s (oracle undecided)" % expr)
+                logger.warning("Esperanto could not retrieve %s (inconclusive responses)" % expr)
                 return None
             if res.value is not None and not res.exact:
                 logger.warning("Esperanto could not reliably retrieve %s (%s), ignoring it" % (expr, res.integrity))
@@ -209,7 +209,7 @@ def buildHandler():
 
         def getColumns(self, onlyColNames=False, colTuple=None, bruteForce=None, dumpMode=False):
             if not conf.tbl:
-                logger.error("Esperanto needs a table (-T) to enumerate columns")
+                logger.error("Esperanto requires a table (option '-T') to enumerate columns")
                 return {}
             db = self._scopeFor(conf.tbl)
             infoMsg = "fetching columns for table '%s'" % conf.tbl
@@ -239,7 +239,7 @@ def buildHandler():
 
         def dumpTable(self, foundData=None):
             if not conf.tbl:
-                logger.error("Esperanto needs a table (-T) to dump")
+                logger.error("Esperanto requires a table (option '-T') to dump")
                 return
             db = self._scopeFor(conf.tbl)
             cols = [c.strip() for c in conf.col.split(",")] if conf.col else None
@@ -255,10 +255,10 @@ def buildHandler():
             # sqlmap row-SELECTORS change WHICH rows come back, so REFUSE (don't silently return
             # different data): --where filters, --start offsets. --stop is honored as a row cap.
             if getattr(conf, "dumpWhere", None):
-                logger.error("Esperanto cannot honor --where; refusing rather than returning unfiltered rows")
+                logger.error("Esperanto does not support option '--where' (refusing to return unfiltered rows)")
                 return
             if getattr(conf, "limitStart", None):
-                logger.error("Esperanto cannot honor --start; refusing rather than returning the wrong row range")
+                logger.error("Esperanto does not support option '--start' (refusing to return the wrong row range)")
                 return
             # the SAME qualified reference for count and dump, so a non-default schema can't make
             # the count hit a different (unqualified) table than the dump (#8).
@@ -285,7 +285,7 @@ def buildHandler():
                 logger.warning("Esperanto dump of '%s' may be incomplete" % conf.tbl)
             if not result.get("exact", True):       # coverage may be complete yet content inexact
                 logger.warning("Esperanto dump of '%s': values recovered via a collation-dependent "
-                               "comparison - case/accents may not be byte-exact" % conf.tbl)
+                               "comparison, so letter case and accents might be inaccurate" % conf.tbl)
             kb.data.dumpedTable = table_data
             self._flushNotes()
             conf.dumper.dbTableValues(kb.data.dumpedTable)

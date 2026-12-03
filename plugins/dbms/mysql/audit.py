@@ -37,7 +37,7 @@ class Audit(GenericAudit):
             else:
                 result.append("File operations: --file-read and --file-dest paths must be inside '%s'" % value)
         if privileges.get("direct FILE grant") == "1" and not disabled:
-            message = "File read: FILE granted; use --file-read with a server-side path"
+            message = "File read: FILE privilege granted; use --file-read with a server-side path"
             if facts.get("max_allowed_packet"):
                 message += " (file size < %s bytes)" % facts["max_allowed_packet"]
             result.append(message)

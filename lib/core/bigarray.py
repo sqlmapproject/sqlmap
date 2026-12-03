@@ -291,7 +291,7 @@ class BigArray(list):
                 if chunk in file_mapping:
                     self.chunks.append(file_mapping[chunk])
                 else:
-                    errMsg = "exception occurred while restoring BigArray chunk "
+                    errMsg = "exception occurred while restoring data "
                     errMsg += "from file '%s'" % chunk
                     raise SqlmapSystemException(errMsg)
             else:

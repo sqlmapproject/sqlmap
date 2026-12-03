@@ -27,7 +27,7 @@ and reported as such — never silently counted as covered.
 ## Quick start (throwaway MySQL + PostgreSQL)
 
 ```bash
-pip install pymysql psycopg2-binary          # python drivers (see below for MSSQL/Oracle)
+pip install pymysql psycopg2-binary          # Python drivers (see below for MSSQL/Oracle)
 ./run.sh                                       # spins up 2 containers, runs, tears everything down
 ```
 

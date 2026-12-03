@@ -5,7 +5,7 @@ Tag: <boundary>
     How to prepend and append to the test ' <payload><comment> ' string.
 
     Sub-tag: <level>
-        From which level check for this test.
+        From which level to check for this test.
 
         Valid values:
             1: Always (<100 requests)
@@ -17,7 +17,7 @@ Tag: <boundary>
     Sub-tag: <clause>
         In which clause the payload can work.
 
-        NOTE: for instance, there are some payload that do not have to be
+        NOTE: for instance, there are some payloads that do not have to be
         tested as soon as it has been identified whether or not the
         injection is within a WHERE clause condition.
 
@@ -334,7 +334,7 @@ Formats:
     </boundary>
     <!-- End of WHERE/HAVING clause boundaries -->
 
-    <!-- Pre-WHERE generic boundaries (e.g. "UPDATE table SET '$_REQUEST["name"]' WHERE id=1" or "INSERT INTO table VALUES('$_REQUEST["value"]') WHERE id=1)"-->
+    <!-- Pre-WHERE generic boundaries (e.g. "UPDATE table SET '$_REQUEST["name"]' WHERE id=1" or "INSERT INTO table VALUES('$_REQUEST["value"]') WHERE id=1")-->
     <boundary>
         <level>5</level>
         <clause>9</clause>
@@ -518,7 +518,7 @@ Formats:
         <suffix> [RANDSTR2]</suffix>
     </boundary>
 
-    <!-- AGAINST boolean full-text search boundaries (http://dev.mysql.com/doc/refman/5.5/en/fulltext-boolean.html) -->
+    <!-- AGAINST boolean full-text search boundaries (https://dev.mysql.com/doc/refman/8.0/en/fulltext-boolean.html) -->
     <boundary>
         <level>4</level>
         <clause>1</clause>

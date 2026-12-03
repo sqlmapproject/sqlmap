@@ -418,7 +418,7 @@ def connect(host=None, port=5000, user=None, password=None, database=None, conne
         handshake_done(sock)
         if database:
             if not _IDENTIFIER.match(database):
-                raise ProgrammingError("unsupported database name %r" % database)
+                raise ProgrammingError("unsupported database name '%s'" % database)
             connection._query("USE %s" % database)
     except (DatabaseError, InterfaceError):
         connection.close()

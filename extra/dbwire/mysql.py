@@ -275,7 +275,7 @@ def _finish_auth(sock, password, plugin, salt):
                 continue
             elif status == 0x04:  # full auth required (needs TLS or RSA - not available stdlib-only)
                 raise NotSupportedError("caching_sha2_password full authentication over a plaintext connection "
-                                        "requires RSA/TLS; use a mysql_native_password account for the dependency-free client")
+                                        "requires RSA/TLS, which is not supported (use a 'mysql_native_password' account instead)")
             else:
                 raise OperationalError("unexpected caching_sha2 auth status %d" % status)
         else:

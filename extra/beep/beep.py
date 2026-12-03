@@ -78,7 +78,7 @@ def _linux_wav_play(filename):
 
     pa_stream = pa.pa_simple_new(None, filename, PA_STREAM_PLAYBACK, None, "playback", ctypes.byref(pa_sample_spec), None, None, ctypes.byref(error))
     if not pa_stream:
-        raise Exception("Could not create pulse audio stream: %s" % pa.strerror(ctypes.byref(error)))
+        raise Exception("Could not create PulseAudio stream: %s" % pa.strerror(ctypes.byref(error)))
 
     while True:
         latency = pa.pa_simple_get_latency(pa_stream, ctypes.byref(error))
@@ -95,7 +95,7 @@ def _linux_wav_play(filename):
     wave_file.close()
 
     if pa.pa_simple_drain(pa_stream, ctypes.byref(error)):
-        raise Exception("Could not simple drain")
+        raise Exception("Could not drain the audio stream")
 
     pa.pa_simple_free(pa_stream)
 

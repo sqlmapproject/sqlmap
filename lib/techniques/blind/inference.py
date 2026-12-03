@@ -614,7 +614,7 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
                     # re-extracted, riding out the blip. On a clean target every code is true/false -> no-op.
                     elif threadData.lastCode is not None and any((trueCode, falseCode)) and threadData.lastCode not in (trueCode, falseCode):
                         result = False
-                        singleTimeWarnMessage("unexpected HTTP code '%s' during validation phase; will re-extract" % threadData.lastCode)
+                        singleTimeWarnMessage("unexpected HTTP code '%s' during validation phase, re-extracting the value" % threadData.lastCode)
 
                 incrementCounter(getTechnique())
                 return result
@@ -1030,7 +1030,7 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
                                     kb.responseTimeMode = expression
 
                                     warnMsg = "all time-based checks for the current value were delayed. "
-                                    warnMsg += "Adjusting the response time model to the cost of the query"
+                                    warnMsg += "Adjusting the expected response time to the cost of the query"
                                     logger.warning(warnMsg)
 
                                     return getChar(idx, originalTbl, continuousOrder, expand, shiftTable, retried, restricted)
@@ -1059,7 +1059,7 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
                                     # under detected jitter, allow more retries so a transient burst can't exhaust the budget
                                     maxRevalidation = MAX_REVALIDATION_STEPS * 3 if kb.jitterSeen else MAX_REVALIDATION_STEPS
                                     if (retried or 0) < maxRevalidation:
-                                        errMsg = "invalid character detected. retrying.."
+                                        errMsg = "invalid character detected, retrying.."
                                         logger.error(errMsg)
 
                                         if timeBasedCompare:

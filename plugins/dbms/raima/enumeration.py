@@ -20,7 +20,7 @@ class Enumeration(GenericEnumeration):
         logger.warning(warnMsg)
 
     def getCurrentDb(self):
-        warnMsg = "on Raima Database Manager it is not possible to get name of the current database"
+        warnMsg = "on Raima Database Manager it is not possible to get the name of the current database"
         logger.warning(warnMsg)
 
     def isDba(self, user=None):

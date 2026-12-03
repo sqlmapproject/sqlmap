@@ -5,11 +5,11 @@ Example:
 
 $ python ./dbgtool.py -i ./nc.exe -o nc.scr
 
-This will create a ASCII text file with CRLF line terminators called
+This will create an ASCII text file with CRLF line terminators called
 nc.scr.
 
-Such file can then be converted to its original portable executable with
-the Windows native debug.exe, that is installed by default in all Windows
+Such a file can then be converted to its original portable executable with
+the Windows native debug.exe, which is installed by default only on 32-bit Windows
 systems:
 
 > debug.exe < nc.scr

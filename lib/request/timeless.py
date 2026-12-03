@@ -520,22 +520,22 @@ def _doAutoEngage(conf, kb, logger, Backend):
         # '--chunked' rewrites the entity body into HTTP/1.1 chunked wire format, which buildOnly hands back
         # verbatim; sent as an h2 DATA stream the server would read '4\r\ndata\r\n0\r\n\r\n' as the body.
         if conf.chunked:
-            logger.warning("'--timeless' is incompatible with switch '--chunked'. Falling back to classic time-based")
+            logger.warning("switch '--timeless' is incompatible with switch '--chunked'. Falling back to classic time-based")
             return False
 
         try:
             proxy = proxyProfile()
         except ValueError:
-            logger.warning("switch '--timeless' can't be used with a SOCKS proxy (including '--tor'). Falling back to classic time-based")
+            logger.warning("switch '--timeless' can't be used with a SOCKS proxy (including switch '--tor'). Falling back to classic time-based")
             return False
 
         host, port = parts.hostname, parts.port or 443
         dbms = Backend.getIdentifiedDbms()
         if lightHeavyVector(dbms, LIGHT_HEAVY_COSTS[0]) is None:
-            logger.warning("'--timeless' has no heavy-query primitive for DBMS '%s' yet. Falling back to classic time-based" % dbms)
+            logger.warning("switch '--timeless' has no heavy-query primitive for DBMS '%s' yet. Falling back to classic time-based" % dbms)
             return False
         if _calibrationConditions(dbms)[0] is None:
-            logger.warning("'--timeless' cannot build a faithful calibration probe for DBMS '%s'. Falling back to classic time-based" % dbms)
+            logger.warning("switch '--timeless' cannot build a faithful calibration probe for DBMS '%s'. Falling back to classic time-based" % dbms)
             return False
 
         # Calibration sends a few hundred coalesced probe-pairs to measure the target's response-order

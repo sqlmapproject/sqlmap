@@ -750,7 +750,7 @@
         <is_dba query="SELECT ADMIN FROM INFORMATION_SCHEMA.SYSTEM_USERS WHERE USER_NAME=CURRENT_USER"/>
         <check_udf/>
         <users>
-            <!-- LIMIT is needed at start for v1.7 this gets mangled unless no-cast is used -->
+            <!-- LIMIT is needed at start for v1.7; this gets mangled unless no-cast is used -->
             <blind query="SELECT LIMIT %d 1 DISTINCT(user) FROM INFORMATION_SCHEMA.SYSTEM_USERS ORDER BY user" count="SELECT COUNT(DISTINCT(user)) FROM INFORMATION_SCHEMA.SYSTEM_USERS"/>
             <inband query="SELECT user FROM INFORMATION_SCHEMA.SYSTEM_USERS ORDER BY user"/>
         </users>
@@ -1303,7 +1303,7 @@
     </dbms>
 
     <dbms value="MimerSQL">
-        <!-- NOTE: DBMS with stohastic output of rows (ORDER BY required) -->
+        <!-- NOTE: DBMS with stochastic output of rows (ORDER BY required) -->
         <!-- NOTE: NVARCHAR(4000) causes problems in boolean (e.g. 'Required temporary table row length is 32006, only 32000 is possible') -->
         <cast query="CAST(%s AS NVARCHAR(1000))"/>
         <length query="CHAR_LENGTH(%s)"/>

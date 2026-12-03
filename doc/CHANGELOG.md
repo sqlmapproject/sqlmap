@@ -11,7 +11,7 @@
 * Added the switch `--graphql`. It tests for GraphQL injection.
 * Added the switch `--hql`. It tests for HQL and JPQL (Hibernate ORM) injection.
 * Added the switch `--sparql`. It tests for SPARQL injection in triple stores (Apache Jena, Virtuoso, Blazegraph, GraphDB). It confirms the finding with a SPARQL-only construct and then blindly dumps the predicates and the triple objects of the default graph.
-* Added the switch `--odata`. It tests for OData `$filter` injection (Microsoft OData, Apache Olingo). It confirms the finding with an OData-only function, tells the version apart, and blindly dumps the entities, including the properties that the endpoint does not return.
+* Added the switch `--odata`. It tests for OData `$filter` injection (Microsoft OData, Apache Olingo). It confirms the finding with an OData-only function, tells the versions apart, and blindly dumps the entities, including the properties that the endpoint does not return.
 * Added the switch `--xslt`. It tests for XSLT injection. The engine names itself in the response. sqlmap then dumps the XML document that the stylesheet transforms. It also reads the files that the engine can reach. When the engine exposes an extension bridge (PHP `php:function` or the Xalan `java:` namespace), sqlmap reads any file through it, and with `--os-cmd` or `--os-shell` it runs operating system commands.
 * Added the switch `--xxe`. It tests for XML External Entity injection. It uses in-band, error-based, and out-of-band channels.
 * Added the switch `--jwt`. It examines JSON Web Tokens for weak keys and for injection in the claims.
@@ -19,8 +19,8 @@
 
 ## Speed
 
-* Added the switch `--timeless`. It reads each blind bit from the HTTP/2 response order. It does not use a delay. sqlmap calibrates the target first, and it uses the usual time-based technique if the target is not applicable.
-* Added the switch `--multi-bit`. On a page that renders rows, one request reads a bit from each row that comes back instead of a single bit altogether.
+* Added the switch `--timeless`. It reads each blind bit from the HTTP/2 response order. It does not use a delay. sqlmap calibrates the target first, and it uses the usual time-based technique if the target does not support it.
+* Added the switch `--multi-bit`. On a page that renders rows, one request reads a bit from each row that comes back instead of only one bit.
 * Added set-membership (Huffman) retrieval for blind dumps. It needs fewer requests for each character. Use `--no-huffman` to stop it.
 * Made the blind dumps faster. sqlmap learns how long the values of each column are and which values repeat, so it guesses the end of a value and the likely next characters. On our test targets this took a third to a half fewer requests.
 * Added keyset (seek) pagination for blind table dumps. Use `--no-keyset` to stop it.
@@ -86,7 +86,7 @@
 
 * Removed all use of `pickle`. sqlmap now uses JSON for the session data and for the other serialized data.
 * The REST API now requires authentication credentials.
-* Put the `eval` behavior behind the environment variable `SQLMAP_UNSAFE_EVAL`.
+* Put the option `--eval behind the environment variable `SQLMAP_UNSAFE_EVAL`.
 * Put the option `--alert` behind the environment variable `SQLMAP_UNSAFE_ALERT`.
 * Hardened the Brotli and the Zstandard decoders against hostile input.
 
@@ -106,23 +106,23 @@
 * Made the heuristic hints of the non-SQL switches exclusive. A signature no longer matches the errors of a different engine, an ordinary SQL error, or a page that only contains the name of a template engine.
 * Corrected the GraphQL validation signatures. They now match the quotes in the way that the JSON body escapes them.
 * Added the error signatures of Mako and of DynamoDB. sqlmap did not recognise the errors of these two back-ends.
-* sqlmap no longer stops with an exception on a JWT whose signature is not valid base64url. Such a signature can not be an HMAC that sqlmap could verify, so it is reported as not crackable instead.
+* sqlmap no longer stops with an exception on a JWT whose signature is not valid base64url. Such a signature cannot be an HMAC that sqlmap could verify, so it is reported as not crackable instead.
 * Corrected the uppercasing of the keywords in the shown queries. A word that merely contains a keyword (e.g. a table named `selected`) and a keyword inside a quoted string are now left alone.
 * Corrected the cracking of the old Oracle password hashes when the user name or the password does not come in as text.
-* sqlmap now skips a UNION test whose request holds no character instead of stopping with an exception. Only a hand-edited `payloads/union_query.xml` can hold such a test.
-* The gadget check now runs the gadget itself instead of only looking for the extension. A user that can not use it no longer gets a false success.
+* sqlmap now skips a UNION test whose request has no `char` element instead of stopping with an exception. Only a hand-edited `payloads/union_query.xml` can hold such a test.
+* The gadget check now runs the gadget itself instead of only looking for the extension. A user that cannot use it no longer gets a false success.
 * Corrected more than 70 smaller issues. They were in the request handling (cookies, anti-CSRF tokens, `--param-del`, `-p`, HTTP/2, proxies), in the handling of the SQL queries (`--sql-query` with LIMIT and OFFSET, MIN() and MAX(), string literals), and in the dumps (`--dump-format`, `--start` and `--stop`, `--count`).
 * Corrected the retrieval of rows on Microsoft SQL Server 2012+ and Azure. Duplicate rows were lost.
 * Corrected the REST API results of a scan with many targets. Only the results of the last target came back. Each target now also has its own group in `--report-json`.
 * A Cookie header given with `-H` or `--headers` is now tested in the same way as `--cookie`.
 * Corrected a hang on Ctrl-C with Python 3.14.
-* sqlmap now turns off an attached debugger, profiler, or coverage tool (`sys.monitoring`) at the start, because with one attached CPython can corrupt the local variables. When sqlmap crashes with the experimental Python JIT compiler on, it asks to run again without it.
+* sqlmap now turns off an attached debugger, profiler, or coverage tool (`sys.monitoring`) at the start, because with one attached, CPython can corrupt the local variables. When sqlmap crashes with the experimental Python JIT compiler on, it asks to run again without it.
 * The crash report now shows the CPU and the JIT or free-threading mode of the interpreter. sqlmap also warns about the Vmin Shift instability of Intel 13th and 14th generation CPUs.
 
 ## Quality
 
 * Added a unit test suite. It has more than 90 modules, and it runs on Python 2 and Python 3.
-* Added pyflakes and more self-test stages to the CI/CD pipeline.
+* Added Pyflakes and more self-test stages to the CI/CD pipeline.
 * Added `doc/ARCHITECTURE.md`.
 
 # Version 1.10 (2026-01-01)

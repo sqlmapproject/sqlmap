@@ -260,7 +260,7 @@ def checkSqlInjection(place, parameter, value):
             # Skip test if the user's wants to test only for a specific
             # technique
             if conf.technique and isinstance(conf.technique, list) and stype not in conf.technique:
-                debugMsg = "skipping test '%s' because user " % title
+                debugMsg = "skipping test '%s' because the user " % title
                 debugMsg += "specified testing of only "
                 debugMsg += "%s techniques" % " & ".join(PAYLOAD.SQLINJECTION[_] for _ in conf.technique)
                 logger.debug(debugMsg)
@@ -627,7 +627,7 @@ def checkSqlInjection(place, parameter, value):
                                 # A real boolean injection's TRUE condition reproduces the normal page, so this
                                 # status-code asymmetry is the classic false positive - refuse it here.
                                 if not kb.negativeLogic and trueCode in WAF_BLOCK_HTTP_CODES and (falseCode or 0) < 400 and (kb.heuristicCode or 200) < 400:
-                                    warnMsg = "%sparameter '%s' TRUE/FALSE responses differ only by a blocked HTTP %d vs %s status, " % ("%s " % paramType if paramType != parameter else "", parameter, trueCode, falseCode)
+                                    warnMsg = "%sparameter '%s' True/False responses differ only by HTTP status code (%d vs %s), " % ("%s " % paramType if paramType != parameter else "", parameter, trueCode, falseCode)
                                     warnMsg += "skipping as a likely WAF/IPS false positive"
                                     logger.warning(warnMsg)
                                     injectable = False
@@ -1108,13 +1108,13 @@ def checkFilteredChars(injection):
                         kb.tamperFunctions.remove(function)
 
             if adapted:
-                infoMsg = "the character '>' appears to be filtered by the back-end server; "
+                infoMsg = "the character '>' appears to be filtered by the back-end server. "
                 infoMsg += "sqlmap automatically applied the '%s' tamper script to adapt" % adapted
                 logger.info(infoMsg)
             else:
                 warnMsg = "it appears that the character '>' is "
                 warnMsg += "filtered by the back-end server. You are strongly "
-                warnMsg += "advised to rerun with the '--tamper=between'"
+                warnMsg += "advised to rerun with option '--tamper' (e.g. '--tamper=between')"
                 logger.warning(warnMsg)
 
     kb.injection = popValue()
@@ -1448,7 +1448,7 @@ def checkDynamicContent(firstPage, secondPage):
                         logger.debug(debugMsg)
                         kb.nullConnection = None
 
-                    infoMsg = "target URL content is not byte-stable but structurally stable; sqlmap "
+                    infoMsg = "target URL content is not byte-stable but structurally stable, so sqlmap "
                     infoMsg += "will base the page comparison on the page structure"
                     logger.info(infoMsg)
                     return
@@ -1537,7 +1537,7 @@ def checkStability():
 
                     kb.nullConnection = None
             else:
-                errMsg = "Empty value supplied"
+                errMsg = "empty value supplied"
                 raise SqlmapNoneDataException(errMsg)
 
         elif choice == 'R':
@@ -1554,7 +1554,7 @@ def checkStability():
 
                     kb.nullConnection = None
             else:
-                errMsg = "Empty value supplied"
+                errMsg = "empty value supplied"
                 raise SqlmapNoneDataException(errMsg)
 
         else:
@@ -1778,11 +1778,11 @@ def checkConnection(suppressOutput=False):
                 raise SqlmapConnectionException(errMsg)
             except socket.error as ex:
                 errMsg = "problem occurred while "
-                errMsg += "resolving a host name '%s' ('%s')" % (conf.hostname, getSafeExString(ex))
+                errMsg += "resolving hostname '%s' ('%s')" % (conf.hostname, getSafeExString(ex))
                 raise SqlmapConnectionException(errMsg)
             except UnicodeError as ex:
                 errMsg = "problem occurred while "
-                errMsg += "handling a host name '%s' ('%s')" % (conf.hostname, getSafeExString(ex))
+                errMsg += "handling hostname '%s' ('%s')" % (conf.hostname, getSafeExString(ex))
                 raise SqlmapDataException(errMsg)
 
     if not suppressOutput and not conf.dummy and not conf.offline:
@@ -1803,7 +1803,7 @@ def checkConnection(suppressOutput=False):
             if conf.string not in rawResponse:
                 warnMsg = "you provided '%s' as the string to " % conf.string
                 warnMsg += "match, but such a string is not within the target "
-                warnMsg += "URL raw response, sqlmap will carry on anyway"
+                warnMsg += "URL raw response. sqlmap will carry on anyway"
                 logger.warning(warnMsg)
 
         if conf.regexp:

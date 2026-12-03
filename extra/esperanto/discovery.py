@@ -39,7 +39,7 @@ class _Discovery(object):
 
     def _discover(self):
         if not self._sanity():
-            raise RuntimeError("oracle does not behave (1=1 true / 1=2 false failed)")
+            raise RuntimeError("true/false checks with '1=1' and '1=2' failed")
         try:
             self._discoverSubstring()
         except RuntimeError:

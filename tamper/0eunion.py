@@ -20,7 +20,7 @@ def tamper(payload, **kwargs):
 
     Requirement:
         * MySQL
-        * MsSQL
+        * Microsoft SQL Server
 
     Notes:
         * Reference: https://media.blackhat.com/us-13/US-13-Salgado-SQLi-Optimization-and-Obfuscation-Techniques-Slides.pdf

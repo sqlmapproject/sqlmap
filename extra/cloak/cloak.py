@@ -64,7 +64,7 @@ def main():
         parser.error(ex)
 
     if not os.path.isfile(args.inputFile):
-        print('ERROR: the provided input file \'%s\' is non existent' % args.inputFile)
+        print('ERROR: the provided input file \'%s\' does not exist' % args.inputFile)
         sys.exit(1)
 
     if not args.decrypt:

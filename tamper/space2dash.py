@@ -18,7 +18,7 @@ def tamper(payload, **kwargs):
     Replaces space character (' ') with a dash comment ('--') followed by a random string and a new line ('\n')
 
     Requirement:
-        * MSSQL
+        * Microsoft SQL Server
         * SQLite
 
     Notes:

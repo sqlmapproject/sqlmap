@@ -7,7 +7,7 @@ Minimal, dependency-free database wire-protocol clients used as a fallback for s
 
 sqlmap's `-d` mode talks to a database server directly instead of through an injection point. It
 normally does so via a native driver (`psycopg2`, `pymysql`, `pymssql`, ...) or, if one is missing,
-via SQLAlchemy. When neither is installed, `dbwire` provides a small pure-python client so that `-d`
+via SQLAlchemy. When neither is installed, `dbwire` provides a small pure-Python client so that `-d`
 still works out of the box.
 
 Every module here is written against the database's **wire protocol** using only the Python standard

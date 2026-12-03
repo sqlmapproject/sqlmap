@@ -454,7 +454,7 @@ def crawl(target, post=None, cookie=None):
 
     except KeyboardInterrupt:
         warnMsg = "user aborted during crawling. sqlmap "
-        warnMsg += "will use partial list"
+        warnMsg += "will use a partial list"
         logger.warning(warnMsg)
 
     finally:
@@ -514,7 +514,7 @@ def storeResultsToFile(results):
 
     if kb.storeCrawlingChoice is None:
         message = "do you want to store crawling results to a temporary file "
-        message += "for eventual further processing with other tools [y/N] "
+        message += "for further processing with other tools? [y/N] "
 
         kb.storeCrawlingChoice = readInput(message, default='N', boolean=True)
 

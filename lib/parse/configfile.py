@@ -48,8 +48,8 @@ def configFileProxy(section, option, datatype):
             conf[option] = None
     else:
         debugMsg = "missing requested option '%s' (section " % option
-        debugMsg += "'%s') into the configuration file, " % section
-        debugMsg += "ignoring. Skipping to next."
+        debugMsg += "'%s') in the configuration file, " % section
+        debugMsg += "skipping"
         logger.debug(debugMsg)
 
 def configFileParser(configFile):

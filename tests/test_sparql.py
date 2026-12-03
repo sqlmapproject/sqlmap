@@ -377,7 +377,7 @@ class TestCapsAreDisclosed(unittest.TestCase):
         finally:
             sparql.SPARQL_MAX_PREDICATES = saved
 
-        self.assertTrue(any("hit the 2 cap" in _ for _ in self.warnings), self.warnings)
+        self.assertTrue(any("reached the limit of 2," in _ for _ in self.warnings), self.warnings)
 
 
 if __name__ == "__main__":

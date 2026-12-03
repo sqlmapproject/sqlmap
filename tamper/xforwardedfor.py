@@ -25,7 +25,7 @@ def randomIP():
 
 def tamper(payload, **kwargs):
     """
-    Append a fake HTTP header 'X-Forwarded-For' (and alike)
+    Appends a fake HTTP header 'X-Forwarded-For' (and the like)
     """
 
     headers = kwargs.get("headers", {})

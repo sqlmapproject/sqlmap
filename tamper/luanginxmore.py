@@ -26,13 +26,13 @@ def dependencies():
 
 def tamper(payload, **kwargs):
     """
-    LUA-Nginx WAFs Bypass (e.g. Cloudflare) with 4.2 million parameters
+    Bypasses Lua-Nginx WAFs (e.g. Cloudflare) with 4.2 million parameters
 
     Reference:
         * https://opendatasecurity.io/cloudflare-vulnerability-allows-waf-be-disabled/
 
     Notes:
-        * Lua-Nginx WAFs do not support processing of huge number of parameters
+        * Lua-Nginx WAFs do not support processing of a huge number of parameters
     """
 
     hints = kwargs.get("hints", {})

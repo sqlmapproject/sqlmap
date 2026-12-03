@@ -12,14 +12,14 @@ Tag: <test>
 
         Valid values:
             1: Boolean-based blind SQL injection
-            2: Error-based queries SQL injection
+            2: Error-based SQL injection
             3: Inline queries SQL injection
             4: Stacked queries SQL injection
             5: Time-based blind SQL injection
             6: UNION query SQL injection
 
     Sub-tag: <level>
-        From which level check for this test.
+        From which level to check for this test.
 
         Valid values:
             1: Always (<100 requests)
@@ -39,7 +39,7 @@ Tag: <test>
     Sub-tag: <clause>
         In which clause the payload can work.
 
-        NOTE: for instance, there are some payload that do not have to be
+        NOTE: for instance, there are some payloads that do not have to be
         tested as soon as it has been identified whether or not the
         injection is within a WHERE clause condition.
 
@@ -113,15 +113,15 @@ Tag: <test>
             NOTE: useful to test for UNION query (inband) SQL injection.
 
     Sub-tag: <details>
-        Which details can be infered if the payload succeed.
+        Which details can be inferred if the payload succeeds.
 
-        Sub-tags: <dbms>
+        Sub-tag: <dbms>
             What is the database management system (e.g. MySQL).
 
-        Sub-tags: <dbms_version>
+        Sub-tag: <dbms_version>
             What is the database management system version (e.g. 5.0.51).
 
-        Sub-tags: <os>
+        Sub-tag: <os>
             What is the database management system underlying operating
             system.
 
@@ -1150,7 +1150,7 @@ Tag: <test>
 
     <!--
          TODO: this would work for GROUP BY too if sqlmap did not enclose string-based [ORIGVALUE] with single quotes, but then other payloads would break.
-               It already works for ORDER BY because it accepts int whereas GROUP BY only accepts format [table].[column] so [ORIGVALUE] must where it is
+               It already works for ORDER BY because it accepts int whereas GROUP BY only accepts format [table].[column] so [ORIGVALUE] must stay where it is
     -->
     <test>
         <!-- <title>PostgreSQL boolean-based blind - ORDER BY, GROUP BY clause (GENERATE_SERIES - original value)</title> -->

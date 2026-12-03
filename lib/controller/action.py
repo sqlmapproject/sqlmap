@@ -98,7 +98,7 @@ def action():
             errMsg += "back-end DBMS is %s" % htmlParsed
 
         if htmlParsed and htmlParsed.lower() in SUPPORTED_DBMS:
-            errMsg += ". Do not specify the back-end DBMS manually, "
+            errMsg += ". Do not specify the back-end DBMS manually. "
             errMsg += "sqlmap will fingerprint the DBMS for you"
         elif kb.nullConnection:
             errMsg += ". You can try to rerun without using optimization "

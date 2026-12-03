@@ -639,6 +639,6 @@ class Search(object):
         elif conf.db:
             self.searchDb()
         else:
-            errMsg = "missing parameter, provide -D, -T or -C along "
-            errMsg += "with --search"
+            errMsg = "missing parameter, provide '-D', '-T' or '-C' along "
+            errMsg += "with '--search'"
             raise SqlmapMissingMandatoryOptionException(errMsg)

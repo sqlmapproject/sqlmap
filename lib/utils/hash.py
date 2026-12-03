@@ -1503,7 +1503,7 @@ def dictionaryAttack(attack_dict):
         # many hours; it uses the built-in COMMON_PASSWORDS list (no file), tried candidate-major under a time
         # budget below, and points at a dedicated tool for anything beyond it
         if hash_regex in (HASH.BCRYPT, HASH.WORDPRESS_BCRYPT):
-            warnMsg = "bcrypt hashing is very slow in pure Python; trying only the most common passwords. "
+            warnMsg = "bcrypt hashing is very slow in pure Python, so only the most common passwords will be tried. "
             warnMsg += "For an exhaustive attack use a dedicated tool"
             if hash_regex in HASHCAT_MODES:
                 warnMsg += " (e.g. 'hashcat -m %d')" % HASHCAT_MODES[hash_regex]
@@ -1689,8 +1689,8 @@ def dictionaryAttack(attack_dict):
             clearConsoleLine()
 
             if attack_info and not processException:  # _finalize() drops solved hashes, so any left are uncracked
-                warnMsg = "%d bcrypt hash(es) not cracked with common passwords; " % len(attack_info)
-                warnMsg += "use a dedicated tool for an exhaustive attack"
+                warnMsg = "%d bcrypt hash(es) not cracked with common passwords. " % len(attack_info)
+                warnMsg += "Use a dedicated tool for an exhaustive attack"
                 if hash_regex in HASHCAT_MODES:
                     warnMsg += " (e.g. 'hashcat -m %d')" % HASHCAT_MODES[hash_regex]
                 logger.warning(warnMsg)

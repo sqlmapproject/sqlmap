@@ -564,7 +564,7 @@ def _tryInbandFileRead(xml, rootName, fileName):
         if control is not None and _ratio(control, data) >= UPPER_RATIO_BOUND:
             # a nonexistent path returned the same/similar text -> a path-independent placeholder, not
             # the requested file's contents
-            logger.debug("XXE raw read of '%s' matches a nonexistent-path control; rejecting placeholder" % fileName)
+            logger.debug("XXE read of '%s' returns the same content as a nonexistent file, ignoring it" % fileName)
             return None, None
         return data, payload
 
@@ -823,7 +823,7 @@ def _tryOobExfil(xml, rootName):
 
     # Note: provided (own) OOB server is not a consent for contacting a public service (needed for hosting of the external DTD)
     if conf.get("oobServer"):
-        message = "file exfiltration requires hosting an external DTD, which the provided OOB server can't do. "
+        message = "file exfiltration requires hosting an external DTD, which is not supported by the provided out-of-band server. "
         message += "Do you want to use a public service (webhook.site) for that? [y/N] "
         if not readInput(message, default='N', boolean=True):
             return None
@@ -831,7 +831,7 @@ def _tryOobExfil(xml, rootName):
     wh = WebhookSite()
     exfilToken = wh.newToken()
     if not exfilToken:
-        logger.debug("out-of-band exfiltration tier skipped (could not reach the exfil service)")
+        logger.debug("skipping out-of-band exfiltration (could not reach the exfiltration service)")
         return None
 
     marker = randomStr(10, lowercase=True)
@@ -882,15 +882,15 @@ def _tryOob(xml, rootName):
     from lib.request.interactsh import Interactsh, hasCrypto
 
     if not hasCrypto():
-        logger.debug("out-of-band blind XXE tier skipped (optional 'pycryptodome' not installed)")
+        logger.debug("skipping out-of-band blind XXE test (optional library 'pycryptodome' is not installed)")
         return None
 
     client = Interactsh(server=conf.get("oobServer"))
     if not client.registered:
-        logger.debug("out-of-band blind XXE tier skipped (could not register with an interaction server)")
+        logger.debug("skipping out-of-band blind XXE test (could not register with an interaction server)")
         return None
 
-    singleTimeWarnMessage("using out-of-band interaction server '%s' for blind XXE confirmation (override with '--oob-server')" % client.server)
+    singleTimeWarnMessage("using out-of-band interaction server '%s' for blind XXE confirmation (override with option '--oob-server')" % client.server)
     try:
         url = client.url()
         subset = '<!ENTITY %% oob SYSTEM "%s">\n%%oob;' % url
@@ -913,7 +913,7 @@ def xxeScan():
 
     debugMsg = "'--xxe' is self-contained: it detects XML External Entity injection "
     debugMsg += "in the request body and, once confirmed, automatically harvests high-value "
-    debugMsg += "host files (or reads '--file-read' when given). SQL enumeration switches "
+    debugMsg += "host files (or the file given with option '--file-read'). SQL enumeration switches "
     debugMsg += "(--banner, --dbs, --tables, --dump) are ignored"
     logger.debug(debugMsg)
 
@@ -949,13 +949,13 @@ def xxeScan():
             break
     if payload:
         expansionSeen = True
-        logger.info("the XML body processes DTD/internal entities (in-band reflection confirmed)")
+        logger.info("the XML parser processes DTD/internal entities (in-band reflection confirmed)")
 
         if conf.get("fileRead"):
             content, readPayload = _tryInbandFileRead(xml, rootName, conf.fileRead)
             if content:
                 found = True
-                logger.info("in-band XXE file-read impact confirmed for '%s'" % conf.fileRead)
+                logger.info("in-band XXE file read of '%s' succeeded" % conf.fileRead)
                 _report("In-band file read ('%s')" % conf.fileRead, readPayload)
                 _dumpFileRead(conf.fileRead, content)
         else:
@@ -969,7 +969,7 @@ def xxeScan():
                 found = True
                 firstPath, _, firstPayload = harvested[0]
                 harvested += _harvestSource(xml, rootName, harvested)   # server-side app source (php://filter)
-                logger.info("in-band XXE file-read impact confirmed; harvested %d file(s)" % len(harvested))
+                logger.info("in-band XXE file read confirmed (%d file(s) harvested)" % len(harvested))
                 _report("In-band file read (auto-harvest, e.g. '%s')" % firstPath, firstPayload)
                 saved = []
                 for path, content, _ in harvested:
@@ -990,15 +990,15 @@ def xxeScan():
                     systemId = "php://filter" if readPayload else None
                 if systemId:
                     found = True
-                    logger.info("in-band XXE file-read impact confirmed (external entity, e.g. '%s')" % systemId)
-                    _report("In-band file-read impact (external entity '%s')" % systemId, readPayload)
+                    logger.info("in-band XXE file read confirmed (external entity, e.g. '%s')" % systemId)
+                    _report("In-band file read (external entity '%s')" % systemId, readPayload)
 
         if not found:
             # Only INTERNAL general-entity expansion is reachable - external retrieval / local file
             # access / XInclude / OOB were NOT proven. That is a parser-configuration weakness, NOT a
             # confirmed XXE (which requires external resolution). Report it as its own, weaker finding
             # so it is not conflated with a true external-entity XXE.
-            _report("DTD/internal general entity expansion enabled (external entity access NOT confirmed)",
+            _report("DTD/internal general entity expansion enabled (external entity access not confirmed)",
                     payload, vulnType="XML parser configuration")
 
     # T3: error-based (works where entities are not reflected but errors leak). A
@@ -1019,7 +1019,7 @@ def xxeScan():
         if payload:
             found = errorChannel = True
             backend = _fingerprint(page) or "Generic XML"
-            logger.info("the XML body is vulnerable to XXE injection (error-based via local-DTD repurposing, no egress required)")
+            logger.info("the XML body is vulnerable to XXE injection (error-based through a repurposed local DTD, no outbound connection required)")
             _report("Error-based (local-DTD repurposing, back-end: '%s')" % backend, payload)
 
     # T3c: error-based FILE EXFILTRATION - only on an explicit '--file-read' request.
@@ -1058,7 +1058,7 @@ def xxeScan():
     # Skipped once in-band reflection worked: the target is demonstrably not blind, so the (slow)
     # blind tiers add nothing and would needlessly stall.
     if not found and not expansionSeen:
-        logger.debug("attempting time-based blind XXE (external entity to a non-routable host); this can be slow")
+        logger.debug("attempting time-based blind XXE (external entity to a non-routable host), which might take a while")
         payload = _tryTimeBlind(xml, rootName)
         if payload:
             found = True
@@ -1079,7 +1079,7 @@ def xxeScan():
                     _report("Out-of-band blind file read ('%s')" % exfil["filename"], exfil["payload"])
                     _dumpFileRead(exfil["filename"], exfil["content"])
                 else:
-                    logger.info("blind XXE confirmed (out-of-band; target fetched the hosted DTD)")
+                    logger.info("blind XXE confirmed (out-of-band, target fetched the hosted DTD)")
                     _report("Out-of-band blind (hosted-DTD callback)", exfil["payload"])
         else:
             result = _tryOob(xml, rootName)
@@ -1093,7 +1093,7 @@ def xxeScan():
         if expansionSeen:
             # in-band entity processing is real, but no external-entity/blind oracle was reachable
             # (typically external entities disabled) - report honestly rather than overstate impact
-            logger.info("DTD/internal entity processing is enabled, but no external-entity file-read or blind XXE oracle was established")
+            logger.info("DTD/internal entity processing is enabled, but neither external entity file read nor blind XXE could be confirmed")
             logger.info("XXE scan complete")
             return
         # Reachable-but-not-exploitable diagnostics: distinguish a hardened parser
@@ -1104,7 +1104,7 @@ def xxeScan():
         else:
             backend = _fingerprint(probe)
             if backend:
-                logger.info("the XML body reaches a parser (back-end: '%s') but no XXE oracle could be established" % backend)
+                logger.info("the XML body reaches a parser (back-end: '%s'), but XXE could not be confirmed" % backend)
             logger.warning("the XML body does not appear to be injectable via XXE")
         return
 

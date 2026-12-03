@@ -112,7 +112,7 @@ class XP_cmdshell(object):
         elif isNoneValue(output) and conf.dbmsCred:
             errMsg = "it seems that the temporary directory ('%s') used for " % self.getRemoteTempPath()
             errMsg += "storing console output within the back-end file system "
-            errMsg += "does not have writing permissions for the DBMS process. "
+            errMsg += "does not have write permissions for the DBMS process. "
             errMsg += "You are advised to manually adjust it with option "
             errMsg += "'--tmp-path' or you won't be able to retrieve "
             errMsg += "the command(s) output"

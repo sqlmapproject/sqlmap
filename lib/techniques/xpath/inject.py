@@ -514,7 +514,7 @@ def _inferValue(oracle, builder, path, getter, maxLen=XPATH_MAX_LENGTH):
     except InconclusiveError:
         # the oracle stayed ambiguous after retries -> ABORT this value rather than silently
         # truncate it with a wrong bit (returning None marks it unavailable, not fabricated)
-        logger.warning("XPath extraction aborted for a value (oracle inconclusive after retries)")
+        logger.warning("XPath extraction aborted for a value (responses still inconclusive after retries)")
         return None
 
     logger.debug("XPath blind inference: %d probes (length=%d)" % (probes, len(value)))
@@ -541,7 +541,7 @@ def _inferCount(oracle, builder, path, countFn, maxCount=128):
     except InconclusiveError:
         # unknown must NOT collapse to 0 (that reads as a leaf); signal it so the walker marks the
         # node partial instead of inventing a structurally-plausible but wrong empty/leaf element
-        logger.warning("XPath count inference inconclusive (oracle ambiguous after retries)")
+        logger.warning("XPath count inference aborted (responses still inconclusive after retries)")
         return None
 
 
@@ -589,7 +589,7 @@ def _inferString(oracle, builder, target, maxLen=XPATH_MAX_LENGTH, ords=None, li
             chars.append(chr(ords[clo]))
     except InconclusiveError:
         # abort this value rather than emit a length/char chosen from an ambiguous bit
-        logger.warning("XPath string inference aborted (oracle inconclusive after retries)")
+        logger.warning("XPath string inference aborted (responses still inconclusive after retries)")
         return None
 
     value = "".join(chars)
@@ -679,17 +679,17 @@ def _walkTree(oracle, builder, path="/*", depth=0):
                              lambda b, p, c: b.childCount(p, c),
                              maxCount=32)
     if childCount is None:
-        logger.warning("element '%s' child count is inconclusive; marking node partial" % name)
+        logger.warning("number of child nodes of element '%s' is inconclusive, so it is marked as partial" % name)
     elif childCount >= 32:
-        logger.warning("element '%s' hit the 32-child cap; some child nodes may be omitted" % name)
+        logger.warning("element '%s' has at least 32 child nodes, so some of them might be omitted" % name)
 
     attrCount = _inferCount(oracle, builder, path,
                             lambda b, p, c: b.attributeCount(p, c),
                             maxCount=16)
     if attrCount is None:
-        logger.warning("element '%s' attribute count is inconclusive; some attributes may be omitted" % name)
+        logger.warning("number of attributes of element '%s' is inconclusive, so some of them might be omitted" % name)
     elif attrCount >= 16:
-        logger.warning("element '%s' hit the 16-attribute cap; some attributes may be omitted" % name)
+        logger.warning("element '%s' has at least 16 attributes, so some of them might be omitted" % name)
 
     attributes = []
     for i in xrange(1, (attrCount or 0) + 1):
@@ -825,8 +825,8 @@ def xpathScan():
                         # detection is confirmed, but the extraction true/false models are not
                         # reliably separable - report the finding WITHOUT extracting (never emit
                         # fabricated tree data from an unstable oracle)
-                        logger.info("%s parameter '%s' is vulnerable to XPath injection (back-end: '%s'); "
-                                    "extraction disabled (true/false models not reliably separable)" % (place, parameter, backend))
+                        logger.info("%s parameter '%s' is vulnerable to XPath injection (back-end: '%s'), but "
+                                    "data extraction is disabled (true and false responses are not reliably distinguishable)" % (place, parameter, backend))
                         conf.dumper.singleString("---\nParameter: %s (%s)\n    Type: XPath injection\n    Title: XPath boolean-based blind (extraction unavailable)\n    Payload: %s\n---" % (parameter, place, payload))
                         continue
                     logger.info("%s parameter '%s' is vulnerable to XPath injection (back-end: '%s')" % (place, parameter, backend))
@@ -840,7 +840,7 @@ def xpathScan():
                 found += 1
                 if _isPasswordParam(parameter):
                     title = "XPath auth bypass"
-                    logger.info("%s parameter '%s' allows XPath auth bypass (boolean differentiation confirmed)" % (place, parameter))
+                    logger.info("%s parameter '%s' allows XPath authentication bypass (true and false conditions produce different responses)" % (place, parameter))
                 else:
                     title = "XPath boolean-based blind (detection-only)"
                     logger.info("%s parameter '%s' is vulnerable to XPath injection (detection-only, back-end: '%s')" % (place, parameter, backendHint or "Generic XPath"))
@@ -850,11 +850,11 @@ def xpathScan():
                 continue
 
             if backendHint:
-                logger.info("%s parameter '%s' reaches an XPath parser (back-end: '%s'), but no exploitable boolean oracle was established" % (place, parameter, backendHint))
+                logger.info("%s parameter '%s' reaches an XPath parser (back-end: '%s'), but no exploitable boolean-based blind injection could be established" % (place, parameter, backendHint))
 
     if not slots:
         if found:
-            logger.info("XPath injection confirmed (detection-only, no extractable boundary established)")
+            logger.info("XPath injection confirmed, but data cannot be extracted through it")
             logger.info("XPath scan complete")
             return
         if tested:
@@ -928,11 +928,11 @@ def xpathScan():
                     _dumpFileRead(readable[0], sample)
                 conf.dumper.singleString("XQuery: readable through fn:unparsed-text():\n%s"
                                          % "\n".join("  %s" % _ for _ in readable))
-                logger.info("use '--file-read' to pull one of these in full")
+                logger.info("use option '--file-read' to retrieve any of these files in full")
             else:
                 logger.info("no file could be read automatically through fn:unparsed-text()")
     elif conf.fileRead:
-        logger.warning("'--file-read' needs an XQuery / XPath 2.0+ back-end; this one is XPath 1.0 only")
+        logger.warning("option '--file-read' requires an XQuery / XPath 2.0+ back-end (this one supports XPath 1.0 only)")
 
     # Blind XML tree-walking (attempted document-root traversal)
     logger.info("walking XML document tree (depth limit: %d)" % XPATH_MAX_DEPTH)
@@ -943,7 +943,7 @@ def xpathScan():
         logger.info("extracted %d node(s) from XML tree" % (len(rows)))
         _dumpTable("XPath: %s parameter '%s' XML tree" % (slot.place, slot.parameter), columns, rows)
     else:
-        warnMsg = "XPath injection is confirmed but the XML tree could not be walked. "
+        warnMsg = "XPath injection is confirmed, but the XML tree could not be walked. "
         warnMsg += "This may indicate a restricted XPath context (subtree, scalar, or predicate-only)"
         logger.warning(warnMsg)
 

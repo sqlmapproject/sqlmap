@@ -56,7 +56,7 @@ def tamper(payload, **kwargs):
 
     Notes:
         * Useful to bypass very weak and bespoke web application firewalls
-          that filter the IF() functions
+          that filter the IF() function
         * The CASE replacement itself is standard SQL and runs anywhere, but the
           'IF(A, B, C)' input form is MySQL/MariaDB-only (SQLite, for one, has no
           IF() function), so there is nothing to rewrite on other engines

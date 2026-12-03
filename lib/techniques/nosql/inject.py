@@ -742,7 +742,7 @@ def _whereDump(place, parameter, bound, threshold):
             name = _whereField(place, parameter, bound, "Object.keys(d)[%d]" % index, threshold, strict=True)
         except InconclusiveError:
             partial = True                          # inconclusive NEXT field name != end of fields
-            logger.warning("$where field enumeration became inconclusive at index %d; dump is PARTIAL" % index)
+            logger.warning("$where field enumeration became inconclusive at index %d, so the dump is partial" % index)
             break
         if not name:                                # genuine end (no more keys)
             break
@@ -752,7 +752,7 @@ def _whereDump(place, parameter, bound, threshold):
         logger.info("retrieved: %s='%s'" % (name, values[-1]))
 
     if partial:
-        logger.warning("$where document dump is INCOMPLETE (field enumeration aborted)")
+        logger.warning("$where document dump is incomplete (field enumeration aborted)")
     # NOT bound: a $where key-walk is not pinned to a native _id, so with a loose/absent constraint the
     # keys and values can come from different matching documents. `complete` = not partial.
     return (columns, [values], False, not partial) if columns else None
@@ -792,7 +792,7 @@ def _enumDump(place, parameter, makePayload, keysExpr, valueExpr):
     template = _reproduced(lambda: _fetchValue(place, parameter, makePayload(keysExpr(0), ".*")))
     falseModel = _reproduced(lambda: _fetchValue(place, parameter, makePayload(keysExpr(0), NOSQL_SENTINEL)))
     if not template or not falseModel or _ratio(template, falseModel) > UPPER_RATIO_BOUND:
-        logger.debug("NoSQL dump disabled: could not calibrate separable true/false models")
+        logger.debug("NoSQL dump disabled: true and false responses are not reliably distinguishable")
         return None
 
     columns, values, partial = [], [], False
@@ -801,7 +801,7 @@ def _enumDump(place, parameter, makePayload, keysExpr, valueExpr):
             name = _enumField(place, parameter, template, lambda rb, i=index: makePayload(keysExpr(i), rb), strict=True, falseModel=falseModel)
         except InconclusiveError:
             partial = True                          # inconclusive NEXT field name != end of fields
-            logger.warning("field enumeration became inconclusive at index %d; dump is PARTIAL" % index)
+            logger.warning("field enumeration became inconclusive at index %d, so the dump is partial" % index)
             break
         if not name:                                # genuine end (no more keys)
             break
@@ -811,7 +811,7 @@ def _enumDump(place, parameter, makePayload, keysExpr, valueExpr):
         logger.info("retrieved: %s='%s'" % (name, values[-1]))
 
     if partial:
-        logger.warning("document dump is INCOMPLETE (field enumeration aborted before end)")
+        logger.warning("document dump is incomplete (field enumeration aborted before the end)")
     # NOT bound by default: the caller's makePayload uses only a sibling `constraint` (which may match
     # many records). A caller that pins a NATIVE id per record (e.g. _cypherDump's id(u)=k) marks its
     # own result bound. `complete` = not partial.
@@ -883,7 +883,7 @@ def _cypherDump(place, parameter):
         # the node-id walk hit a persistently unusable oracle: stop and return what was recovered so
         # far (partial) rather than fabricate node existence from failed requests
         complete = False
-        logger.warning("Cypher record walk aborted (oracle inconclusive); returning %d record(s) recovered so far" % len(records))
+        logger.warning("Cypher record enumeration aborted (inconclusive responses), returning %d record(s) retrieved so far" % len(records))
 
     # BOUND: every field of every record was pinned to a unique native node id (id(u)=k)
     return (columns, [[row.get(_, "") for _ in columns] for row in records], True, complete) if records else None
@@ -919,7 +919,7 @@ def _partiqlValue(place, parameter, bind, field):
                     hi = mid - 1
             retVal += chr(lo)
     except InconclusiveError:
-        logger.warning("PartiQL extraction aborted for a value (oracle inconclusive after retries)")
+        logger.warning("PartiQL extraction aborted for a value (responses still inconclusive after retries)")
         return None
 
     return retVal or None
@@ -987,7 +987,7 @@ def _extract(template, fetchFn, lengthValue, charValue, truthFn=None, strict=Fal
     except InconclusiveError:
         # a structural caller must SEE the abort (to mark the dump partial / abort), not read it as
         # end-of-data; a per-value caller instead gets None and renders an inconclusive marker
-        logger.warning("NoSQL extraction aborted for a value (oracle inconclusive after retries)")
+        logger.warning("NoSQL extraction aborted for a value (responses still inconclusive after retries)")
         if strict:
             raise
         return None
@@ -1254,7 +1254,7 @@ def nosqlScan():
             if vector.bypass:
                 # report the payload ACTUALLY tested (e.g. '[$ne]=<sentinel>'), not an idealized form
                 # like '{"$ne": null}' that was never sent - `null` can behave differently server-side
-                infoMsg = "%s parameter '%s' can be coerced always-true with '%s' (e.g. authentication/filter bypass)" % (place, key, payload)
+                infoMsg = "%s parameter '%s' can be forced to always evaluate as true with '%s' (e.g. for authentication/filter bypass)" % (place, key, payload)
                 logger.info(infoMsg)
 
             dumped = False
@@ -1277,7 +1277,7 @@ def nosqlScan():
                         status.append("REPRESENTATIVE: record identity unproven")
                         logger.warning("unable to identify individual documents, so the fields below might belong to different documents")
                     if not complete:
-                        status.append("PARTIAL: oracle inconclusive / cap reached")
+                        status.append("PARTIAL: inconclusive responses or record limit reached")
                         logger.warning("the document dump is incomplete")
                     header = "documents" if len(rows) != 1 else "document"
                     tag = (" [%s]" % "; ".join(status)) if status else " [COMPLETE]"
@@ -1308,9 +1308,9 @@ def nosqlScan():
 
             if not dumped:
                 if vector.template is None and vector.truth is None and vector.dump is None:
-                    warnMsg = "injection is detection-only for back-end '%s' (no extraction oracle for this engine)" % vector.dbms
+                    warnMsg = "data extraction is not supported for back-end '%s' (detection only)" % vector.dbms
                 else:
-                    warnMsg = "injection on '%s' is confirmed, but no data can be retrieved through it (non-string field). Try a string parameter instead (e.g. login or search field)" % key
+                    warnMsg = "injection on parameter '%s' is confirmed, but no data can be retrieved through it (non-string field). Try a string parameter instead (e.g. login or search field)" % key
                 logger.warning(warnMsg)
 
     if not found:
@@ -1318,7 +1318,7 @@ def nosqlScan():
         logger.warning(warnMsg)
         if _sqlErrorSeen:
             warnMsg = "a NoSQL probe triggered a back-end DBMS (SQL) error, which strongly suggests the "
-            warnMsg += "target is a classic SQL injection - re-run without '--nosql' to test for it"
+            warnMsg += "target is vulnerable to classic SQL injection. Rerun without switch '--nosql' to test for it"
             logger.warning(warnMsg)
 
     logger.info("NoSQL scan complete")

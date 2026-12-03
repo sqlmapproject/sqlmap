@@ -23,10 +23,10 @@ def tamper(payload, **kwargs):
 
     Requirement:
         * MySQL
-        * MSSQL
+        * Microsoft SQL Server
 
     Notes:
-        * Useful to bypass several web application firewalls.
+        * Useful to bypass several web application firewalls
 
     >>> tamper('1 AND 9227=9227')
     '1--%0AAND--%0A9227=9227'

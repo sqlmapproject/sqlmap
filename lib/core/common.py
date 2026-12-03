@@ -369,9 +369,9 @@ class Backend(object):
             logger.warning(warnMsg)
 
             msg = "sqlmap previously fingerprinted back-end DBMS as "
-            msg += "%s. However now it has been fingerprinted " % kb.dbms
+            msg += "%s. However, now it has been fingerprinted " % kb.dbms
             msg += "as %s. " % dbms
-            msg += "Please, specify which DBMS should be "
+            msg += "Please specify which DBMS is "
             msg += "correct [%s (default)/%s] " % (kb.dbms, dbms)
 
             while True:
@@ -428,10 +428,10 @@ class Backend(object):
 
         # Little precaution, in theory this condition should always be false
         elif kb.os is not None and isinstance(os, six.string_types) and kb.os.lower() != os.lower():
-            msg = "sqlmap previously fingerprinted back-end DBMS "
-            msg += "operating system %s. However now it has " % kb.os
-            msg += "been fingerprinted to be %s. " % os
-            msg += "Please, specify which OS is "
+            msg = "sqlmap previously fingerprinted the back-end DBMS "
+            msg += "operating system as %s. However, now it has " % kb.os
+            msg += "been fingerprinted as %s. " % os
+            msg += "Please specify which OS is "
             msg += "correct [%s (default)/%s] " % (kb.os, os)
 
             while True:
@@ -575,7 +575,7 @@ class Backend(object):
     @staticmethod
     def isDbms(dbms):
         if not kb.get("testMode") and all((Backend.getDbms(), Backend.getIdentifiedDbms())) and Backend.getDbms() != Backend.getIdentifiedDbms():
-            singleTimeWarnMessage("identified ('%s') and fingerprinted ('%s') DBMSes differ. If you experience problems in enumeration phase please rerun with '--flush-session'" % (Backend.getIdentifiedDbms(), Backend.getDbms()))
+            singleTimeWarnMessage("identified ('%s') and fingerprinted ('%s') DBMSes differ. If you experience problems in the enumeration phase, please rerun with '--flush-session'" % (Backend.getIdentifiedDbms(), Backend.getDbms()))
         return Backend.getIdentifiedDbms() == aliasToDbmsEnum(dbms)
 
     @staticmethod
@@ -667,7 +667,7 @@ def paramToDict(place, parameters=None):
                         parameters = re.sub(r"\b%s(\b|\Z)" % re.escape(oldValue), value.replace('\\', r'\\'), parameters)
                     except:
                         errMsg = "parameter '%s' does not contain " % parameter
-                        errMsg += "valid Base64 encoded value ('%s')" % value
+                        errMsg += "a valid Base64-encoded value ('%s')" % value
                         raise SqlmapValueException(errMsg)
 
                 testableParameters[parameter] = value
@@ -678,8 +678,8 @@ def paramToDict(place, parameters=None):
                         warnMsg = "it appears that you have provided tainted parameter values "
                         warnMsg += "('%s') with most likely leftover " % element
                         warnMsg += "chars/statements from manual SQL injection test(s). "
-                        warnMsg += "Please, always use only valid parameter values "
-                        warnMsg += "so sqlmap could be able to run properly"
+                        warnMsg += "Please always use only valid parameter values "
+                        warnMsg += "so that sqlmap can run properly"
                         logger.warning(warnMsg)
 
                         message = "are you really sure that you want to continue (sqlmap could have problems)? [y/N] "
@@ -688,8 +688,8 @@ def paramToDict(place, parameters=None):
                             raise SqlmapSilentQuitException
                     elif not _:
                         warnMsg = "provided value for parameter '%s' is empty. " % parameter
-                        warnMsg += "Please, always use only valid parameter values "
-                        warnMsg += "so sqlmap could be able to run properly"
+                        warnMsg += "Please always use only valid parameter values "
+                        warnMsg += "so that sqlmap can run properly"
                         logger.warning(warnMsg)
 
                 if place in (PLACE.POST, PLACE.GET):
@@ -1718,7 +1718,7 @@ def parseTargetDirect():
         return
 
     if not details:
-        errMsg = "invalid target details, valid syntax is for instance "
+        errMsg = "invalid target details. Valid syntax is, for instance, "
         errMsg += "'mysql://USER:PASSWORD@DBMS_IP:DBMS_PORT/DATABASE_NAME' "
         errMsg += "or 'access://DATABASE_FILEPATH'"
         raise SqlmapSyntaxException(errMsg)
@@ -1775,8 +1775,8 @@ def parseTargetDirect():
                     errMsg = "sqlmap requires '%s' third-party library " % data[1]
                     errMsg += "in order to directly connect to the DBMS "
                     errMsg += "'%s'. You can download it from '%s'" % (dbmsName, data[2])
-                    errMsg += ". Alternative is to use a package 'python-sqlalchemy' "
-                    errMsg += "with support for dialect '%s' installed" % data[3]
+                    errMsg += ". An alternative is to install the package 'python-sqlalchemy' "
+                    errMsg += "with support for dialect '%s'" % data[3]
                     raise SqlmapMissingDependence(errMsg)
 
 def parseTargetUrl():
@@ -2315,7 +2315,7 @@ def safeStringFormat(format_, params):
 
             if count > len(params) and count % len(params):
                 warnMsg = "wrong number of parameters during string formatting. "
-                warnMsg += "Please report by e-mail content \"%r | %r | %r\" to '%s'" % (format_, params, retVal, DEV_EMAIL_ADDRESS)
+                warnMsg += "Please e-mail the content \"%r | %r | %r\" to '%s'" % (format_, params, retVal, DEV_EMAIL_ADDRESS)
                 raise SqlmapValueException(warnMsg)
 
     retVal = getText(retVal).replace(PARAMETER_PERCENTAGE_MARKER, '%')
@@ -2977,7 +2977,7 @@ def wasLastResponseDelayed():
     if deviation and not conf.direct and not conf.disableStats:
         if len(kb.responseTimes[kb.responseTimeMode]) < MIN_TIME_RESPONSES:
             warnMsg = "time-based standard deviation method used on a model "
-            warnMsg += "with less than %d response times" % MIN_TIME_RESPONSES
+            warnMsg += "with fewer than %d response times" % MIN_TIME_RESPONSES
             logger.warning(warnMsg)
 
         lowerStdLimit = average(sample) + TIME_STDEV_COEFF * deviation
@@ -3169,7 +3169,7 @@ def urlencode(value, safe="%&=-_", convall=False, limit=False, spaceplus=False):
 
         if Backend.isDbms(DBMS.MSSQL) and not kb.tamperFunctions and any(ord(_) > 255 for _ in value):
             warnMsg = "if you experience problems with "
-            warnMsg += "non-ASCII identifier names "
+            warnMsg += "non-ASCII identifier names, "
             warnMsg += "you are advised to rerun with '--tamper=charunicodeencode'"
             singleTimeWarnMessage(warnMsg)
 
@@ -3224,8 +3224,8 @@ def runningAsAdmin():
         isAdmin = isinstance(_, (float, six.integer_types)) and _ == 1
     else:
         errMsg = "sqlmap is not able to check if you are running it "
-        errMsg += "as an administrator account on this platform. "
-        errMsg += "sqlmap will assume that you are an administrator "
+        errMsg += "under an administrator account on this platform. "
+        errMsg += "sqlmap will assume that you are an administrator, "
         errMsg += "which is mandatory for the requested takeover attack "
         errMsg += "to work properly"
         logger.error(errMsg)
@@ -4178,7 +4178,7 @@ def unhandledExceptionMessage():
     buildInfo = pythonBuildInfo()
 
     errMsg = "unhandled exception occurred in %s. It is recommended to retry your " % VERSION_STRING
-    errMsg += "run with the latest development version from official GitHub "
+    errMsg += "run with the latest development version from the official GitHub "
     errMsg += "repository at '%s'. If the exception persists, please open a new issue " % GIT_PAGE
     errMsg += "at '%s' " % ISSUES_PAGE
     errMsg += "with the following text and any other information required to "
@@ -4285,10 +4285,10 @@ def createGithubIssue(errMsg, excMsg):
             duplicate = _["total_count"] > 0
             closed = duplicate and _["items"][0]["state"] == "closed"
             if duplicate:
-                warnMsg = "issue seems to be already reported"
+                warnMsg = "issue seems to have already been reported"
                 if closed:
                     warnMsg += " and resolved. Please update to the latest "
-                    warnMsg += "development version from official GitHub repository at '%s'" % GIT_PAGE
+                    warnMsg += "development version from the official GitHub repository at '%s'" % GIT_PAGE
                 logger.warning(warnMsg)
                 return
         except:
@@ -4517,12 +4517,12 @@ def removeReflectiveValues(content, payload, suppressWarning=False):
                 if retVal != content:
                     kb.reflectiveCounters[REFLECTIVE_COUNTER.HIT] += 1
                     if not suppressWarning:
-                        warnMsg = "reflective value(s) found and filtering out"
+                        warnMsg = "reflective value(s) found and filtered out"
                         singleTimeWarnMessage(warnMsg)
 
                     if re.search(r"(?i)FRAME[^>]+src=[^>]*%s" % REFLECTED_VALUE_MARKER, retVal):
                         warnMsg = "frames detected containing attacked parameter values. Please be sure to "
-                        warnMsg += "test those separately in case that attack on this page fails"
+                        warnMsg += "test those separately in case the attack on this page fails"
                         singleTimeWarnMessage(warnMsg)
 
                 elif not kb.testMode and not kb.reflectiveCounters[REFLECTIVE_COUNTER.HIT]:
@@ -4761,7 +4761,7 @@ def expandMnemonics(mnemonics, parser, args):
             else:
                 found = sorted(options.keys(), key=len)[0]
                 warnMsg = "detected ambiguity (mnemonic '%s' can be resolved to any of: %s). " % (name, ", ".join("'%s'" % key for key in options))
-                warnMsg += "Resolved to shortest of those ('%s')" % found
+                warnMsg += "Resolved to the shortest of those ('%s')" % found
                 logger.warning(warnMsg)
 
             if found:
@@ -5024,7 +5024,7 @@ def findPageForms(content, url, raiseException=False, addToTargets=False):
                 try:
                     forms = ParseResponse(filtered, backwards_compat=False)
                 except:
-                    errMsg = "no success"
+                    errMsg = "unable to parse forms from the filtered page content"
                     if raiseException:
                         raise SqlmapGenericException(errMsg)
                     else:
@@ -5234,7 +5234,7 @@ def evaluateCode(code, variables=None):
     except KeyboardInterrupt:
         raise
     except Exception as ex:
-        errMsg = "an error occurred while evaluating provided code ('%s') " % getSafeExString(ex)
+        errMsg = "an error occurred while evaluating provided code ('%s')" % getSafeExString(ex)
         raise SqlmapGenericException(errMsg)
 
 def serializeObject(object_):
@@ -5702,7 +5702,7 @@ def parseRequestFile(reqFile, checkParams=True):
             cookie = extractRegexResult(r"COOKIE: (?P<result>.+?)\n", request, re.I)
 
             if not method or not url:
-                logger.debug("not a valid WebScarab log data")
+                logger.debug("not valid WebScarab log data")
                 continue
 
             if method.upper() == HTTPMETHOD.POST:

@@ -376,7 +376,7 @@ def _inferCount(truth, inner, maxCount):
             else:
                 hi = mid - 1
     except InconclusiveError:
-        logger.warning("SPARQL count inference aborted (oracle inconclusive after retries)")
+        logger.warning("SPARQL count inference aborted (responses still inconclusive after retries)")
         return None
     return lo
 
@@ -401,8 +401,8 @@ def _inferString(truth, inner, maxLen=SPARQL_MAX_LENGTH):
         if length >= maxLen:
             # the bisection is bounded, so a value at the bound is a FLOOR, not a measurement - saying
             # nothing here hands back a prefix that reads exactly like a complete IRI or literal
-            logger.warning("value is at least %d characters; it is truncated at the cap "
-                           "(raise it with %s_SPARQL_MAX_LENGTH)" % (maxLen, SQLMAP_ENVIRONMENT_PREFIX))
+            logger.warning("value is at least %d characters long, so it is truncated "
+                           "(raise the limit with environment variable '%s_SPARQL_MAX_LENGTH')" % (maxLen, SQLMAP_ENVIRONMENT_PREFIX))
 
         chars = []
         last = len(_CS_ORDS) - 1
@@ -420,7 +420,7 @@ def _inferString(truth, inner, maxLen=SPARQL_MAX_LENGTH):
                     chi = cmid - 1
             chars.append(chr(_CS_ORDS[clo]))
     except InconclusiveError:
-        logger.warning("SPARQL string inference aborted (oracle inconclusive after retries)")
+        logger.warning("SPARQL string inference aborted (responses still inconclusive after retries)")
         return None
     return "".join(chars)
 
@@ -450,15 +450,15 @@ def _dumpGraph(truth):
     predicates = _inferCount(truth, _COUNT_PREDICATES, SPARQL_MAX_PREDICATES)
     triples = _inferCount(truth, _COUNT_TRIPLES, 10 ** 9)
     if predicates is None or triples is None:
-        logger.warning("dump aborted: the oracle could not resolve the graph size; detection stands")
+        logger.warning("dump aborted, as the graph size could not be determined")
         return
     # _inferCount bisects inside a bound, so a count sitting ON that bound is a floor, not a count
     saturated = predicates >= SPARQL_MAX_PREDICATES
     logger.info("default graph holds %s%d distinct predicate(s) and %d triple(s)"
                 % ("at least " if saturated else "", predicates, triples))
     if saturated:
-        logger.warning("the predicate count hit the %d cap, so the list below is partial "
-                       "(raise it with %s_SPARQL_MAX_PREDICATES)" % (SPARQL_MAX_PREDICATES, SQLMAP_ENVIRONMENT_PREFIX))
+        logger.warning("the predicate count reached the limit of %d, so the list below is partial "
+                       "(raise it with environment variable '%s_SPARQL_MAX_PREDICATES')" % (SPARQL_MAX_PREDICATES, SQLMAP_ENVIRONMENT_PREFIX))
 
     predRows = []
     for offset in xrange(min(predicates, SPARQL_MAX_PREDICATES)):
@@ -481,7 +481,7 @@ def _dumpGraph(truth):
         conf.dumper.singleString("SPARQL: objects in the default graph (first %d, ordered)\n%s"
                                  % (len(objRows), _grid(["#", "object"], objRows)))
     if triples > limit:
-        logger.info("dumped the first %d of %d triples (bounded); raise the cap to fetch more" % (limit, triples))
+        logger.info("dumped only the first %d of %d triples (record limit reached)" % (limit, triples))
 
 
 def sparqlScan():
@@ -518,8 +518,8 @@ def sparqlScan():
 
             isSparql = _confirmSparql(place, parameter, boundary) or bool(backendHint)
             if not isSparql:
-                logger.info("%s parameter '%s' shows a boolean differential but no SPARQL-only construct "
-                            "confirmed it; not attributing to SPARQL (may be plain SQL injection)"
+                logger.info("%s parameter '%s' appears to be injectable, but not specifically through SPARQL "
+                            "(probably SQL injection). Rerun without switch '--sparql'"
                             % (place, parameter))
                 continue
 
@@ -535,7 +535,7 @@ def sparqlScan():
 
             oracle = _makeOracle(place, parameter, boundary)
             if oracle is None:
-                logger.info("extraction disabled (true/false models not reliably separable); detection stands")
+                logger.info("data extraction disabled (true and false responses are not reliably distinguishable)")
                 continue
 
             _dumpGraph(oracle)

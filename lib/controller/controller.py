@@ -212,7 +212,7 @@ def _autoWafBypass(place, parameter, value):
                 return retVal
 
             if kb.droppingRequests and count >= 2:
-                logger.warning("target keeps dropping requests; giving up on the WAF/IPS bypass")
+                logger.warning("target keeps dropping requests, giving up on the WAF/IPS bypass")
                 break
     finally:
         conf.technique = savedTechnique
@@ -263,7 +263,7 @@ def _showInjections():
             logger.warning(warnMsg)
 
     if conf.tamper:
-        warnMsg = "changes made by tampering scripts are not "
+        warnMsg = "changes made by tamper scripts are not "
         warnMsg += "included in shown payload content(s)"
         logger.warning(warnMsg)
 
@@ -364,7 +364,7 @@ def start():
 
     if conf.configFile and not kb.targets:
         errMsg = "you did not edit the configuration file properly, set "
-        errMsg += "the target URL, list of targets or google dork"
+        errMsg += "the target URL, list of targets or Google dork"
         logger.error(errMsg)
         return False
 
@@ -550,7 +550,7 @@ def start():
                 mineParameters()
 
             if any(conf.get(_) for _ in NONSQL_TECHNIQUES) and (conf.reportJson or conf.resultsFile):
-                singleTimeWarnMessage("'--report-json'/'--results-file' do not (yet) capture non-SQL technique (%s) findings; these are reported on the console only" % '/'.join("--%s" % _ for _ in NONSQL_TECHNIQUES))
+                singleTimeWarnMessage("'--report-json'/'--results-file' do not (yet) capture non-SQL technique (%s) findings, which are reported on the console only" % '/'.join("--%s" % _ for _ in NONSQL_TECHNIQUES))
 
             if conf.graphql:
                 from lib.techniques.graphql.inject import graphqlScan

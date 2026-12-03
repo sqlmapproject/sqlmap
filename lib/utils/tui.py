@@ -911,7 +911,7 @@ def runTui(parser):
     """Main entry point for ncurses TUI"""
     # Check if ncurses is available
     if curses is None:
-        raise SqlmapMissingDependence("missing 'curses' module (optional Python module). Use a Python build that includes curses/ncurses, or install the platform-provided equivalent (e.g. for Windows: pip install windows-curses)")
+        raise SqlmapMissingDependence("missing 'curses' module (e.g. on Windows run 'pip install windows-curses')")
     # ncurses waits ESCDELAY ms (default 1000) after Esc to disambiguate escape sequences, which
     # makes Esc feel like it hangs for ~1s; shrink it so Esc reacts immediately
     os.environ.setdefault("ESCDELAY", "25")

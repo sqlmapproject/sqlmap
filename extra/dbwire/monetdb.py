@@ -212,7 +212,7 @@ def connect(host=None, port=50000, user=None, password=None, database=None, conn
                 raise OperationalError("(remote) %s" % block[1:].strip())
             _putblock(sock, _challenge_response(block, user, password, database))
         else:
-            raise OperationalError("MonetDB login did not converge")
+            raise OperationalError("MonetDB login failed (too many redirects or challenges)")
     except (OperationalError, NotSupportedError, InterfaceError):
         try:
             sock.close()

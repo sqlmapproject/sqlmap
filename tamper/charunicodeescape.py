@@ -16,7 +16,7 @@ def tamper(payload, **kwargs):
     Unicode-escapes non-encoded characters in a given payload (not processing already encoded) (e.g. SELECT -> \u0053\u0045\u004C\u0045\u0043\u0054)
 
     Notes:
-        * Useful to bypass weak filtering and/or WAFs in JSON contexes
+        * Useful to bypass weak filtering and/or WAFs in JSON contexts
 
     >>> tamper('SELECT FIELD FROM TABLE')
     '\\\\u0053\\\\u0045\\\\u004C\\\\u0045\\\\u0043\\\\u0054\\\\u0020\\\\u0046\\\\u0049\\\\u0045\\\\u004C\\\\u0044\\\\u0020\\\\u0046\\\\u0052\\\\u004F\\\\u004D\\\\u0020\\\\u0054\\\\u0041\\\\u0042\\\\u004C\\\\u0045'

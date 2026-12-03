@@ -1263,13 +1263,13 @@ def _inferExpr(truth, dialect, expr, maxLen=MAX_LENGTH):
         length = low
 
         if length >= maxLen:
-            logger.warning("value length hit the %d-char cap; the recovered value may be truncated" % maxLen)
+            logger.warning("value length reached the limit of %d characters, so the recovered value might be truncated" % maxLen)
 
         value = ""
         for pos in xrange(1, length + 1):
             value += _inferChar(truth, dialect, expr, pos)
     except InconclusiveError:
-        logger.warning("GraphQL blind extraction aborted for a value (oracle inconclusive after retries)")
+        logger.warning("GraphQL blind extraction aborted for a value (responses still inconclusive after retries)")
         return None
     return value
 
@@ -1323,7 +1323,7 @@ def _inferExprBatched(truthBatch, truth, dialect, expr, maxLen=MAX_LENGTH):
                 value += _unichr(code) if CHAR_MIN <= code <= CHAR_MAX else "?"
     except InconclusiveError:
         # a failed/ambiguous batch must abort the value, not silently yield a run of false bits
-        logger.warning("GraphQL batched extraction aborted for a value (oracle inconclusive)")
+        logger.warning("GraphQL batched extraction aborted for a value (inconclusive responses)")
         return None
     return value
 
@@ -1347,14 +1347,14 @@ def _inferCount(infer, expr, label):
     # catalog/table as a confirmed-empty one). Returns an int, or None when the count is unknown.
     raw = infer("(SELECT COUNT(*) %s)" % expr)
     if raw is None:
-        logger.warning("%s count is inconclusive (oracle unavailable); result may be incomplete" % label)
+        logger.warning("%s count is inconclusive, so the result might be incomplete" % label)
         return None
     raw = raw.strip()
     if raw.isdigit():
         return int(raw)
     # a NON-NUMERIC / corrupted count is UNKNOWN, not a confirmed empty catalog/table -> None (partial),
     # never 0 (which would present an unavailable result as "no rows")
-    logger.warning("%s count came back non-numeric (%r); treating as inconclusive, not empty" % (label, raw[:32]))
+    logger.warning("%s count is non-numeric ('%s'), so it is treated as unknown rather than zero" % (label, raw[:32]))
     return None
 
 
@@ -1407,7 +1407,7 @@ def _dumpTable(infer, dialect, table):
     if missing:
         logger.warning("table '%s': %d of %d row(s) were inconclusive and omitted (result is partial)" % (table, missing, min(count, DUMP_MAX_ROWS)))
     if count > DUMP_MAX_ROWS:
-        logger.warning("table '%s' has %d rows; dumping the first %d (DUMP_MAX_ROWS cap)" % (table, count, DUMP_MAX_ROWS))
+        logger.warning("table '%s' has %d rows, dumping only the first %d" % (table, count, DUMP_MAX_ROWS))
 
     return columns, rows
 
@@ -1560,23 +1560,23 @@ def _testSlot(slot, endpoint):
             _k, oracleType, templatePage, winningPayload = _boolean()
             if oracleType:
                 kind = "boolean"
-                logger.info("boolean-based oracle confirmed (%s)" % oracleType)
+                logger.info("boolean-based blind injection confirmed (%s)" % oracleType)
                 break
         elif step == "error":
             _k, errorType, _tp, winningPayload, detail = _error()
             if errorType:
                 kind, oracleType = "error", errorType
-                logger.info("error-based oracle confirmed")
+                logger.info("error-based injection confirmed")
                 break
         else:
             _k, oracleType, _tp, winningPayload, threshold, dbmsHint = _time()
             if oracleType:
                 kind = "time"
-                logger.info("time-based oracle confirmed (back-end '%s', threshold %.1fs)" % (dbmsHint, threshold))
+                logger.info("time-based blind injection confirmed (back-end: '%s', delay threshold: %.1fs)" % (dbmsHint, threshold))
                 break
 
     if not kind:
-        logger.info("no oracle confirmed for this slot")
+        logger.info("no injection confirmed for this argument")
         return None, None, None
 
     # GraphQL is the TRANSPORT, not the vulnerability class. The oracle here is a blind SQL (or, for
@@ -1624,7 +1624,7 @@ def _enumerate(oracle):
 
     dbms = dbmsHint or _fingerprint(truth)
     if not dbms:
-        logger.warning("could not fingerprint the back-end DBMS through the GraphQL oracle")
+        logger.warning("could not fingerprint the back-end DBMS through the GraphQL injection")
         return
 
     dialect = DIALECTS[dbms]
@@ -1645,10 +1645,10 @@ def _enumerate(oracle):
 
     tables = _catList(infer, dialect, dialect.tableCol, dialect.tableFrom)
     if not tables:
-        logger.warning("no tables recovered through the oracle")
+        logger.warning("no tables could be retrieved")
         return
 
-    logger.info("fetching tables")
+    logger.info("retrieved database tables")
     conf.dumper.singleString("GraphQL database tables [%d]:\n%s" % (
         len(tables), _grid(["table"], [[_] for _ in tables])))
 
@@ -1744,7 +1744,7 @@ def graphqlScan():
         logger.info("introspection returned %d types" % len(types))
         slots = _extractSlots(schema)
         if not slots:
-            logger.warning("no injectable argument slots found in the schema")
+            logger.warning("no testable arguments found in the schema")
             _dumpSchema(schema, endpoint)
             return
     else:
@@ -1758,7 +1758,7 @@ def graphqlScan():
     querySlots = [_ for _ in slots if _.operation == "query"]
     mutationSlots = [_ for _ in slots if _.operation == "mutation"]
 
-    logger.info("enumerated %d injectable argument slot(s): %d query, %d mutation" % (
+    logger.info("found %d candidate argument(s): %d query, %d mutation" % (
         len(slots), len(querySlots), len(mutationSlots)))
 
     # 4. Schema dump (before detection -- matches regular sqlmap table/column
@@ -1772,7 +1772,7 @@ def graphqlScan():
     found = False
 
     for slot in querySlots:
-        logger.info("testing slot %s.%s(%s:) [%s]" % (
+        logger.info("testing argument %s.%s(%s:) [%s]" % (
             slot.parentType, slot.fieldName, slot.targetArg, slot.strategy))
 
         oracleType, slotOracle, _ = _testSlot(slot, endpoint)
@@ -1790,10 +1790,10 @@ def graphqlScan():
     # in the lookup before any persistence. Impact is classified and reported per vector. As soon as a
     # mutation oracle is retained the loop stops, to minimise further writes.
     if mutationSlots and not oracle:
-        logger.info("no query-slot oracle; automatically testing %d mutation slot(s) (read-like ranked first)" % len(mutationSlots))
+        logger.info("no injectable query argument found, testing %d mutation argument(s) (read-like ones first)" % len(mutationSlots))
         for slot in _rankMutations(mutationSlots):
             impact = _mutationImpact(slot.fieldName)
-            logger.info("testing mutation slot %s.%s(%s:) [%s, impact: %s]" % (
+            logger.info("testing mutation argument %s.%s(%s:) [%s, impact: %s]" % (
                 slot.parentType, slot.fieldName, slot.targetArg, slot.strategy, impact))
             oracleType, slotOracle, _ = _testSlot(slot, endpoint)
             if oracleType:
@@ -1810,7 +1810,7 @@ def graphqlScan():
                 # exploitation automatic without silently committing many writes.
                 if impact == "read-like" or _dryRunVerified(slot, endpoint):
                     oracle = slotOracle
-                    logger.info("retaining %s mutation %s.%s(%s:) as the enumeration oracle; stopping further mutation probes" % (
+                    logger.info("using %s mutation %s.%s(%s:) for further enumeration" % (
                         impact, slot.parentType, slot.fieldName, slot.targetArg))
                     break
                 logger.warning("mutation %s.%s(%s:) is injectable but might modify data, so it will not be used "
@@ -1822,6 +1822,6 @@ def graphqlScan():
         _enumerate(oracle)
 
     if not found:
-        logger.warning("no injectable slots found. The schema is shown above")
+        logger.warning("no injectable arguments found. The schema is shown above")
 
     logger.info("GraphQL scan complete")

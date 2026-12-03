@@ -149,7 +149,7 @@ def runThreads(numThreads, threadFunction, cleanupFunction=None, forwardExceptio
 
                     if isDigit(choice):
                         if int(choice) > MAX_NUMBER_OF_THREADS and not skipThreadCheck:
-                            errMsg = "maximum number of used threads is %d avoiding potential connection issues" % MAX_NUMBER_OF_THREADS
+                            errMsg = "maximum number of threads is %d (to avoid potential connection issues)" % MAX_NUMBER_OF_THREADS
                             logger.critical(errMsg)
                         else:
                             conf.threads = numThreads = int(choice)

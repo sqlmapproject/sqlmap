@@ -38,7 +38,7 @@ def _loadSpec(content):
         try:
             return yaml.safe_load(content)
         except Exception as ex:
-            raise ValueError("not valid JSON nor YAML (%s)" % getSafeExString(ex))
+            raise ValueError("neither valid JSON nor YAML (%s)" % getSafeExString(ex))
 
 def _resolve(spec, node, seen=None, depth=0):
     seen = seen or set()
@@ -324,7 +324,7 @@ def openApiTargets(content, origin=None, tags=None):
                 url = re.sub(r"\{[^}]+\}", "1", url)                # any leftover template var (undefined path OR server variable) -> "1"
 
                 if not re.match(r"(?i)[a-z][a-z0-9+.-]*://", url):   # no scheme/host -> unscannable relative URL
-                    logger.warning("skipping OpenAPI operation '%s %s' (unable to resolve an absolute target URL; provide the specification by URL or add a 'servers'/'host' entry)" % (str(method).upper(), path))
+                    logger.warning("skipping OpenAPI operation '%s %s' (unable to resolve an absolute target URL, rerun with option '--openapi-base')" % (str(method).upper(), path))
                     continue
 
                 data = None

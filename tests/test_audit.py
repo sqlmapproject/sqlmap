@@ -146,7 +146,7 @@ class TestAudit(unittest.TestCase):
         self.assertTrue(any('must be inside' in item for item in result))
         self.assertTrue(any('file size < 1024 bytes' in item for item in result))
         result = MySQLAudit().explain({'file access': {'secure_file_priv': None}, 'privileges': {'direct FILE grant': '1'}})
-        self.assertFalse(any('FILE granted; use' in item for item in result))
+        self.assertFalse(any('FILE privilege granted; use' in item for item in result))
         result = PostgreSQLAudit().explain({'privileges': {'superuser': '0', 'pg_read_server_files': '1', 'pg_execute_server_program': '0'}})
         self.assertTrue(any('--file-read' in item for item in result))
         self.assertFalse(any('--os-cmd' in item for item in result))

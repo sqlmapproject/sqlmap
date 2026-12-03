@@ -33,7 +33,7 @@ class Connector(GenericConnector):
     def connect(self):
         self.initConnection()
         try:
-            msg = "please enter the location of 'cachejdbc.jar'? "
+            msg = "please enter the location of 'cachejdbc.jar': "
             jar = readInput(msg)
             checkFile(jar)
             args = "-Djava.class.path=%s" % jar
