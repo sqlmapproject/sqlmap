@@ -836,5 +836,34 @@ class TestInteractshHTTPRequests(unittest.TestCase):
         self.assertEqual(set(names), {"deadbeef", "cafebabe"})
 
 
+class TestInteractshOwnServer(unittest.TestCase):
+    """Private OOB token (and relaxed TLS) belongs only to an own (non-public) server"""
+
+    def _client(self, server, token="s3cr3t"):
+        import lib.request.interactsh as interactsh
+        orig = interactsh._HAS_CRYPTO
+        interactsh._HAS_CRYPTO = False     # stop right after the token/server logic (no network)
+        try:
+            return interactsh.Interactsh(server=server, token=token)
+        finally:
+            interactsh._HAS_CRYPTO = orig
+
+    def test_own_server_keeps_token(self):
+        client = self._client("https://oob.example.com/")
+        self.assertTrue(client._ownServer)
+        self.assertEqual(client.token, "s3cr3t")
+
+    def test_public_pool_server_drops_token(self):
+        for server in ("oast.fun", "https://OAST.PRO"):
+            client = self._client(server)
+            self.assertFalse(client._ownServer, server)
+            self.assertIsNone(client.token, server)
+
+    def test_no_server_drops_token(self):
+        client = self._client(None)
+        self.assertFalse(client._ownServer)
+        self.assertIsNone(client.token)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

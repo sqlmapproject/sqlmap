@@ -59,6 +59,7 @@ from lib.core.common import setColor
 from lib.core.common import setOptimize
 from lib.core.common import setPaths
 from lib.core.common import singleTimeWarnMessage
+from lib.core.common import splitFields
 from lib.core.common import urldecode
 from lib.core.compat import cmp
 from lib.core.compat import round
@@ -2031,7 +2032,7 @@ def _cleanupOptions():
                     break
 
     if conf.uValues:
-        conf.uCols = "%d-%d" % (1 + conf.uValues.count(','), 1 + conf.uValues.count(','))
+        conf.uCols = "%d-%d" % (len(splitFields(conf.uValues)), len(splitFields(conf.uValues)))
 
     if conf.testFilter:
         conf.testFilter = conf.testFilter.strip('*+')
@@ -2910,6 +2911,10 @@ def _basicOptionValidation():
 
     if conf.uValues and conf.uChar:
         errMsg = "option '--union-values' is incompatible with option '--union-char'"
+        raise SqlmapSyntaxException(errMsg)
+
+    if conf.smart and conf.skipHeuristics:
+        errMsg = "switch '--smart' is incompatible with switch '--skip-heuristics'"
         raise SqlmapSyntaxException(errMsg)
 
     if conf.base64Parameter and conf.tamper:

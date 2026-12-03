@@ -100,7 +100,7 @@ class Dump(object):
                 if multiThreadMode:
                     self._lock.release()
 
-        kb.dataOutputFlag = True
+            kb.dataOutputFlag = True
 
     def _reportData(self, data, content_type):
         """

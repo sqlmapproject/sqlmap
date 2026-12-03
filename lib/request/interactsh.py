@@ -50,7 +50,7 @@ class Interactsh(object):
         self.server = None
         self.token = token or conf.get("oobToken")
         self._scheme = "https"
-        self._ownServer = bool(server)
+        self._ownServer = False
 
         # Note: explicitly provided server can come with a scheme (e.g. 'http://oob.example.com/') - the rest is used as the (callback) host
         if server:
@@ -60,8 +60,11 @@ class Interactsh(object):
                     self._scheme, server = scheme, server[len(scheme) + len("://"):]
             server = server.rstrip('/')
 
-        # Note: (private) token belongs only to an explicitly provided server (i.e. never to be sent to a public one)
-        if self.token and not server:
+        # Note: a public pool server (e.g. '--dns-domain=oast.fun') is not an own server, even if explicitly provided
+        self._ownServer = bool(server) and server.lower() not in OOB_INTERACTSH_SERVERS
+
+        # Note: (private) token belongs only to an explicitly provided (own) server (i.e. never to be sent to a public one)
+        if self.token and not self._ownServer:
             logger.warning("OOB token is used only with an explicitly provided OOB server (option '--oob-server')")
             self.token = None
         self.correlationId = randomStr(OOB_CORRELATION_ID_LENGTH, lowercase=True)
@@ -94,7 +97,7 @@ class Interactsh(object):
                 logger.debug("registered with OOB interaction server '%s'" % candidate)
                 break
 
-        if self._ownServer and not self.registered:
+        if server and not self.registered:
             logger.warning("unable to register with the provided OOB server '%s://%s'" % (self._scheme, server))
 
     def _request(self, url, post=None):

@@ -383,7 +383,7 @@ def _unionTestByCharBruteforce(comment, place, parameter, value, prefix, suffix)
                     validPayload, vector = _unionConfirm(comment, place, parameter, prefix, suffix, count)
 
             if not conf.dbms:
-                if not conf.uChar:
+                if not warnMsg.endswith("consider "):
                     warnMsg += "and/or try to force the "
                 else:
                     warnMsg += "forcing the "

@@ -257,6 +257,12 @@ class Databases(object):
 
         dbs = [_ for _ in dbs if _ and _.strip()]
 
+        if conf.exclude:
+            for db in [_ for _ in dbs if re.search(conf.exclude, _, re.I) is not None]:
+                infoMsg = "skipping database '%s'" % unsafeSQLIdentificatorNaming(db)
+                singleTimeLogMessage(infoMsg)
+                dbs.remove(db)
+
         for db in dbs:
             dbs[dbs.index(db)] = safeSQLIdentificatorNaming(db)
 
@@ -363,11 +369,6 @@ class Databases(object):
                 if conf.excludeSysDbs and unsafeSQLIdentificatorNaming(db) in self.excludeDbsList:
                     infoMsg = "skipping system database '%s'" % unsafeSQLIdentificatorNaming(db)
                     logger.info(infoMsg)
-                    continue
-
-                if conf.exclude and re.search(conf.exclude, db, re.I) is not None:
-                    infoMsg = "skipping database '%s'" % unsafeSQLIdentificatorNaming(db)
-                    singleTimeLogMessage(infoMsg)
                     continue
 
                 for _query, _count in ((rootQuery.blind.query, rootQuery.blind.count), (getattr(rootQuery.blind, "query2", None), getattr(rootQuery.blind, "count2", None))):
@@ -485,6 +486,9 @@ class Databases(object):
         if kb.data.cachedTables:
             for db in kb.data.cachedTables:
                 kb.data.cachedTables[db] = list(set(kb.data.cachedTables[db]))
+
+                if conf.exclude and kb.data.cachedTables[db]:
+                    kb.data.cachedTables[db] = [_ for _ in kb.data.cachedTables[db] if re.search(conf.exclude, _, re.I) is None]
 
         return kb.data.cachedTables
 

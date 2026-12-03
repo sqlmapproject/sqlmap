@@ -346,6 +346,7 @@ SQL_STATEMENTS = {
     "SQL SELECT statement": (
         "select ",
         "show ",
+        "with ",
         " top ",
         " distinct ",
         " from ",

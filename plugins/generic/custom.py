@@ -155,7 +155,7 @@ class Custom(object):
             snippet = "\n".join(_ for _ in snippet.split("\n") if not re.match(r"\s*(--|#)", _))  # Note: only whole comment lines (literals stay intact)
             queries = [_.strip() for _ in splitFields(snippet, delimiter=';' if zeroDepthSearch(snippet, ';') else '\n') if _.strip()]
 
-            if queries and all(query.upper().startswith("SELECT") for query in queries):
+            if queries and all(query.lower().startswith(SQL_STATEMENTS["SQL SELECT statement"]) for query in queries):
                 for query in queries:
                     conf.dumper.sqlQuery(query, self.sqlQuery(query))
             elif queries:

@@ -1038,8 +1038,8 @@ class Agent(object):
             if element > 0:
                 unionQuery += ','
 
-            if conf.uValues and conf.uValues.count(',') + 1 == count:
-                unionQuery += conf.uValues.split(',')[element]
+            if conf.uValues and len(splitFields(conf.uValues)) == count:
+                unionQuery += splitFields(conf.uValues)[element]
             elif template is not None:
                 unionQuery += query if template[element] == "%s" else template[element]
             elif element == position:

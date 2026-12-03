@@ -310,6 +310,11 @@ def main():
     except SystemExit as ex:
         os._exitcode = ex.code or 0
 
+        if kb.get("timeLimitReached"):
+            warnMsg = "time limit of %g second(s) set by option '--time-limit' has been reached. " % conf.timeLimit
+            warnMsg += "Data retrieved so far is stored in the session file, so you can continue by rerunning the same command"
+            logger.warning(warnMsg)
+
     except:
         print()
         errMsg = unhandledExceptionMessage()

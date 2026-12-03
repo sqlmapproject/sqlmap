@@ -746,6 +746,9 @@ class Connect(object):
                     from lib.request.http2 import open_url as http2OpenUrl
                     from lib.request.http2 import proxy_tuple
 
+                    if not url.lower().startswith("https://"):
+                        raise SqlmapGenericException("switch '--http2' supports only HTTPS targets (URL '%s')" % url)
+
                     # Note: (preemptive) Basic authentication, as urllib's handlers are bypassed
                     if (conf.authType or "").lower() == AUTH_TYPE.BASIC and conf.authUsername is not None and HTTP_HEADER.AUTHORIZATION not in headers:
                         headers[HTTP_HEADER.AUTHORIZATION] = "Basic %s" % encodeBase64("%s:%s" % (conf.authUsername, conf.authPassword or ""), binary=False)
@@ -1158,7 +1161,7 @@ class Connect(object):
             return Connect.getPage(**kwargs)
 
         # Dirty patch for Python3.11.0a7 (e.g. https://github.com/sqlmapproject/sqlmap/issues/5091)
-        if not sys.version.startswith("3.11."):
+        if not (sys.version_info[:2] == (3, 11) and sys.version_info.releaselevel != "final"):
             if conf.retryOn and re.search(conf.retryOn, page or "", re.I):
                 if threadData.retriesCount < conf.retries:
                     warnMsg = "forced retry of the request because of undesired page content"

@@ -79,7 +79,7 @@ def checkDependencies():
     except ImportError:
         warnMsg = "sqlmap requires 'python-impacket' third-party library for "
         warnMsg += "out-of-band takeover feature. Download from "
-        warnMsg += "'https://github.com/coresecurity/impacket'"
+        warnMsg += "'https://github.com/fortra/impacket'"
         logger.warning(warnMsg)
         missing_libraries.add('python-impacket')
 
