@@ -205,8 +205,8 @@ PGSQL_PRIVS = {
     3: "replication",
 }
 
-# Reference(s): http://stackoverflow.com/a/17672504
-#               http://docwiki.embarcadero.com/InterBase/XE7/en/RDB$USER_PRIVILEGES
+# Reference(s): https://stackoverflow.com/a/17672504
+#               https://docwiki.embarcadero.com/InterBase/XE7/en/RDB$USER_PRIVILEGES
 
 FIREBIRD_PRIVS = {
     "S": "SELECT",
@@ -483,7 +483,7 @@ PART_RUN_CONTENT_TYPES = {
     "regRead": CONTENT_TYPE.REG_READ
 }
 
-# Reference: http://www.w3.org/TR/1999/REC-html401-19991224/sgml/entities.html
+# Reference: https://www.w3.org/TR/1999/REC-html401-19991224/sgml/entities.html
 
 HTML_ENTITIES = {
     "quot": 34,

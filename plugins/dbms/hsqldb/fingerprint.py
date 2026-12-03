@@ -67,7 +67,7 @@ class Fingerprint(GenericFingerprint):
         """
         References for fingerprint:
         DATABASE_VERSION()
-        version 2.2.6 added two-arg REPLACE functio REPLACE('a','a') compared to REPLACE('a','a','d')
+        version 2.2.6 added two-arg REPLACE function REPLACE('a','a') compared to REPLACE('a','a','d')
         version 2.2.5 added SYSTIMESTAMP function
         version 2.2.3 added REGEXPR_SUBSTRING and REGEXPR_SUBSTRING_ARRAY functions
         version 2.2.0 added support for ROWNUM() function

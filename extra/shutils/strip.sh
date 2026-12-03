@@ -1,7 +1,7 @@
 #!/bin/bash
 
-# References:   http://www.thegeekstuff.com/2012/09/strip-command-examples/
-#               http://www.muppetlabs.com/~breadbox/software/elfkickers.html
+# References:   https://www.thegeekstuff.com/2012/09/strip-command-examples/
+#               https://www.muppetlabs.com/~breadbox/software/elfkickers.html
 #               https://ptspts.blogspot.hr/2013/12/how-to-make-smaller-c-and-c-binaries.html
 
 # https://github.com/BR903/ELFkickers/tree/master/sstrip

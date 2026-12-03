@@ -34,7 +34,7 @@ class Takeover(GenericTakeover):
         if Backend.isOs(OS.WINDOWS):
             # The DLL can be in any folder where postgres user has
             # read/write/execute access is valid
-            # NOTE: by not specifing any path, it will save into the
+            # NOTE: by not specifying any path, it will save into the
             # data directory, on PostgreSQL 8.3 it is
             # C:\Program Files\PostgreSQL\8.3\data.
             self.udfRemoteFile = "%s.%s" % (self.udfSharedLibName, self.udfSharedLibExt)
@@ -86,7 +86,7 @@ class Takeover(GenericTakeover):
             inp = ", ".join(i for i in inpRet["input"])
             ret = inpRet["return"]
 
-            # Reference: http://www.postgresql.org/docs/8.3/interactive/sql-createfunction.html
+            # Reference: https://www.postgresql.org/docs/8.3/interactive/sql-createfunction.html
             inject.goStacked("DROP FUNCTION %s(%s)" % (udf, inp))
             inject.goStacked("CREATE OR REPLACE FUNCTION %s(%s) RETURNS %s AS '%s', '%s' LANGUAGE C RETURNS NULL ON NULL INPUT IMMUTABLE" % (udf, inp, ret, self.udfRemoteFile, udf))
 

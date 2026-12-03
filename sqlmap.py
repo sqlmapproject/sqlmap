@@ -702,7 +702,7 @@ if __name__ == "__main__":
     except:
         traceback.print_exc()
     finally:
-        # Reference: http://stackoverflow.com/questions/1635080/terminate-a-multi-thread-python-program
+        # Reference: https://stackoverflow.com/questions/1635080/terminate-a-multi-thread-python-program
         if threading.active_count() > 1:
             os._exit(getattr(os, "_exitcode", 0))
         else:

@@ -26,7 +26,7 @@ class Connector(GenericConnector):
     Debian package: python3-pymysql
     License: MIT
 
-    Possible connectors: http://wiki.python.org/moin/MySQL
+    Possible connectors: https://wiki.python.org/moin/MySQL
     """
 
     def connect(self):

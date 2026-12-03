@@ -628,7 +628,7 @@ istelefon
 kontak
 kontaklar
 
-# List from schemafuzz.py (http://www.beenuarora.com/code/schemafuzz.py)
+# List from schemafuzz.py (https://www.beenuarora.com/code/schemafuzz.py)
 
 user
 pass

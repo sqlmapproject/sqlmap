@@ -26,7 +26,7 @@ class Connector(GenericConnector):
     Debian package: python-psycopg2
     License: GPL
 
-    Possible connectors: http://wiki.python.org/moin/PostgreSQL
+    Possible connectors: https://wiki.python.org/moin/PostgreSQL
     """
 
     def connect(self):

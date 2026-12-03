@@ -23,8 +23,8 @@ from plugins.generic.connector import Connector as GenericConnector
 
 class Connector(GenericConnector):
     """
-    Homepage: https://pypi.python.org/pypi/JayDeBeApi/ & http://jpype.sourceforge.net/
-    User guide: https://pypi.python.org/pypi/JayDeBeApi/#usage & http://jpype.sourceforge.net/doc/user-guide/userguide.html
+    Homepage: https://pypi.python.org/pypi/JayDeBeApi/ & https://jpype.sourceforge.net/
+    User guide: https://pypi.python.org/pypi/JayDeBeApi/#usage & https://jpype.sourceforge.net/doc/user-guide/userguide.html
     API: -
     Debian package: -
     License: LGPL & Apache License 2.0

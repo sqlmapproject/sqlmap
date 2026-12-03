@@ -61,8 +61,8 @@ class Filesystem(GenericFilesystem):
         logger.debug(debugMsg)
 
         # References:
-        # http://www.postgresql.org/docs/8.3/interactive/largeobjects.html
-        # http://www.postgresql.org/docs/8.3/interactive/lo-funcs.html
+        # https://www.postgresql.org/docs/8.3/interactive/largeobjects.html
+        # https://www.postgresql.org/docs/8.3/interactive/lo-funcs.html
 
         inject.goStacked("SELECT lo_unlink(%d)" % self.oid)
         inject.goStacked("SELECT lo_create(%d)" % self.oid)

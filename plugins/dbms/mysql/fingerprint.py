@@ -184,11 +184,11 @@ class Fingerprint(GenericFingerprint):
         """
         References for fingerprint:
 
-        * http://dev.mysql.com/doc/refman/5.0/en/news-5-0-x.html (up to 5.0.89)
-        * http://dev.mysql.com/doc/refman/5.1/en/news-5-1-x.html (up to 5.1.42)
-        * http://dev.mysql.com/doc/refman/5.4/en/news-5-4-x.html (up to 5.4.4)
-        * http://dev.mysql.com/doc/refman/5.5/en/news-5-5-x.html (up to 5.5.0)
-        * http://dev.mysql.com/doc/refman/6.0/en/news-6-0-x.html (manual has been withdrawn)
+        * https://dev.mysql.com/doc/refman/5.0/en/news-5-0-x.html (up to 5.0.89)
+        * https://dev.mysql.com/doc/refman/5.1/en/news-5-1-x.html (up to 5.1.42)
+        * https://dev.mysql.com/doc/refman/5.4/en/news-5-4-x.html (up to 5.4.4)
+        * https://dev.mysql.com/doc/refman/5.5/en/news-5-5-x.html (up to 5.5.0)
+        * https://dev.mysql.com/doc/refman/6.0/en/news-6-0-x.html (manual has been withdrawn)
         """
 
         if not conf.extensiveFp and Backend.isDbmsWithin(MYSQL_ALIASES):
@@ -219,7 +219,7 @@ class Fingerprint(GenericFingerprint):
                 return False
 
             # reading information_schema on some platforms is causing annoying timeout exits
-            # Reference: http://bugs.mysql.com/bug.php?id=15855
+            # Reference: https://bugs.mysql.com/bug.php?id=15855
 
             kb.data.has_information_schema = True
 

@@ -155,7 +155,7 @@ def mysql_old_passwd(password, uppercase=True):  # prior to version '4.1'
 def postgres_passwd(password, username, uppercase=False):
     """
     Reference(s):
-        http://pentestmonkey.net/blog/cracking-postgres-hashes/
+        https://pentestmonkey.net/blog/cracking-postgres-hashes/
 
     >>> postgres_passwd(password='testpass', username='testuser', uppercase=False)
     'md599e5ea7a6f7c3269995cba3927fd0093'
@@ -186,7 +186,7 @@ def postgres_scram_passwd(password, salt, iterations, **kwargs):  # since versio
 def mssql_new_passwd(password, salt, uppercase=False):  # since version '2012'
     """
     Reference(s):
-        http://hashcat.net/forum/thread-1474.html
+        https://hashcat.net/forum/thread-1474.html
         https://sqlity.net/en/2460/sql-password-hash/
 
     >>> mssql_new_passwd(password='testpass', salt='4086ceb6', uppercase=False)
@@ -203,7 +203,7 @@ def mssql_new_passwd(password, salt, uppercase=False):  # since version '2012'
 def mssql_passwd(password, salt, uppercase=False):  # versions '2005' and '2008'
     """
     Reference(s):
-        http://www.leidecker.info/projects/phrasendrescher/mssql.c
+        https://www.leidecker.info/projects/phrasendrescher/mssql.c
         https://www.evilfingers.com/tools/GSAuditor.php
 
     >>> mssql_passwd(password='testpass', salt='4086ceb6', uppercase=False)
@@ -221,7 +221,7 @@ def mssql_old_passwd(password, salt, uppercase=True):  # version '2000' and befo
     """
     Reference(s):
         www.exploit-db.com/download_pdf/15537/
-        http://www.leidecker.info/projects/phrasendrescher/mssql.c
+        https://www.leidecker.info/projects/phrasendrescher/mssql.c
         https://www.evilfingers.com/tools/GSAuditor.php
 
     >>> mssql_old_passwd(password='testpass', salt='4086ceb6', uppercase=True)
@@ -239,8 +239,8 @@ def oracle_passwd(password, salt, uppercase=True):
     """
     Reference(s):
         https://www.evilfingers.com/tools/GSAuditor.php
-        http://www.notesbit.com/index.php/scripts-oracle/oracle-11g-new-password-algorithm-is-revealed-by-seclistsorg/
-        http://seclists.org/bugtraq/2007/Sep/304
+        https://www.notesbit.com/index.php/scripts-oracle/oracle-11g-new-password-algorithm-is-revealed-by-seclistsorg/
+        https://seclists.org/bugtraq/2007/Sep/304
 
     >>> oracle_passwd(password='SHAlala', salt='1B7B5F82B7235E9E182C', uppercase=True)
     'S:2BFCFDF5895014EE9BB2B9BA067B01E0389BB5711B7B5F82B7235E9E182C'
@@ -272,7 +272,7 @@ def oracle_12c_passwd(password, salt, uppercase=False, **kwargs):  # 'T:' verifi
 def oracle_old_passwd(password, username, uppercase=True):  # prior to version '11g'
     """
     Reference(s):
-        http://www.notesbit.com/index.php/scripts-oracle/oracle-11g-new-password-algorithm-is-revealed-by-seclistsorg/
+        https://www.notesbit.com/index.php/scripts-oracle/oracle-11g-new-password-algorithm-is-revealed-by-seclistsorg/
 
     >>> oracle_old_passwd(password='tiger', username='scott', uppercase=True)
     'F894844C34402B67'
@@ -408,10 +408,10 @@ def sha512_generic_passwd(password, uppercase=False):
 def crypt_generic_passwd(password, salt, **kwargs):
     """
     Reference(s):
-        http://docs.python.org/library/crypt.html
-        http://helpful.knobs-dials.com/index.php/Hashing_notes
-        http://php.net/manual/en/function.crypt.php
-        http://carey.geek.nz/code/python-fcrypt/
+        https://docs.python.org/library/crypt.html
+        https://helpful.knobs-dials.com/index.php/Hashing_notes
+        https://php.net/manual/en/function.crypt.php
+        https://carey.geek.nz/code/python-fcrypt/
 
     >>> crypt_generic_passwd(password='rasmuslerdorf', salt='rl', uppercase=False)
     'rl.3StKT.4T8M'

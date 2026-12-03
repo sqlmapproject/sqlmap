@@ -312,7 +312,7 @@
 * Added support to properly read (`--read-file`) also binary files via PostgreSQL by injecting sqlmap new `sys_fileread()` user-defined function.
 * Updated active fingerprint and comment injection fingerprint for MySQL 5.1, MySQL 5.4 and MySQL 5.5.
 * Updated active fingerprint for PostgreSQL 8.4.
-* Support for NTLM authentication via python-ntlm third party library, http://code.google.com/p/python-ntlm/, `--auth-type NTLM`.
+* Support for NTLM authentication via python-ntlm third party library, https://code.google.com/p/python-ntlm/, `--auth-type NTLM`.
 * Support to automatically decode `deflate`, `gzip` and `x-gzip` HTTP responses.
 * Support for Certificate authentication, `--auth-cert` option added.
 * Added support for regular expression based scope when parsing Burp or Web Scarab proxy log file (`-l`), `--scope`.
@@ -328,7 +328,7 @@
 * Major code cleanup.
 * Added simple file encryption/compression utility, extra/cloak/cloak.py, used by sqlmap to decrypt on the fly Churrasco, UPX executable and web shells consequently reducing drastically the number of anti-virus software that mistakenly mark sqlmap as a malware.
 * Updated user's manual.
-* Created several demo videos, hosted on YouTube (http://www.youtube.com/user/inquisb) and linked from https://sqlmap.org/demo.html.
+* Created several demo videos, hosted on YouTube (https://www.youtube.com/user/inquisb) and linked from https://sqlmap.org/demo.html.
 
 # Version 0.8 release candidate (2009-09-21)
 
@@ -387,7 +387,7 @@
 
 # Version 0.6.3 (2008-12-18)
 
-* Major enhancement to get list of targets to test from Burp proxy (http://portswigger.net/suite/) requests log file path or WebScarab proxy (http://www.owasp.org/index.php/Category:OWASP_WebScarab_Project) 'conversations/' folder path by providing option -l <filepath>;
+* Major enhancement to get list of targets to test from Burp proxy (https://portswigger.net/suite/) requests log file path or WebScarab proxy (https://www.owasp.org/index.php/Category:OWASP_WebScarab_Project) 'conversations/' folder path by providing option -l <filepath>;
 * Major enhancement to support Partial UNION query SQL injection technique too;
 * Major enhancement to test if the web application technology supports stacked queries (multiple statements) by providing option `--stacked-test` which will be then used someday also by takeover functionality;
 * Major enhancement to test if the injectable parameter is affected by a time based blind SQL injection technique by providing option `--time-test`;
@@ -401,7 +401,7 @@
 * Minor enhancement to be able to specify extra HTTP headers by providing option `--headers`. By default Accept, Accept-Language and Accept-Charset headers are set;
 * Minor improvement to be able to provide CU (as current user) as user value (`-U`) when enumerating users privileges or users passwords;
 * Minor improvements to sqlmap Debian package files;
-* Minor improvement to use Python psyco (http://psyco.sourceforge.net/) library if available to speed up the sqlmap algorithmic operations;
+* Minor improvement to use Python psyco (https://psyco.sourceforge.net/) library if available to speed up the sqlmap algorithmic operations;
 * Minor improvement to retry the HTTP request up to three times in case an exception is raised during the connection to the target url;
 * Major bug fix to correctly enumerate columns on Microsoft SQL Server;
 * Major bug fix so that when the user provide a SELECT statement to be processed with an asterisk as columns, now it also work if in the FROM there is no database name specified;

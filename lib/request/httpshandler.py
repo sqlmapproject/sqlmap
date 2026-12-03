@@ -37,7 +37,7 @@ class HTTPSConnection(_http_client.HTTPSConnection):
     """
     Connection class that enables usage of newer SSL protocols.
 
-    Reference: http://bugs.python.org/msg128686
+    Reference: https://bugs.python.org/msg128686
 
     NOTE: use https://check-tls.akamaized.net/ to check if (e.g.) TLS/SNI is working properly
     """

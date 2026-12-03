@@ -281,7 +281,7 @@ class HTTP_HEADER(object):
     PROXY_CONNECTION = "Proxy-Connection"
     RANGE = "Range"
     REFERER = "Referer"
-    REFRESH = "Refresh"  # Reference: http://stackoverflow.com/a/283794
+    REFRESH = "Refresh"  # Reference: https://stackoverflow.com/a/283794
     RETRY_AFTER = "Retry-After"
     SERVER = "Server"
     SET_COOKIE = "Set-Cookie"

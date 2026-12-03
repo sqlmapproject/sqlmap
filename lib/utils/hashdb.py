@@ -213,7 +213,7 @@ class HashDB(object):
             self.cursor.execute("BEGIN TRANSACTION")
         except Exception:  # Note: deliberately not bare - a KeyboardInterrupt here must propagate
             try:
-                # Reference: http://stackoverflow.com/a/25245731
+                # Reference: https://stackoverflow.com/a/25245731
                 self.cursor.close()
             except sqlite3.ProgrammingError:
                 pass

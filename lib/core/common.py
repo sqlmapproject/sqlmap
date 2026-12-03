@@ -1207,7 +1207,7 @@ def readInput(message, default=None, checkBatch=True, boolean=False):
                 retVal = getUnicode(retVal, encoding=getattr(sys.stdin, "encoding", None)) if retVal else retVal
             except:
                 try:
-                    time.sleep(0.05)  # Reference: http://www.gossamer-threads.com/lists/python/python/781893
+                    time.sleep(0.05)  # Reference: https://www.gossamer-threads.com/lists/python/python/781893
                 except:
                     pass
                 finally:
@@ -1647,7 +1647,7 @@ def weAreFrozen():
     Returns whether we are frozen via py2exe.
     This will affect how we find out where we are located.
 
-    # Reference: http://www.py2exe.org/index.cgi/WhereAmI
+    # Reference: https://www.py2exe.org/index.cgi/WhereAmI
     """
 
     return hasattr(sys, "frozen")
@@ -2241,7 +2241,7 @@ def safeFilepathEncode(filepath):
 
 def safeExpandUser(filepath):
     """
-    Patch for a Python Issue18171 (http://bugs.python.org/issue18171)
+    Patch for a Python Issue18171 (https://bugs.python.org/issue18171)
 
     >>> os.path.basename(__file__) in safeExpandUser(__file__)
     True
@@ -2838,7 +2838,7 @@ def longestCommonPrefix(*sequences):
     """
     Returns longest common prefix occurring in given sequences
 
-    # Reference: http://boredzo.org/blog/archives/2007-01-06/longest-common-prefix-in-python-2
+    # Reference: https://boredzo.org/blog/archives/2007-01-06/longest-common-prefix-in-python-2
 
     >>> longestCommonPrefix('foobar', 'fobar')
     'fo'
@@ -2966,7 +2966,7 @@ def wasLastResponseDelayed():
 
     # 99.9999999997440% of all non time-based SQL injection affected
     # response times should be inside +-7*stdev([normal response times])
-    # Math reference: http://www.answers.com/topic/standard-deviation
+    # Math reference: https://www.answers.com/topic/standard-deviation
 
     # spike outliers (e.g. a GC pause / retransmit during baseline sampling) are stripped first, so a
     # single lagging response can't inflate the model and hide every genuine delay behind it
@@ -4023,7 +4023,7 @@ def showHttpErrorCodes():
             msg += "could mean that some kind of protection is involved (e.g. WAF)"
             logger.debug(msg)
 
-def openFile(filename, mode='r', encoding=UNICODE_ENCODING, errors="reversible", buffering=1):  # "buffering=1" means line buffered (Reference: http://stackoverflow.com/a/3168436)
+def openFile(filename, mode='r', encoding=UNICODE_ENCODING, errors="reversible", buffering=1):  # "buffering=1" means line buffered (Reference: https://stackoverflow.com/a/3168436)
     """
     Returns file handle of a given filename
 
@@ -4088,7 +4088,7 @@ def decodeIntToUnicode(value):
                     # Reference: https://docs.microsoft.com/en-us/sql/relational-databases/collations/collation-and-unicode-support?view=sql-server-2017 and https://stackoverflow.com/a/14488478
                     # supplementary codepoints (>0xFFFF, _SC collations) aren't 2-byte UTF-16; decode direct
                     retVal = _unichr(value) if value > 0xFFFF else getUnicode(raw, "UTF-16-BE")
-                elif Backend.getIdentifiedDbms() in (DBMS.PGSQL, DBMS.ORACLE, DBMS.SQLITE, DBMS.DB2, DBMS.PRESTO, DBMS.H2, DBMS.HSQLDB, DBMS.DERBY, DBMS.MONETDB, DBMS.VERTICA, DBMS.SPANNER):     # Note: cases with Unicode code points (e.g. http://www.postgresqltutorial.com/postgresql-ascii/); Spanner via TO_CODE_POINTS
+                elif Backend.getIdentifiedDbms() in (DBMS.PGSQL, DBMS.ORACLE, DBMS.SQLITE, DBMS.DB2, DBMS.PRESTO, DBMS.H2, DBMS.HSQLDB, DBMS.DERBY, DBMS.MONETDB, DBMS.VERTICA, DBMS.SPANNER):     # Note: cases with Unicode code points (e.g. https://www.postgresqltutorial.com/postgresql-ascii/); Spanner via TO_CODE_POINTS
                     retVal = _unichr(value)
                 else:
                     retVal = getUnicode(raw, conf.encoding)
@@ -4205,7 +4205,7 @@ def unhandledExceptionMessage():
 
 def getLatestRevision():
     """
-    Retrieves latest revision from the offical repository
+    Retrieves latest revision from the official repository
     """
 
     retVal = None
@@ -4453,7 +4453,7 @@ def removeReflectiveValues(content, payload, suppressWarning=False):
             payload = getUnicode(urldecode(payload.replace(PAYLOAD_DELIMITER, ""), convall=True))
             regex = _(filterStringValue(payload, r"[A-Za-z0-9]", encodeStringEscape(REFLECTED_REPLACEMENT_REGEX)))
 
-            # NOTE: special case when part of the result shares the same output as the payload (e.g. ?id=1... and "sqlmap/1.0-dev (http://sqlmap.org)")
+            # NOTE: special case when part of the result shares the same output as the payload (e.g. ?id=1... and "sqlmap/1.0-dev (https://sqlmap.org)")
             preserve = extractRegexResult(r"%s(?P<result>.+?)%s" % (kb.chars.start, kb.chars.stop), content)
             if preserve:
                 content = content.replace(preserve, REPLACEMENT_MARKER)
@@ -4548,7 +4548,7 @@ def normalizeUnicode(value, charset=string.printable[:string.printable.find(' ')
     """
     Does an ASCII normalization of unicode strings
 
-    # Reference: http://www.peterbe.com/plog/unicode-to-ascii
+    # Reference: https://www.peterbe.com/plog/unicode-to-ascii
 
     >>> normalizeUnicode(u'\\u0161u\\u0107uraj') == u'sucuraj'
     True
@@ -4568,7 +4568,7 @@ def safeSQLIdentificatorNaming(name, isTable=False):
     """
     Returns a safe representation of SQL identificator name (internal data format)
 
-    # Reference: http://stackoverflow.com/questions/954884/what-special-characters-are-allowed-in-t-sql-column-retVal
+    # Reference: https://stackoverflow.com/questions/954884/what-special-characters-are-allowed-in-t-sql-column-retVal
 
     >>> pushValue(kb.forcedDbms)
     >>> kb.forcedDbms = DBMS.MSSQL
@@ -4789,7 +4789,7 @@ def safeCSValue(value):
     """
     Returns value safe for CSV dumping
 
-    # Reference: http://tools.ietf.org/html/rfc4180
+    # Reference: https://tools.ietf.org/html/rfc4180
 
     >>> safeCSValue('foo, bar')
     '"foo, bar"'
@@ -5455,7 +5455,7 @@ def resetCookieJar(cookieJar):
                 handle, filename = tempfile.mkstemp(prefix=MKSTEMP_PREFIX.COOKIE_JAR)
                 os.close(handle)
 
-                # Reference: http://www.hashbangcode.com/blog/netscape-http-cooke-file-parser-php-584.html
+                # Reference: https://www.hashbangcode.com/blog/netscape-http-cooke-file-parser-php-584.html
                 with openFile(filename, "w+") as f:
                     f.write("%s\n" % NETSCAPE_FORMAT_HEADER_COOKIES)
                     for line in lines:
@@ -5530,7 +5530,7 @@ def getRequestHeader(request, name):
     """
     Solving an issue with an urllib2 Request header case sensitivity
 
-    # Reference: http://bugs.python.org/issue2275
+    # Reference: https://bugs.python.org/issue2275
 
     >>> _ = lambda _: _
     >>> _.headers = {"FOO": "BAR"}
@@ -5608,7 +5608,7 @@ def zeroDepthSearch(expression, value):
 
 def splitFields(fields, delimiter=','):
     """
-    Returns list of (0-depth) fields splitted by delimiter
+    Returns list of (0-depth) fields split by delimiter
 
     >>> splitFields('foo, bar, max(foo, bar)')
     ['foo', 'bar', 'max(foo,bar)']

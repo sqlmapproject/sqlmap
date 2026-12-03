@@ -1373,7 +1373,7 @@ def _setHTTPHandlers():
                 socks.unwrapmodule(_http_client)
 
                 if conf.proxyCred:
-                    # Reference: http://stackoverflow.com/questions/34079/how-to-specify-an-authenticated-proxy-for-a-python-http-connection
+                    # Reference: https://stackoverflow.com/questions/34079/how-to-specify-an-authenticated-proxy-for-a-python-http-connection
                     # Note: (raw) credentials have to be URL-encoded, as urllib decodes them (e.g. '%41' would become 'A')
                     proxyString = "%s@" % ':'.join(_urllib.parse.quote(_, safe="") for _ in conf.proxyCred.split(':', 1))
                 elif match:
@@ -1407,7 +1407,7 @@ def _setHTTPHandlers():
 
             handlers.append(_urllib.request.HTTPCookieProcessor(conf.cj))
 
-        # Reference: http://www.w3.org/Protocols/rfc2616/rfc2616-sec8.html
+        # Reference: https://www.w3.org/Protocols/rfc2616/rfc2616-sec8.html
         # Note: persistent (Keep-Alive) connections are used by default (including through an HTTP(s)
         # proxy - the keep-alive handler pools the proxy socket for plain HTTP and the CONNECT-tunnelled
         # socket per origin for HTTPS); '--no-keep-alive' opts out, and they are automatically disabled
@@ -1655,7 +1655,7 @@ def _setHTTPExtraHeaders():
             conf.httpHeaders.append((HTTP_HEADER.ACCEPT_CHARSET, "%s;q=0.7,*;q=0.1" % conf.encoding))
 
         # Invalidating any caching mechanism in between
-        # Reference: http://stackoverflow.com/a/1383359
+        # Reference: https://stackoverflow.com/a/1383359
         conf.httpHeaders.append((HTTP_HEADER.CACHE_CONTROL, "no-cache"))
 
 def _setHTTPUserAgent():
@@ -1666,7 +1666,7 @@ def _setHTTPUserAgent():
         * The default sqlmap string
         * A default value read as user option
         * A random value read from a list of User-Agent headers from a
-          file choosed as user option
+          file chosen as user option
     """
 
     debugMsg = "setting the HTTP User-Agent header"
@@ -2816,7 +2816,7 @@ def _setTorSocksProxySettings():
         errMsg += "so you can successfully use switch '--tor' "
         raise SqlmapConnectionException(errMsg)
 
-    # SOCKS5 to prevent DNS leaks (http://en.wikipedia.org/wiki/Tor_%28anonymity_network%29)
+    # SOCKS5 to prevent DNS leaks (https://en.wikipedia.org/wiki/Tor_%28anonymity_network%29)
     socks.setdefaultproxy(socks.PROXY_TYPE_SOCKS5 if conf.torType == PROXY_TYPE.SOCKS5 else socks.PROXY_TYPE_SOCKS4, LOCALHOST, port)
     socks.wrapmodule(_http_client)
 

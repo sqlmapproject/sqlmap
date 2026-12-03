@@ -335,7 +335,7 @@ def checkSqlInjection(place, parameter, value):
             # If the user did not decide to extend the tests to all
             # DBMS-specific or the test payloads is not specific to the
             # identified DBMS, then only test for it if both level and risk
-            # are below the corrisponding configuration's level and risk
+            # are below the corresponding configuration's level and risk
             # values
             if not conf.testFilter and not (kb.extendTests and intersect(payloadDbms, kb.extendTests, True)):
                 # Skip test if the risk is higher than the provided (or default)
@@ -1565,7 +1565,7 @@ def checkStability():
 @stackedmethod
 def checkWaf():
     """
-    Reference: http://seclists.org/nmap-dev/2011/q2/att-1005/http-waf-detect.nse
+    Reference: https://seclists.org/nmap-dev/2011/q2/att-1005/http-waf-detect.nse
     """
 
     if any((conf.string, conf.notString, conf.regexp, conf.dummy, conf.offline, conf.skipWaf)):
@@ -1659,7 +1659,7 @@ def checkWaf():
 @stackedmethod
 def checkNullConnection():
     """
-    Reference: http://www.wisec.it/sectou.php?id=472f952d79293
+    Reference: https://www.wisec.it/sectou.php?id=472f952d79293
     """
 
     if conf.data:

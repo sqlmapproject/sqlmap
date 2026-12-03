@@ -103,7 +103,7 @@ def forgeHeaders(items=None, base=None):
 
         if key.upper() not in (_.upper() for _ in getPublicTypeMembers(HTTP_HEADER, True)):
             try:
-                headers[_str(key)] = value  # dirty hack for http://bugs.python.org/issue12455
+                headers[_str(key)] = value  # dirty hack for https://bugs.python.org/issue12455
             except UnicodeEncodeError:      # don't do the hack on non-ASCII header names (they have to be properly encoded later on)
                 pass
             else:
@@ -238,14 +238,14 @@ def checkCharEncoding(encoding, warn=True):
     elif encoding.find("utf-8") > 0:
         encoding = "utf-8"
 
-    # Reference: http://philip.html5.org/data/charsets-2.html
+    # Reference: https://philip.html5.org/data/charsets-2.html
     if encoding in translate:
         encoding = translate[encoding]
     elif encoding in ("null", "{charset}", "charset", "*") or not re.search(r"\w", encoding):
         return None
 
-    # Reference: http://www.iana.org/assignments/character-sets
-    # Reference: http://docs.python.org/library/codecs.html
+    # Reference: https://www.iana.org/assignments/character-sets
+    # Reference: https://docs.python.org/library/codecs.html
     try:
         codecs.lookup(encoding)
     except (LookupError, ValueError):   # ValueError: an attacker-controlled charset with a NUL (e.g. "utf-8\x00") -> "embedded null character"
@@ -356,14 +356,14 @@ def decodePage(page, contentEncoding, contentType, percentDecode=True):
     if not conf.encoding:
         httpCharset, metaCharset = None, None
 
-        # Reference: http://stackoverflow.com/questions/1020892/python-urllib2-read-to-unicode
+        # Reference: https://stackoverflow.com/questions/1020892/python-urllib2-read-to-unicode
         if contentType.find("charset=") != -1:
             httpCharset = checkCharEncoding(contentType.split("charset=")[-1])
 
         metaCharset = checkCharEncoding(extractRegexResult(META_CHARSET_REGEX, page))
 
         if (any((httpCharset, metaCharset)) and (not all((httpCharset, metaCharset)) or isinstance(page, six.binary_type) and all(_ in PRINTABLE_BYTES for _ in page))) or (httpCharset == metaCharset and all((httpCharset, metaCharset))):
-            kb.pageEncoding = httpCharset or metaCharset  # Reference: http://bytes.com/topic/html-css/answers/154758-http-equiv-vs-true-header-has-precedence
+            kb.pageEncoding = httpCharset or metaCharset  # Reference: https://bytes.com/topic/html-css/answers/154758-http-equiv-vs-true-header-has-precedence
             debugMsg = "declared web page charset '%s'" % kb.pageEncoding
             singleTimeLogMessage(debugMsg, logging.DEBUG, debugMsg)
         else:

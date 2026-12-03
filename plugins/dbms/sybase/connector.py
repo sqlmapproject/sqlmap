@@ -22,16 +22,16 @@ from plugins.generic.connector import Connector as GenericConnector
 
 class Connector(GenericConnector):
     """
-    Homepage: http://pymssql.sourceforge.net/
-    User guide: http://pymssql.sourceforge.net/examples_pymssql.php
-    API: http://pymssql.sourceforge.net/ref_pymssql.php
+    Homepage: https://pymssql.sourceforge.net/
+    User guide: https://pymssql.sourceforge.net/examples_pymssql.php
+    API: https://pymssql.sourceforge.net/ref_pymssql.php
     Debian package: python-pymssql
     License: LGPL
 
-    Possible connectors: http://wiki.python.org/moin/SQL%20Server
+    Possible connectors: https://wiki.python.org/moin/SQL%20Server
 
     Important note: pymssql library on your system MUST be version 1.0.2
-    to work, get it from http://sourceforge.net/projects/pymssql/files/pymssql/1.0.2/
+    to work, get it from https://sourceforge.net/projects/pymssql/files/pymssql/1.0.2/
     """
 
     def connect(self):

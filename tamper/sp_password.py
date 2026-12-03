@@ -18,7 +18,7 @@ def tamper(payload, **kwargs):
 
     Notes:
         * Appending sp_password to the end of the query will hide it from T-SQL logs as a security measure
-        * Reference: http://websec.ca/kb/sql_injection
+        * Reference: https://websec.ca/kb/sql_injection
 
     >>> tamper('1 AND 9227=9227-- ')
     '1 AND 9227=9227-- sp_password'

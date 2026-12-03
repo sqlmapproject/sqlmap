@@ -626,7 +626,7 @@ class Agent(object):
         @param fields: fields string to be processed
         @type fields: C{str}
 
-        @return: fields string nulled, casted and concatened
+        @return: fields string nulled, casted and concatenated
         @rtype: C{str}
         """
 

@@ -47,7 +47,7 @@ class Takeover(GenericTakeover):
             if self.__plugindir is None and LooseVersion(banVer) >= LooseVersion("5.1.19"):
                 logger.info("retrieving MySQL base directory absolute path")
 
-                # Reference: http://dev.mysql.com/doc/refman/5.1/en/server-options.html#option_mysqld_basedir
+                # Reference: https://dev.mysql.com/doc/refman/5.1/en/server-options.html#option_mysqld_basedir
                 self.__basedir = unArrayizeValue(inject.getValue("SELECT @@basedir"))
 
                 if isWindowsDriveLetterPath(self.__basedir or ""):
@@ -70,7 +70,7 @@ class Takeover(GenericTakeover):
         else:
             # logger.debug("retrieving MySQL data directory absolute path")
 
-            # Reference: http://dev.mysql.com/doc/refman/5.1/en/server-options.html#option_mysqld_datadir
+            # Reference: https://dev.mysql.com/doc/refman/5.1/en/server-options.html#option_mysqld_datadir
             # self.__datadir = inject.getValue("SELECT @@datadir")
 
             # NOTE: specifying the relative path as './udf.dll'
@@ -101,7 +101,7 @@ class Takeover(GenericTakeover):
 
             ret = inpRet["return"]
 
-            # Reference: http://dev.mysql.com/doc/refman/5.1/en/create-function-udf.html
+            # Reference: https://dev.mysql.com/doc/refman/5.1/en/create-function-udf.html
             inject.goStacked("DROP FUNCTION %s" % udf)
             inject.goStacked("CREATE FUNCTION %s RETURNS %s SONAME '%s.%s'" % (udf, ret, self.udfSharedLibName, self.udfSharedLibExt))
 

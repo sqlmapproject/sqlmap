@@ -58,7 +58,7 @@ if PLATFORM == "mac" and _readline:
 # the clear_history() function was only introduced in Python 2.4 and is
 # actually optional in the readline API, so we must explicitly check for its
 # existence.  Some known platforms actually don't have it.  This thread:
-# http://mail.python.org/pipermail/python-dev/2003-August/037845.html
+# https://mail.python.org/pipermail/python-dev/2003-August/037845.html
 # has the original discussion.
 if _readline:
     if not hasattr(_readline, "clear_history"):

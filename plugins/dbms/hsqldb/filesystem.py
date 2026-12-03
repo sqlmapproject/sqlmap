@@ -46,7 +46,7 @@ class Filesystem(GenericFilesystem):
         debugMsg = "exporting the %s file content to file '%s'" % (fileType, remoteFile)
         logger.debug(debugMsg)
 
-        # Reference: http://hsqldb.org/doc/guide/sqlroutines-chapt.html#src_jrt_procedures
+        # Reference: https://hsqldb.org/doc/guide/sqlroutines-chapt.html#src_jrt_procedures
         invokeQuery = "CALL %s('%s', X'%s')" % (func_name, remoteFile, fcEncodedStr)
         inject.goStacked(invokeQuery)
 

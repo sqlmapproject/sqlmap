@@ -19,7 +19,7 @@ from lib.core.enums import OS
 from thirdparty import six
 
 # sqlmap version (<major>.<minor>.<month>.<monthly commit>)
-VERSION = "1.10.12.3"
+VERSION = "1.10.12.4"
 TYPE = "dev" if VERSION.count('.') > 2 and VERSION.split('.')[-1] != '0' else "stable"
 TYPE_COLORS = {"dev": 33, "stable": 90, "pip": 34}
 VERSION_STRING = "sqlmap/%s#%s" % ('.'.join(VERSION.split('.')[:-1]) if VERSION.count('.') > 2 and VERSION.split('.')[-1] == '0' else VERSION, TYPE)
@@ -355,7 +355,7 @@ DYNAMICITY_BOUNDARY_LENGTH = 20
 # Dummy user prefix used in dictionary attack
 DUMMY_USER_PREFIX = "__dummy__"
 
-# Reference: http://en.wikipedia.org/wiki/ISO/IEC_8859-1
+# Reference: https://en.wikipedia.org/wiki/ISO/IEC_8859-1
 DEFAULT_PAGE_ENCODING = "iso-8859-1"
 
 try:
@@ -565,10 +565,10 @@ JAVASCRIPT_HREF_REGEX = r'<script>\s*(\w+\.)?location\.href\s*=\s*["\'](?P<resul
 # Regular expression used for parsing empty fields in tested form data
 EMPTY_FORM_FIELDS_REGEX = r'(&|\A)(?P<result>[^=]+=)(?=&|\Z)'
 
-# Reference: http://www.cs.ru.nl/bachelorscripties/2010/Martin_Devillers___0437999___Analyzing_password_strength.pdf
+# Reference: https://www.cs.ru.nl/bachelorscripties/2010/Martin_Devillers___0437999___Analyzing_password_strength.pdf
 COMMON_PASSWORD_SUFFIXES = ("1", "123", "2", "12", "3", "13", "7", "11", "5", "22", "23", "01", "4", "07", "21", "14", "10", "06", "08", "8", "15", "69", "16", "6", "18")
 
-# Reference: http://www.the-interweb.com/serendipity/index.php?/archives/94-A-brief-analysis-of-40,000-leaked-MySpace-passwords.html
+# Reference: https://www.the-interweb.com/serendipity/index.php?/archives/94-A-brief-analysis-of-40,000-leaked-MySpace-passwords.html
 COMMON_PASSWORD_SUFFIXES += ("!", ".", "*", "!!", "?", ";", "..", "!!!", ",", "@")
 
 # Most common passwords (frequency-ordered) tried for very slow, per-hash-salted algorithms (bcrypt) where a
@@ -587,7 +587,7 @@ BURP_XML_HISTORY_REGEX = r'<port>(\d+)</port>\s*(?:<protocol>\s*(https?)\s*</pro
 # Encoding used for Unicode data
 UNICODE_ENCODING = "utf8"
 
-# Reference: http://www.w3.org/Protocols/HTTP/Object_Headers.html#uri
+# Reference: https://www.w3.org/Protocols/HTTP/Object_Headers.html#uri
 URI_HTTP_HEADER = "URI"
 
 # Uri format which could be injectable (e.g. www.site.com/id82)
@@ -778,7 +778,7 @@ TURN_OFF_RESUME_INFO_LIMIT = 20
 RESULTS_FILE_FORMAT = "results-%m%d%Y_%I%M%p.csv"
 
 # Official web page with the list of Python supported codecs
-CODECS_LIST_PAGE = "http://docs.python.org/library/codecs.html#standard-encodings"
+CODECS_LIST_PAGE = "https://docs.python.org/library/codecs.html#standard-encodings"
 
 # Simple regular expression used to distinguish scalar from multiple-row commands (not sole condition)
 SQL_SCALAR_REGEX = r"\A(SELECT(?!\s+DISTINCT\(?))?\s*\w*\("
@@ -802,7 +802,7 @@ LOW_TEXT_PERCENT = 20
 VERSION_COMPARISON_CORRECTION = 0.0001
 
 # These MySQL keywords can't go (alone) into versioned comment form (/*!...*/)
-# Reference: http://dev.mysql.com/doc/refman/5.1/en/function-resolution.html
+# Reference: https://dev.mysql.com/doc/refman/5.1/en/function-resolution.html
 IGNORE_SPACE_AFFECTED_KEYWORDS = ("CAST", "COUNT", "EXTRACT", "GROUP_CONCAT", "MAX", "MID", "MIN", "SESSION_USER", "SUBSTR", "SUBSTRING", "SUM", "SYSTEM_USER", "TRIM")
 
 # Keywords expected to be in UPPERCASE in getValue()
@@ -891,7 +891,7 @@ SOCKET_PRE_CONNECT_QUEUE_SIZE = 3
 # Only console display last n table rows
 TRIM_STDOUT_DUMP_SIZE = 256
 
-# Reference: http://stackoverflow.com/a/3168436
+# Reference: https://stackoverflow.com/a/3168436
 # Reference: https://web.archive.org/web/20150407141500/https://support.microsoft.com/en-us/kb/899149
 DUMP_FILE_BUFFER_SIZE = 1024
 
@@ -1758,7 +1758,7 @@ MIN_ENCODED_LEN_CHECK = 5
 # Timeout in seconds in which Metasploit remote session has to be initialized
 METASPLOIT_SESSION_TIMEOUT = 180
 
-# Reference: http://www.postgresql.org/docs/9.0/static/catalog-pg-largeobject.html
+# Reference: https://www.postgresql.org/docs/9.0/static/catalog-pg-largeobject.html
 LOBLKSIZE = 2048
 
 # Prefix used to mark special variables (e.g. keywords, having special chars, etc.)

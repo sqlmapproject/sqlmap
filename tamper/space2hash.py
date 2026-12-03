@@ -32,7 +32,7 @@ def tamper(payload, **kwargs):
     Notes:
         * Useful to bypass several web application firewalls
         * Used during the ModSecurity SQL injection challenge,
-          http://modsecurity.org/demo/challenge.html
+          https://modsecurity.org/demo/challenge.html
 
     >>> random.seed(0)
     >>> tamper('1 AND 9227=9227')

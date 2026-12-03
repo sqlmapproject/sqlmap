@@ -197,7 +197,7 @@ class SmartRedirectHandler(_urllib.request.HTTPRedirectHandler):
                         pass
                     result = _()
 
-                # Dirty hack for http://bugs.python.org/issue15701
+                # Dirty hack for https://bugs.python.org/issue15701
                 try:
                     result.info()
                 except AttributeError:

@@ -98,7 +98,7 @@ class Replication(object):
         def beginTransaction(self):
             """
             Great speed improvement can be gained by using explicit transactions around multiple inserts.
-            Reference: http://stackoverflow.com/questions/4719836/python-and-sqlite3-adding-thousands-of-rows
+            Reference: https://stackoverflow.com/questions/4719836/python-and-sqlite3-adding-thousands-of-rows
             """
             self.execute('BEGIN TRANSACTION')
 

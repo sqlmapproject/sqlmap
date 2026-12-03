@@ -12,7 +12,7 @@ class HTTPRangeHandler(_urllib.request.BaseHandler):
     """
     Handler that enables HTTP Range headers.
 
-    Reference: http://stackoverflow.com/questions/1971240/python-seek-on-remote-file
+    Reference: https://stackoverflow.com/questions/1971240/python-seek-on-remote-file
     """
 
     def http_error_206(self, req, fp, code, msg, hdrs):

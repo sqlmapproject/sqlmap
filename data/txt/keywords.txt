@@ -1,7 +1,7 @@
 # Copyright (c) 2006-2026 sqlmap developers (https://sqlmap.org)
 # See the file 'LICENSE' for copying permission
 
-# SQL-92 keywords (reference: http://developer.mimer.com/validator/sql-reserved-words.tml)
+# SQL-92 keywords (reference: https://developer.mimer.com/validator/sql-reserved-words.tml)
 
 ABSOLUTE
 ACTION
@@ -258,7 +258,7 @@ WRITE
 YEAR
 ZONE
 
-# MySQL 5.0 keywords (reference: http://dev.mysql.com/doc/refman/5.0/en/reserved-words.html)
+# MySQL 5.0 keywords (reference: https://dev.mysql.com/doc/refman/5.0/en/reserved-words.html)
 
 ADD
 ALL

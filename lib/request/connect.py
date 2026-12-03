@@ -461,7 +461,7 @@ class Connect(object):
             threadData.retriesCount = 0
 
         # fix for known issue when urllib2 just skips the other part of provided
-        # url splitted with space char while urlencoding it in the later phase
+        # url split with space char while urlencoding it in the later phase
         url = url.replace(" ", "%20")
 
         if "://" not in url:

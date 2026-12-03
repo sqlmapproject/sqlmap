@@ -9,8 +9,8 @@ from thirdparty.six.moves import urllib as _urllib
 
 class SmartHTTPBasicAuthHandler(_urllib.request.HTTPBasicAuthHandler):
     """
-    Reference: http://selenic.com/hg/rev/6c51a5056020
-    Fix for a: http://bugs.python.org/issue8797
+    Reference: https://selenic.com/hg/rev/6c51a5056020
+    Fix for a: https://bugs.python.org/issue8797
     """
 
     def __init__(self, *args, **kwargs):

@@ -37,7 +37,7 @@ Simon Baker, <simonb(at)sec-1.com>
 * for reporting some bugs
 
 Ryan Barnett, <RBarnett(at)trustwave.com>
-* for organizing the ModSecurity SQL injection challenge, http://modsecurity.org/demo/challenge.html
+* for organizing the ModSecurity SQL injection challenge, https://modsecurity.org/demo/challenge.html
 
 Emiliano Bazaes, <emiliano(at)7espejos.com>
 * for reporting a minor bug
@@ -73,7 +73,7 @@ Roberto Castrogiovanni, <castrogiovanni.roberto(at)gmail.com>
 * for reporting a minor bug
 
 Cesar Cerrudo, <cesar(at)argeniss.com>
-* for his Windows access token kidnapping tool Churrasco formerly included in sqlmap tree as a contrib library and used to run the stand-alone payload stager on the target Windows machine as SYSTEM user if the user wants to perform a privilege escalation attack, http://www.argeniss.com/research/TokenKidnapping.pdf
+* for his Windows access token kidnapping tool Churrasco formerly included in sqlmap tree as a contrib library and used to run the stand-alone payload stager on the target Windows machine as SYSTEM user if the user wants to perform a privilege escalation attack, https://www.argeniss.com/research/TokenKidnapping.pdf
 
 Karl Chen, <quarl(at)cs.berkeley.edu>
 * for contributing the initial multi-threading patch for the inference algorithm
@@ -139,7 +139,7 @@ Adam Faheem, <faheem.adam(at)is.co.za>
 
 James Fisher, <www(at)sittinglittleduck.com>
 * for contributing two very good feature requests
-* for his great tool to brute force directories and file names on web/application servers, DirBuster, http://tinyurl.com/dirbuster
+* for his great tool to brute force directories and file names on web/application servers, DirBuster, https://tinyurl.com/dirbuster
 
 Jim Forster, <jimforster(at)goldenwest.com>
 * for reporting a bug
@@ -287,7 +287,7 @@ John J. Lee, <jjl(at)pobox.com> and others
 Nico Leidecker, <nico(at)leidecker.info>
 * for providing feedback on a few features
 * for reporting a couple of bugs
-* for his great tool icmpsh included in sqlmap tree to get a command prompt via an out-of-band tunnel over ICMP, http://leidecker.info/downloads/icmpsh.zip
+* for his great tool icmpsh included in sqlmap tree to get a command prompt via an out-of-band tunnel over ICMP, https://leidecker.info/downloads/icmpsh.zip
 
 Gabriel Lima, <pato(at)bugnet.com.br>
 * for reporting a couple of bugs
@@ -433,7 +433,7 @@ Ole Rasmussen, <olerass(at)gmail.com>
 
 Alberto Revelli, <r00t(at)northernfortress.net>
 * for inspiring the writing of the sqlmap user's manual in SGML
-* for his great Microsoft SQL Server take over tool, sqlninja, http://sqlninja.sourceforge.net
+* for his great Microsoft SQL Server take over tool, sqlninja, https://sqlninja.sourceforge.net
 
 David Rhoades, <david.rhoades(at)mavensecurity.com>
 * for reporting a bug
@@ -441,7 +441,7 @@ David Rhoades, <david.rhoades(at)mavensecurity.com>
 Andres Riancho, <andres.riancho(at)gmail.com>
 * for beta-testing sqlmap
 * for reporting a bug and suggesting some features
-* for including sqlmap in his great web application audit and attack framework, w3af, http://w3af.sourceforge.net
+* for including sqlmap in his great web application audit and attack framework, w3af, https://w3af.sourceforge.net
 * for suggesting a way for handling DNS caching
 
 Jamie Riden, <jamie.riden(at)ngssecure.com>
@@ -589,7 +589,7 @@ Augusto Urbieta, <x2xpy50(at)gmail.com>
 Bedirhan Urgun, <bedirhanurgun(at)gmail.com>
 * for reporting a few bugs
 * for suggesting some features and improvements
-* for benchmarking sqlmap in the context of his SQL injection benchmark project, OWASP SQLiBench, http://code.google.com/p/sqlibench
+* for benchmarking sqlmap in the context of his SQL injection benchmark project, OWASP SQLiBench, https://code.google.com/p/sqlibench
 
 Kyprianos Vasilopoulos, <kyprianos.vasilopoulos(at)gmail.com>
 * for reporting a couple of minor bugs
@@ -798,24 +798,24 @@ zhouhx, <zhouhx(at)knownsec.com>
 
 Black Hat team, <info(at)blackhat.com>
 * for the opportunity to present my research titled 'Advanced SQL injection to operating system full control' at Black Hat Europe 2009 Briefings on April 16, 2009 in Amsterdam (NL). I unveiled and demonstrated some of the sqlmap 0.7 release candidate version new features during my presentation
- * Homepage: http://goo.gl/BKfs7
- * Slides: http://goo.gl/Dh65t
- * White paper: http://goo.gl/spX3N
+ * Homepage: https://goo.gl/BKfs7
+ * Slides: https://goo.gl/Dh65t
+ * White paper: https://goo.gl/spX3N
 
 SOURCE Conference team, <press(at)sourceconference.com>
 * for the opportunity to present my research titled 'Expanding the control over the operating system from the database' at SOURCE Conference 2009 on September 21, 2009 in Barcelona (ES). I unveiled and demonstrated some of the sqlmap 0.8 release candidate version new features during my presentation
- * Homepage: http://goo.gl/IeXV4
- * Slides: http://goo.gl/OKnfj
+ * Homepage: https://goo.gl/IeXV4
+ * Slides: https://goo.gl/OKnfj
 
 AthCon Conference team, <cfp(at)athcon.org>
 * for the opportunity to present my research titled 'Got database access? Own the network!' at AthCon Conference 2010 on June 3, 2010 in Athens (GR). I unveiled and demonstrated some of the sqlmap 0.8 version features during my presentation
- * Homepage: http://goo.gl/Fs71I
- * Slides: http://goo.gl/QMfjO
+ * Homepage: https://goo.gl/Fs71I
+ * Slides: https://goo.gl/QMfjO
 
 Metasploit Framework development team, <msfdev(at)metasploit.com>
 * for their powerful tool Metasploit Framework, used by sqlmap, among other things, to create the shellcode and establish an out-of-band connection between sqlmap and the database server
- * Homepage: http://www.metasploit.com
+ * Homepage: https://www.metasploit.com
 
 OWASP Board, <info(at)owasp.org>
 * for sponsoring part of the sqlmap development in the context of OWASP Spring of Code 2007
- * Homepage: http://www.owasp.org
+ * Homepage: https://www.owasp.org

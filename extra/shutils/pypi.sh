@@ -130,7 +130,7 @@ If you prefer fetching daily updates, you can download sqlmap by cloning the
     git clone --depth 1 https://github.com/sqlmapproject/sqlmap.git sqlmap-dev
 
 sqlmap works out of the box with
-`Python <http://www.python.org/download/>`__ version **2.7** and
+`Python <https://www.python.org/download/>`__ version **2.7** and
 **3.x** on any platform.
 
 Usage
@@ -177,7 +177,7 @@ Links
 -  Frequently Asked Questions (FAQ):
    https://github.com/sqlmapproject/sqlmap/wiki/FAQ
 -  X: https://x.com/sqlmap
--  Demos: http://www.youtube.com/user/inquisb/videos
+-  Demos: https://www.youtube.com/user/inquisb/videos
 -  Screenshots: https://github.com/sqlmapproject/sqlmap/wiki/Screenshots
 
 .. |Python 2.7|3.x| image:: https://img.shields.io/badge/python-2.7|3.x-yellow.svg

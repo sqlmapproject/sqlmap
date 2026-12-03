@@ -171,7 +171,7 @@ class Filesystem(GenericFilesystem):
         debugMsg = "exporting the %s file content to file '%s'" % (fileType, remoteFile)
         logger.debug(debugMsg)
 
-        # Reference: http://dev.mysql.com/doc/refman/5.1/en/select.html
+        # Reference: https://dev.mysql.com/doc/refman/5.1/en/select.html
         inject.goStacked("SELECT %s FROM %s INTO DUMPFILE '%s'" % (self.tblField, self.fileTblName, remoteFile), silent=True)
 
         return self.askCheckWrittenFile(localFile, remoteFile, forceCheck)

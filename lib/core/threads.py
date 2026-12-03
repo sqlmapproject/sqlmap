@@ -116,7 +116,7 @@ def exceptionHandledFunction(threadFunction, silent=False):
                 traceback.print_exc()
 
 def setDaemon(thread):
-    # Reference: http://stackoverflow.com/questions/190010/daemon-threads-explanation
+    # Reference: https://stackoverflow.com/questions/190010/daemon-threads-explanation
     thread.daemon = True
 
 def runThreads(numThreads, threadFunction, cleanupFunction=None, forwardException=True, threadChoice=False, startThreadMsg=True):

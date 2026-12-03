@@ -62,8 +62,8 @@ class Fingerprint(GenericFingerprint):
         """
         References for fingerprint:
 
-        * http://www.sqlite.org/lang_corefunc.html
-        * http://www.sqlite.org/cvstrac/wiki?p=LoadableExtensions
+        * https://www.sqlite.org/lang_corefunc.html
+        * https://www.sqlite.org/cvstrac/wiki?p=LoadableExtensions
         """
 
         if not conf.extensiveFp and Backend.isDbmsWithin(SQLITE_ALIASES):

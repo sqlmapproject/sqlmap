@@ -52,7 +52,7 @@ class _GetchMacCarbon(object):
     """
     A function which returns the current ASCII key that is down;
     if no ASCII key is down, the null string is returned.  The
-    page http://www.mactech.com/macintosh-c/chap02-1.html was
+    page https://www.mactech.com/macintosh-c/chap02-1.html was
     very helpful in figuring out how to do this.
     """
     def __init__(self):

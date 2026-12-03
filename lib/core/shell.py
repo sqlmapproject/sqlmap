@@ -119,7 +119,7 @@ def autoCompletion(completion=None, os=None, commands=None):
 
     if completion == AUTOCOMPLETE_TYPE.OS:
         if os == OS.WINDOWS:
-            # Reference: http://en.wikipedia.org/wiki/List_of_DOS_commands
+            # Reference: https://en.wikipedia.org/wiki/List_of_DOS_commands
             completer = CompleterNG({
                 "attrib": None, "copy": None, "del": None,
                 "dir": None, "echo": None, "fc": None,
@@ -130,7 +130,7 @@ def autoCompletion(completion=None, os=None, commands=None):
             })
 
         else:
-            # Reference: http://en.wikipedia.org/wiki/List_of_Unix_commands
+            # Reference: https://en.wikipedia.org/wiki/List_of_Unix_commands
             completer = CompleterNG({
                 "cat": None, "chmod": None, "chown": None,
                 "cp": None, "cut": None, "date": None, "df": None,

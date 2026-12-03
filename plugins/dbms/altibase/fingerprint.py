@@ -68,7 +68,7 @@ class Fingerprint(GenericFingerprint):
         infoMsg = "testing %s" % DBMS.ALTIBASE
         logger.info(infoMsg)
 
-        # Reference: http://support.altibase.com/fileDownload.do?gubun=admin&no=228
+        # Reference: https://support.altibase.com/fileDownload.do?gubun=admin&no=228
         result = inject.checkBooleanExpression("CHOSUNG(NULL) IS NULL")
 
         if result:
