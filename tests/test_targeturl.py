@@ -27,8 +27,9 @@ bootstrap()
 
 from lib.core.common import parseTargetUrl
 from lib.core.data import conf
+from lib.core.exception import SqlmapSyntaxException
 
-_TARGETURL_KEYS = ("url", "hostname", "port", "scheme", "path")
+_TARGETURL_KEYS = ("url", "hostname", "port", "scheme", "path", "ipv6")
 _saved = {}
 
 
@@ -99,6 +100,36 @@ class TestInlineCredentials(unittest.TestCase):
     def test_credentials_with_ipv6(self):
         host, port, _, _ = _parse("http://user:pass@[::1]:8443/?id=1")
         self.assertEqual((host, port), ("::1", 8443))
+
+
+class TestIPv6Ports(unittest.TestCase):
+    def test_invalid_port_suffixes(self):
+        for port in ("abc", "-1", "8080junk", "80:90", ""):
+            for scheme in ("http", "https", "ws", "wss"):
+                url = "%s://[::1]:%s/path?id=1" % (scheme, port)
+                with self.assertRaises(SqlmapSyntaxException):
+                    _parse(url)
+
+    def test_out_of_range_ports(self):
+        for port in (0, 65536):
+            with self.assertRaises(SqlmapSyntaxException):
+                _parse("http://[::1]:%s/" % port)
+
+    def test_valid_explicit_ports(self):
+        for host in ("::1", "2001:db8::1", "::ffff:192.0.2.1"):
+            for port in (1, 80, 443, 8080, 65535):
+                parsed = _parse("http://[%s]:%d/path?id=1" % (host, port))
+                self.assertEqual(parsed, (host, port, "http", "/path"))
+                self.assertTrue(conf.ipv6)
+
+    def test_default_ports(self):
+        for scheme, port in (("http", 80), ("https", 443), ("ws", 80), ("wss", 443)):
+            self.assertEqual(_parse("%s://[::1]/path" % scheme), ("::1", port, scheme, "/path"))
+            self.assertEqual(conf.url, "%s://[::1]/path" % scheme)
+
+    def test_userinfo_with_invalid_port(self):
+        with self.assertRaises(SqlmapSyntaxException):
+            _parse("http://user:pass@[::1]:8080junk/path")
 
 
 if __name__ == "__main__":
