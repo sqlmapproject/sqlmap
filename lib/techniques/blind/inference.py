@@ -100,11 +100,16 @@ def normalizedExpression(expression):
 
     >>> normalizedExpression("SELECT name FROM users LIMIT 3,1") == normalizedExpression("SELECT name FROM users LIMIT 7,1")
     True
+    >>> normalizedExpression("SELECT name FROM (SELECT name, ROW_NUMBER() OVER (ORDER BY id) AS CAP FROM users)x WHERE CAP=3") == normalizedExpression("SELECT name FROM (SELECT name, ROW_NUMBER() OVER (ORDER BY id) AS CAP FROM users)x WHERE CAP=7")
+    True
+    >>> normalizedExpression("SELECT FIRST 1 SKIP 3 name FROM users") == normalizedExpression("SELECT FIRST 1 SKIP 7 name FROM users")
+    True
     """
 
     retVal = expression
 
-    for pattern in (r"\bLIMIT\s+\d+\s*,\s*\d+", r"\bLIMIT\s+\d+\s+OFFSET\s+\d+", r"\bOFFSET\s+\d+", r"\bLIMIT\s+\d+", r"\bROWNUM\b\s*[<>=]+\s*\d+", r"\bTOP\s+\d+", r"\bFETCH\s+(?:FIRST|NEXT)\s+\d+"):
+    for pattern in (r"\bLIMIT\s+\d+\s*,\s*\d+", r"\bLIMIT\s+\d+\s+OFFSET\s+\d+", r"\bOFFSET\s+\d+", r"\bLIMIT\s+\d+", r"\bROWNUM\b\s*[<>=]+\s*\d+", r"\bTOP\s+\d+", r"\bFETCH\s+(?:FIRST|NEXT)\s+\d+",
+                    r"\bCAP\s*[<>=]+\s*\d+", r"\bROWS\s+\d+\s+TO\s+\d+", r"\bSKIP\s+\d+", r"%VID\s*>\s*\d+", r"\bTOP\s*\(\s*\d+\s*,\s*\d+\s*\)", r"\bx\.y-1=\d+"):
         retVal = re.sub(pattern, lambda match: re.sub(r"\d+", "?", match.group(0)), retVal, flags=re.I)
 
     return retVal
@@ -299,6 +304,30 @@ def _resemblesNeitherModel(page):
 
     return True
 
+def recordDumpValue(columnKey, value):
+    """
+    Records a retrieved dump cell into the column's models: low-cardinality cache (frequency-tracked so
+    the most common values are probed first; bounded so a clearly high-cardinality column stops
+    accumulating) and observed character set. Guarded by the prediction lock because value-parallel
+    dump workers update these concurrently.
+    """
+
+    ordinals = set(ord(_) for _ in value if ord(_) < 128)
+
+    with kb.locks.prediction:
+        seen = kb.lowCardCache.setdefault(columnKey, {})
+        if value in seen or len(seen) <= LOW_CARDINALITY_THRESHOLD + 2:
+            seen[value] = seen.get(value, 0) + 1
+
+        if ordinals:
+            existing = kb.dumpCharset.setdefault(columnKey, set())
+            grew = not ordinals.issubset(existing)   # did this row introduce a never-seen character?
+            existing.update(ordinals)
+            # Trust the observed alphabet as closed only after it stays unchanged for several consecutive
+            # rows. A column that keeps growing (monotonic PK, high-entropy text) resets the counter and
+            # never triggers the restricted search, so it is never charged the miss-then-escalate cost.
+            kb.dumpCharsetStable[columnKey] = 0 if grew else kb.dumpCharsetStable.get(columnKey, 0) + 1
+
 def bisection(payload, expression, length=None, charsetType=None, firstChar=None, lastChar=None, dump=False):
     """
     Bisection algorithm that can be used to perform blind SQL injection
@@ -451,7 +480,8 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
                         incrementCounter(getTechnique())
                     if hit:
                         threadData.lowCardHit = True
-                        return getCounter(getTechnique()), candidate
+                        recordDumpValue(columnKey, candidate)
+                        return getCounter(getTechnique()), safecharencode(candidate) if kb.safeCharEncode else candidate
 
         # Model driving the Huffman set-membership tree. Name enumeration keys on the enumeration context
         # and is seeded with the fingerprinted back-end's identifier prior, so the tree predicts a name
@@ -1273,25 +1303,8 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
 
     _ = finalValue or partialValue
 
-    # Record this cell for the column's low-cardinality guessing cache (frequency-tracked so the most
-    # common values are probed first; bounded so a clearly high-cardinality column stops accumulating).
     if columnKey is not None and finalValue:
-        # Track the column's low-cardinality cache and observed character set. Guarded by the prediction
-        # lock because value-parallel dump workers update these concurrently.
-        ordinals = set(ord(_c) for _c in finalValue if ord(_c) < 128)
-        with kb.locks.prediction:
-            seen = kb.lowCardCache.setdefault(columnKey, {})
-            if finalValue in seen or len(seen) <= LOW_CARDINALITY_THRESHOLD + 2:
-                seen[finalValue] = seen.get(finalValue, 0) + 1
-
-            if ordinals:
-                existing = kb.dumpCharset.setdefault(columnKey, set())
-                grew = not ordinals.issubset(existing)   # did this row introduce a never-seen character?
-                existing.update(ordinals)
-                # Trust the observed alphabet as closed only after it stays unchanged for several consecutive
-                # rows. A column that keeps growing (monotonic PK, high-entropy text) resets the counter and
-                # never triggers the restricted search, so it is never charged the miss-then-escalate cost.
-                kb.dumpCharsetStable[columnKey] = 0 if grew else kb.dumpCharsetStable.get(columnKey, 0) + 1
+        recordDumpValue(columnKey, finalValue)
 
     # Oracle-reliability litmus: on bulk extraction (dumps / name enumeration) periodically fire a
     # known-answer differential so an always-true / flaky / degraded channel that would otherwise dump

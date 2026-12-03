@@ -1593,6 +1593,33 @@ class TestHexEncodedShortcutsGated(_InferenceCase):
         self.assertEqual(calls["litmus"], 0)
 
 
+class TestRecordDumpValue(unittest.TestCase):
+    _KB = ("lowCardCache", "dumpCharset", "dumpCharsetStable")
+
+    def setUp(self):
+        self._saved = {k: kb.get(k) for k in self._KB}
+        for k in self._KB:
+            kb[k] = {}
+
+    def tearDown(self):
+        for k, v in self._saved.items():
+            kb[k] = v
+
+    def test_rows_of_a_column_share_one_key(self):
+        # every paginated form must collapse to one key, or per-column learning restarts on each row
+        for first, second in (("SELECT a FROM t LIMIT 3,1", "SELECT a FROM t LIMIT 9,1"),
+                              ("SELECT a FROM (SELECT a, ROW_NUMBER() OVER (ORDER BY id) AS CAP FROM t)x WHERE CAP=3", "SELECT a FROM (SELECT a, ROW_NUMBER() OVER (ORDER BY id) AS CAP FROM t)x WHERE CAP=9"),
+                              ("SELECT FIRST 1 a FROM t ROWS 3 TO 3", "SELECT FIRST 1 a FROM t ROWS 9 TO 9"),
+                              ("SELECT FIRST 1 SKIP 3 a FROM t", "SELECT FIRST 1 SKIP 9 a FROM t"),
+                              ("SELECT TOP (3,1) a FROM t", "SELECT TOP (9,1) a FROM t")):
+            self.assertEqual(inf.normalizedExpression(first), inf.normalizedExpression(second))
+
+    def test_counts_follow_frequency(self):
+        for value in ("US", "HR", "US", "US"):
+            inf.recordDumpValue("k", value)
+        self.assertEqual(kb.lowCardCache["k"], {"US": 3, "HR": 1})
+
+
 class TestProcessCharHook(_InferenceCase):
     def test_process_char_applied_to_each_char(self):
         # kb.data.processChar transforms every assembled character
