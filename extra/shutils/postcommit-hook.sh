@@ -26,7 +26,7 @@ then
     then
         #git commit -am "Automatic monthly tagging"
         echo "Creating new tag ${NEW_TAG}"
-        git tag $NEW_TAG
+        git tag -m "$NEW_TAG" $NEW_TAG
         git push origin $NEW_TAG
         echo "Going to push PyPI package"
         /bin/bash ${SCRIPTPATH%/*}/$PYPI
