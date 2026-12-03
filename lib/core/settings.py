@@ -19,7 +19,7 @@ from lib.core.enums import OS
 from thirdparty import six
 
 # sqlmap version (<major>.<minor>.<month>.<monthly commit>)
-VERSION = "1.10.11.96"
+VERSION = "1.10.11.97"
 TYPE = "dev" if VERSION.count('.') > 2 and VERSION.split('.')[-1] != '0' else "stable"
 TYPE_COLORS = {"dev": 33, "stable": 90, "pip": 34}
 VERSION_STRING = "sqlmap/%s#%s" % ('.'.join(VERSION.split('.')[:-1]) if VERSION.count('.') > 2 and VERSION.split('.')[-1] == '0' else VERSION, TYPE)
@@ -664,6 +664,13 @@ LOW_CARDINALITY_MAX_GUESSES = 8
 # growing (e.g. a monotonic primary key or high-entropy text) never reaches this, so it is never charged
 # the speculative restricted-search-then-escalate cost.
 DUMP_CHARSET_STABLE_ROWS = 3
+
+# Context length of the (PAQ-style) match model used in blind dumps: the character that followed the most
+# recent earlier occurrence of the last this-many retrieved characters is favored in the Huffman tree
+DUMP_MATCH_ORDER = 3
+
+# Maximum number of characters kept as the match model's history (reset once exceeded)
+DUMP_MATCH_HISTORY_LIMIT = 1000000
 
 # Bounds for feeding extracted values back into the predictive-inference pool for their enumeration
 # context, so later same-context items that share structure (e.g. wp_posts / wp_users / wp_options ...)

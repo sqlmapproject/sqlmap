@@ -1594,12 +1594,13 @@ class TestHexEncodedShortcutsGated(_InferenceCase):
 
 
 class TestRecordDumpValue(unittest.TestCase):
-    _KB = ("lowCardCache", "dumpCharset", "dumpCharsetStable")
+    _KB = ("lowCardCache", "dumpCharset", "dumpCharsetStable", "dumpLengths", "dumpMatch")
 
     def setUp(self):
         self._saved = {k: kb.get(k) for k in self._KB}
         for k in self._KB:
             kb[k] = {}
+        kb.dumpMatch = {"history": [], "table": {}, "accuracy": {}}
 
     def tearDown(self):
         for k, v in self._saved.items():
@@ -1618,6 +1619,15 @@ class TestRecordDumpValue(unittest.TestCase):
         for value in ("US", "HR", "US", "US"):
             inf.recordDumpValue("k", value)
         self.assertEqual(kb.lowCardCache["k"], {"US": 3, "HR": 1})
+
+    def test_lengths_and_match_history(self):
+        for value in ("john.smith", "john.smith@gmail.com"):
+            inf.recordDumpValue("k", value)
+        self.assertEqual(kb.dumpLengths["k"], {10: 1, 20: 1})
+        history = kb.dumpMatch["history"]
+        self.assertEqual("".join(history), "john.smith\0john.smith@gmail.com\0")
+        # most recent occurrence of the context wins: after "ith" comes '@' (second value), not "\0"
+        self.assertEqual(history[kb.dumpMatch["table"]["ith"]], "@")
 
 
 class TestProcessCharHook(_InferenceCase):
