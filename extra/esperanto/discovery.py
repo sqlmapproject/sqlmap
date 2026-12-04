@@ -154,13 +154,15 @@ class _Discovery(object):
                 "dual": d.dual[0] if d.dual else None, "compare": d.compare,
                 "evidence": ev}
 
-    def _probeBanner(self):
+    _BANNER_PEEK = 96       # identify() needs only the product/version head of the banner
+
+    def _probeBanner(self, limit=_BANNER_PEEK):
         # blind-read the version string (expensive - a long string over the oracle).
         # caches on the dialect; returns (version, implied_product) - some exprs imply a
         # product just by existing (e.g. H2VERSION() -> H2)
         for _label, expr, prod, implies in _BANNERS:
             if self._hasChars(expr):
-                val = self.extract(expr, limit=96)
+                val = self.extract(expr, limit=limit)
                 if val:
                     self.dialect.version = val
                     return val, (prod if implies else None)
@@ -172,9 +174,10 @@ class _Discovery(object):
         does not need the banner unless the catalog family is ambiguous."""
         if not self._discovered:
             self.discover()
-        if self.dialect.version is None:
+        # (re)read in full when absent, or when identify()'s cheap peek may have cut it short
+        if self.dialect.version is None or len(self.dialect.version) >= self._BANNER_PEEK:
             try:
-                self._probeBanner()
+                self._probeBanner(limit=self.maxlen)
             except OracleUndecided:
                 pass
         return self.dialect.version
@@ -342,16 +345,19 @@ class _Discovery(object):
     # casts with no length bound - hex-framing a value through these can never truncate it;
     # anything else may silently shorten a long value, so dump() verifies those cells at source
     _UNBOUNDED_CASTS = frozenset(("cast_text", "cast_char", "cast_nvarchar_max",
-                                  "cast_varchar_max", "cast_string"))
+                                  "cast_varchar_max", "cast_string", "tostring"))
 
     def _discoverTextcast(self):
         # a cast that stringifies a number: substr(cast(123),1,1)='1' and the
-        # negative sign survives (substr(cast(-42),1,1)='-')
+        # negative sign survives (substr(cast(-42),1,1)='-'). It must also keep NULL a NULL:
+        # ClickHouse's CAST(NULL AS String) errors, and as its CASE evaluates every branch,
+        # one NULL cell would break the whole framed row (dump silently returned 0 entries)
         for name, tmpl in _TEXTCAST:
             c123, cneg = tmpl.format(expr="123"), tmpl.format(expr="-42")
             if self._ask("%s='1'" % self._sub(c123, 1, 1)) and \
                self._lenEquals(c123, 3) and \
-               self._ask("%s='-'" % self._sub(cneg, 1, 1)):
+               self._ask("%s='-'" % self._sub(cneg, 1, 1)) and \
+               self._ask("%s IS NULL" % tmpl.format(expr="NULL")):
                 self.dialect.textcast = Cap(name, tmpl, bounded=name not in self._UNBOUNDED_CASTS)
                 return name
 

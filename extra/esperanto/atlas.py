@@ -274,10 +274,12 @@ _BYTELEN = (
 # so a >4000 value there is caught by per-cell source verification in dump(), not here.
 _TEXTCAST = (
     ("cast_text", "CAST(({expr}) AS TEXT)"),                 # PostgreSQL/SQLite/... UNBOUNDED
-    ("cast_char", "CAST(({expr}) AS CHAR)"),                 # MySQL/MariaDB UNBOUNDED (bare CHAR)
     ("cast_nvarchar_max", "CAST(({expr}) AS NVARCHAR(MAX))"),# SQL Server UNBOUNDED
     ("cast_varchar_max", "CAST(({expr}) AS VARCHAR(MAX))"),  # SQL Server UNBOUNDED (non-Unicode)
+    ("cast_char", "CAST(({expr}) AS CHAR)"),                 # MySQL/MariaDB UNBOUNDED (bare CHAR) - AFTER the SQL Server forms, as there it is a
+                                                             # space-padded CHAR(30) that passes the trailing-space-blind LEN() check
     ("cast_string", "CAST(({expr}) AS STRING)"),             # BigQuery/Spark UNBOUNDED
+    ("tostring", "toString({expr})"),                        # ClickHouse UNBOUNDED (its CAST errors on NULL)
     ("cast_varchar", "CAST(({expr}) AS VARCHAR(4000))"),     # bounded fallbacks (short values only)
     ("cast_varchar2", "CAST(({expr}) AS VARCHAR2(4000))"),   # Oracle (hard 4000 limit)
     ("to_char", "TO_CHAR({expr})"),
@@ -428,6 +430,9 @@ _KEY_SPECS = {
         "SYS.ALL_CONS_COLUMNS", "table_name", "column_name",
         "constraint_name IN (SELECT constraint_name FROM SYS.ALL_CONSTRAINTS "
         "WHERE constraint_type IN ('P','U'))"),
+    "RDB$RELATIONS": (     # Firebird: no rowid to fall back to, so without this every dump is a (lossy) value walk
+        "RDB$RELATION_CONSTRAINTS c JOIN RDB$INDEX_SEGMENTS s ON c.RDB$INDEX_NAME=s.RDB$INDEX_NAME",
+        "c.RDB$RELATION_NAME", "TRIM(s.RDB$FIELD_NAME)", "c.RDB$CONSTRAINT_TYPE IN ('PRIMARY KEY','UNIQUE')"),
 }
 
 

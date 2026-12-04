@@ -998,6 +998,67 @@ class TestEsperanto(unittest.TestCase):
         rows = (esp.dump("users") or {}).get("rows")
         self.assertEqual(rows, [["1", "luther", "a@b.c"], ["2", "admin", "p@w.n"], ["3", "wu", None]])
 
+    def test_disguise_catalog_stores_uppercase(self):
+        # Firebird/Oracle/DB2 catalogs hold unquoted names upper-cased, so the user-typed 'users' matches
+        # nothing there - the 'USERS' spelling must be tried before falling back to brute-forcing columns
+        esp = Esperanto(_disguisedOracle(blocked=r"pragma_table_info\(\W*CHAR\(117\)"))
+        esp.discover()
+        self.assertEqual(esp.columns("users"), ["id", "name", "email"])
+        self.assertFalse(any("brute" in _ for _ in esp.dialect.notes), esp.dialect.notes)
+
+    def test_banner_not_cut_short(self):
+        # identify() peeks only at the head of the version string; the --banner action must read it whole
+        con = sqlite3.connect(":memory:")
+        self.addCleanup(con.close)
+        long_banner = "SQLite 3.99.0 " + "x" * 136
+        con.create_function("sqlite_version", 0, lambda: long_banner)
+
+        def ask(cond):
+            try:
+                return con.execute("SELECT CASE WHEN (%s) THEN 1 ELSE 0 END" % cond).fetchone()[0] == 1
+            except Exception:
+                return False
+        esp = Esperanto(ask)
+        esp.discover()
+        esp.identify()
+        self.assertEqual(esp.banner(), long_banner)
+
+    def test_value_walk_completeness_by_count(self):
+        # no key, no row-id: the value walk can only LOSE rows (duplicates collapse), so a row count
+        # matching COUNT(*) proves it complete, while a collapse is reported (never silently "complete")
+        con = sqlite3.connect(":memory:")
+        self.addCleanup(con.close)
+        con.execute("CREATE TABLE d (a TEXT, b TEXT)")
+        con.execute("CREATE TABLE u (a TEXT, b TEXT)")
+        con.executemany("INSERT INTO d VALUES (?,?)", [("x", "1"), ("x", "1"), ("y", None)])
+        con.executemany("INSERT INTO u VALUES (?,?)", [("x", "1"), ("y", None)])
+        con.commit()
+
+        def ask(cond):
+            if re.search(r"\browid\b|_rowid_", cond, re.I):
+                return False                        # as if the back-end had no physical row-id
+            try:
+                return con.execute("SELECT CASE WHEN (%s) THEN 1 ELSE 0 END" % cond).fetchone()[0] == 1
+            except Exception:
+                return False
+        esp = Esperanto(ask)
+        esp.discover()
+        result = esp.dump("u", limit=10)
+        self.assertEqual((result["keyed_by"], result["complete"]), ("value", True))
+        self.assertFalse(any("value-keyset" in _ for _ in esp.dialect.notes), esp.dialect.notes)
+        result = esp.dump("d", limit=10)
+        self.assertEqual((result["keyed_by"], result["complete"], len(result["rows"])), ("value", False, 2))
+        self.assertTrue(any("identical rows collapse" in _ for _ in esp.dialect.notes), esp.dialect.notes)
+
+    def test_disguise_textcast_keeps_null(self):
+        # ClickHouse: CAST(NULL AS String) errors (and its CASE evaluates every branch), so a text cast
+        # failing on NULL would break every framed row holding a NULL cell - such a cast must be skipped
+        esp = Esperanto(_disguisedOracle(blocked=r"CAST\(\(NULL\) AS TEXT\)"))
+        esp.discover()
+        self.assertNotEqual(esp.dialect.textcast[0], "cast_text")
+        rows = (esp.dump("users") or {}).get("rows")
+        self.assertEqual(rows, [["1", "luther", "a@b.c"], ["2", "admin", "p@w.n"], ["3", "wu", None]])
+
     def test_disguise_gt_blocked_falls_to_between(self):
         # a WAF that strips '<'/'>' must not break bisection - retry via BETWEEN
         esp = Esperanto(_disguisedOracle(blocked=r">|<"))
