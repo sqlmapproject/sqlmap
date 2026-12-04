@@ -90,6 +90,7 @@ def buildHandler():
                         # primitive) - stop cleanly instead of surfacing an internal traceback
                         raise SqlmapDataException("Esperanto could not establish reliable data extraction on this target (%s)" % ex)
                 logger.info("Esperanto identified the back-end SQL dialect: %s" % (esp.identify().get("product") or "unknown"))
+                logger.debug("Esperanto dialect: %r" % esp.dialect)
                 esp._progress = lambda value: logger.info("retrieved: %s" % _sanitize(value))  # live feedback (sanitized)
                 self._esp = esp
                 self._notesLogged = 0
@@ -125,9 +126,6 @@ def buildHandler():
             self._scopeCache[table] = scope
             return scope
 
-        def _db(self):
-            return self._scopeDb() or "<current>"
-
         def getFingerprint(self):
             # concise fingerprint only; the version banner is shown for --banner, not
             # printed unbidden on every run (and not re-extracted here)
@@ -146,6 +144,8 @@ def buildHandler():
                 expr = self._engine().dialect.identity.get("user")
                 if expr:
                     logger.info("fetching current user")
+                elif conf.getCurrentUser:
+                    logger.warning("Esperanto cannot retrieve the current user on this back-end (no known expression)")
                 self._identCache["user"] = self._safeExtract(expr) if expr else None
             kb.data.currentUser = self._identCache["user"]
             return kb.data.currentUser
@@ -156,6 +156,8 @@ def buildHandler():
                 expr = self._engine().dialect.identity.get("database")
                 if expr:
                     logger.info("fetching current database")
+                elif conf.getCurrentDb:
+                    logger.warning("Esperanto cannot retrieve the current database name on this back-end (no known expression)")
                 self._identCache["db"] = self._safeExtract(expr) if expr else None
             kb.data.currentDb = self._identCache["db"]
             return kb.data.currentDb
@@ -192,17 +194,18 @@ def buildHandler():
             # isn't polluted with every schema's tables (e.g. information_schema)
             db = conf.db or self.getCurrentDb()
             lim = conf.limitStop or 100
-            names = self._engine().enumerate("table", limit=lim, schema=db) or []
-            if not names and not conf.db and db != "public":
-                # current schema empty (PG-family: login-user schema) -> tables usually
-                # live in 'public'; broaden rather than report nothing
-                pub = self._engine().enumerate("table", limit=lim, schema="public") or []
-                if pub:
-                    names, db = pub, "public"
             infoMsg = "fetching tables"
             if db:
                 infoMsg += " for database '%s'" % db
             logger.info(infoMsg)
+            names = self._engine().enumerate("table", limit=lim, schema=db) or []
+            if not names and not conf.db and db != "public":
+                # current schema empty (PG-family: login-user schema) -> tables usually
+                # live in 'public'; broaden rather than report nothing
+                logger.info("no tables found, trying database 'public'")
+                pub = self._engine().enumerate("table", limit=lim, schema="public") or []
+                if pub:
+                    names, db = pub, "public"
             kb.data.cachedTables = {db or "<current>": names}
             self._flushNotes()
             return kb.data.cachedTables
@@ -225,7 +228,7 @@ def buildHandler():
         def getSchema(self):
             esp = self._engine()
             # use the EFFECTIVE db that getTables() actually resolved (it may have broadened to
-            # 'public' when the current schema was empty) - recomputing _db() here would miss
+            # 'public' when the current schema was empty) - recomputing the scope here would miss
             # that and look columns up in the wrong (empty) schema.
             tabmap = self.getTables()
             effdb, tables = next(iter(tabmap.items()), ("<current>", []))
@@ -280,7 +283,7 @@ def buildHandler():
                 values = [("NULL" if row[i] is None else row[i]) for row in result["rows"]]
                 width = max([len(name)] + [len(v) for v in values]) if values else len(name)
                 table_data[name] = {"length": width, "values": values}
-            table_data["__infos__"] = {"count": len(result["rows"]), "table": conf.tbl, "db": self._db()}
+            table_data["__infos__"] = {"count": len(result["rows"]), "table": conf.tbl, "db": db or "<current>"}
             if not result["complete"]:
                 logger.warning("Esperanto dump of '%s' may be incomplete" % conf.tbl)
             if not result.get("exact", True):       # coverage may be complete yet content inexact

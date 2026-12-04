@@ -687,6 +687,13 @@ class TestEsperanto(unittest.TestCase):
         tabs = set(esp.enumerate("table", limit=10) or [])
         self.assertTrue(set(["alpha", "beta"]).issubset(tabs), "enumerate tables: %r" % tabs)
 
+        # a listing cut by the limit is flagged; one that ends exactly at the limit is not
+        self.assertEqual(len(esp.enumerate("table", limit=1)), 1)
+        self.assertTrue(any("capped at 1 entries" in _ for _ in esp.dialect.notes), esp.dialect.notes)
+        del esp.dialect.notes[:]
+        self.assertEqual(len(esp.enumerate("table", limit=2)), 2)
+        self.assertFalse(any("capped" in _ for _ in esp.dialect.notes), esp.dialect.notes)
+
     def test_dump(self):
         # row DATA byte-exact, including commas / quotes / unicode (hex framing keeps intact)
         con = sqlite3.connect(":memory:")

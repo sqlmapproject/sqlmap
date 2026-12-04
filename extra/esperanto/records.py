@@ -171,9 +171,9 @@ class Dialect(object):
     def __repr__(self):
         pick = lambda x: x[0] if x else None
         return ("Dialect(concat=%r substring=%r length=%r compare=%r dual=%r "
-                "catalog=%r product=%r)" % (
+                "catalog=%r charset=%r product=%r)" % (
                     pick(self.concat), pick(self.substring), pick(self.length),
-                    self.compare, pick(self.dual), self.catalog,
+                    self.compare, pick(self.dual), self.catalog, self.charset,
                     self.product or self.family))
 
 

@@ -607,7 +607,7 @@ def _report(esp, args):
         print("[*] current database: %s" % (_scalar(esp, expr) if expr else "n/a"))
     if args.tables:
         print("[i] fetching tables ...")
-        print("[*] tables: %s" % ", ".join(esp.enumerate("table", schema=scope) or ["<none>"]))
+        print("[*] tables: %s" % ", ".join(esp.enumerate("table", limit=1000, schema=scope) or ["<none>"]))
     if args.columns:
         if not args.tbl:
             print("[!] --columns needs -T <table>")
@@ -638,6 +638,8 @@ def _report(esp, args):
                     tag += " - INEXACT (case/accents may differ)"
                 print("[*] Table: %s (%d entries%s)" % (args.tbl, len(result["rows"]), tag))
                 _printTable(result["columns"], result["rows"])
+    for note in esp.dialect.notes:              # degradations (capped/stopped listing, truncation, ...) - never silent
+        print("[!] %s" % _safeterm(note))
 
 
 def _banner():

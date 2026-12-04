@@ -583,7 +583,6 @@ class _Discovery(object):
                     codec = _charsetCodec(res.value)
                     if codec:
                         self.dialect.charset = codec
-                        self.dialect.notes.append("declared charset %r -> %s" % (res.value, codec))
                         return codec
         return None
 

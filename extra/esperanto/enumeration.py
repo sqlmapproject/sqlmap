@@ -173,6 +173,14 @@ class _Enumeration(object):
                 self.dialect.notes.append("enumeration stopped: %r holds an unrecoverable character" % name)
                 break
             prev = name
+        if names and len(names) >= limit:
+            # hit the cap - one more probe tells "exactly `limit` names" apart from a silently cut listing
+            beyond = self._beyondSql(col, prev, "text", seen=names)
+            try:
+                if beyond is not None and self._ask("(SELECT MIN(%s) FROM %s%s%s%s) IS NOT NULL" % (col, src, where, conj, beyond)):
+                    self.dialect.notes.append("enumeration capped at %d entries (more exist)" % limit)
+            except OracleUndecided:
+                pass
         return names
 
     def _beyondSql(self, expr, prev, unit, seen=None, boundfn=None):
@@ -270,7 +278,7 @@ class _Enumeration(object):
             self.dialect.identQuote = False             # sentinel: probed, none worked
         return None
 
-    def columns(self, table, schema=None, limit=50):
+    def columns(self, table, schema=None, limit=1000):
         """Enumerate a table's column names (keyset), optionally scoped to `schema`
         (so identically-named tables in different schemas don't merge columns). Falls
         back to brute-forcing common column names when no column catalog is usable."""
