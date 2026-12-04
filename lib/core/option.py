@@ -1347,7 +1347,7 @@ def _setHTTPHandlers():
                 except:
                     pass  # drops into the next check block
 
-            if not all((scheme, hasattr(PROXY_TYPE, scheme), hostname, port)):
+            if not all((scheme, hasattr(PROXY_TYPE, scheme), hostname, port)) or not 0 < port < 65536:
                 errMsg = "proxy value must be in format '(%s)://address:port'" % "|".join(_[0].lower() for _ in getPublicTypeMembers(PROXY_TYPE))
                 raise SqlmapSyntaxException(errMsg)
 
@@ -1368,7 +1368,8 @@ def _setHTTPHandlers():
                     warnMsg = "SOCKS4 does not support resolving (DNS) names (i.e. causing DNS leakage)"
                     singleTimeWarnMessage(warnMsg)
 
-                socks.setdefaultproxy(socks.PROXY_TYPE_SOCKS5 if scheme == PROXY_TYPE.SOCKS5 else socks.PROXY_TYPE_SOCKS4, hostname, port, username=username, password=password)
+                # Note: IPv6 address has to be passed without brackets (e.g. '[::1]' -> '::1')
+                socks.setdefaultproxy(socks.PROXY_TYPE_SOCKS5 if scheme == PROXY_TYPE.SOCKS5 else socks.PROXY_TYPE_SOCKS4, hostname.strip("[]"), port, username=username, password=password)
                 socks.wrapmodule(_http_client)
             else:
                 socks.unwrapmodule(_http_client)

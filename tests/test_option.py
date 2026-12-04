@@ -1656,12 +1656,12 @@ class TestSetHTTPHandlersProxyCredentials(unittest.TestCase):
     def setUp(self):
         from _testutils import save_attrs
 
-        self._socks = []
+        self._socks, self._socksAddress = [], []
         self._saved = save_attrs(option.socks, "setdefaultproxy", "wrapmodule", "unwrapmodule")
         self._saved += save_attrs(option.proxyHandler, "proxies", "http_open", "https_open")
         self._saved += save_attrs(option._urllib.request, "install_opener")
 
-        option.socks.setdefaultproxy = lambda *args, **kwargs: self._socks.append((kwargs.get("username"), kwargs.get("password")))
+        option.socks.setdefaultproxy = lambda *args, **kwargs: (self._socks.append((kwargs.get("username"), kwargs.get("password"))), self._socksAddress.append(args[1:3]))
         option.socks.wrapmodule = option.socks.unwrapmodule = lambda *args: None
         option._urllib.request.install_opener = lambda *args: None
 
@@ -1689,6 +1689,18 @@ class TestSetHTTPHandlersProxyCredentials(unittest.TestCase):
     def test_socks_url_credentials_decoded(self):
         self._run("socks5://user:p%40ss@127.0.0.1:1080")
         self.assertEqual(self._socks, [("user", "p@ss")])
+
+    def test_ipv6_http_address(self):
+        self.assertEqual(self._run("http://[::1]:8080"), "[::1]:8080")
+
+    def test_ipv6_socks_address_unbracketed(self):
+        self._run("socks5://[::1]:1080")
+        self.assertEqual(self._socksAddress, [("::1", 1080)])
+
+    def test_invalid_port_rejected(self):
+        for port in ("0", "65536", "abc", ""):
+            with self.assertRaises(SqlmapSyntaxException):
+                self._run("http://127.0.0.1:%s" % port)
 
 
 if __name__ == "__main__":
