@@ -109,6 +109,8 @@ def _parse_result(text):
         marker = line[0]
         if marker == "!":  # error
             raise ProgrammingError("(remote) %s" % line[1:].strip())
+        elif line.startswith("&1"):  # a new result set ('SELECT 1; SELECT 2'): keep the last one, not a mix
+            description, rows = None, []
         elif marker == "%":  # metadata: "<values> # <kind>"
             payload, _, kind = line[1:].rpartition("#")
             if kind.strip() == "name":

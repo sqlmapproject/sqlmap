@@ -47,6 +47,10 @@ class Connector(GenericConnector):
     def execute(self, query):
         try:
             self.cursor.execute(query)
+        except (extra.dbwire.InterfaceError, extra.dbwire.ConnectionLostError) as ex:
+            # dead socket, or a response that could not be read to its end: unread bytes of it would be taken
+            # as the next query's result, so this connection is done for (direct() reconnects on this)
+            raise SqlmapConnectionException(getSafeExString(ex))
         except extra.dbwire.Error as ex:
             logger.log(logging.WARN if conf.dbmsHandler else logging.DEBUG, "(remote) %s" % getSafeExString(ex))
 

@@ -72,6 +72,10 @@ _T_BLOB = 23
 _T_CLOB = 24
 _T_ENUM = 25
 _T_JSON = 34
+_T_TIMESTAMPTZ = 29
+_T_TIMESTAMPLTZ = 30
+_T_DATETIMETZ = 31
+_T_DATETIMELTZ = 32
 _STRING_TYPES = frozenset((_T_CHAR, _T_STRING, _T_NCHAR, _T_VARNCHAR, _T_ENUM, _T_JSON))
 _BINARY_TYPES = frozenset((_T_BIT, _T_VARBIT, _T_BLOB, _T_CLOB))
 
@@ -155,6 +159,13 @@ def _decode_text(raw):
     except UnicodeDecodeError:
         return raw  # non-UTF-8 -> keep bytes (sqlmap hex-encodes), not lossy
 
+def _temporal(*vals):
+    # CUBRID allows the zero date ('00/00/0000'), which datetime cannot represent
+    try:
+        return "%s" % (datetime.date(*vals) if len(vals) == 3 else datetime.datetime(*vals))
+    except ValueError:
+        return ("%04d-%02d-%02d" + (" %02d:%02d:%02d" if len(vals) > 3 else "")) % vals[:6]
+
 def _decode_value(reader, col_type, size):
     if col_type in _STRING_TYPES:
         return _decode_text(reader.nts(size))
@@ -174,23 +185,38 @@ def _decode_value(reader, col_type, size):
         return repr(reader.double())
     if col_type == _T_DATE:
         y, mo, d = reader.short(), reader.short(), reader.short()
-        return "%s" % datetime.date(y, mo, d)
+        return _temporal(y, mo, d)
     if col_type == _T_TIME:
         h, mi, s = reader.short(), reader.short(), reader.short()
         return "%s" % datetime.time(h, mi, s)
     if col_type == _T_TIMESTAMP:
         vals = [reader.short() for _ in range(6)]
-        return "%s" % datetime.datetime(*vals)
+        return _temporal(*vals)
     if col_type == _T_DATETIME:
         y, mo, d, h, mi, s, ms = (reader.short() for _ in range(7))
-        return "%s" % datetime.datetime(y, mo, d, h, mi, s, ms * 1000)
+        return _temporal(y, mo, d, h, mi, s, ms * 1000)
+    if col_type in (_T_TIMESTAMPTZ, _T_TIMESTAMPLTZ, _T_DATETIMETZ, _T_DATETIMELTZ):
+        vals = [reader.short() for _ in range(7 if col_type in (_T_DATETIMETZ, _T_DATETIMELTZ) else 6)]
+        vals[6:] = [_ * 1000 for _ in vals[6:]]
+        return "%s %s" % (_temporal(*vals), _to_str(reader.nts(reader.remaining())))
     if col_type == _T_OBJECT:
         page, slot, vol = reader.int(), reader.short(), reader.short()
         return "OID:@%d|%d|%d" % (page, slot, vol)
     return reader.raw(size)  # BLOB/CLOB locator or unknown type -> raw bytes
 
+def _decode_collection(reader):
+    # SET/MULTISET/SEQUENCE: element type, element count, then a size-prefixed value per element. Rendered
+    # the way csql shows it, e.g. {1, 2, 3} or {'a', NULL}
+    col_type, items = reader.byte(), []
+    for _ in range(reader.int()):
+        size = reader.int()
+        value = _decode_value(_Reader(reader.raw(size)), col_type, size) if size > 0 else None
+        value = _to_str(value) if isinstance(value, bytes) else value
+        items.append("NULL" if value is None else ("'%s'" % value if col_type in _STRING_TYPES else value))
+    return "{%s}" % ", ".join(items)
+
 class _Column(object):
-    __slots__ = ("name", "type", "scale", "precision")
+    __slots__ = ("name", "type", "collection", "scale", "precision")
 
 class Cursor(object):
     def __init__(self, connection):
@@ -323,7 +349,7 @@ class Connection(object):
             reader.int()
             errno = reader.int()
             message = _decode_text(reader.nts(reader.remaining()))
-            if not isinstance(message, str):
+            if not message or (bytes is not str and isinstance(message, bytes)):  # empty, or undecodable (Python 3)
                 message = "errno %d" % errno
             self._raise(errno, "(remote) %s" % message.strip())
         return reader
@@ -356,6 +382,8 @@ class Connection(object):
         handle = reader.int()
         try:
             return self._execute(handle, reader)
+        except (struct.error, IndexError, ValueError) as ex:  # parsing of the column metadata/rows
+            raise InterfaceError("malformed server response: %s" % ex)
         finally:
             # release the broker-side request handle even when execute/fetch raised: a connection that
             # survives a few failed statements would otherwise hold every one of them until it closes
@@ -427,6 +455,8 @@ class Connection(object):
         for _ in range(count):
             col = _Column()
             legacy = reader.byte()
+            # high bit: a second byte follows with the actual (element) type, and bits 0x60 tell a collection
+            col.collection = legacy & 0x60 if legacy & 0x80 else 0
             col.type = reader.byte() if legacy & 0x80 else legacy
             col.scale = reader.short()
             col.precision = reader.int()
@@ -450,13 +480,16 @@ class Connection(object):
                 if size <= 0:
                     row.append(None)
                 else:
-                    row.append(_decode_value(reader, col.type, size))
+                    # each decoder only sees its own value's bytes: one that reads short or long must not shift
+                    # every following column (and row) out of place
+                    value = _Reader(reader.raw(size))
+                    row.append(_decode_collection(value) if col.collection else _decode_value(value, col.type, size))
             rows.append(tuple(row))
         return rows
 
 def _to_str(b):
     v = _decode_text(b)
-    return v if isinstance(v, str) else v.decode("latin-1")
+    return v.decode("latin-1") if isinstance(v, bytes) and bytes is not str else v
 
 def connect(host=None, port=33000, user=None, password=None, database=None, connect_timeout=None, **kwargs):
     try:

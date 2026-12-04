@@ -17,16 +17,22 @@ import base64
 import socket
 
 try:
-    from urllib.request import Request, urlopen        # Python 3
+    from http.client import HTTPException              # Python 3
+    from urllib.request import ProxyHandler, Request, build_opener
     from urllib.error import HTTPError, URLError
     from urllib.parse import quote
 except ImportError:
-    from urllib2 import Request, urlopen, HTTPError, URLError  # Python 2
+    from httplib import HTTPException                  # Python 2
+    from urllib2 import ProxyHandler, Request, build_opener, HTTPError, URLError
     from urllib import quote
 
 from extra.dbwire import OperationalError
 from extra.dbwire import http_origin
 from extra.dbwire import ProgrammingError
+
+# no proxy: the environment's HTTP(S)_PROXY is meant for web traffic, not for a database connection (which
+# would leak its Basic-auth credentials to the proxy)
+_urlopen = build_opener(ProxyHandler({})).open
 
 # TabSeparated backslash escapes -> the literal byte they denote
 _ESCAPE = {ord("t"): 9, ord("n"): 10, ord("r"): 13, ord("0"): 0, ord("b"): 8,
@@ -91,7 +97,9 @@ class Cursor(object):
 class Connection(object):
     def __init__(self, host, port, user, password, database, timeout):
         # quote the database: a name with a reserved character would otherwise inject into the query string
-        self._url = "%s/?database=%s&default_format=TabSeparatedWithNames" % (http_origin(host, port), quote(database or "default", safe=""))
+        # wait_end_of_query: buffer the result server-side, so an error hit midway through still turns into an
+        # HTTP 500 - when streamed, the status line is long gone and the error text arrives as a final data "row"
+        self._url = "%s/?database=%s&default_format=TabSeparatedWithNames&wait_end_of_query=1" % (http_origin(host, port), quote(database or "default", safe=""))
         self._headers = {}
         if user or password:
             token = base64.b64encode(("%s:%s" % (user or "", password or "")).encode("utf-8")).decode("ascii")
@@ -113,12 +121,10 @@ class Connection(object):
     def _query(self, query):
         req = Request(self._url, data=query.encode("utf-8"), headers=self._headers)
         try:
-            body = urlopen(req, timeout=self._timeout).read()  # bytes: column data may be non-UTF-8
+            body = _urlopen(req, timeout=self._timeout).read()  # bytes: column data may be non-UTF-8
         except HTTPError as ex:
             raise ProgrammingError("(remote) %s" % ex.read().decode("utf-8", "replace").strip())
-        except URLError as ex:
-            raise OperationalError("(remote) %s" % ex)
-        except (socket.timeout, socket.error) as ex:
+        except (URLError, HTTPException, socket.timeout, socket.error) as ex:
             raise OperationalError("(remote) %s" % ex)
 
         if not body:

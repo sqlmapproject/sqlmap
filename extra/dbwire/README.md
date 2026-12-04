@@ -54,9 +54,10 @@ This is a fallback for `-d`, not a general-purpose driver. It intentionally does
 parameter binding, prepared statements, bulk load/`COPY`, or TLS. Notable per-protocol notes:
 
 - **PostgreSQL** - `trust`, cleartext, MD5 and SCRAM-SHA-256 authentication.
-- **MySQL** - `mysql_native_password` and the `caching_sha2_password` fast path. Full
-  `caching_sha2_password` authentication over a plaintext connection requires RSA/TLS and is not
-  supported; use a `mysql_native_password` account for the dependency-free path.
+- **MySQL** - `mysql_native_password` and `caching_sha2_password` (the MySQL 8+ default), including its
+  full authentication over a plaintext connection, done by RSA-OAEP encrypting the password with the
+  server's public key in pure Python. Multiple result sets (`CALL` of a procedure) are read; the first
+  one is returned.
 - **TDS** - cleartext login only. Servers that force encryption (for example Azure SQL Database)
   require TLS and are not supported here; the native driver or SQLAlchemy tier covers those. LOGIN7 is the
   Microsoft dialect (TDS 7.x) and does not reach Sybase - see the next bullet.
@@ -65,7 +66,8 @@ parameter binding, prepared statements, bulk load/`COPY`, or TLS. Notable per-pr
   before sending it. Packet size is whatever the login negotiates. Sends and expects UTF-8, so a server
   running any character set is decoded correctly.
 - **Firebird** - SRP-256 (and SRP) authentication with ChaCha20 or RC4 wire encryption, as required by
-  default on Firebird 3 and later. Legacy (pre-SRP) authentication is not implemented.
+  default on Firebird 3 and later. Legacy (pre-SRP) authentication is not implemented. On Firebird 4+,
+  `DECFLOAT` and the `WITH TIME ZONE` types are returned as text (converted by the server).
 - **CUBRID** - cleartext login over the CAS broker protocol. Large objects (BLOB/CLOB) are returned as
   their raw locator handles rather than fetched inline.
 

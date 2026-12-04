@@ -15,18 +15,25 @@ headers are sent so the same client works against Presto and Trino.
 import base64
 import json
 import socket
+import time
 
 try:
-    from urllib.request import Request, urlopen        # Python 3
+    from http.client import HTTPException              # Python 3
+    from urllib.request import ProxyHandler, Request, build_opener
     from urllib.error import HTTPError, URLError
 except ImportError:
-    from urllib2 import Request, urlopen, HTTPError, URLError  # Python 2
+    from httplib import HTTPException                  # Python 2
+    from urllib2 import ProxyHandler, Request, build_opener, HTTPError, URLError
 
 from extra.dbwire import InterfaceError
 from extra.dbwire import NotSupportedError
 from extra.dbwire import OperationalError
 from extra.dbwire import http_origin
 from extra.dbwire import ProgrammingError
+
+# no proxy: the environment's HTTP(S)_PROXY is meant for web traffic, not for a database connection (which
+# would leak its Basic-auth credentials to the proxy)
+_urlopen = build_opener(ProxyHandler({})).open
 
 def _convert(value, coltype):
     # normalize Presto/Trino JSON cells for sqlmap: VARBINARY arrives base64-encoded (decode to bytes so
@@ -147,15 +154,19 @@ class Connection(object):
 
     def _request(self, url, data=None):
         req = Request(url, data=data.encode("utf-8") if data is not None else None, headers=self._headers)
-        try:
-            response = urlopen(req, timeout=self._timeout)
-            body = response.read().decode("utf-8", "replace")
-        except HTTPError as ex:
-            raise ProgrammingError("(remote) HTTP %s: %s" % (ex.code, ex.read().decode("utf-8", "replace")[:200]))
-        except URLError as ex:
-            raise OperationalError("(remote) %s" % ex)
-        except (socket.timeout, socket.error) as ex:
-            raise OperationalError("(remote) %s" % ex)
+        for attempt in range(5):
+            try:
+                response = _urlopen(req, timeout=self._timeout)
+                body = response.read().decode("utf-8", "replace")
+                break
+            except HTTPError as ex:
+                # the client protocol requires retrying these (a gateway/load balancer or a busy coordinator)
+                if ex.code in (502, 503, 504) and attempt < 4:
+                    time.sleep(0.1 * (attempt + 1))
+                    continue
+                raise ProgrammingError("(remote) HTTP %s: %s" % (ex.code, ex.read().decode("utf-8", "replace")[:200]))
+            except (URLError, HTTPException, socket.timeout, socket.error) as ex:
+                raise OperationalError("(remote) %s" % ex)
         info = response.info()
         self._apply_state(dict((k.lower(), v) for k, v in (info.items() if hasattr(info, "items") else [])))
         try:

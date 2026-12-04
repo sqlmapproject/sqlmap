@@ -9,12 +9,14 @@ See the file 'LICENSE' for copying permission
 Minimal pure-python MySQL client/server protocol client (stdlib only).
 
 Covers the whole MySQL-wire family (MySQL, MariaDB, TiDB, Aurora-MySQL, Percona, ...). Auth:
-mysql_native_password (full), plus caching_sha2_password fast path; caching_sha2 *full* auth over a
-plaintext connection needs RSA (not in the stdlib), so that case raises a clean NotSupportedError - use a
-mysql_native_password account (as MariaDB/TiDB default to) for the dependency-free path.
+mysql_native_password and caching_sha2_password (fast path, and the full path over a plaintext connection
+by RSA-OAEP encrypting the password with the server's public key - see _rsa_encrypt()).
 """
 
+import base64
+import binascii
 import hashlib
+import os
 import socket
 import struct
 
@@ -35,7 +37,9 @@ _CLIENT_CONNECT_WITH_DB = 0x00000008
 _CLIENT_PROTOCOL_41 = 0x00000200
 _CLIENT_TRANSACTIONS = 0x00002000
 _CLIENT_SECURE_CONNECTION = 0x00008000
+_CLIENT_MULTI_RESULTS = 0x00020000
 _CLIENT_PLUGIN_AUTH = 0x00080000
+_SERVER_MORE_RESULTS_EXISTS = 0x0008
 
 _MAX_PACKET = 0x1000000
 _MAX_MESSAGE_LENGTH = 0x40000000  # cap on a (re-assembled) payload, to bound a hostile/corrupt stream
@@ -200,14 +204,27 @@ class Connection(object):
             raise InterfaceError("malformed server response: %s" % ex)
 
     def _read_query_response(self):
+        # a CALL answers with one result set per SELECT in the procedure plus a closing OK, chained by the
+        # SERVER_MORE_RESULTS_EXISTS status flag (CLIENT_MULTI_RESULTS); all of it has to be read off the wire
+        # or the next query desyncs. The first result set wins, like a DB-API cursor before nextset().
+        retVal = None
+        while True:
+            result, status = self._read_result()
+            if retVal is None or (retVal[0] is None and result[0] is not None):
+                retVal = result
+            if not status & _SERVER_MORE_RESULTS_EXISTS:
+                return retVal
+
+    def _read_result(self):
         seq, payload = _read_packet(self._sock)
         first = _u8(payload, 0)
 
         if first == 0xff:  # ERR
             raise ProgrammingError("(remote) %s" % _err_message(payload))
         if first == 0x00 or (first == 0xfe and len(payload) < 9):  # OK packet (no result set)
-            affected, _ = _lenc_int(payload, 1)
-            return None, [], (affected if affected is not None else -1)
+            affected, off = _lenc_int(payload, 1)
+            _, off = _lenc_int(payload, off)            # last insert id
+            return (None, [], (affected if affected is not None else -1)), (_u16(payload, off) if off + 2 <= len(payload) else 0)
         if first == 0xfb:  # LOCAL INFILE request
             raise NotSupportedError("LOCAL INFILE is not supported")
 
@@ -232,6 +249,7 @@ class Connection(object):
         while True:
             _, payload = _read_packet(self._sock)
             if _u8(payload, 0) == 0xfe and len(payload) < 9:  # EOF -> end of rows
+                status = _u16(payload, 3) if len(payload) >= 5 else 0
                 break
             if _u8(payload, 0) == 0xff:
                 raise ProgrammingError("(remote) %s" % _err_message(payload))
@@ -247,7 +265,45 @@ class Connection(object):
                 else:
                     row.append(value.decode("utf-8", "replace"))
             rows.append(tuple(row))
-        return description, rows, len(rows)
+        return (description, rows, len(rows)), status
+
+def _der(data, off):
+    # one DER TLV: (tag, value, offset after it)
+    tag, length = _u8(data, off), _u8(data, off + 1)
+    off += 2
+    if length & 0x80:
+        size = length & 0x7f
+        length = int(binascii.hexlify(data[off:off + size]), 16)
+        off += size
+    return tag, data[off:off + length], off + length
+
+def _rsa_encrypt(pem, message):
+    """
+    RSAES-OAEP (SHA-1/MGF1-SHA-1, as the server's RSA_PKCS1_OAEP_PADDING expects) with the PEM public key
+    the server sent - just modular exponentiation, so caching_sha2_password full auth needs no TLS library
+    """
+
+    der = base64.b64decode(b"".join(_ for _ in pem.strip().splitlines() if not _.startswith(b"-----")))
+    _, key, _ = _der(der, 0)
+    tag, value, off = _der(key, 0)
+    if tag == 0x30:                                     # SubjectPublicKeyInfo: AlgorithmIdentifier, BIT STRING
+        _, bits, _ = _der(key, off)
+        _, key, _ = _der(bits, 1)                       # skip the unused-bits byte -> PKCS#1 RSAPublicKey
+        tag, value, off = _der(key, 0)
+    n, e = int(binascii.hexlify(value), 16), int(binascii.hexlify(_der(key, off)[1]), 16)
+
+    k, hlen = (n.bit_length() + 7) // 8, 20
+    if len(message) > k - 2 * hlen - 2:
+        raise InterfaceError("password too long for the server's RSA key")
+
+    def mgf1(seed, length):
+        return b"".join(hashlib.sha1(seed + struct.pack(">I", i)).digest() for i in range(length // hlen + 1))[:length]
+
+    db = hashlib.sha1(b"").digest() + b"\x00" * (k - len(message) - 2 * hlen - 2) + b"\x01" + message
+    seed = os.urandom(hlen)
+    masked = _xor(db, mgf1(seed, k - hlen - 1))
+    em = b"\x00" + _xor(seed, mgf1(masked, hlen)) + masked
+    return binascii.unhexlify("%0*x" % (2 * k, pow(int(binascii.hexlify(em), 16), e, n)))
 
 def _finish_auth(sock, password, plugin, salt):
     # read the auth result, handling AuthSwitchRequest (0xfe) and AuthMoreData (0x01) for caching_sha2
@@ -273,9 +329,13 @@ def _finish_auth(sock, password, plugin, salt):
             status = _u8(payload, 1)
             if status == 0x03:  # fast auth success -> OK packet follows
                 continue
-            elif status == 0x04:  # full auth required (needs TLS or RSA - not available stdlib-only)
-                raise NotSupportedError("caching_sha2_password full authentication over a plaintext connection "
-                                        "requires RSA/TLS, which is not supported (use a 'mysql_native_password' account instead)")
+            elif status == 0x04:  # full auth required (cold server-side cache): ask for the server's RSA public key
+                _send_packet(sock, seq + 1, b"\x02")
+                seq, payload = _read_packet(sock)
+                if _u8(payload, 0) == 0xff:
+                    raise OperationalError("(remote) %s" % _err_message(payload))
+                secret = password.encode("utf-8") + b"\x00"
+                _send_packet(sock, seq + 1, _rsa_encrypt(payload[1:], _xor(secret, salt * (len(secret) // len(salt) + 1))))
             else:
                 raise OperationalError("unexpected caching_sha2 auth status %d" % status)
         else:
@@ -322,7 +382,7 @@ def connect(host=None, port=3306, user=None, password=None, database=None, conne
         if not (server_caps & _CLIENT_PROTOCOL_41):
             raise OperationalError("server does not support the 4.1 protocol, which this client requires")
         wanted = (_CLIENT_LONG_PASSWORD | _CLIENT_LONG_FLAG | _CLIENT_PROTOCOL_41 |
-                  _CLIENT_TRANSACTIONS | _CLIENT_SECURE_CONNECTION | _CLIENT_PLUGIN_AUTH)
+                  _CLIENT_TRANSACTIONS | _CLIENT_SECURE_CONNECTION | _CLIENT_MULTI_RESULTS | _CLIENT_PLUGIN_AUTH)
         if database:
             wanted |= _CLIENT_CONNECT_WITH_DB
         flags = wanted & server_caps

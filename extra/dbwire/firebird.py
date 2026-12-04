@@ -104,6 +104,7 @@ _INFO_SQL_SELECT_DESCRIBE_VARS = bytes(bytearray([
     _isc_info_sql_alias, _isc_info_sql_describe_end]))
 
 _isc_info_sql_stmt_select = 1
+_isc_info_sql_stmt_select_for_upd = 12
 _DSQL_drop = 2
 
 # SQL type codes
@@ -143,6 +144,17 @@ _isc_arg_sql_state = 19
 _GDS_INTEGRITY = frozenset((335544838, 335544879, 335544880, 335544466, 335544665, 335544347, 335544558))
 _GDS_DATA = frozenset((335544321,))
 _GDS_WARNING = 335544434
+# the server sends only codes (the texts live in the client's firebird.msg) - the ones a '-d' user actually hits
+_GDS_MESSAGES = {
+    335544344: "I/O error, database file not found or not accessible",
+    335544352: "no permission",
+    335544472: "user name and password are not defined",
+    335544578: "column unknown",
+    335544580: "table unknown",
+    335544634: "token unknown",
+    335544778: "integer divide by zero",
+    335545106: "error occurred during login",
+}
 
 _MAX_MESSAGE_LENGTH = 0x40000000  # cap on a wire-supplied length, to bound a hostile/corrupt stream
 
@@ -287,6 +299,7 @@ class _Wire(object):
     def __init__(self, sock):
         self._sock = sock
         self._rc = self._wc = None
+        self.version = 0  # accepted protocol version (15: Firebird 3, 16: Firebird 4, 17: Firebird 5)
 
     def set_ciphers(self, rc, wc):
         self._rc, self._wc = rc, wc
@@ -345,9 +358,12 @@ def _check_status(wire):
             s = wire.recv(wire.recv_int(), align=True)
             if n != _isc_arg_sql_state:
                 message += " " + s.decode("utf-8", "replace")
+        else:  # e.g. isc_arg_warning: any other tag carries one int, and leaving it unread desyncs the stream
+            wire.recv_int()
         n = wire.recv_int()
     if gds:
-        message = ("(remote) Firebird error %s%s" % (sorted(gds), message)).strip()
+        texts = "".join(" (%s)" % _GDS_MESSAGES[_] for _ in sorted(gds) if _ in _GDS_MESSAGES)
+        message = ("(remote) Firebird error %s%s%s" % (sorted(gds), texts, message)).strip()
         if gds & _GDS_INTEGRITY:
             raise IntegrityError(message)
         if gds & _GDS_DATA:
@@ -509,12 +525,13 @@ class Connection(object):
             stmt_type, columns = self._parse_describe(stmt, buf)
 
             exec_msg = (_pack_int(_op_execute) + _pack_int(stmt) + _pack_int(self._trans_handle) +
-                        _pack_bytes(b"") + _pack_int(0) + _pack_int(0) + _pack_int(0))
+                        _pack_bytes(b"") + _pack_int(0) + _pack_int(0) +
+                        (_pack_int(0) if self._wire.version >= 16 else b""))  # statement timeout: protocol 16+ only
             self._send(exec_msg)
             self._response()
 
             description, rows = None, []
-            if stmt_type == _isc_info_sql_stmt_select and columns:
+            if stmt_type in (_isc_info_sql_stmt_select, _isc_info_sql_stmt_select_for_upd) and columns:
                 description = [(c.name, c.sqltype, None, None, None, None, None) for c in columns]
                 rows = self._fetch(stmt, columns)
         finally:
@@ -655,6 +672,8 @@ class Connection(object):
 
     def _decode(self, col, raw):
         t = col.sqltype
+        if t in (_SQL_TEXT, _SQL_VARYING) and col.subtype & 0xff == 1:
+            return raw  # CHARACTER SET OCTETS (e.g. GEN_UUID()): binary even where it happens to be valid UTF-8
         if t == _SQL_TEXT:
             return self._decode_text(raw, rstrip=True)
         if t == _SQL_VARYING:
@@ -781,6 +800,14 @@ def connect(host=None, port=3050, user=None, password=None, database=None, conne
     except Exception as ex:
         wire.close()
         raise OperationalError("Firebird login failed (%s)" % ex)
+
+    # Firebird 4+ types this client has no decoder for (DECFLOAT is IEEE 754 decimal, the time zone ones carry
+    # a region id) are rendered as text by the server instead. Firebird 3 has neither the types nor SET BIND.
+    for setup in ("SET BIND OF DECFLOAT TO VARCHAR", "SET BIND OF TIME WITH TIME ZONE TO VARCHAR(64)", "SET BIND OF TIMESTAMP WITH TIME ZONE TO VARCHAR(64)"):
+        try:
+            connection._query(setup)
+        except DatabaseError:
+            pass
     return connection
 
 def _unhex(s):
@@ -801,7 +828,7 @@ def _authenticate(wire, user, password, public_key, private_key):
         _parse_response(wire)  # will raise the server error
         raise OperationalError("Firebird connection rejected")
 
-    wire.recv(12)  # accept block: protocol version / architecture / type (not needed once lazy-send is off)
+    wire.version = bytearray(wire.recv(12))[3]  # accept block: protocol version / architecture / type
     if op == _op_accept:
         return b""  # plaintext, no encryption negotiated
 
@@ -811,6 +838,19 @@ def _authenticate(wire, user, password, public_key, private_key):
     wire.recv_bytes()        # keys
     if plugin_name not in (b"Srp256", b"Srp"):
         raise NotSupportedError("unsupported Firebird auth plugin %r" % plugin_name)
+    if not data:
+        # the server picked a plugin other than the one the key in the connect packet was meant for (e.g. a
+        # default Firebird 3, AuthServer = Srp, i.e. SHA-1 only): hand the key over again, under that plugin
+        wire.send(_pack_int(_op_cont_auth) + _pack_bytes(_hex(_minbe(public_key))) + _pack_bytes(plugin_name) +
+                  _pack_bytes(b"Srp256,Srp,Legacy_Auth") + _pack_bytes(b""))
+        op = wire.recv_int()
+        if op == _op_response:
+            _parse_response(wire)  # will raise the server error
+        if op != _op_cont_auth:
+            raise OperationalError("unexpected Firebird operation %d during login" % op)
+        data = wire.recv_bytes()
+        for _ in range(3):  # plugin name, plugin list, keys
+            wire.recv_bytes()
     if not data:
         raise OperationalError("Firebird server sent no SRP challenge")
 

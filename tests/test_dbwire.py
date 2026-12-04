@@ -664,6 +664,135 @@ class DecoderTest(unittest.TestCase):
             self.assertRaises(expected, _cubrid.Connection._raise, -494, message)
 
 
+class MysqlAuthAndResultsTest(unittest.TestCase):
+    # 1024-bit test key: MySQL ships a 2048-bit one, the padding and DER layout are the same
+    _PEM = (b"-----BEGIN PUBLIC KEY-----\n"
+            b"MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQCgeB4leYOnsK7ZQjpQuPD6cIHw\n"
+            b"PDNgaj/MBOTGkYEwv+DBVeiuNlpsmvrN0Ut+09+PPHjVkVU6O+2Jm0C8TEnkqTmH\n"
+            b"Gd1864+K8CkVg4mWXodUzaofZwFcYpy2WdZDM7l67NgPsneyHqZnPjCn8MRPTRli\n"
+            b"/Lbe8bgZ514JY3FGAwIDAQAB\n"
+            b"-----END PUBLIC KEY-----\n")
+    _D = int("3f25254fbfd263e16ddc8668262db07e0c59c56c1b177c97e033a8c6cea914c2dcb19799b93c20370e81550e5ff3e771d8"
+             "8e864a1c277a83ec8432b8b5a01b8f24cef05c5e5e9fca56ed4bd758c27d16ba5b3dad657c99d9308331f0f0b542e198eb66"
+             "2230b163618bcb02dce33f4c5d22f72cca159863950761395ee2886829", 16)
+
+    def test_full_auth_password_is_oaep_encrypted_with_the_servers_key(self):
+        """caching_sha2_password full auth over plaintext (a cold server cache, e.g. right after a restart,
+        and the only way in on MySQL 9 where mysql_native_password is gone) - RSAES-OAEP with SHA-1."""
+
+        der = base64.b64decode(b"".join(self._PEM.splitlines()[1:-1]))
+        n = int(base64.b16encode(der[29:29 + 128]), 16)
+        message = b"secret\x00"
+        cipher = _mysql._rsa_encrypt(self._PEM, message)
+        self.assertEqual(len(cipher), 128)
+        em = bytearray(base64.b16decode(("%0256x" % pow(int(base64.b16encode(cipher), 16), self._D, n)).upper()))
+
+        def mgf1(seed, length):
+            return bytearray(b"".join(hashlib.sha1(bytes(seed) + struct.pack(">I", i)).digest() for i in range(length // 20 + 1))[:length])
+
+        self.assertEqual(em[0], 0)
+        masked_seed, masked_db = em[1:21], em[21:]
+        seed = bytearray(a ^ b for a, b in zip(masked_seed, mgf1(masked_db, 20)))
+        db = bytes(bytearray(a ^ b for a, b in zip(masked_db, mgf1(seed, len(masked_db)))))
+        self.assertTrue(db.startswith(hashlib.sha1(b"").digest()))
+        self.assertTrue(db.endswith(b"\x01" + message))
+
+    @staticmethod
+    def _packet(payload, seq):
+        return struct.pack("<I", len(payload))[:3] + struct.pack("<B", seq) + payload
+
+    def test_call_result_sets_are_all_read(self):
+        """A CALL answers with a result set per SELECT plus a closing OK, chained by SERVER_MORE_RESULTS_EXISTS.
+        Whatever is left unread would be taken as the next query's answer."""
+
+        lenc = lambda _: struct.pack("<B", len(_)) + _
+        column = b"".join(lenc(_) for _ in (b"def", b"", b"", b"", b"x", b"")) + b"\x0c" + struct.pack("<HIBHB", 33, 11, 253, 0, 0) + b"\x00\x00"
+        eof = lambda status: b"\xfe\x00\x00" + struct.pack("<H", status)
+        result = [b"\x01", column, eof(0x0a), lenc(b"1"), eof(0x0a)]           # SELECT 1 inside the procedure
+        result += [b"\x01", column, eof(0x0a), lenc(b"2"), eof(0x0a)]          # SELECT 2 inside the procedure
+        result += [b"\x00\x00\x00" + struct.pack("<H", 0x02) + b"\x00\x00"]     # the CALL's own OK
+        result += [b"\x01", column, eof(0x02), lenc(b"3"), eof(0x02)]          # the next query
+        sock = FakeSocket(b"".join(self._packet(_, i + 1) for i, _ in enumerate(result)))
+        cursor = _mysql.Connection(sock).cursor()
+        cursor.execute("CALL p()")
+        self.assertEqual(cursor.fetchall(), [("1",)])
+        cursor.execute("SELECT 3")
+        self.assertEqual(cursor.fetchall(), [("3",)])
+
+
+class StaleResultTest(unittest.TestCase):
+    """A response that cannot be read to its end leaves its remainder on the socket - the adapter must not
+    keep using that connection, or the next query returns the previous one's rows."""
+
+    def _connector(self, error):
+        from lib.utils.dbwire import Connector
+
+        class Cursor(object):
+            def execute(self, query):
+                raise error
+
+        class Connection(object):
+            def commit(self):
+                pass
+
+        connector = Connector("mysql")
+        connector.cursor, connector.connector = Cursor(), Connection()
+        return connector
+
+    def test_unusable_connection_is_reported_for_a_reconnect(self):
+        from lib.core.exception import SqlmapConnectionException
+
+        for error in (dbwire.InterfaceError("malformed server response"), connection_lost(socket.error("reset"))):
+            self.assertRaises(SqlmapConnectionException, self._connector(error).execute, "SELECT 1")
+
+    def test_server_reported_error_keeps_the_connection(self):
+        self._connector(dbwire.ProgrammingError("(remote) no such table")).execute("SELECT 1")
+
+    def test_clickhouse_error_midway_is_not_streamed_as_a_row(self):
+        """Streamed, an error hit after the first block arrives (status line already 200) as a final 'row'."""
+
+        self.assertIn("wait_end_of_query=1", _clickhouse.Connection("h", 8123, "u", "p", "db", 1)._url)
+
+    def test_firebird_status_vector_skips_unknown_arguments(self):
+        """isc_arg_warning (and any other tag) carries one int; leaving it unread shifts the whole stream."""
+
+        wire = _firebird._Wire(FakeSocket(struct.pack(">7i", 1, 335544434, 18, 4, 0, 77, 0)))  # 4 would be read as a tag
+        _firebird._check_status(wire)
+        self.assertEqual(wire.recv_int(), 77)
+
+
+class DecoderFixTest(unittest.TestCase):
+    def test_tds_datetime_is_rounded_like_the_server(self):
+        """DATETIME counts 1/300 s: .678 is stored as tick 203 and shown by the server as .677, not .676667."""
+
+        days = (__import__("datetime").date(2024, 1, 2) - __import__("datetime").date(1900, 1, 1)).days
+        for ticks, expected in ((11045 * 300 + 203, "03:04:05.677000"), (86399 * 300 + 299, "23:59:59.997000"), (11045 * 300 + 1, "03:04:05.003000")):
+            self.assertEqual(_tds._decode_datetime(struct.pack("<iI", days, ticks)), "2024-01-02 %s" % expected)
+
+    def test_tds_login_lengths_are_utf16_code_units(self):
+        """A non-BMP character is two UTF-16 units - counted as one, the password got cut short."""
+
+        sock = FakeSocket()
+        try:
+            _tds._login7(sock, u"u", u"p\U0001f600", None)
+        except dbwire.Error:
+            pass  # no server reply in the transcript, only the sent LOGIN7 matters
+        self.assertEqual(struct.unpack("<H", bytes(sock.sent[8 + 36 + 8 + 2:8 + 36 + 8 + 4]))[0], 3)
+
+    def test_cubrid_collections_and_zero_dates(self):
+        ints = b"\x08" + struct.pack(">i", 3) + b"".join(struct.pack(">ii", 4, _) for _ in (1, 2, 3))
+        self.assertEqual(_cubrid._decode_collection(_cubrid._Reader(ints)), "{1, 2, 3}")
+        strings = b"\x02" + struct.pack(">ii", 2, -1) + struct.pack(">i", 2) + b"a\x00"
+        self.assertEqual(_cubrid._decode_collection(_cubrid._Reader(strings)), "{NULL, 'a'}")
+        self.assertEqual(_cubrid._decode_value(_cubrid._Reader(struct.pack(">3h", 0, 0, 0)), _cubrid._T_DATE, 6), "0000-00-00")
+
+    def test_monetdb_keeps_one_result_set(self):
+        """'SELECT 1, 'x'; SELECT 2' used to come back as one list mixing both result sets' rows."""
+
+        description, rows = _monetdb._parse_result(u'&1 0 1 2 1\n% a,\tb # name\n[ 1,\t"x"\t]\n&1 1 1 1 1\n% c # name\n[ 2\t]\n')
+        self.assertEqual(([_[0] for _ in description], rows), (["c"], [("2",)]))
+
+
 class HelperTest(unittest.TestCase):
     def test_socket_failure_maps_into_the_dbapi_hierarchy(self):
         """Callers of a PEP 249 driver only catch Error and its subclasses."""
