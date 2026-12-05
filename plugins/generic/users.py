@@ -196,7 +196,7 @@ class Users(object):
         users = [_ for _ in users if _]
 
         if any(isTechniqueAvailable(_) for _ in (PAYLOAD.TECHNIQUE.UNION, PAYLOAD.TECHNIQUE.ERROR, PAYLOAD.TECHNIQUE.QUERY)) or conf.direct:
-            if Backend.isDbms(DBMS.MSSQL) and Backend.isVersionWithin(("2005", "2008")):
+            if Backend.isDbms(DBMS.MSSQL) and Backend.isVersionGreaterOrEqualThan("2005"):
                 query = rootQuery.inband.query2
             else:
                 query = rootQuery.inband.query
@@ -285,7 +285,7 @@ class Users(object):
                         infoMsg += "for user '%s'" % user
                         logger.info(infoMsg)
 
-                        if Backend.isDbms(DBMS.MSSQL) and Backend.isVersionWithin(("2005", "2008")):
+                        if Backend.isDbms(DBMS.MSSQL) and Backend.isVersionGreaterOrEqualThan("2005"):
                             query = rootQuery.blind.count2 % user
                         else:
                             query = rootQuery.blind.count % user
@@ -316,7 +316,7 @@ class Users(object):
 
                     for index in indexRange:
                         if Backend.isDbms(DBMS.MSSQL):
-                            if Backend.isVersionWithin(("2005", "2008")):
+                            if Backend.isVersionGreaterOrEqualThan("2005"):
                                 query = rootQuery.blind.query2 % (user, index, user)
                             else:
                                 query = rootQuery.blind.query % (user, index, user)

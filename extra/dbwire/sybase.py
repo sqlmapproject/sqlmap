@@ -420,7 +420,10 @@ def connect(host=None, port=5000, user=None, password=None, database=None, conne
         connection._read_response(login=True)
         handshake_done(sock)
         # ASE silently cuts TEXT/IMAGE values at @@textsize (32K by default); native clients raise it at login too
-        connection._query("SET TEXTSIZE 2147483647")
+        try:
+            connection._query("SET TEXTSIZE 2147483647")
+        except ProgrammingError:  # best-effort (e.g. an Open Server gateway refusing it)
+            pass
         if database:
             if not _IDENTIFIER.match(database):
                 raise ProgrammingError("unsupported database name '%s'" % database)

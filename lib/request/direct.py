@@ -78,11 +78,7 @@ def direct(query, content=True):
     start = time.time()
 
     if not select and re.search(r"(?i)\bEXEC ", query) is None:
-        _, state = timeout(func=conf.dbmsConnector.execute, args=(query,), duration=conf.timeout, default=None)
-        if state in (TIMEOUT_STATE.TIMEOUT, TIMEOUT_STATE.EXCEPTION):
-            # same as below: a statement still running (or dead) on this connection would answer the next query
-            conf.dbmsConnector.close()
-            conf.dbmsConnector.connect()
+        timeout(func=conf.dbmsConnector.execute, args=(query,), duration=conf.timeout, default=None)
     elif not (output and ("%soutput" % conf.tablePrefix) not in query and ("%sfile" % conf.tablePrefix) not in query):
         output, state = timeout(func=conf.dbmsConnector.select, args=(query,), duration=conf.timeout, default=None)
         if output and isListLike(output):

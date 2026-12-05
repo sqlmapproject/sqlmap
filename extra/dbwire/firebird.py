@@ -20,6 +20,7 @@ import os
 import socket
 import struct
 
+from extra.dbwire import ConnectionLostError
 from extra.dbwire import DatabaseError
 from extra.dbwire import DataError
 from extra.dbwire import IntegrityError
@@ -806,6 +807,9 @@ def connect(host=None, port=3050, user=None, password=None, database=None, conne
     for setup in ("SET BIND OF DECFLOAT TO VARCHAR", "SET BIND OF TIME WITH TIME ZONE TO VARCHAR(64)", "SET BIND OF TIMESTAMP WITH TIME ZONE TO VARCHAR(64)"):
         try:
             connection._query(setup)
+        except (ConnectionLostError, InterfaceError):
+            wire.close()
+            raise
         except DatabaseError:
             pass
     return connection
