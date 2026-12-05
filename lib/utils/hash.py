@@ -1606,10 +1606,14 @@ def dictionaryAttack(attack_dict):
                             process.daemon = True
                             process.start()
 
-                        while count.value > 0:
+                        while count.value > 0 and any(_.is_alive() for _ in processes):
                             time.sleep(0.5)
 
-                    else:
+                        if count.value > 0:  # worker(s) died without finishing (e.g. a launcher re-running the main script in 'spawn' workers - #6200)
+                            _multiprocessing = None
+                            gc.enable()
+
+                    if not _multiprocessing:
                         warnMsg = "multiprocessing hash cracking is currently "
                         warnMsg += "%s on this platform" % ("not supported" if not conf.disableMulti else "disabled")
                         singleTimeWarnMessage(warnMsg)
@@ -1666,10 +1670,14 @@ def dictionaryAttack(attack_dict):
                             process.daemon = True
                             process.start()
 
-                        while count.value > 0:
+                        while count.value > 0 and any(_.is_alive() for _ in processes):
                             time.sleep(0.5)
 
-                    else:
+                        if count.value > 0:  # worker(s) died without finishing (e.g. a launcher re-running the main script in 'spawn' workers - #6200)
+                            _multiprocessing = None
+                            gc.enable()
+
+                    if not _multiprocessing:
                         warnMsg = "multiprocessing hash cracking is currently "
                         warnMsg += "%s on this platform" % ("not supported" if not conf.disableMulti else "disabled")
                         singleTimeWarnMessage(warnMsg)
@@ -1738,12 +1746,16 @@ def dictionaryAttack(attack_dict):
                                 process.daemon = True
                                 process.start()
 
-                            while count.value > 0:
+                            while count.value > 0 and any(_.is_alive() for _ in processes):
                                 time.sleep(0.5)
 
                             found = found_.value != 0
 
-                        else:
+                            if count.value > 0:  # worker(s) died without finishing (e.g. a launcher re-running the main script in 'spawn' workers - #6200)
+                                _multiprocessing = None
+                                gc.enable()
+
+                        if not _multiprocessing:
                             warnMsg = "multiprocessing hash cracking is currently "
                             warnMsg += "%s on this platform" % ("not supported" if not conf.disableMulti else "disabled")
                             singleTimeWarnMessage(warnMsg)

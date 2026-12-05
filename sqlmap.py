@@ -177,6 +177,11 @@ def main():
     Main function of sqlmap when running from command line.
     """
 
+    # a multiprocessing 'spawn' worker still bootstrapping must never run the scan itself (e.g. a launcher re-executing
+    # this script as '__main__' when the worker imports it - #6200); bail out, so the parent can fall back to a single process
+    if getattr(sys.modules.get("multiprocessing") and sys.modules["multiprocessing"].current_process(), "_inheriting", False):
+        return
+
     try:
         dirtyPatches()
         resolveCrossReferences()
