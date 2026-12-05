@@ -1335,7 +1335,8 @@ def _setHTTPHandlers():
             else:
                 username, password = None, None
 
-            hostnamePort = _.netloc.rsplit('@', 1)[-1].rsplit(":", 1)
+            hostPort = _.netloc.rsplit('@', 1)[-1]
+            hostnamePort = hostPort.split(":", 1) if not re.search(r"\[.+\]", hostPort) else re.split(r"(?<=\]):", hostPort, maxsplit=1)
 
             scheme = _.scheme.upper()
             hostname = hostnamePort[0]

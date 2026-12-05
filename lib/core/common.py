@@ -1830,7 +1830,7 @@ def parseTargetUrl():
             singleTimeWarnMessage("credentials in the target URL are ignored. Use '--auth-cred' for HTTP authentication")
         netloc = netloc.rsplit('@', 1)[-1]
 
-    hostnamePort = netloc.split(":") if not re.search(r"\[.+\]", netloc) else re.split(r"(?<=\]):", netloc, maxsplit=1)
+    hostnamePort = netloc.split(":", 1) if not re.search(r"\[.+\]", netloc) else re.split(r"(?<=\]):", netloc, maxsplit=1)
 
     conf.scheme = (urlSplit.scheme.strip().lower() or "http")
     conf.path = urlSplit.path.strip()

@@ -77,6 +77,16 @@ class TestExplicitPort(unittest.TestCase):
         host, port, scheme, _ = _parse("https://example.com:8443/x")
         self.assertEqual((host, port, scheme), ("example.com", 8443, "https"))
 
+    def test_invalid_port_suffixes(self):
+        for port in ("abc", "-1", "8080junk", "80:90", "8443:9000", ""):
+            for scheme in ("http", "https", "ws", "wss"):
+                with self.assertRaises(SqlmapSyntaxException):
+                    _parse("%s://example.com:%s/path?id=1" % (scheme, port))
+
+    def test_userinfo_with_invalid_port(self):
+        with self.assertRaises(SqlmapSyntaxException):
+            _parse("http://user:pass@example.com:80:90/path")
+
 
 class TestPath(unittest.TestCase):
     def test_path_extracted(self):
