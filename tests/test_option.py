@@ -1698,9 +1698,22 @@ class TestSetHTTPHandlersProxyCredentials(unittest.TestCase):
         self.assertEqual(self._socksAddress, [("::1", 1080)])
 
     def test_invalid_port_rejected(self):
-        for port in ("0", "65536", "abc", ""):
+        for port in ("0", "65536", "abc", "", "80:90"):
             with self.assertRaises(SqlmapSyntaxException):
                 self._run("http://127.0.0.1:%s" % port)
+            with self.assertRaises(SqlmapSyntaxException):
+                self._run("http://[::1]:%s" % port)
+
+    def test_socks_invalid_multi_colon_port_rejected(self):
+        for proxy in ("socks5://127.0.0.1:1080:90", "socks5://[::1]:1080:90", "http://[::1]"):
+            with self.assertRaises(SqlmapSyntaxException):
+                self._run(proxy)
+
+    def test_ipv6_proxy_with_credentials(self):
+        self.assertEqual(self._run("http://user:p%40ss@[::1]:8080"), "user:p%40ss@[::1]:8080")
+        self._run("socks5://user:p%40ss@[::1]:1080")
+        self.assertEqual(self._socks, [("user", "p@ss")])
+        self.assertEqual(self._socksAddress, [("::1", 1080)])
 
 
 if __name__ == "__main__":
