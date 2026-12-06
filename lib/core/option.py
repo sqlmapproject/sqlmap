@@ -280,7 +280,7 @@ def _setMultipleTargets():
 
 def _adjustLoggingFormatter():
     """
-    Solves problem of line deletition caused by overlapping logging messages
+    Solves problem of line deletion caused by overlapping logging messages
     and retrieved data info in inference mode
     """
 
