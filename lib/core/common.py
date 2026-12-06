@@ -2469,7 +2469,7 @@ def getConsoleWidth(default=80):
         except (OSError, MemoryError):
             pass
 
-    if width is None:
+    if width is None and IS_TTY:  # curses.initscr() would otherwise spill terminal escape codes into piped output
         try:
             import curses
 
