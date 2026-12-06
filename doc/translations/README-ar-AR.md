@@ -30,7 +30,7 @@
 
 <div dir=rtl>
 
-يعمل sqlmap مباشرة مع [Python](https://www.python.org/download/) إصدار **2.6** و **2.7** و **3.x** على أي نظام تشغيل.
+يعمل sqlmap مباشرة مع [Python](https://www.python.org/download/) إصدار **2.7** و **3.x** على أي نظام تشغيل.
 
 الاستخدام
 ----

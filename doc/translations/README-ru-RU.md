@@ -9,7 +9,7 @@ sqlmap - это инструмент для тестирования уязви�
 
 ![Screenshot](https://raw.github.com/wiki/sqlmapproject/sqlmap/images/sqlmap_screenshot.png)
 
-Вы можете посетить [набор скриншотов](https://github.com/sqlmapproject/sqlmap/wiki/Screenshots) демонстрируемые некоторые функции в wiki.
+Вы можете посетить [набор скриншотов](https://github.com/sqlmapproject/sqlmap/wiki/Screenshots), демонстрирующих некоторые функции в wiki.
 
 Установка
 ----
@@ -34,7 +34,7 @@ sqlmap работает из коробки с [Python](https://www.python.org/d
     python sqlmap.py -hh
 
 Вы можете найти пробный запуск [тут](https://asciinema.org/a/46601).
-Чтобы получить обзор возможностей sqlmap, список поддерживаемых функций и описание всех параметров и переключателей, а также примеры, вам рекомендуется ознакомится с [пользовательским мануалом](https://github.com/sqlmapproject/sqlmap/wiki/Usage).
+Чтобы получить обзор возможностей sqlmap, список поддерживаемых функций и описание всех параметров и переключателей, а также примеры, вам рекомендуется ознакомиться с [пользовательским мануалом](https://github.com/sqlmapproject/sqlmap/wiki/Usage).
 
 Авторы
 ----

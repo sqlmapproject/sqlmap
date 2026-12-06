@@ -3545,7 +3545,7 @@ def filterStringValue(value, charRegex, replacement=""):
 
 def filterControlChars(value, replacement=' '):
     """
-    Returns string value with control chars being supstituted with replacement character
+    Returns string value with control chars being substituted with replacement character
 
     >>> filterControlChars('AND 1>(2+3)\\n--')
     'AND 1>(2+3) --'
@@ -5917,7 +5917,7 @@ def parseRequestFile(reqFile, checkParams=True):
 
 def getSafeExString(ex, encoding=None):
     """
-    Safe way how to get the proper exception represtation as a string
+    Safe way how to get the proper exception representation as a string
 
     >>> getSafeExString(SqlmapBaseException('foobar')) == 'foobar'
     True

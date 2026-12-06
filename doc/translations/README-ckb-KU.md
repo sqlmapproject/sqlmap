@@ -35,7 +35,7 @@
 
     git clone --depth 1 https://github.com/sqlmapproject/sqlmap.git sqlmap-dev
 
-sqlmap لە دەرەوەی سندوق کاردەکات لەگەڵ [Python](https://www.python.org/download/) وەشانی **2.6**، **2.7** و **3.x** لەسەر هەر پلاتفۆرمێک.
+sqlmap لە دەرەوەی سندوق کاردەکات لەگەڵ [Python](https://www.python.org/download/) وەشانی **2.7** و **3.x** لەسەر هەر پلاتفۆرمێک.
 
 چۆنیەتی بەکارهێنان
 ----
@@ -62,7 +62,7 @@ sqlmap لە دەرەوەی سندوق کاردەکات لەگەڵ [Python](https
 
 * ماڵپەڕی سەرەکی: https://sqlmap.org
 * داگرتن: [.tar.gz](https://github.com/sqlmapproject/sqlmap/tarball/master) یان [.zip](https://github.com/sqlmapproject/sqlmap/zipball/master)
-* فیدی RSS جێبەجێ دەکات: https://github.com/sqlmapproject/sqlmap/commits/master.atom
+* فیدی RSS ی کۆمیتەکان: https://github.com/sqlmapproject/sqlmap/commits/master.atom
 * شوێنپێهەڵگری کێشەکان: https://github.com/sqlmapproject/sqlmap/issues
 * ڕێنمایی بەکارهێنەر: https://github.com/sqlmapproject/sqlmap/wiki
 * پرسیارە زۆرەکان (FAQ): https://github.com/sqlmapproject/sqlmap/wiki/FAQ
