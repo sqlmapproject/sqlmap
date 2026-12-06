@@ -45,6 +45,7 @@ class HashDB(object):
         threadData = getCurrentThreadData()
 
         if threadData.hashDBCursor is None:
+            connection = None
             try:
                 connection = sqlite3.connect(self.filepath, timeout=10, isolation_level=None, check_same_thread=False)
                 if not IS_PYPY:
@@ -56,6 +57,10 @@ class HashDB(object):
                 threadData.hashDBCursor.execute("CREATE TABLE IF NOT EXISTS storage (id INTEGER PRIMARY KEY, value TEXT)")
                 connection.commit()
             except Exception as ex:
+                if connection is not None:
+                    connection.close()
+                    threadData.hashDBCursor = None
+
                 errMsg = "error occurred while opening a session "
                 errMsg += "file '%s' ('%s')" % (self.filepath, getSafeExString(ex))
                 raise SqlmapConnectionException(errMsg)

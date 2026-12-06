@@ -282,7 +282,7 @@ def openApiTargets(content, origin=None, tags=None):
                     if explicit is not _NO_EXAMPLE:
                         value = _scalar(explicit)
                     else:
-                        schema = param.get("schema") or {"type": param.get("type", "string")}
+                        schema = param.get("schema") or param   # OpenAPI 2.0: type/enum/default/format live on the parameter itself
                         value = _scalar(_example(spec, schema, cache=cache))
                     if location == "path":
                         # mark the filled path segment as a (custom) URI injection point - path parameters are

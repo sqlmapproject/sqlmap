@@ -241,6 +241,9 @@ def configUnion(char=None, columns=None):
 
         conf.uColsStart, conf.uColsStop = int(colsStart), int(colsStop)
 
+        if conf.uColsStart < 1:
+            raise SqlmapSyntaxException("option '--union-cols' must have values greater than zero (>0)")
+
         if conf.uColsStart > conf.uColsStop:
             errMsg = "option '--union-cols' range has to represent lower to "
             errMsg += "higher number of columns"

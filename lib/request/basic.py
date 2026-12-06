@@ -254,7 +254,7 @@ def checkCharEncoding(encoding, warn=True):
     if encoding:
         try:
             six.text_type(getBytes(randomStr()), encoding)
-        except (UnicodeDecodeError, LookupError):
+        except (UnicodeError, LookupError):   # UnicodeError: non-text codecs (e.g. "undefined")
             if warn:
                 warnMsg = "invalid web page charset '%s'" % encoding
                 singleTimeLogMessage(warnMsg, logging.WARN, encoding)

@@ -928,6 +928,11 @@ class Connect(object):
             finally:
                 page = getUnicode(page)
 
+                try:
+                    ex.close()
+                except Exception:
+                    pass
+
             code = ex.code
             status = getUnicode(getattr(ex, "reason", None) or getSafeExString(ex).split(": ", 1)[-1])
 

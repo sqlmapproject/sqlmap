@@ -277,6 +277,9 @@ def _setMultipleTargets():
         infoMsg += "(parameter unique) requests from the "
         infoMsg += "targets list ready to be tested"
         logger.info(infoMsg)
+    else:
+        warnMsg = "no usable requests found in the targets list"
+        logger.warning(warnMsg)
 
 def _adjustLoggingFormatter():
     """
@@ -1397,8 +1400,8 @@ def _setHTTPHandlers():
         debugMsg = "creating HTTP requests opener object"
         logger.debug(debugMsg)
 
-        # Note: (emptied) proxyHandler is kept in case of --ignore-proxy, as otherwise urllib adds its default one (i.e. using environment proxies)
-        handlers = filterNone([multipartPostHandler, proxyHandler if proxyHandler.proxies or conf.ignoreProxy else None, authHandler, redirectHandler, rangeHandler, chunkedHandler if conf.chunked else None, httpsHandler])
+        # Note: (emptied) proxyHandler is always kept (e.g. --ignore-proxy, localhost target, SOCKS), as otherwise urllib adds its default one (i.e. using environment proxies)
+        handlers = filterNone([multipartPostHandler, proxyHandler, authHandler, redirectHandler, rangeHandler, chunkedHandler if conf.chunked else None, httpsHandler])
 
         if not conf.dropSetCookie:
             if not conf.loadCookies:
@@ -1530,7 +1533,7 @@ def _setAuthCred():
     """
 
     if kb.passwordMgr and all(_ is not None for _ in (conf.scheme, conf.hostname, conf.port, conf.authUsername, conf.authPassword)):
-        kb.passwordMgr.add_password(None, "%s://%s:%d" % (conf.scheme, conf.hostname, conf.port), conf.authUsername, conf.authPassword)
+        kb.passwordMgr.add_password(None, "%s://%s:%d" % (conf.scheme, ("[%s]" % conf.hostname) if conf.ipv6 else conf.hostname, conf.port), conf.authUsername, conf.authPassword)
 
 def _setHTTPAuthentication():
     """
@@ -1787,7 +1790,7 @@ def _setHTTPTimeout():
 
     try:
         socket.setdefaulttimeout(conf.timeout)
-    except OverflowError as ex:
+    except (OverflowError, ValueError) as ex:
         raise SqlmapValueException("invalid value used for option '--timeout' ('%s')" % getSafeExString(ex))
 
 def _checkDependencies():
@@ -2874,6 +2877,24 @@ def _basicOptionValidation():
         errMsg = "value for option '--stop' (limitStop) must be an integer value greater than zero (>0)"
         raise SqlmapSyntaxException(errMsg)
 
+    if conf.firstChar is not None and not (isinstance(conf.firstChar, int) and conf.firstChar > 0):
+        errMsg = "value for option '--first' (firstChar) must be an integer value greater than zero (>0)"
+        raise SqlmapSyntaxException(errMsg)
+
+    if conf.lastChar is not None and not (isinstance(conf.lastChar, int) and conf.lastChar > 0):
+        errMsg = "value for option '--last' (lastChar) must be an integer value greater than zero (>0)"
+        raise SqlmapSyntaxException(errMsg)
+
+    for option, value in (("--delay", conf.delay), ("--time-limit", conf.timeLimit)):
+        if value is not None and not (0 <= value < float("inf")):  # note: also catches NaN
+            errMsg = "value for option '%s' must be a finite non-negative number" % option
+            raise SqlmapSyntaxException(errMsg)
+
+    for option, value in (("--csrf-retries", conf.csrfRetries), ("--crawl", conf.crawlDepth)):
+        if value is not None and value < 0:
+            errMsg = "value for option '%s' must be a non-negative integer" % option
+            raise SqlmapSyntaxException(errMsg)
+
     if conf.level is not None and not (isinstance(conf.level, int) and conf.level >= 1 and conf.level <= 5):
         errMsg = "value for option '--level' must be an integer value from range [1, 5]"
         raise SqlmapSyntaxException(errMsg)
@@ -3041,6 +3062,14 @@ def _basicOptionValidation():
 
     if conf.cookieDel and len(conf.cookieDel) != 1:
         errMsg = "option '--cookie-del' should contain a single character (e.g. ';')"
+        raise SqlmapSyntaxException(errMsg)
+
+    if conf.paramDel and len(conf.paramDel) != 1:
+        errMsg = "option '--param-del' should contain a single character (e.g. ';')"
+        raise SqlmapSyntaxException(errMsg)
+
+    if conf.csvDel is not None and len(conf.csvDel) != 1:
+        errMsg = "option '--csv-del' should contain a single character (e.g. ';')"
         raise SqlmapSyntaxException(errMsg)
 
     if conf.crawlExclude:
