@@ -56,7 +56,9 @@ def parseSitemap(url, retVal=None, visited=None, urlFilter=None):
         if content:
             content = re.sub(r"<!--.*?-->", "", content, flags=re.DOTALL)  # Note: strip (possibly multi-line) XML comments so commented-out <loc> entries aren't harvested
 
-            for match in re.finditer(r"<\w*?loc[^>]*>\s*([^<]+)", content, re.I):
+            isIndex = re.search(r"<(?:\w+:)?sitemapindex\b", content, re.I) is not None
+
+            for match in re.finditer(r"<(?!image:)(?:\w+:)?loc\b[^>]*>\s*(?:<!\[CDATA\[)?([^<]+?)(?:\]\]>)?\s*<", content, re.I):  # Note: also namespaced (e.g. '<sm:loc>') and CDATA wrapped values
                 if abortedFlag or len(retVal) >= MAX_SITEMAP_URLS:
                     break
 
@@ -66,7 +68,7 @@ def parseSitemap(url, retVal=None, visited=None, urlFilter=None):
                 if not foundUrl.startswith("http"):
                     continue
 
-                if foundUrl.endswith(".xml") and "sitemap" in foundUrl.lower():
+                if isIndex or (foundUrl.endswith(".xml") and "sitemap" in foundUrl.lower()):
                     if kb.followSitemapRecursion is None:
                         message = "sitemap recursion detected. Do you want to follow? [y/N] "
                         kb.followSitemapRecursion = readInput(message, default='N', boolean=True)

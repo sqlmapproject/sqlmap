@@ -334,7 +334,7 @@ def _saveToResultsFile():
     try:
         for key, value in results.items():
             place, parameter, notes = key
-            line = "%s,%s,%s,%s,%s%s" % (safeCSValue(kb.originalUrls.get(conf.url) or conf.url), place, parameter, "".join(techniques[_][0].upper() for _ in sorted(value)), notes, os.linesep)
+            line = "%s%s" % ((conf.csvDel or ',').join(safeCSValue(_) for _ in (kb.originalUrls.get(conf.url) or conf.url, place, parameter, "".join(techniques[_][0].upper() for _ in sorted(value)), notes)), os.linesep)
             conf.resultsFP.write(line)
 
         conf.resultsFP.flush()

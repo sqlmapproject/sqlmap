@@ -25,7 +25,6 @@ from lib.core.common import randomStr
 from lib.core.common import readInput
 from lib.core.common import removePostHintPrefix
 from lib.core.common import resetCookieJar
-from lib.core.common import safeStringFormat
 from lib.core.common import unArrayizeValue
 from lib.core.common import urldecode
 from lib.core.compat import xrange
@@ -669,7 +668,7 @@ def _setResultsFile():
                 raise SqlmapSystemException(errMsg)
 
         if not found:
-            conf.resultsFP.writelines("Target URL,Place,Parameter,Technique(s),Note(s)%s" % os.linesep)
+            conf.resultsFP.writelines("%s%s" % ((conf.csvDel or ',').join(("Target URL", "Place", "Parameter", "Technique(s)", "Note(s)")), os.linesep))
 
         logger.info("using '%s' as the CSV results file in multiple targets mode" % conf.resultsFile)
 
@@ -681,12 +680,9 @@ def _createFilesDir():
     if not any((conf.fileRead, conf.commonFiles, conf.xxe)):
         return
 
-    # Note: normalize the hostname consistently with conf.outputPath / conf.dumpPath (see _createDumpDir).
-    # safeStringFormat() (not raw '%') because SQLMAP_FILES_PATH embeds SQLMAP_OUTPUT_PATH, which comes
-    # straight from --output-dir - a literal '%' anywhere in that user-supplied path (e.g. an unexpanded
-    # '$(date +%Y%m%d)' on a shell that doesn't support command substitution) would otherwise make the
-    # '%' operator try to parse it as a format directive and crash
-    conf.filePath = safeStringFormat(paths.SQLMAP_FILES_PATH, normalizeUnicode(getUnicode(conf.hostname)))
+    # Note: normalize the hostname consistently with conf.outputPath / conf.dumpPath (see _createDumpDir); no
+    # string formatting is involved, as --output-dir can contain '%' (e.g. an unexpanded '$(date +%Y%m%d)')
+    conf.filePath = os.path.join(paths.SQLMAP_OUTPUT_PATH, normalizeUnicode(getUnicode(conf.hostname)), "files")
 
     if not os.path.isdir(conf.filePath):
         try:
@@ -710,7 +706,7 @@ def _createDumpDir():
 
     # Note: normalize the hostname the same way _createTargetDirs() builds conf.outputPath, so a
     # non-ASCII (IDN) target keeps its dump under the same per-host tree as the session/log/target.txt
-    conf.dumpPath = safeStringFormat(paths.SQLMAP_DUMP_PATH, normalizeUnicode(getUnicode(conf.hostname)))
+    conf.dumpPath = os.path.join(paths.SQLMAP_OUTPUT_PATH, normalizeUnicode(getUnicode(conf.hostname)), "dump")
 
     if not os.path.isdir(conf.dumpPath):
         try:

@@ -83,7 +83,7 @@ _KB_KEYS = (
     "resumeValues", "aliasName", "errorChunkLength", "xpCmdshellAvailable",
     "chars", "originalUrls", "postUrlEncode", "postSpaceToPlus",
 )
-_PATH_KEYS = ("SQLMAP_OUTPUT_PATH", "SQLMAP_DUMP_PATH", "SQLMAP_FILES_PATH")
+_PATH_KEYS = ("SQLMAP_OUTPUT_PATH",)
 
 
 class _TargetTestBase(unittest.TestCase):
@@ -127,8 +127,6 @@ class _TargetTestBase(unittest.TestCase):
         shutil.rmtree(d, ignore_errors=True)
         self._tmpdirs.append(d)
         paths.SQLMAP_OUTPUT_PATH = d
-        paths.SQLMAP_DUMP_PATH = os.path.join(d, "%s", "dump")
-        paths.SQLMAP_FILES_PATH = os.path.join(d, "%s", "files")
         return d
 
     def _new_hashdb(self):
@@ -510,16 +508,15 @@ class TestCreateDirs(_TargetTestBase):
         self.assertIn("example.com", conf.filePath)
 
     def test_files_dir_survives_percent_in_output_dir(self):
-        # --output-dir carries a literal '%' straight into SQLMAP_FILES_PATH (e.g. an unexpanded
-        # '$(date +%Y%m%d)' on a shell without command substitution, as in #6133) - the '%' operator
-        # would try to parse '%Y' as a format directive and crash; safeStringFormat() must not
-        self._outdir("f_out_%Y%m%d_%H%M%S")
+        # --output-dir can carry a literal '%' (e.g. an unexpanded '$(date +%Y%m%d)' on a shell without
+        # command substitution, as in #6133) - or even '%s' - which must neither crash nor be substituted
+        d = self._outdir("f_out_%s_%Y%m%d_%H%M%S")
         conf.hostname = "example.com"
         conf.fileRead = "/etc/passwd"
         conf.commonFiles = None
         _createFilesDir()
         self.assertTrue(os.path.isdir(conf.filePath))
-        self.assertIn("example.com", conf.filePath)
+        self.assertEqual(conf.filePath, os.path.join(d, "example.com", "files"))
 
     def test_target_dir_and_target_txt(self):
         self._outdir("t_out")

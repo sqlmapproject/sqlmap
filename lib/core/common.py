@@ -1631,8 +1631,6 @@ def setPaths(rootPath):
                 paths.SQLMAP_HOME_PATH = os.path.join(os.path.expandvars(os.path.expanduser("~")), ".local", "share", "sqlmap")
 
     paths.SQLMAP_OUTPUT_PATH = getUnicode(paths.get("SQLMAP_OUTPUT_PATH", os.path.join(paths.SQLMAP_HOME_PATH, "output")), encoding=sys.getfilesystemencoding() or UNICODE_ENCODING)
-    paths.SQLMAP_DUMP_PATH = os.path.join(paths.SQLMAP_OUTPUT_PATH, "%s", "dump")
-    paths.SQLMAP_FILES_PATH = os.path.join(paths.SQLMAP_OUTPUT_PATH, "%s", "files")
 
     # History files
     paths.SQLMAP_HISTORY_PATH = getUnicode(os.path.join(paths.SQLMAP_HOME_PATH, "history"), encoding=sys.getfilesystemencoding() or UNICODE_ENCODING)
@@ -4037,7 +4035,10 @@ def openFile(filename, mode='r', encoding=UNICODE_ENCODING, errors="reversible",
     if 'b' in mode:
         buffering = 0
         encoding = None
-    elif buffering == 1 and codecs_open is codecs.open:
+    elif mode == 'r' and encoding == UNICODE_ENCODING:
+        encoding = "utf-8-sig"  # Note: transparently skipping a leading BOM (e.g. files saved with Notepad/PowerShell)
+
+    if buffering == 1 and codecs_open is codecs.open:
         # codecs.open() always opens the underlying file in binary mode, where line buffering
         # (buffering=1) is unsupported: on Python 3.12+ it emits a benign RuntimeWarning and is
         # silently downgraded to the default buffer size anyway. Request that default explicitly
@@ -5720,7 +5721,7 @@ def parseRequestFile(reqFile, checkParams=True):
         Parses Burp logs
         """
 
-        if re.search(r"\A\s*\{.*\"entries\"", content[:1000], re.S):
+        if re.search(r"\A\s*\{", content) and '"entries"' in content:
             reqResList = []
             try:
                 entries = json.loads(content)["log"]["entries"]
@@ -5746,14 +5747,14 @@ def parseRequestFile(reqFile, checkParams=True):
                         request = decodeBase64(request, binary=False)
                     except (binascii.Error, TypeError):
                         continue
-                    _ = re.search(r"%s:.+" % re.escape(HTTP_HEADER.HOST), request)
+                    _ = re.search(r"(?im)^%s:.+" % re.escape(HTTP_HEADER.HOST), request)
                     if _:
                         host = value = _.group(0).strip()
                         if not re.search(r":\d+\Z", host) and int(port) != (443 if protocol == "https" else 80):
                             value = "%s:%d" % (value, int(port))
                         if protocol and "://" not in value:  # Note: item's <protocol> (as the port alone can't tell e.g. HTTPS on 8443)
                             value = re.sub(r"\A([^:]+:\s*)", r"\g<1>%s://" % protocol, value)
-                        request = request.replace(host, value)
+                        request = request[:_.start()] + value + request[_.start() + len(host):]
                     reqResList.append(request)
             else:
                 reqResList = [content]
@@ -5842,7 +5843,7 @@ def parseRequestFile(reqFile, checkParams=True):
                     # Note: overriding values with --headers '...'; the lookbehind prevents the key
                     # from matching the hyphen-suffix tail of a longer header name (e.g. 'Host'
                     # matching inside 'X-Forwarded-Host'), which would corrupt the outgoing header
-                    match = re.search(r"(?i)(?<![\w-])(%s): ([^\n]*)" % re.escape(key), conf.headers or "")
+                    match = re.search(r"(?i)(?:\A|\n|\\n)\s*(%s):[ \t]*(.*?)\s*(?=\\r|\\n|\r|\n|\Z)" % re.escape(key), conf.headers or "")
                     if match:
                         key, value = match.groups()
 
