@@ -323,6 +323,10 @@ def _setRequestFromFile():
 
             for target in parseRequestFile(requestFile):
                 url = target[0]
+
+                if conf.data is not None or conf.cookie:  # Note: explicit command line values override the ones from file
+                    target = (url, target[1], target[2] if conf.data is None else conf.data, conf.cookie or target[3], target[4])
+
                 if url not in seen:
                     kb.targets.add(target)
                     if len(kb.targets) > 1:
@@ -1344,11 +1348,8 @@ def _setHTTPHandlers():
             hostname = hostnamePort[0]
             port = None
 
-            if len(hostnamePort) == 2:
-                try:
-                    port = int(hostnamePort[1])
-                except:
-                    pass  # drops into the next check block
+            if len(hostnamePort) == 2 and re.search(r"\A[0-9]+\Z", hostnamePort[1]) and ':' not in re.sub(r"\[.+\]", "", hostname):
+                port = int(hostnamePort[1])
 
             if not all((scheme, hasattr(PROXY_TYPE, scheme), hostname, port)) or not 0 < port < 65536:
                 errMsg = "proxy value must be in format '(%s)://address:port'" % "|".join(_[0].lower() for _ in getPublicTypeMembers(PROXY_TYPE))

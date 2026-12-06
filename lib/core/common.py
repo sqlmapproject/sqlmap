@@ -1852,12 +1852,11 @@ def parseTargetUrl():
         errMsg = "invalid target URL ('%s')" % originalUrl
         raise SqlmapSyntaxException(errMsg)
 
-    if len(hostnamePort) == 2:
-        try:
-            conf.port = int(hostnamePort[1])
-        except:
-            errMsg = "invalid target URL"
-            raise SqlmapSyntaxException(errMsg)
+    if len(hostnamePort) > 2 or len(hostnamePort) == 2 and not re.search(r"\A[0-9]+\Z", hostnamePort[1]):  # Note: strictly ASCII digits (e.g. not 'host:80:8080', ':+80' or non-ASCII digits)
+        errMsg = "invalid target URL port ('%s')" % originalUrl
+        raise SqlmapSyntaxException(errMsg)
+    elif len(hostnamePort) == 2:
+        conf.port = int(hostnamePort[1])
     elif conf.scheme in ("https", "wss"):
         conf.port = 443
     else:
