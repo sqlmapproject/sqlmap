@@ -4931,6 +4931,8 @@ def asciifyUrl(url, forceQuote=False):
         # which would trigger on all %-characters, e.g. "&".
         if getUnicode(s).encode("ascii", "replace") != s or forceQuote:
             s = _urllib.parse.quote(getBytes(s), safe=safe)
+            # Keep existing percent-encoded bytes without preserving bare percent signs.
+            s = re.sub(r"%25(?=[0-9a-fA-F]{2})", "%", s)
         return s
 
     username = quote(parts.username, '')

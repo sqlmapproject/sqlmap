@@ -16,7 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _testutils import bootstrap
 bootstrap()
 
-from lib.core.common import urldecode, urlencode, paramToDict, checkSameHost
+from lib.core.common import urldecode, urlencode, paramToDict, checkSameHost, asciifyUrl
 from lib.core.enums import PLACE
 
 RND = random.Random(11)
@@ -44,6 +44,32 @@ class TestUrlCoding(unittest.TestCase):
             s = "".join(RND.choice(alphabet) for _ in range(RND.randint(0, 25)))
             roundtripped = urldecode(urlencode(s, safe=""), convall=True)
             self.assertEqual(roundtripped, s, msg="roundtrip %r" % s)
+
+
+class TestAsciifyUrl(unittest.TestCase):
+    def test_preserves_escapes_with_unicode_host(self):
+        self.assertEqual(
+            asciifyUrl(u"http://\u4f8b\u5b50.test/a%20b?q=x%2Fy"),
+            "http://xn--fsqu00a.test/a%20b?q=x%2Fy")
+
+    def test_preserves_escapes_with_unicode_path_and_query(self):
+        self.assertEqual(
+            asciifyUrl(u"http://example.com/caf\u00e9%20no?q=\u00e9%2f%2520"),
+            "http://example.com/caf%C3%A9%20no?q=%C3%A9%2f%2520")
+
+    def test_preserves_escapes_in_userinfo(self):
+        self.assertEqual(
+            asciifyUrl(u"http://us\u00e9r%40:p\u00e4ss%3A@example.com:8080/"),
+            "http://us%C3%A9r%40:p%C3%A4ss%3A@example.com:8080/")
+
+    def test_encodes_bare_percent_signs(self):
+        self.assertEqual(
+            asciifyUrl(u"http://example.com/caf\u00e9%value?q=%zz%2"),
+            "http://example.com/caf%C3%A9%25value?q=%25zz%252")
+
+    def test_ascii_url_is_unchanged(self):
+        url = "http://example.com/a%20b?q=%2f%2520"
+        self.assertEqual(asciifyUrl(url), url)
 
 
 class TestParamToDict(unittest.TestCase):
