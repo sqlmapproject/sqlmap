@@ -127,8 +127,11 @@ from lib.core.settings import PLAIN_TEXT_CONTENT_TYPE
 from lib.core.settings import RANDOM_INTEGER_MARKER
 from lib.core.settings import RANDOM_STRING_MARKER
 from lib.core.settings import RATE_LIMIT_DEFAULT_DELAY
-from lib.core.settings import RATE_LIMIT_DELAY_STEP
+from lib.core.settings import RATE_LIMIT_DELAY_DECAY
+from lib.core.settings import RATE_LIMIT_INITIAL_DELAY
 from lib.core.settings import RATE_LIMIT_MAX_DELAY
+from lib.core.settings import RATE_LIMIT_MAX_RETRIES
+from lib.core.settings import RATE_LIMIT_PAGE_REGEX
 from lib.core.settings import REPLACEMENT_MARKER
 from lib.core.settings import SAFE_HEX_MARKER
 from lib.core.settings import TEXT_CONTENT_TYPE_REGEX
@@ -251,6 +254,36 @@ class Connect(object):
         return max(0.0, calendar.timegm(parsed) - time.time()) if parsed else None
 
     @staticmethod
+    def _parseRateLimitReset(responseHeaders):
+        """
+        Parses a '(X-)RateLimit-Reset' response header (delta-seconds or an epoch timestamp, as used by
+        e.g. GitHub) into a number of seconds to wait, or None when it is absent or unparseable.
+        """
+
+        value = ((responseHeaders.get("RateLimit-Reset") or responseHeaders.get("X-RateLimit-Reset")) if responseHeaders else None) or ""
+        value = value.strip()
+
+        if not value.isdigit():
+            return None
+
+        value = float(value)
+        return max(0.0, value - time.time()) if value > 10 ** 9 else value
+
+    @staticmethod
+    def _isCoolOffPage(page):
+        """
+        Returns True for a (soft) rate-limiting "cool off" page (e.g. 'Too many requests. Please slow down'),
+        unless the original page itself carries the same marker (i.e. it is the regular content)
+        """
+
+        def _(page):  # Note: only the title/headings (or a short non-HTML response) count, so a regular page merely reflecting (e.g. dumped) content can't trigger it
+            page = page or ""
+            text = " ".join(re.findall(r"(?is)<(?:title|h[1-3])\b[^>]*>(.*?)</", page)) if '<' in page else page[:1024]
+            return re.search(RATE_LIMIT_PAGE_REGEX, text) is not None
+
+        return _(page) and not _(kb.originalPage)
+
+    @staticmethod
     def _rateLimitRetry(responseHeaders, code, **kwargs):
         """
         Handles a rate-limited response by honoring its 'Retry-After' (capped), adaptively raising the
@@ -260,21 +293,32 @@ class Connect(object):
         """
 
         threadData = getCurrentThreadData()
-        if threadData.retriesCount >= conf.retries or kb.threadException:
+        if threadData.retriesCount >= max(conf.retries, RATE_LIMIT_MAX_RETRIES) or kb.threadException:
             return None
 
         retryAfter = Connect._parseRetryAfter(responseHeaders)
-        backoff = min(retryAfter if retryAfter is not None else RATE_LIMIT_DEFAULT_DELAY, RATE_LIMIT_MAX_DELAY)
+        if retryAfter is None:
+            retryAfter = Connect._parseRateLimitReset(responseHeaders)
 
-        # additive-increase throttle: nudge the inter-request delay up toward a sustainable pace. The
-        # auto-throttle is capped, but a larger user-set '--delay' is never lowered. It is monotonic,
-        # so a lost concurrent update across threads self-heals on the next hit.
-        conf.delay = max(conf.delay or 0, min(RATE_LIMIT_MAX_DELAY, (conf.delay or 0) + RATE_LIMIT_DELAY_STEP))
+        # exponential backoff (e.g. 1, 2, 4, 8,... seconds) when the target doesn't say how long to cool off
+        backoff = min(retryAfter if retryAfter is not None else RATE_LIMIT_DEFAULT_DELAY * 2 ** threadData.retriesCount, RATE_LIMIT_MAX_DELAY)
+
+        # auto-throttle (once per cool-off event, not per thread or retry): double the inter-request delay, which then
+        # decays back on each regular response (see getPage()), so the pace settles just under the target's limit. The
+        # user-set '--delay' is the floor that is never undercut
+        now = time.time()
+        if threadData.retriesCount == 0 and now >= (kb.get("rateLimitUntil") or 0):
+            if kb.get("rateLimitFloor") is None:
+                kb.rateLimitFloor = conf.delay or 0
+            conf.delay = min(RATE_LIMIT_MAX_DELAY, max(2 * (conf.delay or 0), RATE_LIMIT_INITIAL_DELAY))
+
+        # shared cool-off window, so the other threads hold off too (instead of hammering the target in the meantime)
+        kb.rateLimitUntil = max(kb.get("rateLimitUntil") or 0, now + backoff)
 
         singleTimeWarnMessage("target appears to be rate-limiting requests. sqlmap is backing off accordingly (consider raising the value of option '--delay' or lowering the value of option '--threads')")
         logger.debug("rate-limited (HTTP %d)%s; sleeping %.1f second(s), inter-request delay now %.1f second(s)" % (code, " honoring 'Retry-After'" if retryAfter is not None else "", backoff, conf.delay))
 
-        time.sleep(backoff)
+        time.sleep(max(0, kb.rateLimitUntil - time.time()))
         return Connect._retryProxy(**kwargs)
 
     @staticmethod
@@ -361,6 +405,9 @@ class Connect(object):
 
         if isinstance(conf.delay, (int, float)) and conf.delay > 0:
             time.sleep(conf.delay)
+
+        if (kb.get("rateLimitUntil") or 0) > time.time():  # i.e. another thread hit the rate limit
+            time.sleep(max(0, kb.rateLimitUntil - time.time()))
 
         start = time.time()
 
@@ -972,12 +1019,12 @@ class Connect(object):
                 authrefresh.refresh(authVersion)
                 authRetry = True
             elif ex.code not in (conf.ignoreCode or []):
-                if ex.code == TOO_MANY_REQUESTS_HTTP_CODE or (ex.code == _http_client.SERVICE_UNAVAILABLE and Connect._parseRetryAfter(responseHeaders) is not None):
+                if ex.code == TOO_MANY_REQUESTS_HTTP_CODE or (ex.code == _http_client.SERVICE_UNAVAILABLE and Connect._parseRetryAfter(responseHeaders) is not None) or (ex.code in (_http_client.FORBIDDEN, _http_client.SERVICE_UNAVAILABLE) and Connect._isCoolOffPage(page)):
                     retried = Connect._rateLimitRetry(responseHeaders, ex.code, **kwargs)
                     if retried is not None:
                         return retried
-                    debugMsg = "target kept rate-limiting after %d retries (%d)" % (conf.retries, code)
-                    logger.debug(debugMsg)
+                    warnMsg = "target kept rate-limiting despite the backing off (%d)" % code
+                    singleTimeWarnMessage(warnMsg)
                 elif ex.code == _http_client.UNAUTHORIZED:
                     errMsg = "not authorized. Try to provide the right HTTP "
                     errMsg += "authentication type and valid credentials (%d). " % code
@@ -1172,6 +1219,23 @@ class Connect(object):
                     warnMsg = "forced retry of the request because of undesired page content"
                     logger.warning(warnMsg)
                     return Connect._retryProxy(**kwargs)
+
+        if Connect._isCoolOffPage(page):
+            retried = Connect._rateLimitRetry(responseHeaders, code, **kwargs)
+            if retried is not None:
+                return retried
+            warnMsg = "target kept serving a rate-limiting page despite the backing off"
+            singleTimeWarnMessage(warnMsg)
+        else:
+            if kb.get("rateLimitFloor") is not None and (conf.delay or 0) > kb.rateLimitFloor:
+                conf.delay = max(kb.rateLimitFloor, conf.delay * RATE_LIMIT_DELAY_DECAY)
+
+            if responseHeaders and (responseHeaders.get("RateLimit-Remaining") or responseHeaders.get("X-RateLimit-Remaining") or "").strip() == "0":
+                # proactively waiting out (all threads) the announced window instead of running into the rate limit
+                reset = Connect._parseRateLimitReset(responseHeaders)
+                if reset:
+                    singleTimeWarnMessage("target announced that the rate-limit quota got exhausted. sqlmap is going to wait it out accordingly")
+                    kb.rateLimitUntil = max(kb.get("rateLimitUntil") or 0, time.time() + min(reset, RATE_LIMIT_MAX_DELAY))
 
         processResponse(page, responseHeaders, code, status)
 

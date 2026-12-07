@@ -19,7 +19,7 @@ from lib.core.enums import OS
 from thirdparty import six
 
 # sqlmap version (<major>.<minor>.<month>.<monthly commit>)
-VERSION = "1.10.12.19"
+VERSION = "1.10.12.20"
 TYPE = "dev" if VERSION.count('.') > 2 and VERSION.split('.')[-1] != '0' else "stable"
 TYPE_COLORS = {"dev": 33, "stable": 90, "pip": 34}
 VERSION_STRING = "sqlmap/%s#%s" % ('.'.join(VERSION.split('.')[:-1]) if VERSION.count('.') > 2 and VERSION.split('.')[-1] == '0' else VERSION, TYPE)
@@ -61,12 +61,20 @@ WAF_BLOCK_HTTP_CODES = (403, 406, 429, 451, 501, 503)
 # httplib has no such constant)
 TOO_MANY_REQUESTS_HTTP_CODE = 429
 
-# Adaptive rate-limit handling: one-time backoff used when a rate-limited response carries no usable
-# 'Retry-After', the additive step by which the inter-request delay is raised on each hit, and the
-# ceiling for both the honored backoff and the auto-throttle (seconds)
+# Adaptive rate-limit handling: initial backoff used when a rate-limited response carries no usable
+# 'Retry-After' (doubled on each consecutive retry), the minimal auto-throttled inter-request delay (doubled
+# on each rate-limited request, while decaying by the given factor on each regular response - i.e. AIMD),
+# and the ceiling for both the honored backoff and the auto-throttle (seconds)
 RATE_LIMIT_DEFAULT_DELAY = 1.0
-RATE_LIMIT_DELAY_STEP = 0.5
+RATE_LIMIT_INITIAL_DELAY = 0.1
+RATE_LIMIT_DELAY_DECAY = 0.95
 RATE_LIMIT_MAX_DELAY = 60.0
+
+# Maximum number of (exponentially backed off) retries of a single rate-limited request (if higher than '--retries')
+RATE_LIMIT_MAX_RETRIES = 8
+
+# Regular expression used for recognition of (soft) rate-limiting "cool off" pages (e.g. served with HTTP code 200, 403 or 503)
+RATE_LIMIT_PAGE_REGEX = r"(?i)\b(?:too many requests|rate[ -]?limit(?:ed|ing)?\b|(?:please )?slow down\b|unusual traffic\b|requests? (?:limit|quota) (?:exceeded|reached)|(?:requests|traffic) too (?:fast|quickly|frequently))"
 
 # Candidate tamper scripts for automatic WAF-bypass, ordered by empirical WAF-bypass value
 # (structural token-substitution first, camouflage last; per identYwaf data). The back-end DBMS
