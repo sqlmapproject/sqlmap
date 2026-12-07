@@ -64,8 +64,8 @@ class TestAsciifyUrl(unittest.TestCase):
 
     def test_encodes_bare_percent_signs(self):
         self.assertEqual(
-            asciifyUrl(u"http://example.com/caf\u00e9%value?q=%zz%2"),
-            "http://example.com/caf%C3%A9%25value?q=%25zz%252")
+            asciifyUrl(u"http://example.com/caf\u00e9%value?q=\u00e9%zz%2"),
+            "http://example.com/caf%C3%A9%25value?q=%C3%A9%25zz%252")
 
     def test_ascii_url_is_unchanged(self):
         url = "http://example.com/a%20b?q=%2f%2520"
