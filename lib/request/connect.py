@@ -321,7 +321,9 @@ class Connect(object):
         singleTimeWarnMessage("target appears to be rate-limiting requests. sqlmap is backing off accordingly (consider raising the value of option '--delay' or lowering the value of option '--threads')")
         logger.debug("rate-limited (HTTP %d)%s; sleeping %.1f second(s), inter-request delay now %.1f second(s)" % (code, " honoring 'Retry-After'" if retryAfter is not None else "", backoff, conf.delay))
 
+        _ = time.time()
         time.sleep(max(0, kb.rateLimitUntil - time.time()))
+        threadData.excludedTime += calculateDeltaSeconds(_)
         return Connect._retryProxy(**kwargs)
 
     @staticmethod
@@ -406,15 +408,18 @@ class Connect(object):
         finalCode = kwargs.get("finalCode", False)
         chunked = kwargs.get("chunked", False) or conf.chunked
 
+        threadData = getCurrentThreadData()
+        start = time.time()
+
         if isinstance(conf.delay, (int, float)) and conf.delay > 0:
             time.sleep(conf.delay)
 
         if (kb.get("rateLimitUntil") or 0) > time.time():  # i.e. another thread hit the rate limit
             time.sleep(max(0, kb.rateLimitUntil - time.time()))
 
+        threadData.excludedTime += calculateDeltaSeconds(start)     # Note: (inter-request) waiting is not a response time (e.g. for time-based SQLi)
         start = time.time()
 
-        threadData = getCurrentThreadData()
         with kb.locks.request:
             kb.requestCounter += 1
             threadData.lastRequestUID = requestUID = kb.requestCounter
@@ -916,6 +921,7 @@ class Connect(object):
                         delay = re.search(r"(?i)\A\s*(\d+)\s*[;,]", responseHeaders.get(HTTP_HEADER.REFRESH, "")) or re.search(r'(?i)<meta http-equiv="?refresh"?[^>]+content="?\s*(\d+)\s*[;,]', page or "")
                         if delay:
                             time.sleep(min(int(delay.group(1)), MAX_REFRESH_DELAY))
+                            threadData.excludedTime += min(int(delay.group(1)), MAX_REFRESH_DELAY)
 
                         threadData.lastRedirectMsg = (threadData.lastRequestUID, page)
                         kwargs["refreshing"] = True
@@ -1216,7 +1222,7 @@ class Connect(object):
 
         if authRetry:
             # Authentication latency is not evidence of a time-based SQL injection.
-            threadData.authRefreshTime += calculateDeltaSeconds(start)
+            threadData.excludedTime += calculateDeltaSeconds(start)
             kwargs["authRetried"] = True
             return Connect.getPage(**kwargs)
 
@@ -1231,6 +1237,7 @@ class Connect(object):
         if not kwargs.get("challenged"):
             agent = conf.parameters.get(PLACE.USER_AGENT)
             if antibot.solveAnubis(page, url) or antibot.solveBrowser(page, responseHeaders, url):
+                threadData.excludedTime += calculateDeltaSeconds(start)    # Note: challenge (round-trip and solving) is not a response time (e.g. for time-based SQLi)
                 kwargs["challenged"] = True
                 if kwargs.get("ua") == agent:  # Note: User-Agent might have been changed (i.e. browser's one), while it is not the one being tested
                     kwargs["ua"] = conf.parameters.get(PLACE.USER_AGENT)
@@ -1905,7 +1912,7 @@ class Connect(object):
 
         start = time.time()
 
-        authRefreshTime = threadData.authRefreshTime
+        excludedTime = threadData.excludedTime
 
         if kb.nullConnection and not content and not response and not timeBasedCompare:
             noteResponseTime = False
@@ -1962,7 +1969,7 @@ class Connect(object):
                     return value
                 page, headers, code = Connect.getPage(url=_(kb.secondReq[0]), post=_(kb.secondReq[2]), method=kb.secondReq[1], cookie=kb.secondReq[3], silent=silent, auxHeaders=dict(auxHeaders, **dict(kb.secondReq[4])), response=response, raise404=False, ignoreTimeout=timeBasedCompare, refreshing=True)
 
-        threadData.lastQueryDuration = max(0, calculateDeltaSeconds(start) - (threadData.authRefreshTime - authRefreshTime))
+        threadData.lastQueryDuration = max(0, calculateDeltaSeconds(start) - (threadData.excludedTime - excludedTime))
 
         kb.originalCode = code if kb.originalCode is None else kb.originalCode
         kb.originalPage = page if kb.originalPage is None else kb.originalPage

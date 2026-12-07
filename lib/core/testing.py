@@ -40,6 +40,7 @@ from lib.core.data import paths
 from lib.core.data import queries
 from lib.core.patch import unisonRandom
 from lib.core.settings import IS_WIN
+from lib.request.antibot import findBrowser
 from lib.core.settings import RESTAPI_VERSION
 
 def vulnTest(tests=None, label="vuln"):
@@ -69,6 +70,12 @@ def vulnTest(tests=None, label="vuln"):
         ("-u <url> -p id --flush-session --technique=B --proof", ("sqlmap proved exploitation of the following injection point", "Parameter: id (GET)", "drawn at random after the scan started", "boolean-based blind:", "PASS confirmed", "Read-back:  back-end DBMS banner", "TRUE  (", "5/5", "separated by:", "PROVEN - the back-end executed injected SQL")),   # --proof: every claim is an experiment with a control - an unpredictable product the back-end must compute (per technique), a real datum read back, and the TRUE/FALSE differential with its wire facts
         ("-u <base> --mine-params --flush-session --technique=B", ("mining for hidden GET parameters", "found hidden parameter 'id'", "skipping parameter(s) that break the original request", "Parameter: id (GET)", "Type: boolean-based blind")),   # --mine-params: discover an injectable parameter absent from a bare URL, hold back the raw-SQL sink that would shadow it, then confirm the injection on the mined 'id'
         ("-u \"<base>ratelimit?id=1\" --flush-session --technique=B", ("target appears to be rate-limiting", "Parameter: id (GET)", "Type: boolean-based blind")),   # adaptive rate-limit handling: the endpoint answers 429 with 'Retry-After' first, so detection only succeeds if sqlmap honors the backoff, throttles, and retries rather than treating 429 as a hard block
+        ("-u \"<base>anubis/fast?id=1\" --flush-session --technique=B --dump -T users", ("Anubis bot-protection", "solve its proof-of-work challenge", "30 entries", "luther", "nameisnull", "~rejected")),   # Anubis ('fast'): challenge solved transparently (and re-solved, as clearance expires during the dump)
+        ("-u \"<base>anubis/sha256\" --data=\"id=1\" --cookie=\"foo=bar\" --flush-session --technique=B --banner", ("Anubis bot-protection", "Parameter: id (POST)", "banner: '3.", "~rejected")),   # Anubis ('sha256' WASM): POST target and user provided cookie (i.e. clearance merged into it)
+        ("-u \"<base>anubis/preact?id=1\" --flush-session --technique=B --banner", ("solve its (preact) challenge", "banner: '3.", "~rejected")),   # Anubis ('preact')
+        ("-u \"<base>anubis/metarefresh?id=1\" --flush-session --technique=B --banner", ("got a refresh intent", "banner: '3.")),   # Anubis ('metarefresh'): generic refresh following, honoring the announced delay
+        ("-u \"<base>jschallenge?id=1\" --flush-session --technique=B", ("JavaScript anti-bot challenge", "rerun with switch '--browser'")),   # JavaScript anti-bot challenge (Cloudflare-like) without '--browser'
+        ("-u \"<base>jschallenge?id=1\" --browser --flush-session --technique=B --dump -T users", ("pass it inside a (headless) browser", "browser passed the anti-bot challenge", "browser's HTTP User-Agent", "30 entries", "luther", "nameisnull", "~did not accept")),   # '--browser': challenge passed in a headless browser (and re-passed, as clearance expires during the dump)
         ("-r <request> --flush-session -v 5 --test-skip=\"heavy\" --save=<config>", ("CloudFlare", "web application technology: Express", "possible DBMS: 'SQLite'", "User-Agent: foobar", "~Type: time-based blind", "saved command line options to the configuration file")),
         ("-c <config>", ("CloudFlare", "possible DBMS: 'SQLite'", "User-Agent: foobar", "~Type: time-based blind")),
         ("-l <log> --flush-session --skip-waf -vvvvv --technique=U --union-from=users --banner --parse-errors", ("banner: '3.", "ORDER BY term out of range", "~xp_cmdshell", "Connection: keep-alive")),
@@ -135,6 +142,9 @@ def vulnTest(tests=None, label="vuln"):
     except ImportError:
         TESTS = tuple(_ for _ in TESTS if "--ssti" not in _[0])
         logger.warning("skipping the SSTI vuln-test entry ('jinja2' not available)")
+    if not findBrowser():
+        TESTS = tuple(_ for _ in TESTS if "--browser" not in _[0])
+        logger.warning("skipping the '--browser' vuln-test entry (no Chrome/Chromium (based) browser available)")
     try:
         __import__("h2")
         __import__("cryptography")

@@ -130,7 +130,7 @@ def solveAnubis(page, url):
 
         start = time.time()
         nonce, digest = anubisProofOfWork(randomData, difficulty if algorithm == "sha256" else 4 * difficulty, raw=algorithm == "sha256")  # Note: hexadecimal digits vs bits
-        params = [("id", id_), ("response", digest), ("nonce", nonce), ("redir", url), ("elapsedTime", int(1000 * (time.time() - start)))]
+        params = [("id", id_), ("response", digest), ("nonce", nonce), ("redir", conf.url or url), ("elapsedTime", int(1000 * (time.time() - start)))]
         target = "%s/.within.website/x/cmd/anubis/api/pass-challenge?%s" % (prefix, "&".join("%s=%s" % (key, urlencode(getUnicode(value), safe="", convall=True)) for key, value in params if value is not None))
     elif algorithm == "preact" and info and info.get("redir") and info.get("challenge"):
         infoMsg = "target is protected by Anubis bot-protection. sqlmap is going to solve its (preact) challenge"
@@ -151,7 +151,7 @@ def solveAnubis(page, url):
         kb.choices.redirect = REDIRECTION.NO  # Note: clearance cookie comes with the (otherwise unneeded) redirect back
 
         try:
-            code = Request.getPage(url=_urllib.parse.urljoin(url, target), silent=True, raise404=False, challenged=True)[2]
+            code = Request.getPage(url=_urllib.parse.urljoin(url, target), direct=True, silent=True, raise404=False, challenged=True)[2]  # Note: 'direct' as otherwise target's own (GET/POST) parameters would be appended
         finally:
             kb.choices.redirect = popValue()
 
@@ -228,7 +228,7 @@ def solveBrowser(page, headers, url):
         port = sock.getsockname()[1]
         sock.close()
 
-        args = [kb.browserPath, "--headless=new", "--remote-debugging-port=%d" % port, "--user-data-dir=%s" % directory, "--no-first-run", "--no-default-browser-check", "--disable-quic", "--ignore-certificate-errors", "--window-size=1366,768", "about:blank"]
+        args = [kb.browserPath, "--headless=new", "--remote-debugging-port=%d" % port, "--user-data-dir=%s" % directory, "--no-first-run", "--no-default-browser-check", "--disable-quic", "--ignore-certificate-errors", "--window-size=1366,768", "--disable-background-networking", "--disable-component-update", "--component-updater=url-source=http://127.0.0.1:9/", "--disable-default-apps", "--disable-extensions", "--disable-sync", "--disable-domain-reliability", "--disable-client-side-phishing-detection", "--disable-breakpad", "--no-pings", "--metrics-recording-only", "--disable-features=NetworkTimeServiceQuerying,CertificateTransparencyComponentUpdater,OptimizationHints,MediaRouter,Translate,AutofillServerCommunication", "about:blank"]   # Note: no browser's own (i.e. non-target) traffic
         if conf.proxy:
             args.append("--proxy-server=%s" % conf.proxy)   # Note: same egress IP address (as clearance is usually bound to it)
         if not conf.http2:

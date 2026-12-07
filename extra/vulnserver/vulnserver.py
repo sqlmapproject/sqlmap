@@ -10,6 +10,7 @@ See the file 'LICENSE' for copying permission
 from __future__ import print_function
 
 import base64
+import binascii
 import hashlib
 import hmac
 import json
@@ -18,6 +19,7 @@ import random
 import re
 import sqlite3
 import string
+import struct
 import sys
 import tempfile
 import threading
@@ -74,6 +76,7 @@ if PY3:
     from http.server import HTTPServer
     from socketserver import ThreadingMixIn
     from urllib.parse import parse_qs
+    from urllib.parse import quote as urlquote
     from urllib.parse import unquote_plus
 else:
     from BaseHTTPServer import BaseHTTPRequestHandler
@@ -85,6 +88,7 @@ else:
     from httplib import OK
     from SocketServer import ThreadingMixIn
     from urlparse import parse_qs
+    from urllib import quote as urlquote
     from urllib import unquote_plus
 
 SCHEMA = """
@@ -706,6 +710,16 @@ _ratelimit_hits = 0
 # number of initial hits to '/ratelimit' answered with 429 before it behaves normally
 RATELIMIT_INITIAL_429 = 1
 
+# anti-bot challenge emulators: Anubis ('/anubis/<algorithm>', mimicking TecharoHQ/anubis) and a Cloudflare-like
+# JavaScript one ('/jschallenge'). Clearance cookies are valid for a fixed number of requests (so the challenge
+# deterministically re-appears in the middle of a longer run) and bound to the User-Agent of the solving client
+ANTIBOT_DIFFICULTY = {"fast": 4, "slow": 4, "sha256": 16, "preact": 1, "metarefresh": 1}
+ANTIBOT_CLEARANCE_USES = 100
+ANUBIS_PASS_PATH = "/.within.website/x/cmd/anubis/api/pass-challenge"
+_antibot_lock = threading.Lock()
+_antibot_challenges = {}
+_antibot_clearances = {}
+
 def init(quiet=False):
     global _conn
     global _cursor
@@ -1204,6 +1218,89 @@ def _resolver_updateUser(id_, email):
     return {"id": row[0], "name": row[1], "surname": row[2]} if row else None
 
 
+def _antibot_json(id_, value):
+    return '<script id="%s" type="application/json">%s</script>' % (id_, json.dumps(value).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026"))
+
+def _antibot_cleared(handler, name):
+    """
+    Returns True (and consumes one use) if the request carries a valid clearance cookie (for the same User-Agent)
+    """
+
+    token, ua = handler.params.get(name), handler.params.get("user-agent") or ""
+    with _antibot_lock:
+        entry = _antibot_clearances.get(token)
+        if entry and entry[0] == ua and entry[1] > 0 and "HeadlessChrome" not in ua:
+            _antibot_clearances[token] = (entry[0], entry[1] - 1)
+            return True
+    return False
+
+def _antibot_issue(ua):
+    token = "".join(random.choice(string.ascii_letters + string.digits) for _ in range(32))
+    with _antibot_lock:
+        _antibot_clearances[token] = (ua, ANTIBOT_CLEARANCE_USES)
+    return token
+
+def _antibot_send(handler, code, body, headers=()):
+    handler.send_response(code)
+    for key, value in headers:
+        handler.send_header(key, value)
+    handler.send_header("Content-type", "text/html; charset=%s" % UNICODE_ENCODING)
+    handler.send_header("Connection", "close")
+    handler.end_headers()
+    handler.wfile.write(body.encode(UNICODE_ENCODING))
+
+def _anubis_challenge(handler, algorithm):
+    challengeId = "".join(random.choice(string.hexdigits.lower()) for _ in range(32))
+    randomData = "".join(random.choice("0123456789abcdef") for _ in range(64))
+    difficulty = ANTIBOT_DIFFICULTY[algorithm]
+    redir = handler.path
+    with _antibot_lock:
+        _antibot_challenges[challengeId] = (algorithm, randomData, time.time())
+
+    body = ["<!doctype html><html><head><title>Making sure you&#39;re not a bot!</title>", _antibot_json("anubis_version", "v1.28.3"), _antibot_json("anubis_challenge", {"rules": {"algorithm": algorithm, "difficulty": difficulty}, "challenge": {"id": challengeId, "randomData": randomData, "difficulty": difficulty}}), _antibot_json("anubis_base_prefix", ""), "</head><body><h1>Making sure you&#39;re not a bot!</h1>"]
+    headers = []
+    if algorithm == "preact":
+        body.append(_antibot_json("preact_info", {"redir": "%s?redir=%s&id=%s" % (ANUBIS_PASS_PATH, urlquote(redir, safe=""), challengeId), "challenge": randomData, "difficulty": difficulty}))
+    elif algorithm == "metarefresh":
+        url = "%s?redir=%s&challenge=%s&id=%s" % (ANUBIS_PASS_PATH, urlquote(redir, safe=""), randomData, challengeId)
+        if int(randomData[:2], 16) % 2 == 0:
+            body.append('<meta http-equiv="refresh" content="%d; url=%s"/>' % (difficulty + 1, url.replace("&", "&amp;")))
+        else:
+            headers.append(("Refresh", "%d; url=%s" % (difficulty + 1, url)))
+    body.append("<p id=\"status\">Loading...</p></body></html>")
+    _antibot_send(handler, OK, "".join(body), headers)
+
+def _anubis_pass(handler):
+    params = handler.params
+    with _antibot_lock:
+        algorithm, randomData, issued = _antibot_challenges.pop(params.get("id"), (None, None, None))
+
+    valid = False
+    if algorithm in ("fast", "slow", "sha256") and re.match(r"\A\d+\Z", params.get("nonce") or "") and "elapsedTime" in params:
+        nonce = int(params["nonce"])
+        if algorithm == "sha256":
+            data = bytearray(binascii.unhexlify(randomData))
+            digest = hashlib.sha256(bytes(data) + struct.pack("<I" if data[-1] >= 128 else ">I", nonce)).hexdigest()
+            valid = params.get("response") == digest and int(digest, 16) < 1 << (256 - ANTIBOT_DIFFICULTY[algorithm])
+        else:
+            digest = hashlib.sha256(("%s%d" % (randomData, nonce)).encode(UNICODE_ENCODING)).hexdigest()
+            valid = params.get("response") == digest and digest.startswith("0" * ANTIBOT_DIFFICULTY[algorithm])
+    elif algorithm == "preact":
+        valid = time.time() >= issued + ANTIBOT_DIFFICULTY[algorithm] * 0.08 and params.get("result") == hashlib.sha256(randomData.encode(UNICODE_ENCODING)).hexdigest()
+    elif algorithm == "metarefresh":
+        valid = time.time() >= issued + ANTIBOT_DIFFICULTY[algorithm] * 0.8 and params.get("challenge") == randomData
+
+    if not valid:
+        _antibot_send(handler, FORBIDDEN, "<html><body><h1>Oh noes!</h1>invalid response</body></html>")
+    else:
+        token = _antibot_issue(params.get("user-agent") or "")
+        _antibot_send(handler, 302, "", (("Location", params.get("redir") or "/"), ("Set-Cookie", "techaro.lol-anubis-auth=%s; Path=/; HttpOnly; SameSite=Lax" % token)))
+
+def _jschallenge(handler):
+    token = _antibot_issue(handler.params.get("user-agent") or "")      # Note: activated only by the JavaScript below (i.e. bound to the challenged User-Agent)
+    script = "" if "HeadlessChrome" in (handler.params.get("user-agent") or "") else "setTimeout(function(){document.cookie='cf_clearance=%s; path=/';location.reload();},500);" % token
+    _antibot_send(handler, FORBIDDEN, "<!DOCTYPE html><html><head><title>Just a moment...</title></head><body><noscript>Enable JavaScript and cookies to continue</noscript><script>(function(){window._cf_chl_opt={cType:'managed'};%s})();</script></body></html>" % script, (("cf-mitigated", "challenge"),))
+
 class ReqHandler(BaseHTTPRequestHandler):
     def do_REQUEST(self):
         path, query = self.path.split('?', 1) if '?' in self.path else (self.path, "")
@@ -1275,6 +1372,22 @@ class ReqHandler(BaseHTTPRequestHandler):
                 self.send_header("Connection", "close")
                 self.end_headers()
                 self.wfile.write(b"<html><body>Too Many Requests</body></html>")
+                return
+            self.url = "/"
+
+        if self.url == ANUBIS_PASS_PATH:
+            _anubis_pass(self)
+            return
+
+        if self.url.startswith("/anubis/") and self.url[len("/anubis/"):] in ANTIBOT_DIFFICULTY:
+            if not _antibot_cleared(self, "techaro.lol-anubis-auth"):
+                _anubis_challenge(self, self.url[len("/anubis/"):])
+                return
+            self.url = "/"
+
+        if self.url == "/jschallenge":
+            if not _antibot_cleared(self, "cf_clearance"):
+                _jschallenge(self)
                 return
             self.url = "/"
 

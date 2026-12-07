@@ -298,7 +298,7 @@ class TestAuthRefresh(unittest.TestCase):
         originalPage, originalDelta = Connect.getPage, connect.calculateDeltaSeconds
 
         def getPage(**kwargs):
-            getCurrentThreadData().authRefreshTime += 12
+            getCurrentThreadData().excludedTime += 12
             return 'ok', None, 200
 
         Connect.getPage = staticmethod(getPage)
