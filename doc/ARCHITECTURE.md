@@ -195,7 +195,9 @@ protocol handlers (`httpshandler`, `redirecthandler`, `chunkedhandler`, `rangeha
 persistent connections via `lib/request/keepalive.py`), response processing (`basic.py`), and the
 comparison oracle (`comparison.py`). Alternative transports hang off the same chokepoint: the
 standard-library HTTP/2 client (`http2.py`, `--http2`, which also carries the `--timeless` oracle in
-`timeless.py`) and WebSocket targets (`websocket.py`).
+`timeless.py`) and WebSocket targets (`websocket.py`). Anti-bot challenges (Anubis proof-of-work)
+met along the way are solved transparently by `antibot.py`, so the resulting clearance cookie is
+used by the retried request.
 
 **Tamper scripts** (`tamper/`) mutate the payload just before sending to evade WAF/IPS.
 Each file exposes a `tamper(payload, **kwargs)` and a `__priority__`; `--tamper=a,b,c`

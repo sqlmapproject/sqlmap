@@ -21,6 +21,7 @@ import sys
 import time
 import traceback
 
+from lib.request import antibot
 from lib.request import websocket
 from lib.request import authrefresh
 from lib.request.websocket import WebSocketException
@@ -68,6 +69,7 @@ from lib.core.convert import encodeBase64
 from lib.core.convert import getBytes
 from lib.core.convert import getText
 from lib.core.convert import getUnicode
+from lib.core.convert import htmlUnescape
 from lib.core.data import cmdLineOptions
 from lib.core.data import conf
 from lib.core.data import kb
@@ -115,6 +117,7 @@ from lib.core.settings import MAX_CONNECTIONS_REGEX
 from lib.core.settings import MAX_CONNECTION_TOTAL_SIZE
 from lib.core.settings import MAX_CONSECUTIVE_CONNECTION_ERRORS
 from lib.core.settings import MAX_JITTER_SPIKE_TIME
+from lib.core.settings import MAX_REFRESH_DELAY
 from lib.core.settings import JITTER_SIGMAS
 from lib.core.settings import JITTER_SPIKE_CHANCE
 from lib.core.settings import JITTER_JUNK_RESPONSES
@@ -883,7 +886,7 @@ class Connect(object):
                 refresh = responseHeaders.get(HTTP_HEADER.REFRESH, "").split("url=")[-1].strip()
 
                 if extractRegexResult(META_REFRESH_REGEX, page):
-                    refresh = extractRegexResult(META_REFRESH_REGEX, page)
+                    refresh = htmlUnescape(extractRegexResult(META_REFRESH_REGEX, page))
 
                     debugMsg = "got HTML meta refresh header"
                     logger.debug(debugMsg)
@@ -908,6 +911,11 @@ class Connect(object):
                             url = refresh
                         else:
                             url = _urllib.parse.urljoin(url, refresh)
+
+                        # Note: honoring the announced delay (e.g. 'content="3; url=..."'), as some anti-bot challenges (e.g. Anubis) reject the premature follow-ups
+                        delay = re.search(r"(?i)\A\s*(\d+)\s*[;,]", responseHeaders.get(HTTP_HEADER.REFRESH, "")) or re.search(r'(?i)<meta http-equiv="?refresh"?[^>]+content="?\s*(\d+)\s*[;,]', page or "")
+                        if delay:
+                            time.sleep(min(int(delay.group(1)), MAX_REFRESH_DELAY))
 
                         threadData.lastRedirectMsg = (threadData.lastRequestUID, page)
                         kwargs["refreshing"] = True
@@ -1025,7 +1033,7 @@ class Connect(object):
                         return retried
                     warnMsg = "target kept rate-limiting despite the backing off (%d)" % code
                     singleTimeWarnMessage(warnMsg)
-                elif ex.code == _http_client.UNAUTHORIZED:
+                elif ex.code == _http_client.UNAUTHORIZED and not antibot.isAnubisChallenge(page):
                     errMsg = "not authorized. Try to provide the right HTTP "
                     errMsg += "authentication type and valid credentials (%d). " % code
                     errMsg += "If this is intended, try to rerun by providing "
@@ -1219,6 +1227,10 @@ class Connect(object):
                     warnMsg = "forced retry of the request because of undesired page content"
                     logger.warning(warnMsg)
                     return Connect._retryProxy(**kwargs)
+
+        if not kwargs.get("challenged") and antibot.solveAnubis(page, url):
+            kwargs["challenged"] = True
+            return Connect.getPage(**kwargs)
 
         if Connect._isCoolOffPage(page):
             retried = Connect._rateLimitRetry(responseHeaders, code, **kwargs)

@@ -19,7 +19,7 @@ from lib.core.enums import OS
 from thirdparty import six
 
 # sqlmap version (<major>.<minor>.<month>.<monthly commit>)
-VERSION = "1.10.12.20"
+VERSION = "1.10.12.21"
 TYPE = "dev" if VERSION.count('.') > 2 and VERSION.split('.')[-1] != '0' else "stable"
 TYPE_COLORS = {"dev": 33, "stable": 90, "pip": 34}
 VERSION_STRING = "sqlmap/%s#%s" % ('.'.join(VERSION.split('.')[:-1]) if VERSION.count('.') > 2 and VERSION.split('.')[-1] == '0' else VERSION, TYPE)
@@ -563,6 +563,9 @@ ERROR_PARSING_REGEXES = (
 # while the bounded meta-attr scan '{0,300}?' keeps it LINEAR; the old greedy form went quadratic and
 # hung for many minutes on an attacker-controlled body full of '<meta' tokens lacking '>'/'</head>')
 META_CHARSET_REGEX = r"""(?si)<head\b[^>]*>(?:(?!</head>).)*?<meta[^>]{0,300}?charset\s*=\s*["']?(?P<result>[^"'> ]+)"""
+
+# Maximum (honored) delay (in seconds) of a followed refresh (e.g. '<meta http-equiv="refresh" content="3; url=...">')
+MAX_REFRESH_DELAY = 10
 
 # Regular expression used for parsing refresh info from meta html headers
 META_REFRESH_REGEX = r'(?i)<meta http-equiv="?refresh"?[^>]+content="?[^">]+;\s*(url=)?["\']?(?P<result>[^\'">]+)'
