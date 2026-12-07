@@ -169,7 +169,6 @@ class Entries(object):
                     logger.warning(warnMsg)
                     continue
 
-                kb.dumpColumns = [unsafeSQLIdentificatorNaming(_) for _ in colList]
                 colNames = colString = ','.join(column for column in colList)
                 rootQuery = queries[Backend.getIdentifiedDbms()].dump_table
 
@@ -610,7 +609,6 @@ class Entries(object):
                 logger.critical(errMsg)
 
             finally:
-                kb.dumpColumns = None
                 kb.dumpTable = None
                 conf.binaryFields = binaryFields  # restore user-provided value (drop this table's auto-detected ones)
 

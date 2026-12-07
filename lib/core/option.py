@@ -2309,14 +2309,11 @@ def _setKnowledgeBaseAttributes(flushAll=True):
     kb.dbmsVersion = [UNKNOWN_DBMS_VERSION]
 
     kb.delayCandidates = TIME_DELAY_CANDIDATES * [0]
-    kb.dep = None
     kb.disableHtmlDecoding = False
     kb.disableShiftTable = False
     kb.dnsMode = False
     kb.dnsTest = None
-    kb.docRoot = None
     kb.droppingRequests = False
-    kb.dumpColumns = None
     kb.dumpTable = None
     kb.dumpKeyboardInterrupt = False
     kb.dynamicMarkings = []
@@ -2503,7 +2500,6 @@ def _setKnowledgeBaseAttributes(flushAll=True):
         kb.userAgents = None
         kb.vainRun = True
         kb.vulnHosts = set()
-        kb.wafFunctions = []
         kb.wordlists = None
 
 def _useWizardInterface():
