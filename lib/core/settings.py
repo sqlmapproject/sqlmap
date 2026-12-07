@@ -19,7 +19,7 @@ from lib.core.enums import OS
 from thirdparty import six
 
 # sqlmap version (<major>.<minor>.<month>.<monthly commit>)
-VERSION = "1.10.12.21"
+VERSION = "1.10.12.22"
 TYPE = "dev" if VERSION.count('.') > 2 and VERSION.split('.')[-1] != '0' else "stable"
 TYPE_COLORS = {"dev": 33, "stable": 90, "pip": 34}
 VERSION_STRING = "sqlmap/%s#%s" % ('.'.join(VERSION.split('.')[:-1]) if VERSION.count('.') > 2 and VERSION.split('.')[-1] == '0' else VERSION, TYPE)
@@ -563,6 +563,15 @@ ERROR_PARSING_REGEXES = (
 # while the bounded meta-attr scan '{0,300}?' keeps it LINEAR; the old greedy form went quadratic and
 # hung for many minutes on an attacker-controlled body full of '<meta' tokens lacking '>'/'</head>')
 META_CHARSET_REGEX = r"""(?si)<head\b[^>]*>(?:(?!</head>).)*?<meta[^>]{0,300}?charset\s*=\s*["']?(?P<result>[^"'> ]+)"""
+
+# Regular expression used for recognition of (JavaScript) anti-bot challenges passable (only) by a real browser (Cloudflare, Vercel, DataDome, Anubis)
+BROWSER_CHALLENGE_REGEX = r"(?i)<title>\s*(?:Just a moment\.\.\.|Vercel Security Checkpoint)\s*</title>|\b_cf_chl_opt\b|\bcaptcha-delivery\.com/|\banubis_challenge\b"
+
+# Maximum time (in seconds) for a (headless) browser to pass the anti-bot challenge
+BROWSER_CHALLENGE_TIMEOUT = 30
+
+# Chrome/Chromium (based) browser executables (in order of preference) used with switch '--browser'
+BROWSER_CANDIDATES = ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "chrome", "msedge", "microsoft-edge", "brave-browser", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/Applications/Chromium.app/Contents/MacOS/Chromium", "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge", "%ProgramFiles%\\Google\\Chrome\\Application\\chrome.exe", "%ProgramFiles(x86)%\\Google\\Chrome\\Application\\chrome.exe", "%LocalAppData%\\Google\\Chrome\\Application\\chrome.exe", "%ProgramFiles(x86)%\\Microsoft\\Edge\\Application\\msedge.exe", "%ProgramFiles%\\Microsoft\\Edge\\Application\\msedge.exe")
 
 # Maximum (honored) delay (in seconds) of a followed refresh (e.g. '<meta http-equiv="refresh" content="3; url=...">')
 MAX_REFRESH_DELAY = 10

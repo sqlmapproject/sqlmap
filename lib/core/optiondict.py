@@ -33,6 +33,7 @@ optDict = {
         "liveCookies": "string",
         "loadCookies": "string",
         "dropSetCookie": "boolean",
+        "browser": "boolean",
         "http10": "boolean",
         "http2": "boolean",
         "agent": "string",

@@ -197,7 +197,8 @@ comparison oracle (`comparison.py`). Alternative transports hang off the same ch
 standard-library HTTP/2 client (`http2.py`, `--http2`, which also carries the `--timeless` oracle in
 `timeless.py`) and WebSocket targets (`websocket.py`). Anti-bot challenges (Anubis proof-of-work)
 met along the way are solved transparently by `antibot.py`, so the resulting clearance cookie is
-used by the retried request.
+used by the retried request. JavaScript ones (e.g. Cloudflare) are passed with `--browser` inside a
+locally installed headless Chrome/Chromium, driven over the DevTools protocol (via `websocket.py`).
 
 **Tamper scripts** (`tamper/`) mutate the payload just before sending to evade WAF/IPS.
 Each file exposes a `tamper(payload, **kwargs)` and a `__priority__`; `--tamper=a,b,c`

@@ -1228,9 +1228,16 @@ class Connect(object):
                     logger.warning(warnMsg)
                     return Connect._retryProxy(**kwargs)
 
-        if not kwargs.get("challenged") and antibot.solveAnubis(page, url):
-            kwargs["challenged"] = True
-            return Connect.getPage(**kwargs)
+        if not kwargs.get("challenged"):
+            agent = conf.parameters.get(PLACE.USER_AGENT)
+            if antibot.solveAnubis(page, url) or antibot.solveBrowser(page, responseHeaders, url):
+                kwargs["challenged"] = True
+                if kwargs.get("ua") == agent:  # Note: User-Agent might have been changed (i.e. browser's one), while it is not the one being tested
+                    kwargs["ua"] = conf.parameters.get(PLACE.USER_AGENT)
+                return Connect.getPage(**kwargs)
+        elif kb.browserSolved and antibot.isBrowserChallenge(page, responseHeaders):
+            kb.browserFailed = True
+            singleTimeWarnMessage("target did not accept the clearance obtained by the browser (e.g. bound to its TLS fingerprint)")
 
         if Connect._isCoolOffPage(page):
             retried = Connect._rateLimitRetry(responseHeaders, code, **kwargs)

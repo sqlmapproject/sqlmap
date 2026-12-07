@@ -144,6 +144,7 @@ from lib.parse.payloads import loadBoundaries
 from lib.parse.payloads import loadPayloads
 from lib.request.basic import checkCharEncoding
 from lib.request import authrefresh
+from lib.request.antibot import findBrowser
 from lib.request.basicauthhandler import SmartHTTPBasicAuthHandler
 from lib.request.chunkedhandler import ChunkedHandler
 from lib.request.connect import Connect as Request
@@ -2380,6 +2381,8 @@ def _setKnowledgeBaseAttributes(flushAll=True):
         kb.locks[_] = threading.Lock()
 
     kb.authRefreshHeaders = {}
+    kb.browserFailed = False
+    kb.browserSolved = None
     kb.authRefreshVersion = 0
     kb.authRefreshFailed = False
 
@@ -2481,6 +2484,7 @@ def _setKnowledgeBaseAttributes(flushAll=True):
     kb.xpCmdshellAvailable = False
 
     if flushAll:
+        kb.browserPath = None
         kb.checkSitemap = None
         kb.crawledHosts = set()                            # hosts whose robots.txt / well-known paths were already probed
         kb.headerPaths = {}
@@ -2922,6 +2926,16 @@ def _basicOptionValidation():
     if conf.textOnly and conf.nullConnection:
         errMsg = "switch '--text-only' is incompatible with switch '--null-connection'"
         raise SqlmapSyntaxException(errMsg)
+
+    if conf.browser:
+        kb.browserPath = findBrowser()
+        if not kb.browserPath:
+            errMsg = "switch '--browser' requires a locally installed Chrome/Chromium (based) browser (e.g. 'google-chrome' or 'chromium' in PATH)"
+            raise SqlmapMissingDependence(errMsg)
+
+        if conf.proxyCred:
+            warnMsg = "browser used by switch '--browser' does not support proxy credentials (option '--proxy-cred')"
+            logger.warning(warnMsg)
 
     if conf.http2 and any((conf.tor, conf.proxy and conf.proxy.lower().startswith("socks"))):
         errMsg = "HTTP/2 support is currently incompatible with SOCKS/Tor proxies"

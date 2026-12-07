@@ -7,8 +7,13 @@ See the file 'LICENSE' for copying permission
 
 import hashlib
 import json
+import os
 import re
+import shutil
+import socket
 import struct
+import subprocess
+import tempfile
 import time
 
 from lib.core.common import popValue
@@ -21,10 +26,18 @@ from lib.core.convert import getBytes
 from lib.core.convert import getUnicode
 from lib.core.data import conf
 from lib.core.data import kb
+from lib.core.data import logger
 from lib.core.enums import HTTP_HEADER
 from lib.core.enums import PLACE
 from lib.core.enums import REDIRECTION
+from lib.core.settings import BROWSER_CANDIDATES
+from lib.core.settings import BROWSER_CHALLENGE_REGEX
+from lib.core.settings import BROWSER_CHALLENGE_TIMEOUT
 from lib.core.settings import DEFAULT_COOKIE_DELIMITER
+from lib.core.settings import IS_WIN
+from lib.request.websocket import WebSocket
+from lib.request.websocket import WebSocketException
+from thirdparty.six.moves import http_cookiejar as _http_cookiejar
 from thirdparty.six.moves import urllib as _urllib
 
 def _jsonScript(page, id_):
@@ -63,6 +76,28 @@ def anubisProofOfWork(randomData, bits, raw=False):
         if int(digest, 16) < limit:
             return nonce, digest
         nonce += 1
+
+def _adoptCookies(cookies):
+    """
+    Puts given (clearance) cookies into the user provided Cookie header(s), as cookie jar's (new) values are not being
+    appended to those while testing (see forgeHeaders()), while without a cookie jar (i.e. '--drop-set-cookie') those
+    are the only way to go
+    """
+
+    delimiter = conf.cookieDel or DEFAULT_COOKIE_DELIMITER
+
+    for name, value in cookies:
+        def _(header):
+            retVal, count = re.subn(r"(?:\A|(?<=[%s\s]))%s=[^%s]*" % (re.escape(delimiter), re.escape(name), re.escape(delimiter)), lambda match: "%s=%s" % (name, value), header)
+            return retVal if count else "%s%s %s=%s" % (header, delimiter, name, value)
+
+        if any(key == HTTP_HEADER.COOKIE for key, _ in conf.httpHeaders):
+            conf.httpHeaders = [(key, _(value_) if key == HTTP_HEADER.COOKIE else value_) for key, value_ in conf.httpHeaders]
+        elif conf.cj is None:
+            conf.httpHeaders.append((HTTP_HEADER.COOKIE, "%s=%s" % (name, value)))
+
+        if PLACE.COOKIE in conf.parameters:
+            conf.parameters[PLACE.COOKIE] = _(conf.parameters[PLACE.COOKIE])
 
 def isAnubisChallenge(page):
     return "anubis_challenge" in (page or "")
@@ -124,17 +159,168 @@ def solveAnubis(page, url):
         singleTimeWarnMessage("Anubis challenge solution got rejected by the target (%s)" % code)
         return False
 
-    # Note: cookie jar's (new) values are not being appended to the user provided cookie(s) while testing (see forgeHeaders())
-    delimiter = conf.cookieDel or DEFAULT_COOKIE_DELIMITER
+    _adoptCookies((cookie.name, cookie.value) for cookie in conf.cj or [] if previous.get(cookie.name) != cookie.value)
 
-    for cookie in conf.cj or []:
-        if previous.get(cookie.name) != cookie.value:
-            def _(value):
-                return value if re.search(r"(?:\A|[%s\s])%s=" % (re.escape(delimiter), re.escape(cookie.name)), value) else "%s%s %s=%s" % (value, delimiter, cookie.name, cookie.value)
+    return True
 
-            conf.httpHeaders = [(key, _(value) if key == HTTP_HEADER.COOKIE else value) for key, value in conf.httpHeaders]
+def isBrowserChallenge(page, headers=None):
+    """
+    Returns True for a (JavaScript) anti-bot challenge that (only) a real browser can pass (e.g. Cloudflare's 'Just a moment...')
 
-            if PLACE.COOKIE in conf.parameters:
-                conf.parameters[PLACE.COOKIE] = _(conf.parameters[PLACE.COOKIE])
+    >>> isBrowserChallenge('<html><head><title>Just a moment...</title>')
+    True
+    >>> isBrowserChallenge('foobar', {'cf-mitigated': 'challenge'})
+    True
+    >>> isBrowserChallenge('<html><head><title>Just a moment</title>')
+    False
+    """
+
+    return any((_ or "").strip().lower() == "challenge" for _ in ((headers or {}).get("cf-mitigated"), (headers or {}).get("x-vercel-mitigated"))) or re.search(BROWSER_CHALLENGE_REGEX, page or "") is not None
+
+def findBrowser():
+    """
+    Returns the path of a locally installed Chrome/Chromium (based) browser (if any)
+    """
+
+    for candidate in BROWSER_CANDIDATES:
+        candidate = os.path.expandvars(candidate)
+        if os.path.isabs(candidate):
+            if os.path.isfile(candidate):
+                return candidate
+        else:
+            for directory in os.environ.get("PATH", "").split(os.pathsep):
+                path = os.path.join(directory, "%s%s" % (candidate, ".exe" if IS_WIN else ""))
+                if os.path.isfile(path) and os.access(path, os.X_OK):
+                    return path
+
+def solveBrowser(page, headers, url):
+    """
+    Passes the (JavaScript) anti-bot challenge inside a locally installed (headless) Chrome/Chromium, driven over the
+    DevTools protocol (Reference: https://chromedevtools.github.io/devtools-protocol/), and adopts the resulting
+    (clearance) cookies, together with the browser's User-Agent (as those are usually bound together). Returns True
+    on success
+    """
+
+    if not isBrowserChallenge(page, headers):
+        return False
+
+    if not conf.browser:
+        singleTimeWarnMessage("target is serving a JavaScript anti-bot challenge (e.g. Cloudflare). You are advised to rerun with switch '--browser'")
+        return False
+
+    start = time.time()
+
+    with kb.locks.challenge:
+        if kb.browserFailed:
+            return False
+
+        if (kb.browserSolved or 0) > start:     # Note: solved by another thread in the meantime
+            return True
+
+        start = time.time()
+        url = conf.url or url  # Note: original (i.e. payload-free) URL
+        infoMsg = "target is serving a JavaScript anti-bot challenge. sqlmap is going to pass it inside a (headless) browser"
+        logger.info(infoMsg)
+
+        directory = tempfile.mkdtemp(prefix="sqlmapbrowser")
+        sock = socket.socket()
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+        sock.close()
+
+        args = [kb.browserPath, "--headless=new", "--remote-debugging-port=%d" % port, "--user-data-dir=%s" % directory, "--no-first-run", "--no-default-browser-check", "--disable-quic", "--ignore-certificate-errors", "--window-size=1366,768", "about:blank"]
+        if conf.proxy:
+            args.append("--proxy-server=%s" % conf.proxy)   # Note: same egress IP address (as clearance is usually bound to it)
+        if not conf.http2:
+            args.append("--disable-http2")  # Note: same HTTP protocol version as sqlmap (e.g. Anubis' policy rules can differ between those)
+        if not IS_WIN and hasattr(os, "geteuid") and os.geteuid() == 0:
+            args.append("--no-sandbox")
+
+        devnull = open(os.devnull, "w")
+        process, ws = None, WebSocket()
+        cookies, ua = None, None
+
+        try:
+            process = subprocess.Popen(args, stdout=devnull, stderr=devnull)
+            opener = _urllib.request.build_opener(_urllib.request.ProxyHandler({}))
+            target = None
+
+            while not target and time.time() - start < BROWSER_CHALLENGE_TIMEOUT and process.poll() is None:
+                try:
+                    target = [_ for _ in json.loads(opener.open("http://127.0.0.1:%d/json/list" % port, timeout=1).read().decode("utf8")) if _.get("type") == "page"][0]["webSocketDebuggerUrl"]
+                except (IOError, ValueError, IndexError, KeyError):
+                    time.sleep(0.5)
+
+            if not target:
+                raise WebSocketException("unable to connect to the browser's DevTools")
+
+            ws.settimeout(BROWSER_CHALLENGE_TIMEOUT)
+            ws.connect(target)
+            counter = [0]
+
+            def call(method, **params):
+                counter[0] += 1
+                ws.send(json.dumps({"id": counter[0], "method": method, "params": params}))
+                while True:
+                    message = json.loads(ws.recv())
+                    if message.get("id") == counter[0]:
+                        if "error" in message:
+                            raise WebSocketException(message["error"].get("message"))
+                        return message.get("result") or {}
+
+            def evaluate(expression):
+                return (call("Runtime.evaluate", expression=expression, returnByValue=True).get("result") or {}).get("value")
+
+            ua = re.sub(r"HeadlessChrome", "Chrome", evaluate("navigator.userAgent") or "")
+            call("Network.setUserAgentOverride", userAgent=ua)
+            call("Page.navigate", url=url)
+
+            while time.time() - start < BROWSER_CHALLENGE_TIMEOUT:
+                time.sleep(1)
+                try:
+                    content = evaluate("document.readyState + document.documentElement.outerHTML") or ""
+                except WebSocketException:     # Note: e.g. 'Execution context was destroyed' (in the middle of navigation)
+                    continue
+
+                if content.startswith("complete") and not isBrowserChallenge(content):
+                    cookies = call("Network.getCookies", urls=[url]).get("cookies") or []
+                    break
+        except (WebSocketException, socket.error, OSError, ValueError) as ex:
+            logger.debug("problem occurred while using the browser ('%s')" % getUnicode(ex))
+        finally:
+            ws.close()
+            if process is not None:
+                process.terminate()
+                for _ in range(50):
+                    if process.poll() is not None:
+                        break
+                    time.sleep(0.1)
+                else:
+                    process.kill()
+            devnull.close()
+            shutil.rmtree(directory, ignore_errors=True)
+
+        if cookies is None:
+            kb.browserFailed = True
+            singleTimeWarnMessage("sqlmap was not able to pass the anti-bot challenge inside the browser (e.g. interactive CAPTCHA)")
+            return False
+
+        for cookie in cookies:
+            if conf.cj is not None:
+                domain = cookie.get("domain") or ""
+                expires = int(cookie.get("expires") or -1)
+                conf.cj.set_cookie(_http_cookiejar.Cookie(0, cookie["name"], cookie["value"], None, False, domain, domain.startswith('.'), domain.startswith('.'), cookie.get("path") or '/', True, cookie.get("secure", False), expires if expires > 0 else None, expires <= 0, None, None, {}))
+
+        _adoptCookies((cookie["name"], cookie["value"]) for cookie in cookies)
+
+        if ua:
+            conf.httpHeaders = [(key, ua if key.upper() == HTTP_HEADER.USER_AGENT.upper() else value) for key, value in conf.httpHeaders]
+            conf.agent = ua if conf.agent else conf.agent
+            if PLACE.USER_AGENT in conf.parameters:
+                conf.parameters[PLACE.USER_AGENT] = ua
+            singleTimeLogMessage("sqlmap is going to use browser's HTTP User-Agent header value '%s' from now on" % ua)
+
+        logger.info("browser passed the anti-bot challenge (cookie(s): %s)" % ", ".join("'%s'" % cookie["name"] for cookie in cookies))
+        kb.browserSolved = time.time()
 
     return True
