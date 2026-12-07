@@ -3006,7 +3006,7 @@ def adjustTimeDelay(lastQueryDuration, lowerStdLimit):
     kb.delayCandidates = [candidate] + kb.delayCandidates[:-1]
 
     if all((_ == candidate for _ in kb.delayCandidates)) and candidate < conf.timeSec:
-        if lastQueryDuration / (1.0 * conf.timeSec / candidate) > MIN_VALID_DELAYED_RESPONSE:  # Note: to prevent problems with fast responses for heavy-queries like RANDOMBLOB
+        if lastQueryDuration / (1.0 * conf.timeSec / candidate) > (MIN_VALID_DELAYED_RESPONSE if not isHeavyQueryBased() else 2 * max(MIN_VALID_DELAYED_RESPONSE, lowerStdLimit)):  # Note: to prevent problems with fast responses for heavy-queries like RANDOMBLOB (their duration scales with CPU, hence the safety margin)
             conf.timeSec = candidate
 
             infoMsg = "adjusting time delay to "

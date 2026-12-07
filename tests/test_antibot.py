@@ -27,7 +27,7 @@ from _testutils import bootstrap
 bootstrap()
 
 from lib.core.data import conf, kb, cmdLineOptions
-from lib.core.enums import PLACE, REDIRECTION
+from lib.core.enums import PLACE
 from lib.core.option import _setKnowledgeBaseAttributes
 from lib.core.threads import getCurrentThreadData
 from lib.request import antibot

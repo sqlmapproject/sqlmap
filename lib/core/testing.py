@@ -10,7 +10,6 @@ import doctest
 import json
 import logging
 import os
-import random
 import re
 import shutil
 import socket
@@ -153,11 +152,10 @@ def vulnTest(tests=None, label="vuln"):
         logger.warning("skipping the HTTP/2 vuln-test entry ('h2' or 'cryptography' not available)")
 
     # --test-filter / --test-skip narrow a (slow) full run to just the entries touching a change:
-    # the needle is matched case-insensitively against each entry's command line and its expected
-    # checks (e.g. '--vuln-test --test-filter=ssti' runs only the SSTI entry).
+    # the needle is matched (as in checks.py, substring or case-insensitive regex) against each entry's
+    # command line and its expected checks (e.g. '--vuln-test --test-filter=ssti' runs only the SSTI entry).
     def _entryMatches(entry, needle):
-        needle = needle.lower()
-        return needle in entry[0].lower() or any(needle in getText(_).lower() for _ in entry[1])
+        return any(needle in _ or re.search(needle, _, re.I) for _ in (getText(entry[0]),) + tuple(getText(_) for _ in entry[1]))
 
     if conf.get("testFilter"):
         TESTS = tuple(_ for _ in TESTS if _entryMatches(_, conf.testFilter))
@@ -166,20 +164,18 @@ def vulnTest(tests=None, label="vuln"):
         TESTS = tuple(_ for _ in TESTS if not _entryMatches(_, conf.testSkip))
         logger.info("'--test-skip' left %d vuln-test entr%s" % (len(TESTS), "y" if len(TESTS) == 1 else "ies"))
 
+    if not TESTS:
+        logger.error("%s test final result: FAILED (no entries selected)" % label)
+        return False
+
     retVal = True
     count = 0
     cleanups = []
 
-    while True:
-        address, port = "127.0.0.1", random.randint(10000, 65535)
-        try:
-            s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            if s.connect_ex((address, port)):
-                break
-            else:
-                time.sleep(1)
-        finally:
-            s.close()
+    address = "127.0.0.1"
+    with contextlib.closing(socket.socket(socket.AF_INET, socket.SOCK_STREAM)) as s:    # Note: OS-picked free port (probing with connect() misses ports held by client connections)
+        s.bind((address, 0))
+        port = s.getsockname()[1]
 
     def _thread():
         vulnserver.init(quiet=True)
@@ -381,16 +377,10 @@ def apiTest():
     retVal = True
 
     # pick a free port the same way vulnTest() does
-    while True:
-        address, port = "127.0.0.1", random.randint(10000, 65535)
-        try:
-            s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            if s.connect_ex((address, port)):
-                break
-            else:
-                time.sleep(1)
-        finally:
-            s.close()
+    address = "127.0.0.1"
+    with contextlib.closing(socket.socket(socket.AF_INET, socket.SOCK_STREAM)) as s:    # Note: OS-picked free port (probing with connect() misses ports held by client connections)
+        s.bind((address, 0))
+        port = s.getsockname()[1]
 
     username, password = "test", "test"
     apipath = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "sqlmapapi.py"))
