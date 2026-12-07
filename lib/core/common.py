@@ -4899,6 +4899,8 @@ def asciifyUrl(url, forceQuote=False):
 
     >>> asciifyUrl(u'http://www.\\u0161u\\u0107uraj.com')
     'http://www.xn--uuraj-gxa24d.com'
+    >>> asciifyUrl(u'http://www.example.com/caf\\u00e9%20bar')
+    'http://www.example.com/caf%C3%A9%20bar'
     """
 
     parts = _urllib.parse.urlsplit(url)
@@ -4930,7 +4932,7 @@ def asciifyUrl(url, forceQuote=False):
         #     _urllib.parse.quote(s.replace('%', '')) != s.replace('%', '')
         # which would trigger on all %-characters, e.g. "&".
         if getUnicode(s).encode("ascii", "replace") != s or forceQuote:
-            s = _urllib.parse.quote(getBytes(s), safe=safe)
+            s = _urllib.parse.quote(getBytes(s), safe=safe + "%")  # Note: keeping (already) percent-encoded parts intact (like browsers do)
         return s
 
     username = quote(parts.username, '')
