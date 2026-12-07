@@ -18,10 +18,13 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _testutils import bootstrap
+from _testutils import bootstrap, save_attrs, restore_attrs
 bootstrap()
 
-from lib.utils.crawler import normalizeCrawlingResults
+from lib.core.data import conf, kb
+from lib.core.datatype import OrderedSet
+from lib.request.connect import Connect
+from lib.utils.crawler import crawl, normalizeCrawlingResults
 
 
 def _t(url, data=None):
@@ -59,6 +62,42 @@ class TestNormalizeCrawlingResults(unittest.TestCase):
         # POST body params participate in the shape, and value-only POST variants collapse
         kept = self._urls([_t("http://h/login", "user=a&pass=b"), _t("http://h/login", "user=c&pass=d")])
         self.assertEqual(kept, ["http://h/login"])
+
+
+
+class TestCrawlLinks(unittest.TestCase):
+    """Link extraction from a crawled page (quoted, unquoted, spaced and multi-line attribute values)"""
+
+    PAGE = u"""<!DOCTYPE html><!x/><html><body>
+<a href="quoted.php?id=1">a</a> <a href=unquoted.php?id=2>b</a> <A HREF = 'spaced.php?id=3'>c</A>
+<a class="x"
+   href=
+   "multiline.php?id=4">d</a> <img src=image.php?id=5> <a href="entity.php?a=1&amp;id=6">e</a>
+<a href="https://elsewhere.org/out.php?id=7">f</a>
+</body></html>
+<script>location.href = "after.php?id=8"</script>"""
+
+    def setUp(self):
+        self.saved = save_attrs(Connect, "getPage")
+        self.conf = dict(conf)
+        self.kb = dict(kb)
+        page = self.PAGE                    # Note: unicode, as returned by the real getPage() (non-text content is not parsed for links)
+        Connect.getPage = staticmethod(lambda **kwargs: (page if kwargs.get("url") == "http://www.target.com/" else "", None, 200))
+        conf.crawlDepth, conf.threads, conf.crawlExclude, conf.forms, conf.scope, conf.bulkFile = 1, 1, None, False, None, None
+        kb.targets, kb.crawledHosts, kb.threadContinue = OrderedSet(), set(), True
+        kb.checkSitemap, kb.normalizeCrawlingChoice, kb.storeCrawlingChoice = False, False, False
+
+    def tearDown(self):
+        restore_attrs(self.saved)
+        conf.clear()
+        conf.update(self.conf)
+        kb.clear()
+        kb.update(self.kb)
+
+    def test_links(self):
+        crawl("http://www.target.com/")
+        found = set(_[0].rsplit("/", 1)[-1] for _ in kb.targets)
+        self.assertEqual(found, set(("quoted.php?id=1", "unquoted.php?id=2", "spaced.php?id=3", "multiline.php?id=4", "image.php?id=5", "entity.php?a=1&id=6")))
 
 
 if __name__ == "__main__":

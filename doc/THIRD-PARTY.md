@@ -4,8 +4,6 @@ This file lists bundled packages and their associated licensing terms.
 
 * The `Ansistrm` library located under `thirdparty/ansistrm/`.
   Copyright (C) 2010-2012, Vinay Sajip.
-* The `Beautiful Soup` library located under `thirdparty/beautifulsoup/`.
-  Copyright (C) 2004-2010, Leonard Richardson.
 * The `ClientForm` library located under `thirdparty/clientform/`.
   Copyright (C) 2002-2007, John J. Lee.
   Copyright (C) 2005, Gary Poster.

@@ -47,7 +47,6 @@ from lib.core.threads import runThreads
 from lib.parse.sitemap import parseSitemap
 from lib.request.connect import Connect as Request
 from thirdparty import six
-from thirdparty.beautifulsoup.beautifulsoup import BeautifulSoup
 from thirdparty.six.moves import http_client as _http_client
 from thirdparty.six.moves import urllib as _urllib
 
@@ -256,14 +255,8 @@ def crawl(target, post=None, cookie=None):
                     if threadData.lastRedirectURL and threadData.lastRedirectURL[0] == threadData.lastRequestUID:
                         linkBase = threadData.lastRedirectURL[1]
                     try:
-                        match = re.search(r"(?si)<html[^>]*>(.+)</html>", content)
-                        if match:
-                            content = "<html>%s</html>" % match.group(1)
-
-                        soup = BeautifulSoup(content)
-                        tags = soup('a')
-
-                        tags += re.finditer(r'(?i)\s(href|src)=["\'](?P<href>[^>"\']+)', content)
+                        tags = list(re.finditer(r'(?i)\s(?:href|src)\s*=\s*["\'](?P<href>[^>"\']+)', content))
+                        tags += re.finditer(r'(?i)\s(?:href|src)\s*=\s*(?P<href>[^\s>"\']+)', content)     # Note: unquoted attribute values
                         tags += re.finditer(r'(?i)window\.open\(["\'](?P<href>[^)"\']+)["\']', content)
                         # URL-bearing data-* attributes and navigational sinks that mature crawlers also follow.
                         # Note: <form action>/formaction are intentionally NOT scraped here - they need method +
@@ -282,7 +275,7 @@ def crawl(target, post=None, cookie=None):
                                 linkBase = rebased
 
                         for tag in tags:
-                            href = tag.get("href") if hasattr(tag, "get") else tag.group("href")
+                            href = tag.group("href")
 
                             if href:
                                 url = _urllib.parse.urldefrag(_urllib.parse.urljoin(linkBase, htmlUnescape(href)))[0]
@@ -317,8 +310,6 @@ def crawl(target, post=None, cookie=None):
                     except UnicodeEncodeError:  # for non-HTML files
                         pass
                     except ValueError:          # for non-valid links
-                        pass
-                    except AssertionError:      # for invalid HTML
                         pass
                     finally:
                         if conf.forms:
