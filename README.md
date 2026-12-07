@@ -86,3 +86,7 @@ Translations
 * [Turkish](https://github.com/sqlmapproject/sqlmap/blob/master/doc/translations/README-tr-TR.md)
 * [Ukrainian](https://github.com/sqlmapproject/sqlmap/blob/master/doc/translations/README-uk-UA.md)
 * [Vietnamese](https://github.com/sqlmapproject/sqlmap/blob/master/doc/translations/README-vi-VN.md)
+
+## Related MCP resources
+
+- [CISA KEV and NVD CVE Vulnerability MCP](https://mcpstamp.com/free-servers/cisa-kev-nvd-cve-vulnerability-mcp/) provides zero-key queries against the CISA Known Exploited Vulnerabilities catalog and NVD CVE records.
