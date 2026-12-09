@@ -1518,10 +1518,13 @@ class Connect(object):
                 if urlencode(parameter) in paramString:
                     parameter = urlencode(parameter)
 
-                # Note: anchor to a real parameter boundary (start or right after '&'/a quote) so that
-                # adjusting e.g. 'token' does not match inside a longer name like 'csrf_token'/'user_token'
-                # and rewrite the wrong parameter (which broke anti-CSRF token injection)
-                match = re.search(r"(?i)(?:\A|(?<=&))%s=[^&]*" % re.escape(parameter), paramString)
+                # Note: anchor to a real parameter boundary (start or right after the active parameter
+                # delimiter - '&' by default, option '--param-del' otherwise) so that adjusting e.g.
+                # 'token' does not match inside a longer name like 'csrf_token'/'user_token' and rewrite
+                # the wrong parameter (which broke anti-CSRF token injection); the value span has to
+                # stop at that same delimiter or a following parameter gets swallowed and dropped
+                delimiter = (conf.paramDel or DEFAULT_GET_POST_DELIMITER)[0]
+                match = re.search(r"(?i)(?:\A|(?<=%s))%s=[^%s]*" % (re.escape(delimiter), re.escape(parameter), re.escape(delimiter)), paramString)
                 if match:
                     retVal = "%s%s=%s%s" % (paramString[:match.start()], parameter, newValue, paramString[match.end():])
                 else:

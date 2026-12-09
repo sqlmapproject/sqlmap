@@ -127,16 +127,16 @@ def _setRequestParams():
             retVal = match.group(0)
 
             if not (conf.testParameter and match.group("name") not in (removePostHintPrefix(_) for _ in conf.testParameter)) and match.group("name") == match.group("name").strip('\\'):
-                retVal = repl
-                while True:
-                    _ = re.search(r"\\g<([^>]+)>", retVal)
-                    if _:
-                        try:
-                            retVal = retVal.replace(_.group(0), match.group(int(_.group(1)) if _.group(1).isdigit() else _.group(1)))
-                        except IndexError:
-                            break
-                    else:
-                        break
+                # Note: expand group references with a single re.sub pass - replacing them one at a
+                # time in a loop re-matches a reference contained in an inserted group value itself
+                # (e.g. a JSON string holding the literal text '\g<1>') and never terminates
+                def _expand(m):
+                    try:
+                        _ = match.group(int(m.group(1)) if m.group(1).isdigit() else m.group(1))
+                        return _ if _ is not None else m.group(0)
+                    except IndexError:
+                        return m.group(0)
+                retVal = re.sub(r"\\g<([^>]+)>", _expand, repl)
                 if kb.customInjectionMark in retVal:
                     hintNames.append((retVal.split(kb.customInjectionMark)[0], match.group("name").strip('"\'') if kb.postHint == POST_HINT.JSON_LIKE else match.group("name")))
 
