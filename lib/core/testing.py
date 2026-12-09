@@ -125,6 +125,8 @@ def vulnTest(tests=None, label="vuln"):
         ("-d \"<direct>\" --links", ("back-end DBMS: SQLite", "enumeration of database links is not supported on SQLite", "~unhandled exception")),
         ("-d \"<direct>\" --audit", ("back-end DBMS: SQLite", "security configuration audit is not supported on SQLite", "~unhandled exception")),
         ("-u <base>csrf --data=\"id=1&csrf_token=1\" --banner --answers=\"update=y\" --flush-session --technique=B", ("back-end DBMS: SQLite", "banner: '3.")),
+        ("-u <base>csrf --data=\"csrf_token=1;id=1\" --param-del=\";\" --banner --answers=\"update=y\" --flush-session --technique=B", ("back-end DBMS: SQLite", "banner: '3.")),   # token updated in place with a custom parameter delimiter (#6206)
+        ("-u \"<base>csrf?csrf_token=1&id=1*\" --csrf-token=csrf_token --banner --flush-session --technique=B", ("back-end DBMS: SQLite", "banner: '3.")),   # token right after the '?' of a (custom marked) URI
         ("--purge -v 3", ("~ERROR", "~CRITICAL", "deleting the whole directory tree")),
     )
 

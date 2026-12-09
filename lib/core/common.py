@@ -2263,6 +2263,8 @@ def safeStringFormat(format_, params):
     'SELECT foo FROM bar LIMIT 1'
     >>> safeStringFormat("SELECT foo FROM %s WHERE name LIKE '%susan%' LIMIT %d", ('bar', '1'))
     "SELECT foo FROM bar WHERE name LIKE '%susan%' LIMIT 1"
+    >>> safeStringFormat('x %s y %s', ('a %s',))
+    'x a %s y a %s'
     """
 
     if format_.count(PAYLOAD_DELIMITER) == 2:
@@ -2301,16 +2303,11 @@ def safeStringFormat(format_, params):
             while True:
                 match = re.search(r"(\A|[^A-Za-z0-9])(%s)([^A-Za-z0-9]|\Z)", retVal)
                 if match:
+                    _ = getUnicode(params[count % len(params)]).replace('%', PARAMETER_PERCENTAGE_MARKER)  # Note: escaped as above (otherwise an inserted '%s' would be matched again, ad infinitum)
                     try:
-                        # Note: '%' inside a parameter has to be escaped the same way as in the
-                        # branch above, otherwise an inserted parameter containing a delimited
-                        # "%s" would be matched again and the loop would never terminate
-                        _ = getUnicode(params[count % len(params)])
-                        if isinstance(_, six.string_types):
-                            _ = _.replace('%', PARAMETER_PERCENTAGE_MARKER)
                         retVal = re.sub(r"(\A|[^A-Za-z0-9])(%s)([^A-Za-z0-9]|\Z)", r"\g<1>%s\g<3>" % _.replace('\\', r'\\'), retVal, count=1)
                     except re.error:
-                        retVal = retVal.replace(match.group(0), match.group(0) % getUnicode(params[count % len(params)]).replace('%', PARAMETER_PERCENTAGE_MARKER), 1)
+                        retVal = retVal.replace(match.group(0), match.group(0) % _, 1)
                     count += 1
                 else:
                     break

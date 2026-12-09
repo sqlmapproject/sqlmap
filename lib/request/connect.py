@@ -1605,7 +1605,8 @@ class Connect(object):
                 for candidate in (PLACE.GET, PLACE.POST, PLACE.CUSTOM_POST, PLACE.URI):
                     if candidate in conf.parameters:
                         if candidate == PLACE.URI and uri:
-                            uri = _adjustParameter(uri, token.name, encoded)
+                            base, _, query = uri.partition('?')     # Note: adjusting (only) the query part, as the token can be right after the '?'
+                            uri = "%s?%s" % (base, _adjustParameter(query, token.name, encoded)) if query else uri
                         elif candidate == PLACE.GET and get:
                             get = _adjustParameter(get, token.name, encoded)
                         elif candidate in (PLACE.POST, PLACE.CUSTOM_POST) and post:

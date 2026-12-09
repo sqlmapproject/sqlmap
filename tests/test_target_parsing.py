@@ -28,6 +28,7 @@ import os
 import shutil
 import sys
 import tempfile
+import threading
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -76,7 +77,7 @@ _CONF_KEYS = (
     "port", "dbms", "os", "offline", "tmpPath", "technique", "dumpTable", "dumpAll",
     "search", "fileRead", "commonFiles", "dumpPath", "filePath", "outputPath",
     "hashDB", "hashDBFile", "sessionFile", "flushSession", "freshQueries",
-    "multipleTargets", "resultsFP", "resultsFile", "base64Parameter", "forceDbms",
+    "multipleTargets", "resultsFP", "resultsFile", "base64Parameter", "forceDbms", "batch",
 )
 _KB_KEYS = (
     "processUserMarks", "postHint", "customInjectionMark", "testOnlyCustom",
@@ -291,6 +292,19 @@ class TestSetRequestParams(_TargetTestBase):
         conf.data = "a=1&b=2"
         _setRequestParams()
         self.assertEqual(dict(conf.paramDict[PLACE.POST]), {"a": "1", "b": "2"})
+
+    def test_json_value_with_group_reference(self):
+        # Note: a (literal) '\g<1>' inside a JSON value used to make the injection point marking loop forever (#6206)
+        self._fresh()
+        conf.method = HTTPMETHOD.POST
+        conf.batch = True
+        conf.data = '{"id":"\\\\g<1>","name":"x"}'
+        thread = threading.Thread(target=_setRequestParams)
+        thread.daemon = True
+        thread.start()
+        thread.join(10)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(conf.parameters[PLACE.CUSTOM_POST], '{"id":"\\\\g<1>*","name":"x*"}')
 
     def test_cookie_parameters_split(self):
         self._fresh()
