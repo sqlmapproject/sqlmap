@@ -20,7 +20,6 @@
 #include <stdlib.h>
 #include <winsock2.h>
 #include <windows.h>
-#include <winsock2.h>
 #include <iphlpapi.h>
 
 #define ICMP_HEADERS_SIZE	(sizeof(ICMP_ECHO_REPLY) + 8)
