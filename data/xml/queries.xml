@@ -485,6 +485,9 @@
         <concatenate query="%s||%s"/>
         <case query="SELECT IIF(%s,1,0)"/>
         <inference query="ASCII_VAL(SUBSTRING((%s) FROM %d FOR 1))>%d" dbms_version="&gt;=2.1" query2="SUBSTRING((%s) FROM %d FOR 1)>'%c'"/>
+        <bitmap query="MOD(FLOOR(ASCII_VAL(SUBSTRING((%s) FROM CAST(1+FLOOR((%s-%s)/%s) AS INT) FOR 1)) / POWER(2, MOD((%s-%s),%s))), 2)=1" dbms_version="&gt;=2.1"/>
+        <bitchar query="MOD(FLOOR(ASCII_VAL(SUBSTRING((%s) FROM %s FOR 1)) / POWER(2,%s)),2)=1" dbms_version="&gt;=2.1"/>
+        <bitcol query="MOD(FLOOR(%s / POWER(2,%s)),2)=1"/>
         <banner query="SELECT RDB$GET_CONTEXT('SYSTEM','ENGINE_VERSION') FROM RDB$DATABASE" dbms_version="&gt;=2.1"/>
         <current_user query="SELECT CURRENT_USER FROM RDB$DATABASE"/>
         <current_db query="SELECT RDB$GET_CONTEXT('SYSTEM','DB_NAME') FROM RDB$DATABASE"/>
@@ -745,6 +748,9 @@
         <!-- NOTE: RAWTOHEX() doesn't accept non-binary values -->
         <!-- <hex query="RAWTOHEX(%s)"/> -->
         <inference query="ASCII(SUBSTR((%s),%d,1))>%d"/>
+        <bitmap query="MOD(FLOOR(ASCII(SUBSTR((%s), CAST(1+FLOOR((%s-%s)/%s) AS INT), 1)) / POWER(2, MOD((%s-%s),%s))), 2)=1"/>
+        <bitchar query="MOD(FLOOR(ASCII(SUBSTR((%s),%s,1)) / POWER(2,%s)),2)=1"/>
+        <bitcol query="MOD(FLOOR(%s / POWER(2,%s)),2)=1"/>
         <banner query="DATABASE_VERSION()"/>
         <current_user query="CURRENT_USER"/>
         <current_db query="DATABASE()"/>
@@ -815,6 +821,9 @@
         <case query="SELECT (CASE WHEN (%s) THEN 1 ELSE 0 END)"/>
         <hex query="RAWTOHEX(%s)"/>
         <inference query="ASCII(SUBSTR((%s),%d,1))>%d"/>
+        <bitmap query="MOD(FLOOR(ASCII(SUBSTR((%s), CAST(1+FLOOR((%s-%s)/%s) AS INT), 1)) / POWER(2, MOD((%s-%s),%s))), 2)=1"/>
+        <bitchar query="MOD(FLOOR(ASCII(SUBSTR((%s),%s,1)) / POWER(2,%s)),2)=1"/>
+        <bitcol query="MOD(FLOOR(%s / POWER(2,%s)),2)=1"/>
         <banner query="H2VERSION()"/>
         <current_user query="CURRENT_USER"/>
         <current_db query="DATABASE()"/>
@@ -941,6 +950,9 @@
         <concatenate query="%s||%s"/>
         <case query="SELECT (CASE WHEN (%s) THEN 1 ELSE 0 END)"/>
         <inference query="ASCII(SUBSTRING((%s),%d,1))>%d"/>
+        <bitmap query="MOD(FLOOR(ASCII(SUBSTRING((%s), CAST(1+FLOOR((%s-%s)/%s) AS INT), 1)) / POWER(2, MOD((%s-%s),%s))), 2)=1"/>
+        <bitchar query="MOD(FLOOR(ASCII(SUBSTRING((%s),%s,1)) / POWER(2,%s)),2)=1"/>
+        <bitcol query="MOD(FLOOR(%s / POWER(2,%s)),2)=1"/>
         <banner query="SELECT value FROM environment WHERE name='monet_version'"/>
         <current_user query="CURRENT_USER"/>
         <current_db query="SELECT CURRENT_SCHEMA" query2="SELECT value FROM environment WHERE name='gdk_dbname'"/>
@@ -1193,6 +1205,9 @@
         <case query="SELECT (CASE WHEN (%s) THEN '1' ELSE '0' END)"/>
         <hex query="TO_HEX(CAST(%s AS VARBINARY))"/>
         <inference query="CODEPOINT(CAST(SUBSTR((%s),%d,1) AS VARCHAR(1)))>%d" dbms_version="&gt;=0.178" query2="SUBSTR((%s),%d,1)>'%c'"/>
+        <bitmap query="MOD(FLOOR(CODEPOINT(CAST(SUBSTR((%s), CAST(1+FLOOR((%s-%s)/%s) AS INTEGER), 1) AS VARCHAR(1))) / POWER(2, MOD((%s-%s),%s))), 2)=1" dbms_version="&gt;=0.178"/>
+        <bitchar query="MOD(FLOOR(CODEPOINT(CAST(SUBSTR((%s),%s,1) AS VARCHAR(1))) / POWER(2,%s)),2)=1" dbms_version="&gt;=0.178"/>
+        <bitcol query="MOD(FLOOR(%s / POWER(2,%s)),2)=1"/>
         <banner query="version()"/>
         <current_user query="CURRENT_USER"/>
         <current_db query="current_schema"/>
@@ -1395,6 +1410,9 @@
         <concatenate query="%s||%s"/>
         <case query="SELECT (CASE WHEN (%s) THEN '1' ELSE '0' END)"/>
         <inference query="substring((%s),%d,1)>'%c'" />
+        <bitmap query="MOD(FLOOR(reinterpretAsUInt8(substring((%s), CAST(1+FLOOR((%s-%s)/%s) AS Int32), 1)) / POWER(2, MOD((%s-%s),%s))), 2)=1"/>
+        <bitchar query="MOD(FLOOR(reinterpretAsUInt8(substring((%s),%s,1)) / POWER(2,%s)),2)=1"/>
+        <bitcol query="MOD(FLOOR(%s / POWER(2,%s)),2)=1"/>
         <banner query="select version()"/>
         <current_user query="currentUser()"/>
         <current_db query="currentDatabase()"/>
@@ -1466,6 +1484,9 @@
         <case query="SELECT (CASE WHEN (%s) THEN '1' ELSE '0' END)"/>
         <!-- NOTE: ASCII() only available in >= 4.1 -->
         <inference query="SUBSTR((%s)::text,%d,1)>'%c'" query2="ASCII(SUBSTR((%s)::text,%d,1))>%d"/>
+        <bitmap query="MOD(FLOOR(ASCII(SUBSTR((%s)::text, CAST(1+FLOOR((%s-%s)/%s) AS INT), 1)) / POWER(2, MOD((%s-%s),%s))), 2)=1" dbms_version="&gt;=4.2.0"/>
+        <bitchar query="MOD(FLOOR(ASCII(SUBSTR((%s)::text,%s,1)) / POWER(2,%s)),2)=1" dbms_version="&gt;=4.2.0"/>
+        <bitcol query="MOD(FLOOR(%s / POWER(2,%s)),2)=1"/>
         <banner query="SELECT version['number'] FROM sys.nodes" query2="VERSION()"/>
         <current_user query="CURRENT_USER"/>
         <current_db query="CURRENT_SCHEMA()"/>

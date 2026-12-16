@@ -28,6 +28,7 @@ from _testutils import bootstrap, set_dbms, reset_dbms
 bootstrap()
 
 from lib.core.data import conf, kb, queries
+from lib.core.common import Backend
 from lib.core.enums import DBMS
 from lib.core.enums import PAYLOAD
 from lib.core.settings import MULTIBIT_MAX_FAILURES
@@ -280,7 +281,7 @@ class MultibitTest(unittest.TestCase):
         # only the SQLite path is executed above; the others must at least produce balanced, fully
         # substituted SQL - including the negative shift a later window produces ("id--67" would be a
         # comment, so it has to come out parenthesized)
-        for dbms in (DBMS.MYSQL, DBMS.PGSQL, DBMS.MSSQL, DBMS.ORACLE, DBMS.SQLITE):
+        for dbms in (DBMS.MYSQL, DBMS.PGSQL, DBMS.MSSQL, DBMS.ORACLE, DBMS.SQLITE, DBMS.H2, DBMS.HSQLDB, DBMS.MONETDB, DBMS.CRATEDB, DBMS.CLICKHOUSE, DBMS.PRESTO):
             set_dbms(dbms)
             expressions = (multibit._bitcol("id", 5, 3),
                            queries[dbms].bitmap.query % ("SELECT s FROM v", "id", "(-67)", 8, "id", "(-67)", 8))
@@ -290,6 +291,28 @@ class MultibitTest(unittest.TestCase):
                 self.assertNotIn("%s", expression, dbms)
                 self.assertNotIn("%d", expression, dbms)
                 self.assertEqual(expression.count("("), expression.count(")"), dbms)
+
+    def test_version_gated_atoms(self):
+        savedVersion = kb.get("dbmsVersion")
+        cases = ((DBMS.FIREBIRD, "2.0", "5.0"), (DBMS.CRATEDB, "4.1", "4.2.0"), (DBMS.PRESTO, "0.177", "0.178"))
+        try:
+            for dbms, oldVersion, newVersion in cases:
+                set_dbms(dbms)
+                Backend.setVersion(oldVersion)
+                self.assertFalse(multibit._atoms(), dbms)
+                self.assertEqual(multibit._atom("bitchar"), "", dbms)
+                Backend.setVersion(newVersion)
+                self.assertTrue(multibit._atoms(), dbms)
+                expressions = (multibit._bitcol("id", 5, 3),
+                               multibit._atom("bitchar") % ("SELECT s FROM v", 2, 3),
+                               multibit._atom("bitmap") % ("SELECT s FROM v", "id", "(-67)", 8, "id", "(-67)", 8))
+                for expression in expressions:
+                    self.assertNotIn("--", expression)
+                    self.assertNotIn("%s", expression)
+                    self.assertNotIn("%d", expression)
+                    self.assertEqual(expression.count("("), expression.count(")"), expression)
+        finally:
+            kb.dbmsVersion = savedVersion
 
     def test_nothing_runs_without_the_switch(self):
         conf.multiBit = False

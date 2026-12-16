@@ -40,6 +40,7 @@ from lib.core.common import decodeIntToUnicode
 from lib.core.common import filterControlChars
 from lib.core.common import getTechnique
 from lib.core.common import incrementCounter
+from lib.core.common import isDBMSVersionAtLeast
 from lib.core.common import isTechniqueAvailable
 from lib.core.common import randomInt
 from lib.core.common import setTechnique
@@ -171,10 +172,25 @@ def _stable(expression, mode, samples=MULTIBIT_SAMPLES):
 
     return retVal or set()
 
+def _atom(name):
+    """Returns the active query for a bit atom, honoring optional dbms_version/query2 gating."""
+
+    root = queries[Backend.getIdentifiedDbms()]
+
+    if name not in root:
+        return ""
+
+    atom = getattr(root, name)
+
+    if "dbms_version" in atom:
+        return atom.query if isDBMSVersionAtLeast(atom.dbms_version) else getattr(atom, "query2", "")
+
+    return getattr(atom, "query", "")
+
 def _bitcol(column, base, bit):
     """Predicate 'bit `bit` of (column - base) is set', used to address rows in bulk."""
 
-    return queries[Backend.getIdentifiedDbms()].bitcol.query % ("(%s-%d)" % (column, base), bit)
+    return _atom("bitcol") % ("(%s-%d)" % (column, base), bit)
 
 def _join(*expressions):
     return " AND ".join("(%s)" % _ for _ in expressions if _)
@@ -264,7 +280,7 @@ def _discover(mode):
          identifiers one at a time would cost one request each.
     """
 
-    if not queries[Backend.getIdentifiedDbms()].bitcol.query:
+    if not _atom("bitcol"):
         _debug("no <bitcol> atom for %s" % Backend.getIdentifiedDbms())
         return None
 
@@ -519,7 +535,7 @@ def _read(profile, expression, position, count):
         return _readWide(profile, expression, position, count)
 
     column, keys = profile["column"], profile["keys"]
-    bitchar = queries[Backend.getIdentifiedDbms()].bitchar.query
+    bitchar = _atom("bitchar")
 
     # the row identifiers need not be consecutive here, so a CASE maps each one to the bit it carries
     # - the value expression itself still appears exactly once
@@ -546,7 +562,7 @@ def _readWide(profile, expression, position, count):
     # 1+FLOOR((id-shifted)/bits) == position+FLOOR((id-base)/bits); parenthesized because it goes
     # negative past the first window (and "id--40" would start a comment)
     shifted = "(%d)" % (base - bits * (position - 1))
-    bitmap = queries[Backend.getIdentifiedDbms()].bitmap.query % (expression, column, shifted, bits, column, shifted, bits)
+    bitmap = _atom("bitmap") % (expression, column, shifted, bits, column, shifted, bits)
     observed = _selected(profile, _join(_window(column, base, top), bitmap))
 
     if observed is None:
@@ -641,7 +657,7 @@ def _atoms():
     """Whether the fingerprinted back-end has the bit arithmetic the channel is built from."""
 
     try:
-        return bool(queries[Backend.getIdentifiedDbms()].bitchar.query and queries[Backend.getIdentifiedDbms()].bitcol.query)
+        return bool(_atom("bitchar") and _atom("bitcol"))
     except Exception:
         return False
 
@@ -745,6 +761,9 @@ def _profile(expression, bisectChar):
         # The switch is the permission, so the whole table is fair game: the wide channel reads several
         # characters per request, the page's own rows only as many bits as it renders.
         for mode in (MULTIBIT_WIDEN, MULTIBIT_NARROW):
+            if mode == MULTIBIT_WIDEN and not _atom("bitmap"):
+                continue
+
             profile = _discover(mode)
 
             if profile and _calibrate(profile):
