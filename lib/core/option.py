@@ -122,6 +122,7 @@ from lib.core.settings import IS_WIN
 from lib.core.settings import KB_CHARS_BOUNDARY_CHAR
 from lib.core.settings import KB_CHARS_LOW_FREQUENCY_ALPHABET
 from lib.core.settings import LOCALHOST
+from lib.core.settings import MAX_CACHE_ITEMS
 from lib.core.settings import MAX_CONNECT_RETRIES
 from lib.core.settings import MAX_NUMBER_OF_THREADS
 from lib.core.settings import NULL
@@ -2272,7 +2273,7 @@ def _setKnowledgeBaseAttributes(flushAll=True):
     kb.cache.charsetAsciiTbl = None
     kb.cache.hashRegex = None
     kb.cache.intBoundaries = None
-    kb.cache.parsedDbms = {}
+    kb.cache.parsedDbms = LRUDict(capacity=MAX_CACHE_ITEMS)
     kb.cache.regex = {}
     kb.cache.stdev = {}
 

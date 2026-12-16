@@ -83,6 +83,13 @@ class TestHtmlParserForks(unittest.TestCase):
         self.assertEqual(dbms, DBMS.MYSQL)
         self.assertEqual(kb.forkNote, FORK.DORIS)
 
+    def test_parsed_dbms_cache_is_bounded(self):
+        capacity = kb.cache.parsedDbms.capacity
+        for index in range(capacity + 5):
+            htmlParser("benign page marker %d" % index)
+        self.assertLessEqual(len(kb.cache.parsedDbms), capacity)
+        self.assertEqual(htmlParser("Warning: mysql_fetch_array() expects parameter 1 to be resource"), DBMS.MYSQL)
+
     def test_starrocks_error_fingerprint(self):
         for page in (
             "com.mysql.jdbc.exceptions.MySQLSyntaxErrorException at com.starrocks.qe.ConnectProcessor",

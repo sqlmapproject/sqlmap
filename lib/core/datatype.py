@@ -203,6 +203,10 @@ class LRUDict(object):
     def keys(self):
         return self.cache.keys()
 
+    def clear(self):
+        with self.__lock:
+            self.cache.clear()
+
 # Reference: https://web.archive.org/web/20260216233707/https://code.activestate.com/recipes/576694/
 class OrderedSet(_collections.MutableSet):
     """

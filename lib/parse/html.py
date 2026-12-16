@@ -81,8 +81,8 @@ def htmlParser(page):
     if re.search(r"SQL (warning|error|syntax)", page, re.I):
         handler._markAsErrorPage()
 
-    if key in kb.cache.parsedDbms:
-        retVal = kb.cache.parsedDbms[key]
+    retVal = kb.cache.parsedDbms.get(key, kb.cache.parsedDbms)    # Note: get() as LRU entry can get evicted (between 'in' and '[]') by other thread
+    if retVal is not kb.cache.parsedDbms:
         if retVal:
             handler._markAsErrorPage()
         return retVal
