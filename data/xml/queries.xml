@@ -469,6 +469,8 @@
         <!--Firebird doesn't like big VARCHARs-->
         <cast query="TRIM(TRAILING FROM CAST(%s AS VARCHAR(8000)))"/>
         <length query="CHAR_LENGTH(TRIM(TRAILING FROM %s))"/>
+        <!-- untrimmed variant, used for character-position boundary checks (e.g. adaptive set-membership) -->
+        <charlength query="CHAR_LENGTH(%s)"/>
         <delimiter query="||"/>
         <limit query="ROWS %d TO %d"/>
         <limitregexp query="\s+ROWS\s+([\d]+)(\s+TO\s+([\d]+))?"/>
@@ -654,6 +656,8 @@
         <!-- VARCHAR(32672) (DB2 max), not CHAR(254) which silently truncated values >254 chars; RTRIM kept to strip CHAR-column blank padding (DB2 <v9, which lacked the VARCHAR cast, is long unsupported) -->
         <cast query="RTRIM(CAST(%s AS VARCHAR(32672)))"/>
         <length query="CHARACTER_LENGTH(RTRIM(CAST(%s AS VARCHAR(32672))),CODEUNITS32)"/>
+        <!-- untrimmed variant, used for character-position boundary checks (e.g. adaptive set-membership) -->
+        <charlength query="CHARACTER_LENGTH(CAST(%s AS VARCHAR(32672)),CODEUNITS32)"/>
         <isnull query="COALESCE(%s,' ')"/>
         <delimiter query="||"/>
         <limit query="ROW_NUMBER() OVER () AS CAP %s) AS qq WHERE CAP"/>
@@ -988,6 +992,8 @@
         <!-- NOTE: CHAR(%s) causes 'A truncation error was encountered trying to shrink CHAR' -->
         <cast query="RTRIM(CAST(%s AS VARCHAR(32672)))"/>
         <length query="LENGTH(RTRIM(CAST(%s AS VARCHAR(32672))))"/>
+        <!-- untrimmed variant, used for character-position boundary checks (e.g. adaptive set-membership) -->
+        <charlength query="LENGTH(CAST(%s AS VARCHAR(32672)))"/>
         <isnull query="COALESCE(%s,' ')"/>
         <delimiter query="||"/>
         <limit query="OFFSET %d ROWS FETCH FIRST %d ROWS ONLY"/>

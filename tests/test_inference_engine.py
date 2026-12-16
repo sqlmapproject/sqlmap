@@ -20,6 +20,7 @@ character space.
 
 import os
 import re
+import sqlite3
 import sys
 import unittest
 
@@ -27,10 +28,14 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _testutils import bootstrap, set_dbms, reset_dbms
 bootstrap()
 
-from lib.core.data import conf, kb
+from lib.core.data import conf, kb, queries
 from lib.core.common import getCurrentThreadData
+from lib.core.enums import DBMS
 from lib.request.connect import Connect
 import lib.techniques.blind.inference as inf
+from plugins.dbms.sqlite import SQLiteMap
+
+assert SQLiteMap
 
 # bisection does: safeStringFormat(payload, (expression, idx, posValue)); '>' is the
 # greater-char marker (swapped to '=' on the final equality check). We pass a parseable
@@ -203,6 +208,166 @@ class TestSearchIsLogarithmic(_EngineCase):
         self.assertLess(count, len(secret) * 40,
                         msg="bisection used %d queries for %d chars (~%.1f/char) - search regressed toward linear?"
                             % (count, len(secret), count / float(len(secret))))
+
+
+class TestCharComparisonHuffman(unittest.TestCase):
+    """Huffman set-membership retrieval on '%c' (character comparison) inference templates.
+
+    Driven against a real SQLite engine (each generated payload is executed as a full SQL boolean
+    expression), so the escaping, membership lists, end-of-string detection and Unicode fallback all
+    go through the actual dialect rather than a parser's imitation of it."""
+
+    _CONF = ("threads", "api", "verbose", "direct", "timeSec", "hexConvert", "charset", "firstChar",
+             "lastChar", "noHuffman", "binaryFields", "eta")
+    _KB = ("partRun", "safeCharEncode", "bruteMode", "fileReadMode", "disableShiftTable", "prependFlag",
+           "originalTimeDelay", "counters", "disableHuffman", "huffmanModel", "huffmanValidated",
+           "huffmanProbes", "huffmanEscapes", "huffmanNullEnd", "lowCardCache", "dumpCharset",
+           "dumpCharsetStable", "dumpLengths", "dumpMatch", "litmusCounter", "reliabilityAlarm",
+           "threadContinue", "multiThreadMode", "commonOutputs")
+
+    def setUp(self):
+        self._saved_conf = {k: conf.get(k) for k in self._CONF}
+        self._saved_kb = {k: kb.get(k) for k in self._KB}
+        self._saved_qp = Connect.queryPage
+        self._saved_processChar = kb.data.get("processChar")
+        self._saved_inj_data = kb.injection.data
+
+        for k, v in (("threads", 1), ("api", False), ("verbose", 0), ("direct", False), ("timeSec", 5),
+                     ("hexConvert", False), ("charset", None), ("firstChar", None), ("lastChar", None),
+                     ("noHuffman", False), ("binaryFields", None), ("eta", False)):
+            conf[k] = v
+        for k, v in (("partRun", None), ("safeCharEncode", False), ("bruteMode", False), ("fileReadMode", False),
+                     ("disableShiftTable", False), ("prependFlag", False), ("originalTimeDelay", 5),
+                     ("counters", {}), ("disableHuffman", False), ("huffmanModel", {}), ("huffmanValidated", False),
+                     ("huffmanProbes", 0), ("huffmanEscapes", 0), ("huffmanNullEnd", False), ("lowCardCache", {}),
+                     ("dumpCharset", {}), ("dumpCharsetStable", {}), ("dumpLengths", {}),
+                     ("dumpMatch", {"history": [], "table": {}, "accuracy": {}}), ("litmusCounter", 0),
+                     ("reliabilityAlarm", False), ("threadContinue", True), ("multiThreadMode", False),
+                     ("commonOutputs", None)):
+            kb[k] = v
+        kb.data.processChar = None
+        kb.injection.data = {}
+        set_dbms(DBMS.SQLITE)
+
+    def tearDown(self):
+        for k, v in self._saved_conf.items():
+            conf[k] = v
+        for k, v in self._saved_kb.items():
+            kb[k] = v
+        kb.data.processChar = self._saved_processChar
+        kb.injection.data = self._saved_inj_data
+        Connect.queryPage = self._saved_qp
+        inf.Request.queryPage = self._saved_qp
+
+    def _extract(self, secret, no_huffman=False, length="auto"):
+        db = sqlite3.connect(":memory:")
+        db.execute("CREATE TABLE v (s TEXT)")
+        db.execute("INSERT INTO v VALUES (?)", (secret,))
+
+        def oracle(payload=None, *args, **kwargs):
+            sql = "SELECT CASE WHEN (%s) THEN 1 ELSE 0 END" % payload
+            try:
+                row = db.execute(sql).fetchone()
+            except Exception as ex:
+                raise AssertionError("invalid SQL generated: %s (%s)" % (sql, ex))
+            return bool(row and row[0])
+
+        Connect.queryPage = staticmethod(oracle)
+        inf.Request.queryPage = staticmethod(oracle)
+        kb.data.processChar = None
+        kb.disableHuffman = False
+        kb.huffmanModel = {}
+        kb.huffmanValidated = False
+        kb.huffmanProbes = 0
+        kb.huffmanEscapes = 0
+        kb.huffmanNullEnd = False
+        kb.lowCardCache = {}
+        kb.dumpCharset = {}
+        kb.dumpCharsetStable = {}
+        kb.dumpLengths = {}
+        kb.dumpMatch = {"history": [], "table": {}, "accuracy": {}}
+        kb.litmusCounter = 0
+        kb.reliabilityAlarm = False
+        kb.counters = {}
+        conf.noHuffman = no_huffman
+        td = getCurrentThreadData()
+        td.shared.value = ""
+        count, value = inf.bisection("SUBSTR((%s),%d,1)>'%c'", "SELECT s FROM v",
+                                     length=len(secret) if length == "auto" else length, dump=True)
+        db.close()
+        huffmanProbes = kb.huffmanProbes
+        return value, count, huffmanProbes
+
+    def test_extracts_ascii_and_punctuation(self):
+        for secret in ("luther", "a%'b\\c", "Hello, World! 123", "  spaces  "):
+            value, _, probes = self._extract(secret)
+            self.assertEqual(value, secret)
+            self.assertGreater(probes, 0, "Huffman path did not engage for %r" % secret)
+
+    def test_extracts_without_length(self):
+        value, _, probes = self._extract("luther", length=None)
+        self.assertEqual(value, "luther")
+        self.assertGreater(probes, 0)
+
+    def test_unicode_falls_back_to_bisection(self):
+        for secret in (u"caf\xe9", u"a\u4e2dZ"):
+            value, _, _ = self._extract(secret)
+            self.assertEqual(value, secret)
+
+    def test_repeated_value_uses_fewer_requests_than_classic(self):
+        secret = "a" * 30
+        value, huffCount, probes = self._extract(secret)
+        self.assertEqual(value, secret)
+        self.assertGreater(probes, 0)
+        value, classicCount, _ = self._extract(secret, no_huffman=True)
+        self.assertEqual(value, secret)
+        self.assertLess(huffCount, classicCount)
+
+    def test_all_char_inference_templates_are_supported(self):
+        tested = 0
+        for dbms in (DBMS.SQLITE, DBMS.DERBY, DBMS.DB2, DBMS.MAXDB, DBMS.CLICKHOUSE, DBMS.CRATEDB,
+                     DBMS.EXTREMEDB, DBMS.FRONTBASE, DBMS.MCKOI, DBMS.FIREBIRD, DBMS.PRESTO):
+            set_dbms(dbms)
+            inference = queries[dbms].inference
+            for atom in (getattr(inference, "query", None), getattr(inference, "query2", None)):
+                if not atom or ("'%s'" % inf.CHAR_INFERENCE_MARK) not in atom:
+                    continue
+                tested += 1
+                payload = "1 AND (" + atom + ")-- -"
+                found = inf._charInferenceOperand(payload)
+                self.assertIsNotNone(found, "%s: %r" % (dbms, atom))
+                membership = inf._charMembershipPayload(payload, found, [0, 32, 127], "SELECT s FROM v", 1)
+                self.assertNotIn("%s", membership)
+                self.assertNotIn("%d", membership)
+                self.assertNotIn("%c", membership)
+                self.assertEqual(membership.count("("), membership.count(")"))
+                self.assertIn("LENGTH", membership.upper())
+                self.assertNotIn("''", membership)
+                endPayload = inf._charEndPayload(payload, found, "SELECT s FROM v", 1)
+                self.assertNotIn("%s", endPayload)
+                self.assertNotIn("%d", endPayload)
+                self.assertNotIn("%c", endPayload)
+                self.assertEqual(endPayload.count("("), endPayload.count(")"))
+        self.assertGreaterEqual(tested, 9)
+
+    def test_untrimmed_length_used_for_char_boundaries(self):
+        # Derby/DB2/Firebird compare strings ignoring trailing spaces ('' = ' ' is TRUE), and their
+        # standard <length> atom trims them; the position checks must use the untrimmed variant or a
+        # space could never be told apart from the end of the string
+        cases = (
+            (DBMS.DERBY, "LENGTH(CAST(", "LENGTH(RTRIM("),
+            (DBMS.DB2, "CHARACTER_LENGTH(CAST(", "RTRIM("),
+            (DBMS.FIREBIRD, "CHAR_LENGTH((", "TRIM("),
+        )
+        for dbms, expected, forbidden in cases:
+            set_dbms(dbms)
+            inference = queries[dbms].inference
+            atom = inference.query if ("'%s'" % inf.CHAR_INFERENCE_MARK) in inference.query else inference.query2
+            payload = "1 AND (" + atom + ")-- -"
+            found = inf._charInferenceOperand(payload)
+            membership = inf._charMembershipPayload(payload, found, [0, 32], "SELECT s FROM v", 1)
+            self.assertIn(expected, membership, dbms)
+            self.assertNotIn(forbidden, membership, dbms)
 
 
 if __name__ == "__main__":
