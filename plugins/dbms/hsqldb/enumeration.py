@@ -5,6 +5,7 @@ Copyright (c) 2006-2026 sqlmap developers (https://sqlmap.org)
 See the file 'LICENSE' for copying permission
 """
 
+from lib.core.common import isDBMSVersionAtLeast
 from lib.core.common import unArrayizeValue
 from lib.core.data import conf
 from lib.core.data import kb
@@ -30,10 +31,13 @@ class Enumeration(GenericEnumeration):
         return kb.data.banner
 
     def getPrivileges(self, *args, **kwargs):
-        warnMsg = "on HSQLDB it is not possible to enumerate the user privileges"
-        logger.warning(warnMsg)
+        if isDBMSVersionAtLeast("2") is False:
+            warnMsg = "on HSQLDB < 2.0 it is not possible to enumerate the user privileges"
+            logger.warning(warnMsg)
 
-        return {}
+            return {}
+
+        return GenericEnumeration.getPrivileges(self, *args, **kwargs)
 
     def getHostname(self):
         warnMsg = "on HSQLDB it is not possible to enumerate the hostname"
@@ -43,7 +47,10 @@ class Enumeration(GenericEnumeration):
         return HSQLDB_DEFAULT_SCHEMA
 
     def getStatements(self):
-        warnMsg = "on HSQLDB it is not possible to enumerate the SQL statements"
-        logger.warning(warnMsg)
+        if isDBMSVersionAtLeast("2") is False:
+            warnMsg = "on HSQLDB < 2.0 it is not possible to enumerate the SQL statements"
+            logger.warning(warnMsg)
 
-        return []
+            return []
+
+        return GenericEnumeration.getStatements(self)

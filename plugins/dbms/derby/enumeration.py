@@ -16,12 +16,6 @@ class Enumeration(GenericEnumeration):
 
         return {}
 
-    def getStatements(self):
-        warnMsg = "on Apache Derby it is not possible to enumerate the SQL statements"
-        logger.warning(warnMsg)
-
-        return []
-
     def getPrivileges(self, *args, **kwargs):
         warnMsg = "on Apache Derby it is not possible to enumerate the user privileges"
         logger.warning(warnMsg)

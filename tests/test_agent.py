@@ -619,6 +619,13 @@ class TestGetFieldsShapes(DbmsStateMixin, unittest.TestCase):
         res = agent.getFields("SELECT DISTINCT(name) FROM t")
         self.assertEqual(res[6], "name")
 
+    def test_distinct_hsqldb(self):
+        # HSQLDB blind queries use SELECT [LIMIT n m] DISTINCT(col); the field must be the
+        # column (not the whole query), otherwise casting wraps an invalid CAST(SELECT ...).
+        set_dbms(DBMS.HSQLDB)
+        res = agent.getFields("SELECT LIMIT 0 1 DISTINCT(user) FROM INFORMATION_SCHEMA.SYSTEM_USERS ORDER BY user")
+        self.assertEqual(res[6], "user")
+
     def test_function_is_single_element(self):
         set_dbms(DBMS.MYSQL)
         res = agent.getFields("SELECT COUNT(*) FROM t")

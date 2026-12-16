@@ -507,8 +507,14 @@
             <inband query="SELECT RDB$USER,RDB$PRIVILEGE FROM RDB$USER_PRIVILEGES WHERE RDB$USER_TYPE=8" condition="RDB$USER"/>
             <blind query="SELECT FIRST 1 SKIP %d DISTINCT(RDB$PRIVILEGE) FROM RDB$USER_PRIVILEGES WHERE RDB$USER='%s' AND RDB$USER_TYPE=8" count="SELECT COUNT(DISTINCT(RDB$PRIVILEGE)) FROM RDB$USER_PRIVILEGES WHERE RDB$USER='%s' AND RDB$USER_TYPE=8"/>
         </privileges>
-        <roles/>
-        <statements/>
+        <roles>
+            <inband query="SELECT TRIM(RDB$USER),TRIM(RDB$RELATION_NAME) FROM RDB$USER_PRIVILEGES WHERE RDB$PRIVILEGE='M' AND RDB$USER_TYPE=8 AND RDB$OBJECT_TYPE=13" condition="RDB$USER"/>
+            <blind query="SELECT FIRST 1 SKIP %d r FROM (SELECT DISTINCT(TRIM(RDB$RELATION_NAME)) AS r FROM RDB$USER_PRIVILEGES WHERE RDB$PRIVILEGE='M' AND RDB$USER_TYPE=8 AND RDB$OBJECT_TYPE=13 AND RDB$USER='%s') AS x ORDER BY r" count="SELECT COUNT(DISTINCT(RDB$RELATION_NAME)) FROM RDB$USER_PRIVILEGES WHERE RDB$PRIVILEGE='M' AND RDB$USER_TYPE=8 AND RDB$OBJECT_TYPE=13 AND RDB$USER='%s'"/>
+        </roles>
+        <statements>
+            <inband query="SELECT MON$SQL_TEXT FROM MON$STATEMENTS WHERE MON$SQL_TEXT IS NOT NULL"/>
+            <blind query="SELECT FIRST 1 SKIP %d s FROM (SELECT DISTINCT(MON$SQL_TEXT) AS s FROM MON$STATEMENTS WHERE MON$SQL_TEXT IS NOT NULL) AS x ORDER BY s" count="SELECT COUNT(DISTINCT(MON$SQL_TEXT)) FROM MON$STATEMENTS WHERE MON$SQL_TEXT IS NOT NULL"/>
+        </statements>
         <dbs/>
         <columns>
             <!--<inband query="SELECT r.RDB$FIELD_NAME,CASE f.RDB$FIELD_TYPE WHEN 261 THEN 'BLOB' WHEN 14 THEN 'CHAR' WHEN 40 THEN 'CSTRING' WHEN 11 THEN 'D_FLOAT' WHEN 27 THEN 'DOUBLE' WHEN 10 THEN 'FLOAT' WHEN 16 THEN 'INT64' WHEN 8 THEN 'INTEGER' WHEN 9 THEN 'QUAD' WHEN 7 THEN 'SMALLINT' WHEN 12 THEN 'DATE' WHEN 13 THEN 'TIME' WHEN 35 THEN 'TIMESTAMP' WHEN 37 THEN 'VARCHAR' ELSE 'UNKNOWN' END AS field_type FROM RDB$RELATION_FIELDS r LEFT JOIN RDB$FIELDS f ON r.RDB$FIELD_SOURCE=f.RDB$FIELD_NAME WHERE r.RDB$RELATION_NAME='%s'"/>-->
@@ -761,19 +767,27 @@
         <check_udf/>
         <users>
             <!-- LIMIT is needed at start for v1.7; this gets mangled unless no-cast is used -->
-            <blind query="SELECT LIMIT %d 1 DISTINCT(user) FROM INFORMATION_SCHEMA.SYSTEM_USERS ORDER BY user" count="SELECT COUNT(DISTINCT(user)) FROM INFORMATION_SCHEMA.SYSTEM_USERS"/>
+            <blind query="SELECT LIMIT %d 1 u FROM (SELECT DISTINCT(user) AS u FROM INFORMATION_SCHEMA.SYSTEM_USERS) AS x ORDER BY u" count="SELECT COUNT(DISTINCT(user)) FROM INFORMATION_SCHEMA.SYSTEM_USERS"/>
             <inband query="SELECT user FROM INFORMATION_SCHEMA.SYSTEM_USERS ORDER BY user"/>
         </users>
         <passwords>
             <!-- Passwords only shown in later versions &gt;=2.0  -->
-            <blind query="SELECT LIMIT %d 1 DISTINCT(password_digest) FROM INFORMATION_SCHEMA.SYSTEM_USERS WHERE user_name='%s' ORDER BY password_digest" count="SELECT COUNT(DISTINCT(password_digest)) FROM INFORMATION_SCHEMA.SYSTEM_USERS WHERE user_name='%s'"/>
+            <blind query="SELECT LIMIT %d 1 p FROM (SELECT DISTINCT(password_digest) AS p FROM INFORMATION_SCHEMA.SYSTEM_USERS WHERE user_name='%s') AS x ORDER BY p" count="SELECT COUNT(DISTINCT(password_digest)) FROM INFORMATION_SCHEMA.SYSTEM_USERS WHERE user_name='%s'"/>
             <inband query="SELECT user_name,password_digest FROM INFORMATION_SCHEMA.SYSTEM_USERS ORDER BY user_name" condition="user_name"/>
         </passwords>
-        <privileges/>
+        <privileges>
+            <!-- SQL standard privilege views (HSQLDB &gt;=2.0; older releases used SYSTEM_PRIVILEGES) -->
+            <inband query="SELECT GRANTEE,PRIVILEGE_TYPE FROM (SELECT GRANTEE,PRIVILEGE_TYPE FROM INFORMATION_SCHEMA.TABLE_PRIVILEGES UNION SELECT GRANTEE,PRIVILEGE_TYPE FROM INFORMATION_SCHEMA.COLUMN_PRIVILEGES UNION SELECT GRANTEE,PRIVILEGE_TYPE FROM INFORMATION_SCHEMA.ROUTINE_PRIVILEGES UNION SELECT GRANTEE,PRIVILEGE_TYPE FROM INFORMATION_SCHEMA.USAGE_PRIVILEGES UNION SELECT GRANTEE,PRIVILEGE_TYPE FROM INFORMATION_SCHEMA.UDT_PRIVILEGES) AS sqlmap_privileges" condition="GRANTEE"/>
+            <blind query="SELECT DISTINCT(PRIVILEGE_TYPE) FROM (SELECT GRANTEE,PRIVILEGE_TYPE FROM INFORMATION_SCHEMA.TABLE_PRIVILEGES UNION SELECT GRANTEE,PRIVILEGE_TYPE FROM INFORMATION_SCHEMA.COLUMN_PRIVILEGES UNION SELECT GRANTEE,PRIVILEGE_TYPE FROM INFORMATION_SCHEMA.ROUTINE_PRIVILEGES UNION SELECT GRANTEE,PRIVILEGE_TYPE FROM INFORMATION_SCHEMA.USAGE_PRIVILEGES UNION SELECT GRANTEE,PRIVILEGE_TYPE FROM INFORMATION_SCHEMA.UDT_PRIVILEGES) AS sqlmap_privileges WHERE GRANTEE='%s' ORDER BY 1 LIMIT 1 OFFSET %d" count="SELECT COUNT(DISTINCT(PRIVILEGE_TYPE)) FROM (SELECT GRANTEE,PRIVILEGE_TYPE FROM INFORMATION_SCHEMA.TABLE_PRIVILEGES UNION SELECT GRANTEE,PRIVILEGE_TYPE FROM INFORMATION_SCHEMA.COLUMN_PRIVILEGES UNION SELECT GRANTEE,PRIVILEGE_TYPE FROM INFORMATION_SCHEMA.ROUTINE_PRIVILEGES UNION SELECT GRANTEE,PRIVILEGE_TYPE FROM INFORMATION_SCHEMA.USAGE_PRIVILEGES UNION SELECT GRANTEE,PRIVILEGE_TYPE FROM INFORMATION_SCHEMA.UDT_PRIVILEGES) AS sqlmap_privileges WHERE GRANTEE='%s'"/>
+        </privileges>
         <roles/>
-        <statements/>
+        <statements>
+            <!-- HSQLDB 2.x sessions expose the currently executing statement (empty for idle sessions) -->
+            <inband query="SELECT CURRENT_STATEMENT FROM INFORMATION_SCHEMA.SYSTEM_SESSIONS WHERE CURRENT_STATEMENT IS NOT NULL AND CURRENT_STATEMENT &lt;&gt; ''"/>
+            <blind query="SELECT DISTINCT(CURRENT_STATEMENT) FROM INFORMATION_SCHEMA.SYSTEM_SESSIONS WHERE CURRENT_STATEMENT IS NOT NULL AND CURRENT_STATEMENT &lt;&gt; '' ORDER BY 1 LIMIT 1 OFFSET %d" count="SELECT COUNT(DISTINCT(CURRENT_STATEMENT)) FROM INFORMATION_SCHEMA.SYSTEM_SESSIONS WHERE CURRENT_STATEMENT IS NOT NULL AND CURRENT_STATEMENT &lt;&gt; ''"/>
+        </statements>
         <dbs>
-            <blind query="SELECT LIMIT %d 1 DISTINCT(table_schem) FROM INFORMATION_SCHEMA.SYSTEM_SCHEMAS ORDER BY table_schem" count="SELECT COUNT(table_schem) FROM INFORMATION_SCHEMA.SYSTEM_SCHEMAS"/>
+            <blind query="SELECT LIMIT %d 1 s FROM (SELECT DISTINCT(table_schem) AS s FROM INFORMATION_SCHEMA.SYSTEM_SCHEMAS) AS x ORDER BY s" count="SELECT COUNT(table_schem) FROM INFORMATION_SCHEMA.SYSTEM_SCHEMAS"/>
             <inband query="SELECT table_schem FROM INFORMATION_SCHEMA.SYSTEM_SCHEMAS ORDER BY table_schem" />
         </dbs>
         <tables>
@@ -837,9 +851,17 @@
             <blind query="SELECT USER_NAME FROM INFORMATION_SCHEMA.USERS LIMIT 1 OFFSET %d" count="SELECT COUNT(USER_NAME) FROM INFORMATION_SCHEMA.USERS" query2="SELECT NAME FROM INFORMATION_SCHEMA.USERS LIMIT 1 OFFSET %d" count2="SELECT COUNT(NAME) FROM INFORMATION_SCHEMA.USERS"/>
         </users>
         <passwords/>
-        <privileges/>
+        <privileges>
+            <!-- RIGHTS holds table/role grants in both legacy (1.x) and new (2.x) INFORMATION_SCHEMA -->
+            <inband query="SELECT GRANTEE,RIGHTS FROM INFORMATION_SCHEMA.RIGHTS WHERE RIGHTS IS NOT NULL" condition="GRANTEE"/>
+            <blind query="SELECT r FROM (SELECT DISTINCT(RIGHTS) AS r FROM INFORMATION_SCHEMA.RIGHTS WHERE GRANTEE='%s' AND RIGHTS IS NOT NULL) AS x ORDER BY r LIMIT 1 OFFSET %d" count="SELECT COUNT(DISTINCT(RIGHTS)) FROM INFORMATION_SCHEMA.RIGHTS WHERE GRANTEE='%s' AND RIGHTS IS NOT NULL"/>
+        </privileges>
         <roles/>
-        <statements/>
+        <statements>
+            <!-- H2 2.x SESSIONS exposes the currently executing statement -->
+            <inband query="SELECT EXECUTING_STATEMENT FROM INFORMATION_SCHEMA.SESSIONS WHERE EXECUTING_STATEMENT IS NOT NULL"/>
+            <blind query="SELECT s FROM (SELECT DISTINCT(EXECUTING_STATEMENT) AS s FROM INFORMATION_SCHEMA.SESSIONS WHERE EXECUTING_STATEMENT IS NOT NULL) AS x ORDER BY s LIMIT 1 OFFSET %d" count="SELECT COUNT(DISTINCT(EXECUTING_STATEMENT)) FROM INFORMATION_SCHEMA.SESSIONS WHERE EXECUTING_STATEMENT IS NOT NULL"/>
+        </statements>
         <dbs>
             <inband query="SELECT SCHEMA_NAME FROM INFORMATION_SCHEMA.SCHEMATA"/>
             <blind query="SELECT SCHEMA_NAME FROM INFORMATION_SCHEMA.SCHEMATA LIMIT 1 OFFSET %d" count="SELECT COUNT(SCHEMA_NAME) FROM INFORMATION_SCHEMA.SCHEMATA"/>
@@ -967,9 +989,19 @@
             <blind query="SELECT name FROM (SELECT name,row_number() over() AS y FROM sys.users)x WHERE x.y-1=%d" count="SELECT COUNT(name) FROM sys.users"/>
         </users>
         <passwords/>
-        <privileges/>
-        <roles/>
-        <statements/>
+        <privileges>
+            <inband query="SELECT a_nme,p_nme FROM (SELECT DISTINCT a_nme,p_nme FROM sys.describe_privileges) AS sqlmap_privs" condition="a_nme"/>
+            <!-- NOTE: LIMIT %d OFFSET %d not supported inside subqueries -->
+            <blind query="SELECT p_nme FROM (SELECT p_nme,row_number() over(ORDER BY p_nme) AS y FROM (SELECT DISTINCT(p_nme) AS p_nme FROM sys.describe_privileges WHERE a_nme='%s') AS q)x WHERE x.y-1=%d" count="SELECT COUNT(DISTINCT(p_nme)) FROM sys.describe_privileges WHERE a_nme='%s'"/>
+        </privileges>
+        <roles>
+            <inband query="SELECT grantee,role_name FROM (SELECT DISTINCT a.name AS grantee,r.name AS role_name FROM sys.user_role ur JOIN sys.auths a ON ur.login_id=a.id JOIN sys.roles r ON ur.role_id=r.id) AS sqlmap_roles" condition="grantee"/>
+            <blind query="SELECT role_name FROM (SELECT role_name,row_number() over(ORDER BY role_name) AS y FROM (SELECT r.name AS role_name FROM sys.user_role ur JOIN sys.auths a ON ur.login_id=a.id JOIN sys.roles r ON ur.role_id=r.id WHERE a.name='%s') AS q)x WHERE x.y-1=%d" count="SELECT COUNT(*) FROM sys.user_role ur JOIN sys.auths a ON ur.login_id=a.id JOIN sys.roles r ON ur.role_id=r.id WHERE a.name='%s'"/>
+        </roles>
+        <statements>
+            <inband query="SELECT statement FROM (SELECT DISTINCT(statement) AS statement FROM sys.prepared_statements) AS sqlmap_statements"/>
+            <blind query="SELECT statement FROM (SELECT statement,row_number() over(ORDER BY statement) AS y FROM (SELECT DISTINCT(statement) AS statement FROM sys.prepared_statements) AS q)x WHERE x.y-1=%d" count="SELECT COUNT(DISTINCT(statement)) FROM sys.prepared_statements"/>
+        </statements>
         <dbs>
             <inband query="SELECT name FROM schemas"/>
             <blind query="SELECT name FROM (SELECT name,row_number() over() AS y FROM sys.schemas)x WHERE x.y-1=%d" count="SELECT COUNT(DISTINCT(name)) FROM schemas"/>
@@ -1055,7 +1087,10 @@
         <passwords/>
         <privileges/>
         <roles/>
-        <statements/>
+        <statements>
+            <inband query="SELECT SQL_TEXT FROM (SELECT DISTINCT(SQL_TEXT) AS SQL_TEXT FROM SYSCS_DIAG.STATEMENT_CACHE) AS sqlmap_stmt"/>
+            <blind query="SELECT SQL_TEXT FROM (SELECT DISTINCT(SQL_TEXT) AS SQL_TEXT FROM SYSCS_DIAG.STATEMENT_CACHE) AS sqlmap_stmt ORDER BY SQL_TEXT OFFSET %d ROWS FETCH FIRST 1 ROW ONLY" count="SELECT COUNT(DISTINCT(SQL_TEXT)) FROM SYSCS_DIAG.STATEMENT_CACHE"/>
+        </statements>
         <search_db>
             <inband query="SELECT SCHEMANAME FROM SYS.SYSSCHEMAS WHERE %s" condition="SCHEMANAME"/>
             <blind query="SELECT DISTINCT(SCHEMANAME) FROM SYS.SYSSCHEMAS WHERE %s" count="SELECT COUNT(DISTINCT(SCHEMANAME)) FROM SYS.SYSSCHEMAS WHERE %s" condition="SCHEMANAME"/>
@@ -1220,7 +1255,10 @@
         <passwords/>
         <privileges/>
         <roles/>
-        <statements/>
+        <statements>
+            <inband query="SELECT query FROM (SELECT DISTINCT(query) AS query FROM system.runtime.queries) AS sqlmap_queries"/>
+            <blind query="SELECT query FROM (SELECT DISTINCT(query) AS query FROM system.runtime.queries) AS sqlmap_queries ORDER BY 1 OFFSET %d LIMIT 1" count="SELECT COUNT(DISTINCT(query)) FROM system.runtime.queries"/>
+        </statements>
         <dbs>
             <inband query="SELECT schema_name FROM INFORMATION_SCHEMA.SCHEMATA"/>
             <blind query="SELECT DISTINCT(schema_name) FROM INFORMATION_SCHEMA.SCHEMATA ORDER BY 1 OFFSET %d LIMIT 1" count="SELECT COUNT(DISTINCT(schema_name)) FROM INFORMATION_SCHEMA.SCHEMATA"/>
@@ -1431,10 +1469,14 @@
             <blind query="SELECT DISTINCT(access_type) FROM system.grants WHERE user_name='%s' ORDER BY access_type LIMIT %d,1" count="SELECT COUNT(DISTINCT(access_type)) FROM system.grants WHERE user_name='%s'"/>
         </privileges>
         <roles>
-            <inband query="SELECT DISTINCT user_name,role_name FROM system.role_grants" condition="user_name"/>
-            <blind query="SELECT DISTINCT(role_name) FROM system.role_grants WHERE user_name='%s' ORDER BY role_name LIMIT %d,1" count="SELECT COUNT(DISTINCT(role_name)) FROM system.role_grants WHERE user_name='%s'"/>
+            <!-- direct grants: user_name is set, role_name is NULL, granted_role_name is the granted role (role-to-role grants leave user_name NULL) -->
+            <inband query="SELECT DISTINCT user_name,granted_role_name FROM system.role_grants WHERE user_name IS NOT NULL AND granted_role_name != ''" condition="user_name"/>
+            <blind query="SELECT DISTINCT(granted_role_name) FROM system.role_grants WHERE user_name='%s' AND granted_role_name != '' ORDER BY granted_role_name LIMIT %d,1" count="SELECT COUNT(DISTINCT(granted_role_name)) FROM system.role_grants WHERE user_name='%s' AND granted_role_name != ''"/>
         </roles>
-        <statements/>
+        <statements>
+            <inband query="SELECT query FROM system.processes"/>
+            <blind query="SELECT DISTINCT(query) FROM system.processes ORDER BY query LIMIT %d,1" count="SELECT COUNT(DISTINCT(query)) FROM system.processes"/>
+        </statements>
         <dbs>
             <inband query="SELECT name FROM system.databases"/>
             <blind query="SELECT name FROM system.databases ORDER BY name LIMIT 1 OFFSET %d" count="SELECT COUNT(name) FROM system.databases"/>

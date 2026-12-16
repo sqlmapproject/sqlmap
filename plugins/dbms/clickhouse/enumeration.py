@@ -14,9 +14,3 @@ class Enumeration(GenericEnumeration):
         logger.warning(warnMsg)
 
         return {}
-
-    def getRoles(self, *args, **kwargs):
-        warnMsg = "on ClickHouse it is not possible to enumerate the user roles"
-        logger.warning(warnMsg)
-
-        return {}

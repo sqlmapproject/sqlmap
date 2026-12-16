@@ -703,10 +703,7 @@ class Agent(object):
         elif fieldsSelectRownum:
             fieldsToCastStr = fieldsSelectRownum.group(1)
         elif fieldsSelectDistinct:
-            if Backend.getDbms() in (DBMS.HSQLDB,):
-                fieldsToCastStr = fieldsNoSelect
-            else:
-                fieldsToCastStr = fieldsSelectDistinct.group(1)
+            fieldsToCastStr = fieldsSelectDistinct.group(1)
         elif fieldsSelectCase:
             fieldsToCastStr = fieldsSelectCase.group(1)
         elif fieldsSelectFrom:

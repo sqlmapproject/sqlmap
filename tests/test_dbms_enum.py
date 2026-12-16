@@ -187,7 +187,7 @@ class _EnumBaseA(unittest.TestCase):
 
 
 class TestOracleEnum(_EnumBaseA):
-    module = importlib.import_module("plugins.dbms.oracle.enumeration")
+    module = importlib.import_module("plugins.generic.users")       # Oracle roles go through the generic getRoles()
 
     def _handler(self):
         from plugins.dbms.oracle import OracleMap
@@ -351,7 +351,7 @@ class _EnumBaseB(unittest.TestCase):
         # kb snapshot
         self._cached = {k: kb.data.get(k) for k in (
             "cachedDbs", "cachedTables", "cachedColumns", "cachedUsers",
-            "cachedUsersPrivileges", "cachedCounts", "cachedStatements", "banner",
+            "cachedUsersPrivileges", "cachedUsersRoles", "cachedCounts", "cachedStatements", "banner",
         )}
         self._hintValue = kb.hintValue
         self._injectionData = kb.injection.data
@@ -683,8 +683,44 @@ class TestFirebirdEnum(_EnumBaseB):
     def test_get_hostname(self):
         self.assertIsNone(self.handler.getHostname())
 
-    def test_get_statements_empty(self):
-        self.assertEqual(self.handler.getStatements(), [])
+    def test_get_statements_generic(self):
+        seen = {"query": None}
+
+        def gv(query, *a, **k):
+            seen["query"] = query
+            return [["SELECT 1 FROM RDB$DATABASE"]]
+
+        inject.getValue = gv
+        self.assertEqual(self.handler.getStatements(), ["SELECT 1 FROM RDB$DATABASE"])
+        self.assertIn("MON$STATEMENTS", seen["query"])
+
+    def test_get_statements_pre_21_warns(self):
+        saved = kb.dbmsVersion
+        Backend.setVersion("Firebird 2.0.7")
+        try:
+            self.assertEqual(self.handler.getStatements(), [])
+        finally:
+            kb.dbmsVersion = saved
+
+    def test_get_roles_generic(self):
+        seen = {"query": None}
+
+        def gv(query, *a, **k):
+            seen["query"] = query
+            return [["SYSDBA", "RDB$ADMIN"], ["SYSDBA", "SQLMAP_ROLE"]]
+
+        inject.getValue = gv
+        roles, _ = self.handler.getRoles()
+        self.assertIn("RDB$USER_PRIVILEGES", seen["query"])
+        self.assertEqual(set(roles["SYSDBA"]), set(["RDB$ADMIN", "SQLMAP_ROLE"]))
+
+    def test_get_roles_pre_2_warns(self):
+        saved = kb.dbmsVersion
+        Backend.setVersion("Firebird 1.5.6")
+        try:
+            self.assertEqual(self.handler.getRoles(), {})
+        finally:
+            kb.dbmsVersion = saved
 
 
 # ---------------------------------------------------------------------------
@@ -704,18 +740,191 @@ class TestHSQLDBEnum(_EnumBaseB):
         banner = self.handler.getBanner()
         self.assertEqual(banner, "HSQLDB 2.5.1")
 
-    def test_get_privileges_empty(self):
-        self.assertEqual(self.handler.getPrivileges(), {})
+    def test_get_privileges_generic(self):
+        seen = {"query": None}
+
+        def gv(query, *a, **k):
+            seen["query"] = query
+            return [["PUBLIC", "SELECT"], ["PUBLIC", "USAGE"]]
+
+        inject.getValue = gv
+        privileges, areAdmins = self.handler.getPrivileges()
+        self.assertIn("INFORMATION_SCHEMA.TABLE_PRIVILEGES", seen["query"])
+        self.assertEqual(set(privileges["PUBLIC"]), set(["SELECT", "USAGE"]))
+        self.assertEqual(areAdmins, set())
+
+    def test_get_privileges_pre_2_warns(self):
+        saved = kb.dbmsVersion
+        Backend.setVersion("HSQLDB 1.8.0")
+        try:
+            self.assertEqual(self.handler.getPrivileges(), {})
+        finally:
+            kb.dbmsVersion = saved
 
     def test_get_hostname(self):
         self.assertIsNone(self.handler.getHostname())
 
-    def test_get_statements_empty(self):
-        self.assertEqual(self.handler.getStatements(), [])
+    def test_get_statements_generic(self):
+        seen = {"query": None}
+
+        def gv(query, *a, **k):
+            seen["query"] = query
+            return [["SELECT 1 FROM INFORMATION_SCHEMA.SYSTEM_USERS"]]
+
+        inject.getValue = gv
+        self.assertEqual(self.handler.getStatements(), ["SELECT 1 FROM INFORMATION_SCHEMA.SYSTEM_USERS"])
+        self.assertIn("INFORMATION_SCHEMA.SYSTEM_SESSIONS", seen["query"])
+
+    def test_get_statements_pre_2_warns(self):
+        saved = kb.dbmsVersion
+        Backend.setVersion("HSQLDB 1.8.0")
+        try:
+            self.assertEqual(self.handler.getStatements(), [])
+        finally:
+            kb.dbmsVersion = saved
 
     def test_get_current_db_default_schema(self):
         from lib.core.settings import HSQLDB_DEFAULT_SCHEMA
         self.assertEqual(self.handler.getCurrentDb(), HSQLDB_DEFAULT_SCHEMA)
+
+
+# ---------------------------------------------------------------------------
+# H2
+# ---------------------------------------------------------------------------
+
+class TestH2Enum(_EnumBaseB):
+    display_name = "H2"
+    dirname = "h2"
+
+    def test_get_privileges_generic(self):
+        seen = {"query": None}
+
+        def gv(query, *a, **k):
+            seen["query"] = query
+            return [["SA", "SELECT, DELETE"]]
+
+        inject.getValue = gv
+        privileges, areAdmins = self.handler.getPrivileges()
+        self.assertIn("INFORMATION_SCHEMA.RIGHTS", seen["query"])
+        self.assertEqual(set(privileges["SA"]), set(["SELECT", "DELETE"]))
+        self.assertEqual(areAdmins, set())
+
+    def test_get_statements_generic(self):
+        seen = {"query": None}
+
+        def gv(query, *a, **k):
+            seen["query"] = query
+            return [["SELECT 1 FROM INFORMATION_SCHEMA.USERS"]]
+
+        inject.getValue = gv
+        self.assertEqual(self.handler.getStatements(), ["SELECT 1 FROM INFORMATION_SCHEMA.USERS"])
+        self.assertIn("INFORMATION_SCHEMA.SESSIONS", seen["query"])
+
+    def test_get_statements_pre_2_warns(self):
+        saved = kb.dbmsVersion
+        Backend.setVersion("1.4.200")
+        try:
+            self.assertEqual(self.handler.getStatements(), [])
+        finally:
+            kb.dbmsVersion = saved
+
+
+# ---------------------------------------------------------------------------
+# Apache Derby
+# ---------------------------------------------------------------------------
+
+class TestDerbyEnum(_EnumBaseB):
+    display_name = "Apache Derby"
+    dirname = "derby"
+
+    def test_get_statements_generic(self):
+        seen = {"query": None}
+
+        def gv(query, *a, **k):
+            seen["query"] = query
+            return [["SELECT * FROM SYSIBM.SYSDUMMY1"]]
+
+        inject.getValue = gv
+        self.assertEqual(self.handler.getStatements(), ["SELECT * FROM SYSIBM.SYSDUMMY1"])
+        self.assertIn("SYSCS_DIAG.STATEMENT_CACHE", seen["query"])
+
+
+# ---------------------------------------------------------------------------
+# MonetDB
+# ---------------------------------------------------------------------------
+
+class TestMonetDBEnum(_EnumBaseB):
+    display_name = "MonetDB"
+    dirname = "monetdb"
+
+    def test_get_privileges_generic(self):
+        seen = {"query": None}
+
+        def gv(query, *a, **k):
+            seen["query"] = query
+            return [["public", "SELECT"], ["public", "EXECUTE"]]
+
+        inject.getValue = gv
+        privileges, areAdmins = self.handler.getPrivileges()
+        self.assertIn("sys.describe_privileges", seen["query"])
+        self.assertEqual(set(privileges["public"]), set(["SELECT", "EXECUTE"]))
+        self.assertEqual(areAdmins, set())
+
+    def test_get_roles_generic(self):
+        seen = {"query": None}
+
+        def gv(query, *a, **k):
+            seen["query"] = query
+            return [["monetdb", "sqlmap_role"]]
+
+        inject.getValue = gv
+        roles, _ = self.handler.getRoles()
+        self.assertIn("sys.user_role", seen["query"])
+        self.assertEqual(roles["monetdb"], ["sqlmap_role"])
+
+    def test_get_statements_generic(self):
+        seen = {"query": None}
+
+        def gv(query, *a, **k):
+            seen["query"] = query
+            return [["SELECT 1"]]
+
+        inject.getValue = gv
+        self.assertEqual(self.handler.getStatements(), ["SELECT 1"])
+        self.assertIn("sys.prepared_statements", seen["query"])
+
+
+# ---------------------------------------------------------------------------
+# Presto / Trino
+# ---------------------------------------------------------------------------
+
+class TestPrestoEnum(_EnumBaseB):
+    display_name = "Presto"
+    dirname = "presto"
+
+    def test_get_statements_generic(self):
+        saved = kb.dbmsVersion
+        Backend.setVersion("Presto 481")
+        seen = {"query": None}
+
+        def gv(query, *a, **k):
+            seen["query"] = query
+            return [["SELECT * FROM users"]]
+
+        inject.getValue = gv
+        try:
+            self.assertEqual(self.handler.getStatements(), ["SELECT * FROM users"])
+            self.assertIn("system.runtime.queries", seen["query"])
+        finally:
+            kb.dbmsVersion = saved
+
+    def test_get_statements_pre_0178_warns(self):
+        saved = kb.dbmsVersion
+        Backend.setVersion("Presto 0.177")
+        try:
+            self.assertEqual(self.handler.getStatements(), [])
+        finally:
+            kb.dbmsVersion = saved
 
 
 if __name__ == "__main__":

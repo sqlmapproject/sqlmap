@@ -5,6 +5,7 @@ Copyright (c) 2006-2026 sqlmap developers (https://sqlmap.org)
 See the file 'LICENSE' for copying permission
 """
 
+from lib.core.common import isDBMSVersionAtLeast
 from lib.core.data import logger
 from plugins.generic.enumeration import Enumeration as GenericEnumeration
 
@@ -45,7 +46,10 @@ class Enumeration(GenericEnumeration):
         logger.warning(warnMsg)
 
     def getStatements(self):
-        warnMsg = "on Presto it is not possible to enumerate the SQL statements"
-        logger.warning(warnMsg)
+        if isDBMSVersionAtLeast("0.178") is False:
+            warnMsg = "on Presto < 0.178 it is not possible to enumerate the SQL statements"
+            logger.warning(warnMsg)
 
-        return []
+            return []
+
+        return GenericEnumeration.getStatements(self)
