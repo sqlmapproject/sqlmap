@@ -19,7 +19,7 @@ from lib.core.enums import OS
 from thirdparty import six
 
 # sqlmap version (<major>.<minor>.<month>.<monthly commit>)
-VERSION = "1.10.12.33"
+VERSION = "1.10.12.34"
 TYPE = "dev" if VERSION.count('.') > 2 and VERSION.split('.')[-1] != '0' else "stable"
 TYPE_COLORS = {"dev": 33, "stable": 90, "pip": 34}
 VERSION_STRING = "sqlmap/%s#%s" % ('.'.join(VERSION.split('.')[:-1]) if VERSION.count('.') > 2 and VERSION.split('.')[-1] == '0' else VERSION, TYPE)
@@ -640,9 +640,29 @@ NAME_PREDICTION_CONTEXTS = ("Tables", "Columns")
 # name enumeration: warmed from the shipped identifier corpus so it predicts a name from the first
 # character (identifiers are short, structured and low-entropy). CATALOG_IDENTIFIERS_PRIOR_PEAK is the
 # weight the corpus prior is scaled to (higher -> the predicted next character sits nearer the tree
-# root -> closer to one request per character). Data dumps keep the classic order-0 adaptive model.
+# root -> closer to one request per character). Data dumps use the per-column context mixing below.
 NAME_MARKOV_ORDER = 3
 CATALOG_IDENTIFIERS_PRIOR_PEAK = 20
+
+# PPM-style context mixing for per-column data dumps. The classic adaptive model learns only an
+# order-0 unigram distribution per column, so structured values (emails, dates, URLs, repeated
+# suffixes) still cost ~entropy of each character independently. Here per-column order-0..N context
+# counts are mixed hierarchically with Dirichlet smoothing: P_k(s) = (c_k(s) + alpha*P_{k-1}(s)) /
+# (N_k + alpha), where the lower-order distribution acts as the prior. Unseen contexts fall back to
+# shorter contexts (ultimately the shipped order-0 prior), so cold-start pays no penalty while repeated
+# contexts approach ~1 request/character; correctness is model-independent as with the classic tree.
+DUMP_CONTEXT_ORDER = 2
+DUMP_CONTEXT_MIX_ALPHA = 12.0
+
+# LZ-style cross-row prefix reuse for single-threaded data dumps: remember recent column values
+# and probe whether the current cell shares a repeated prefix (e.g. URL base, date framing) in ONE
+# hex-exact SQL request, so those characters are copied instead of extracted one probe per character. Only printable-ASCII values of bounded length are kept; the probe uses
+# the DBMS's own substring+hex atoms for a byte/case-exact comparison. Upgrade-only optimization:
+# a miss costs one probe and extraction falls back to the normal char loop, never affecting correctness.
+DUMP_LZ_HISTORY = 16
+DUMP_LZ_MIN_MATCH = 3
+DUMP_LZ_MAX_VALUE = 256
+DUMP_LZ_MAX_MISSES = 3
 
 # Maximum number of distinct values a dumped column may show before it is treated as high-cardinality
 # and whole-value guessing is abandoned for it. At or below this, each new cell is first confirmed by
