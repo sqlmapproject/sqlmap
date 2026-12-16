@@ -41,6 +41,12 @@ def action():
     if not timeless.autoEngage():          # engages if '--timeless' was given and the target is usable
         timeless.hintTimeless()            # otherwise nudge the user toward '--timeless' if the target fits
 
+    # automatic WAF-bypass: with PostgreSQL already pinned by detection, its fingerprinting probes
+    # (e.g. CONVERT_TO() of a CHR()-escaped string) need the 'blindbinary' rewrite too to pass the WAF/IPS
+    if kb.wafBypass and not conf.tamper and Backend.getIdentifiedDbms() == DBMS.PGSQL:
+        from lib.utils.wafbypass import loadTamper
+        kb.tamperFunctions = (kb.tamperFunctions or []) + [_ for _ in (loadTamper("blindbinary"),) if _ is not None and _ not in (kb.tamperFunctions or [])]
+
     # First of all we have to identify the back-end database management
     # system to be able to go ahead with the injection
     setHandler()
@@ -74,17 +80,19 @@ def action():
     #     ORD/MID function names scored by 942151/942190);
     #   * 'infoschema2innodb' moves table enumeration off 'information_schema' (scored by 942140) onto
     #     'mysql.innodb_table_stats', which is not on those blocklists.
-    # (blindbinary also reshapes PostgreSQL, but full extraction through the CRS proxy garbles there - an
-    #  open issue - so PG is not auto-applied; it stays available as manual '--tamper=blindbinary'.)
-    if kb.wafBypass and Backend.getIdentifiedDbms() == DBMS.MYSQL:
-        kb.data.has_information_schema = True
+    # With PostgreSQL behind the WAF, 'blindbinary' rewrites the read into a UTF-8 bytea comparison and
+    # sheds the scored wrappers (COALESCE, CHR, '::' casts, ') LIKE (').
+    if kb.wafBypass and Backend.getIdentifiedDbms() in (DBMS.MYSQL, DBMS.PGSQL):
+        names = ("blindbinary", "infoschema2innodb") if Backend.getIdentifiedDbms() == DBMS.MYSQL else ("blindbinary",)
+        if Backend.getIdentifiedDbms() == DBMS.MYSQL:
+            kb.data.has_information_schema = True
         if not conf.tamper:
             from lib.utils.wafbypass import loadTamper
-            for _name in ("blindbinary", "infoschema2innodb"):
+            for _name in names:
                 function = loadTamper(_name)
                 if function is not None and function not in (kb.tamperFunctions or []):
                     kb.tamperFunctions = (kb.tamperFunctions or []) + [function]
-            logger.info("using tamper scripts 'blindbinary' and 'infoschema2innodb' so data retrieval and table enumeration can pass the WAF/IPS")
+            logger.info("using tamper script%s %s so data retrieval%s can pass the WAF/IPS" % ("s" if len(names) > 1 else "", " and ".join("'%s'" % _ for _ in names), " and table enumeration" if len(names) > 1 else ""))
 
     if (not Backend.getDbms() and not conf.esperanto) or not conf.dbmsHandler:
         htmlParsed = Format.getErrorParsedDBMSes()
