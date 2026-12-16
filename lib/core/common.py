@@ -197,10 +197,7 @@ from lib.core.settings import ZIP_HEADER
 from lib.core.settings import WEBSCARAB_SPLITTER
 from lib.core.threads import getCurrentThreadData
 from lib.utils.safe2bin import safecharencode
-from lib.utils.sqlalchemy import _sqlalchemy
 from thirdparty import six
-from thirdparty.clientform.clientform import ParseResponse
-from thirdparty.clientform.clientform import ParseError
 from thirdparty.colorama.initialise import init as coloramainit
 from thirdparty.magic import magic
 from collections import OrderedDict
@@ -1765,6 +1762,9 @@ def parseTargetDirect():
             except (SqlmapSyntaxException, SqlmapMissingDependence):
                 raise
             except:
+                from lib.utils.sqlalchemy import getSqlalchemy
+                _sqlalchemy = getSqlalchemy()
+
                 if _sqlalchemy and data[3] and any(_ in _sqlalchemy.dialects.__all__ for _ in (data[3], data[3].split('+')[0])):
                     pass
                 elif dbmsName in DBWIRE_MODULES:  # our dependency-free pure-python 'dbwire' client covers this DBMS
@@ -4996,6 +4996,9 @@ def findPageForms(content, url, raiseException=False, addToTargets=False):
     >>> findPageForms('<html><form action="/input.php" method="POST"><input type="text" name="id" value="1"><input type="submit" value="Submit"></form></html>', 'http://www.site.com') == set([('http://www.site.com/input.php', 'POST', 'id=1', None, None)])
     True
     """
+
+    from thirdparty.clientform.clientform import ParseError
+    from thirdparty.clientform.clientform import ParseResponse
 
     class _(six.StringIO, object):
         def __init__(self, content, url):

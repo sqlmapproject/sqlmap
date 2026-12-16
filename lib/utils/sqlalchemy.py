@@ -13,24 +13,47 @@ import sys
 import traceback
 import warnings
 
-_path = list(sys.path)
 _sqlalchemy = None
-try:
-    sys.path = sys.path[1:]
-    module = importlib.import_module("sqlalchemy")
-    if hasattr(module, "dialects"):
-        _sqlalchemy = module
-        warnings.simplefilter(action="ignore", category=_sqlalchemy.exc.SAWarning)
-except:
-    pass
-finally:
-    sys.path = _path
+_sqlalchemyLoaded = False
 
-try:
-    import MySQLdb  # used by SQLAlchemy in case of MySQL
-    warnings.filterwarnings("error", category=MySQLdb.Warning)
-except (ImportError, AttributeError):
-    pass
+def getSqlalchemy():
+    """
+    Lazily imports the optional SQLAlchemy package (the import itself is ~100ms, so it must not run on
+    every sqlmap startup; it is only needed for '-d' connections or the missing-driver hint)
+    """
+
+    global _sqlalchemy, _sqlalchemyLoaded
+
+    if not _sqlalchemyLoaded:
+        _sqlalchemyLoaded = True
+
+        try:
+            import MySQLdb  # used by SQLAlchemy in case of MySQL
+            warnings.filterwarnings("error", category=MySQLdb.Warning)
+        except (ImportError, AttributeError):
+            pass
+
+        # Reference: https://github.com/sqlmapproject/sqlmap/issues/5727
+        # Reference: https://stackoverflow.com/a/14076841
+        try:
+            import pymysql
+            pymysql.install_as_MySQLdb()
+        except (ImportError, AttributeError):
+            pass
+
+        _path = list(sys.path)
+        try:
+            sys.path = sys.path[1:]
+            module = importlib.import_module("sqlalchemy")
+            if hasattr(module, "dialects"):
+                _sqlalchemy = module
+                warnings.simplefilter(action="ignore", category=_sqlalchemy.exc.SAWarning)
+        except:
+            pass
+        finally:
+            sys.path = _path
+
+    return _sqlalchemy
 
 from lib.core.data import conf
 from lib.core.data import logger
@@ -64,6 +87,8 @@ class SQLAlchemy(GenericConnector):
             self.address = re.sub(r"\A.+://", "%s://" % self.dialect, self.address)
 
     def connect(self):
+        _sqlalchemy = getSqlalchemy()
+
         if _sqlalchemy:
             self.initConnection()
 
@@ -126,6 +151,8 @@ class SQLAlchemy(GenericConnector):
                 self.engine = None
 
     def fetchall(self):
+        _sqlalchemy = getSqlalchemy()
+
         try:
             retVal = []
             for row in self.cursor.fetchall():
@@ -136,6 +163,7 @@ class SQLAlchemy(GenericConnector):
             return None
 
     def execute(self, query, commit=True):
+        _sqlalchemy = getSqlalchemy()
         retVal = False
 
         # Reference: https://stackoverflow.com/a/69491015

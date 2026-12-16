@@ -108,14 +108,6 @@ def dirtyPatches():
     except ImportError:
         pass
 
-    # Reference: https://github.com/sqlmapproject/sqlmap/issues/5727
-    # Reference: https://stackoverflow.com/a/14076841
-    try:
-        import pymysql
-        pymysql.install_as_MySQLdb()
-    except (ImportError, AttributeError):
-        pass
-
     # Installing "reversible" unicode (decoding) error handler
     def _reversible(ex):
         if INVALID_UNICODE_PRIVATE_AREA:
