@@ -142,7 +142,7 @@
             <dblink check="(SELECT dblink_exec('dbname='||current_database(),'RESET application_name') IS NOT NULL)" command="(SELECT LENGTH(dblink_exec('dbname='||current_database(),CONVERT_FROM(DECODE('%s','hex'),'UTF8'))))"/>
         </gadgets>
         <dbs>
-            <inband query="SELECT DISTINCT(schemaname) FROM pg_tables"/>
+            <inband query="SELECT schemaname FROM (SELECT DISTINCT(schemaname) AS schemaname FROM pg_tables) AS sqlmap_schemas"/>
             <blind query="SELECT schemaname FROM (SELECT DISTINCT(schemaname) AS schemaname FROM pg_tables) AS sqlmap_schemas ORDER BY schemaname OFFSET %d LIMIT 1" count="SELECT COUNT(DISTINCT(schemaname)) FROM pg_tables"/>
         </dbs>
         <tables>
