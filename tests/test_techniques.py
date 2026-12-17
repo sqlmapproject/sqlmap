@@ -1822,6 +1822,28 @@ class TestCharsetCorruptionDetection(unittest.TestCase):
         self.assertFalse(inject._pageCharsetCorrupted(u"literal \\x41 text"))
 
 
+class TestDistinctExpressionWrap(_InferenceCase):
+    """Multi-threaded inference wraps 'SELECT DISTINCT(f) ...' into a derived table; with an expression
+    as f (e.g. MySQL password hash IF(...)) the outer SELECT must read it by a column alias."""
+
+    def test_expression_field_is_aliased(self):
+        seen = []
+        saved = inject._goDns, inject.queryOutputLength, inject.bisection
+        conf.threads = 2
+        field = "IF(LEFT(a,3)=0x24,b,a)"
+        expression = "SELECT DISTINCT(%s) FROM mysql.user WHERE user='root' ORDER BY 1 LIMIT 0,1" % field
+        try:
+            inject._goDns = lambda *_: None
+            inject.queryOutputLength = lambda expression, *_: seen.append(expression) or 1
+            inject.bisection = lambda payload, expression, *_, **__: seen.append(expression) or (1, "x")
+            inject._goInference("P", expression, field=field)
+        finally:
+            inject._goDns, inject.queryOutputLength, inject.bisection = saved
+
+        outer, inner = re.match(r"SELECT (\w+) FROM \((.+)\) AS \w+\Z", seen[-1]).groups()
+        self.assertIn("DISTINCT(%s) AS %s FROM" % (field, outer), inner)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
 
