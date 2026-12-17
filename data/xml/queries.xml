@@ -1088,8 +1088,8 @@
         <privileges/>
         <roles/>
         <statements>
-            <inband query="SELECT SQL_TEXT FROM (SELECT DISTINCT(SQL_TEXT) AS SQL_TEXT FROM SYSCS_DIAG.STATEMENT_CACHE) AS sqlmap_stmt"/>
-            <blind query="SELECT SQL_TEXT FROM (SELECT DISTINCT(SQL_TEXT) AS SQL_TEXT FROM SYSCS_DIAG.STATEMENT_CACHE) AS sqlmap_stmt ORDER BY SQL_TEXT OFFSET %d ROWS FETCH FIRST 1 ROW ONLY" count="SELECT COUNT(DISTINCT(SQL_TEXT)) FROM SYSCS_DIAG.STATEMENT_CACHE"/>
+            <inband query="SELECT SQL_TEXT FROM (SELECT DISTINCT(SQL_TEXT) AS SQL_TEXT FROM SYSCS_DIAG.TRANSACTION_TABLE WHERE SQL_TEXT IS NOT NULL) AS sqlmap_stmt"/>
+            <blind query="SELECT SQL_TEXT FROM (SELECT DISTINCT(SQL_TEXT) AS SQL_TEXT FROM SYSCS_DIAG.TRANSACTION_TABLE WHERE SQL_TEXT IS NOT NULL) AS sqlmap_stmt ORDER BY SQL_TEXT OFFSET %d ROWS FETCH FIRST 1 ROW ONLY" count="SELECT COUNT(DISTINCT(SQL_TEXT)) FROM SYSCS_DIAG.TRANSACTION_TABLE WHERE SQL_TEXT IS NOT NULL"/>
         </statements>
         <search_db>
             <inband query="SELECT SCHEMANAME FROM SYS.SYSSCHEMAS WHERE %s" condition="SCHEMANAME"/>
@@ -1256,8 +1256,8 @@
         <privileges/>
         <roles/>
         <statements>
-            <inband query="SELECT query FROM (SELECT DISTINCT(query) AS query FROM system.runtime.queries) AS sqlmap_queries"/>
-            <blind query="SELECT query FROM (SELECT DISTINCT(query) AS query FROM system.runtime.queries) AS sqlmap_queries ORDER BY 1 OFFSET %d LIMIT 1" count="SELECT COUNT(DISTINCT(query)) FROM system.runtime.queries"/>
+            <inband query="SELECT query FROM (SELECT DISTINCT(query) AS query FROM system.runtime.queries WHERE state='RUNNING') AS sqlmap_queries"/>
+            <blind query="SELECT query FROM (SELECT DISTINCT(query) AS query FROM system.runtime.queries WHERE state='RUNNING') AS sqlmap_queries ORDER BY 1 OFFSET %d LIMIT 1" count="SELECT COUNT(DISTINCT(query)) FROM system.runtime.queries WHERE state='RUNNING'"/>
         </statements>
         <dbs>
             <inband query="SELECT schema_name FROM INFORMATION_SCHEMA.SCHEMATA"/>

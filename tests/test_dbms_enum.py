@@ -846,7 +846,7 @@ class TestDerbyEnum(_EnumBaseB):
 
         inject.getValue = gv
         self.assertEqual(self.handler.getStatements(), ["SELECT * FROM SYSIBM.SYSDUMMY1"])
-        self.assertIn("SYSCS_DIAG.STATEMENT_CACHE", seen["query"])
+        self.assertIn("SYSCS_DIAG.TRANSACTION_TABLE", seen["query"])
 
 
 # ---------------------------------------------------------------------------
