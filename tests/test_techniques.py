@@ -251,6 +251,20 @@ class TestJsonAggExtraction(_UnionCase):
         self.assertIsNone(retVal)
         self.assertTrue(kb.respTruncated)
 
+    def test_truncated_per_entry_aggregate_sets_flag(self):
+        # PostgreSQL STRING_AGG: every entry has its own markers, so a target truncating the value
+        # leaves complete entries plus a dangling (partial) leading marker - not a full result
+        set_dbms("PostgreSQL")
+        entries = "".join("%s%s%s" % (kb.chars.start, _, kb.chars.stop) for _ in ("a", "b"))
+        for cut in (kb.chars.start, kb.chars.start[:2]):
+            kb.respTruncated = False
+            self._install_page("<td>%s%sc</td>" % (entries, cut))
+            self.assertIsNone(uu._oneShotUnionUse("SELECT name FROM users", False))
+            self.assertTrue(kb.respTruncated)
+
+        self._install_page("<td>%s</td>" % entries)
+        self.assertEqual(uu._oneShotUnionUse("SELECT name FROM users", False), entries)
+
 
 class TestUnionUse(_UnionCase):
     """unionUse() orchestration over the (stubbed) one-shot path. set_dbms forced to a DBMS

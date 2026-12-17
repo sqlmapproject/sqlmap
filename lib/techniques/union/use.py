@@ -136,7 +136,14 @@ def _oneShotUnionUse(expression, unpack=True, limited=False):
                 elif Backend.getIdentifiedDbms() in (DBMS.PGSQL, DBMS.H2, DBMS.HSQLDB, DBMS.FIREBIRD):
                     output = extractRegexResult(r"(?P<result>%s.*%s)" % (kb.chars.start, kb.chars.stop), removeReflectiveValues(_page, payload), re.DOTALL)
                     if output:
-                        retVal = output
+                        # each entry carries its own markers, so an aggregate cut short (e.g. by a target truncating long values) still parses - just without its
+                        # tail; it gives itself away by a (partial) leading marker right after the last complete entry
+                        # ponytail: a cut exactly between two entries stays undetected (no trailing marker for the aggregate as a whole)
+                        _ = removeReflectiveValues(_page, payload)
+                        if _[_.rfind(kb.chars.stop) + len(kb.chars.stop):][:1] == kb.chars.start[:1]:
+                            kb.respTruncated = True
+                        else:
+                            retVal = output
                 else:
                     output = extractRegexResult(r"%s(?P<result>.*?)%s" % (kb.chars.start, kb.chars.stop), removeReflectiveValues(_page, payload))
                     if output:
