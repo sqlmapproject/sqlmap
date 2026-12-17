@@ -183,7 +183,9 @@ def _atom(name):
     atom = getattr(root, name)
 
     if "dbms_version" in atom:
-        return atom.query if isDBMSVersionAtLeast(atom.dbms_version) else getattr(atom, "query2", "")
+        # an unknown version (e.g. CrateDB is never versioned) gets the atom: the channel is calibrated
+        # and cross-checked anyway, so one the back-end cannot run just leaves it unusable
+        return atom.query if isDBMSVersionAtLeast(atom.dbms_version) is not False else getattr(atom, "query2", "")
 
     return getattr(atom, "query", "")
 
@@ -508,10 +510,12 @@ def _calibrate(profile):
     # real row rather than shared markup that merely follows "some row was rendered"
     rounds = [(everything, set(keys)), ("%s AND NOT (%s)" % (_bitcol(column, base, 0), _bitcol(column, base, 0)), set())]
 
+    # windowed like every real read - past the keys a bigger table repeats their markers ("users" in
+    # two schemas), and rows the reader never selects must not fail the channel
     for _ in range(MULTIBIT_CALIBRATION_ROUNDS):
         i, j = randomInt() % planes, randomInt() % planes
         negate = bool(randomInt() % 2)
-        expression = "%s AND %s(%s)" % (_bitcol(column, base, i), "NOT " if negate else "", _bitcol(column, base, j))
+        expression = "%s AND %s AND %s(%s)" % (_window(column, keys[0], keys[-1]), _bitcol(column, base, i), "NOT " if negate else "", _bitcol(column, base, j))
         expected = set(_ for _ in keys if ((_ - base) >> i) & 1 and (bool(((_ - base) >> j) & 1) != negate))
         rounds.append((expression, expected))
 
@@ -609,8 +613,10 @@ def _confirm(profile, expression, value, length):
         if _ask(profile, "%s=%d" % (queries[dbms].length.query % ("(%s)" % expression), len(value))) is not True:
             # a NULL value has no length, so the comparison above is NULL (i.e. not selected) no matter
             # what was read - exactly how a channel that drops rows fails it. One extra probe tells the
-            # two apart, so a column with NULLs in it does not retire an otherwise working channel
-            if _ask(profile, "(%s) IS NULL" % expression) is True:
+            # two apart, so a column with NULLs in it does not retire an otherwise working channel. Read
+            # through the NULL replacement (' ') it is blank instead, which a trimming length query
+            # (e.g. Firebird's) measures as 0
+            if not value.strip() or _ask(profile, "(%s) IS NULL" % expression) is True:
                 _debug("value is NULL, so its length cannot be confirmed")
                 return None
 
@@ -624,9 +630,10 @@ def _confirm(profile, expression, value, length):
         chunk = value[offset:offset + MULTIBIT_CONFIRM_CHUNK]
         escaped = unescaper.escape("'%s'" % chunk.replace("'", "''"))
 
-        if "'" in escaped and not conf.noEscape:
+        if "'" in escaped and not conf.noEscape and unescaper.escape("'a'") != "'a'":
             # the DBMS-specific escaper stood down (e.g. EXCLUDE_UNESCAPE matched the data itself), so
-            # the literal would enter the payload quoted and could break the boundary
+            # the literal would enter the payload quoted and could break the boundary (a back-end that
+            # never escapes, e.g. CrateDB, takes quoted literals everywhere anyway)
             _debug("chunk at offset %d could not be escaped" % offset)
             return None
 

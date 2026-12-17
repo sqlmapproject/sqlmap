@@ -709,6 +709,7 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
             expressionReplaced = expression.replace(fieldToCastStr, nulledCastedField, 1)
             expressionUnescaped = unescaper.escape(expressionReplaced)
         else:
+            expressionReplaced = expression
             expressionUnescaped = unescaper.escape(expression)
 
         # Row-independent key for this column (pagination offset masked), grouping all of a column's
@@ -1455,7 +1456,7 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
         # back, i.e. a whole bit vector rather than one boolean, giving several characters per request. It
         # returns None unless it proved the extracted value back against the target, so everything below
         # is untouched whenever it is unusable (and it owns its own threading, hence before this branch).
-        multibitValue = multibit.attempt(expression, getChar, length, charsetType, firstChar or partialValue)
+        multibitValue = multibit.attempt(expressionReplaced, getChar, length, charsetType, firstChar or partialValue)
 
         if multibitValue is not None:
             finalValue = multibitValue

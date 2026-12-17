@@ -1240,8 +1240,8 @@
         <case query="SELECT (CASE WHEN (%s) THEN '1' ELSE '0' END)"/>
         <hex query="TO_HEX(CAST(%s AS VARBINARY))"/>
         <inference query="CODEPOINT(CAST(SUBSTR((%s),%d,1) AS VARCHAR(1)))>%d" dbms_version="&gt;=0.178" query2="SUBSTR((%s),%d,1)>'%c'"/>
-        <bitmap query="MOD(FLOOR(CODEPOINT(CAST(SUBSTR((%s), CAST(1+FLOOR((%s-%s)/%s) AS INTEGER), 1) AS VARCHAR(1))) / POWER(2, MOD((%s-%s),%s))), 2)=1" dbms_version="&gt;=0.178"/>
-        <bitchar query="MOD(FLOOR(CODEPOINT(CAST(SUBSTR((%s),%s,1) AS VARCHAR(1))) / POWER(2,%s)),2)=1" dbms_version="&gt;=0.178"/>
+        <bitmap query="MOD(FLOOR(CODEPOINT(CAST(SUBSTR((%s), CAST(1+FLOOR((%s-%s)/%s) AS INTEGER), 1)||CHR(0) AS VARCHAR(1))) / POWER(2, MOD((%s-%s),%s))), 2)=1" dbms_version="&gt;=0.178"/>
+        <bitchar query="MOD(FLOOR(CODEPOINT(CAST(SUBSTR((%s),%s,1)||CHR(0) AS VARCHAR(1))) / POWER(2,%s)),2)=1" dbms_version="&gt;=0.178"/>
         <bitcol query="MOD(FLOOR(%s / POWER(2,%s)),2)=1"/>
         <banner query="version()"/>
         <current_user query="CURRENT_USER"/>

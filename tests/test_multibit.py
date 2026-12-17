@@ -34,6 +34,7 @@ from lib.core.enums import PAYLOAD
 from lib.core.settings import MULTIBIT_MAX_FAILURES
 from lib.core.settings import MULTIBIT_NARROW
 from lib.core.settings import MULTIBIT_WIDEN
+from lib.core.settings import UNKNOWN_DBMS_VERSION
 from plugins.dbms.sqlite import SQLiteMap    # registers the SQLite escaper used by the read-back
 import lib.techniques.blind.multibit as multibit
 
@@ -301,6 +302,8 @@ class MultibitTest(unittest.TestCase):
                 Backend.setVersion(oldVersion)
                 self.assertFalse(multibit._atoms(), dbms)
                 self.assertEqual(multibit._atom("bitchar"), "", dbms)
+                kb.dbmsVersion = [UNKNOWN_DBMS_VERSION]
+                self.assertTrue(multibit._atoms(), dbms)
                 Backend.setVersion(newVersion)
                 self.assertTrue(multibit._atoms(), dbms)
                 expressions = (multibit._bitcol("id", 5, 3),
@@ -435,9 +438,9 @@ class MultibitTest(unittest.TestCase):
         self.assertEqual(self._hint(), [])
 
     def test_switch_on_an_unsupported_backend_says_so(self):
-        # the bit arithmetic exists for five back-ends; asking for the switch on any other one has to
-        # say why nothing happens instead of silently doing nothing
-        set_dbms(DBMS.FIREBIRD)
+        # asking for the switch on a back-end without the bit arithmetic has to say why nothing happens
+        # instead of silently doing nothing
+        set_dbms(DBMS.DERBY)
 
         said = self._hint()
 
