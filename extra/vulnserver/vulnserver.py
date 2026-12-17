@@ -1961,6 +1961,15 @@ def run_h2(address=LISTEN_ADDRESS, port=LISTEN_PORT + 1):
             sock.sendall(conn.data_to_send())
 
     def _serve(sock):
+        # Note: TLS handshake here (bounded), not in the accept loop - a client that never completes one (e.g. a bare readiness probe) would otherwise stall every later connection
+        try:
+            sock.settimeout(10)
+            sock = context.wrap_socket(sock, server_side=True)
+            sock.settimeout(None)
+        except Exception:
+            sock.close()
+            return
+
         conn = h2.connection.H2Connection(config=h2.config.H2Configuration(client_side=False))
         lock = threading.Lock()
         paths = {}
@@ -2000,13 +2009,6 @@ def run_h2(address=LISTEN_ADDRESS, port=LISTEN_PORT + 1):
         try:
             client, _ = server.accept()
         except socket.error:
-            continue
-
-        try:
-            client.settimeout(None)
-            client = context.wrap_socket(client, server_side=True)
-        except Exception:
-            client.close()
             continue
 
         thread = threading.Thread(target=_serve, args=(client,))
