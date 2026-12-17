@@ -1651,6 +1651,7 @@ def parseTargetDirect():
     """
     Parse target dbms and set some attributes into the configuration singleton
 
+    >>> pushValue(conf.dbms)
     >>> pushValue(conf.direct)
     >>> conf.direct = "mysql://root:testpass@127.0.0.1:3306/testdb"
     >>> parseTargetDirect()
@@ -1665,6 +1666,7 @@ def parseTargetDirect():
     >>> conf.hostname
     '127.0.0.1'
     >>> conf.direct = popValue()
+    >>> conf.dbms = popValue()
     """
 
     if not conf.direct:
@@ -4638,7 +4640,7 @@ def unsafeSQLIdentificatorNaming(name):
     'begin'
     >>> getText(unsafeSQLIdentificatorNaming("foobar"))
     'foobar'
-    >>> kb.forceDbms = popValue()
+    >>> kb.forcedDbms = popValue()
     """
 
     retVal = name
