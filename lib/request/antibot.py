@@ -91,8 +91,8 @@ def _adoptCookies(cookies):
             retVal, count = re.subn(r"(?:\A|(?<=[%s\s]))%s=[^%s]*" % (re.escape(delimiter), re.escape(name), re.escape(delimiter)), lambda match: "%s=%s" % (name, value), header)
             return retVal if count else "%s%s %s=%s" % (header, delimiter, name, value)
 
-        if any(key == HTTP_HEADER.COOKIE for key, _ in conf.httpHeaders):
-            conf.httpHeaders = [(key, _(value_) if key == HTTP_HEADER.COOKIE else value_) for key, value_ in conf.httpHeaders]
+        if any(key.upper() == HTTP_HEADER.COOKIE.upper() for key, _ in conf.httpHeaders):
+            conf.httpHeaders = [(key, _(value_) if key.upper() == HTTP_HEADER.COOKIE.upper() else value_) for key, value_ in conf.httpHeaders]
         elif conf.cj is None:
             conf.httpHeaders.append((HTTP_HEADER.COOKIE, "%s=%s" % (name, value)))
 
@@ -129,15 +129,25 @@ def solveAnubis(page, url):
         singleTimeLogMessage(infoMsg)
 
         start = time.time()
-        nonce, digest = anubisProofOfWork(randomData, difficulty if algorithm == "sha256" else 4 * difficulty, raw=algorithm == "sha256")  # Note: hexadecimal digits vs bits
-        params = [("id", id_), ("response", digest), ("nonce", nonce), ("redir", conf.url or url), ("elapsedTime", int(1000 * (time.time() - start)))]
-        target = "%s/.within.website/x/cmd/anubis/api/pass-challenge?%s" % (prefix, "&".join("%s=%s" % (key, urlencode(getUnicode(value), safe="", convall=True)) for key, value in params if value is not None))
+        try:
+            nonce, digest = anubisProofOfWork(randomData, difficulty if algorithm == "sha256" else 4 * difficulty, raw=algorithm == "sha256")  # Note: hexadecimal digits vs bits
+            params = [("id", id_), ("response", digest), ("nonce", nonce), ("redir", conf.url or url), ("elapsedTime", int(1000 * (time.time() - start)))]
+            target = "%s/.within.website/x/cmd/anubis/api/pass-challenge?%s" % (prefix, "&".join("%s=%s" % (key, urlencode(getUnicode(value), safe="", convall=True)) for key, value in params if value is not None))
+        except Exception as ex:
+            # malformed challenge data (e.g. invalid hex randomData or an impossible difficulty) must not
+            # abort the request/scan - it simply is not a solvable Anubis challenge
+            singleTimeWarnMessage("target sent a malformed Anubis challenge ('%s')" % getUnicode(ex))
+            return False
     elif algorithm == "preact" and info and info.get("redir") and info.get("challenge"):
         infoMsg = "target is protected by Anubis bot-protection. sqlmap is going to solve its (preact) challenge"
         singleTimeLogMessage(infoMsg)
 
-        time.sleep(int(info.get("difficulty") or 0) * 0.08 + 0.1)  # Note: server rejects responses that are faster than 'difficulty' * 80ms
-        target = "%s&result=%s" % (info["redir"], hashlib.sha256(getBytes(info["challenge"])).hexdigest())
+        try:
+            time.sleep(int(info.get("difficulty") or 0) * 0.08 + 0.1)  # Note: server rejects responses that are faster than 'difficulty' * 80ms
+            target = "%s&result=%s" % (info["redir"], hashlib.sha256(getBytes(info["challenge"])).hexdigest())
+        except Exception as ex:
+            singleTimeWarnMessage("target sent a malformed Anubis challenge ('%s')" % getUnicode(ex))
+            return False
     else:
         if algorithm != "metarefresh":  # Note: handled by the (generic) refresh following (if accepted)
             singleTimeWarnMessage("target is protected by Anubis bot-protection with an unsupported challenge ('%s')" % algorithm)

@@ -238,6 +238,14 @@ class TestWebSocket(unittest.TestCase):
                 hostLines = [line for line in sockets[-1].handshake.split(b"\r\n") if line.lower().startswith(b"host:")]
                 self.assertEqual(len(hostLines), 1)
                 self.assertEqual(hostLines[0].split(b":", 1)[1].strip(), expected.encode("ascii"))
+
+            # A Cookie header must be sent exactly once, even though it is also passed as the cookie argument
+            conf.url = "ws://example.test:8080/test"
+            conf.httpHeaders = [("Cookie", "sid=abc")]
+            conf.localhost, kb.headersFile = False, None
+            self.assertEqual(Connect.getPage(url=conf.url)[0], "ok")
+            cookieLines = [line for line in sockets[-1].handshake.split(b"\r\n") if line.lower().startswith(b"cookie:")]
+            self.assertEqual(cookieLines, [b"Cookie: sid=abc"])
         finally:
             Connect.getPage = oldGetPage
             W.socket.create_connection = original

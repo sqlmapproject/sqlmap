@@ -1,0 +1,116 @@
+#!/usr/bin/env python
+
+"""
+Regression tests for the native NTLM auth handler: multiple WWW-Authenticate headers
+(e.g. IIS sends Negotiate before NTLM), and correct Set-Cookie -> Cookie merging during
+the NTLM handshake (attributes like Path/HttpOnly must not become cookie pairs).
+"""
+
+import base64
+import io
+import os
+import struct
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _testutils import bootstrap
+bootstrap()
+
+from lib.core.convert import getText
+from lib.request import ntlm
+from thirdparty.six.moves import urllib as _urllib
+
+
+def _challenge_message():
+    # minimal NTLMSSP type 2 message: signature, type, flags at [20:24], challenge at [24:32]
+    raw = b"NTLMSSP\x00" + struct.pack("<I", 2) + b"\x00" * 12 + struct.pack("<I", ntlm.NTLM_TYPE2_FLAGS) + b"12345678"
+    return getText(base64.b64encode(raw))
+
+
+try:
+    from http.client import HTTPMessage
+except ImportError:
+    from httplib import HTTPMessage
+
+
+class TestNtlmHeaders(unittest.TestCase):
+    def test_header_values_reads_all_duplicate_headers(self):
+        from email import message_from_string
+        msg = message_from_string("WWW-Authenticate: Negotiate\r\nWWW-Authenticate: NTLM abc\r\n\r\n", _class=HTTPMessage)
+        self.assertEqual(ntlm._headerValues(msg, "www-authenticate"), ["Negotiate", "NTLM abc"])
+        self.assertEqual(ntlm._headerValues({"Cookie": "a=1"}, "cookie"), ["a=1"])
+
+    def test_merge_cookies_keeps_pairs_without_attributes_and_honors_max_age(self):
+        merged = ntlm._mergeCookies("user=u; old=1", [
+            "sid=abc; Path=/; HttpOnly",
+            "csrf=xyz; Path=/",
+            "old=gone; Max-Age=0",
+        ])
+        self.assertEqual(merged, "user=u; sid=abc; csrf=xyz")
+
+
+class TestNtlmHandshake(unittest.TestCase):
+    def test_multiple_www_authenticate_and_set_cookie_handling(self):
+        from email import message_from_string
+
+        challenge = _challenge_message()
+        challengeHeaders = message_from_string(
+            "WWW-Authenticate: Negotiate\r\n"
+            "WWW-Authenticate: NTLM %s\r\n"
+            "Set-Cookie: sid=abc; Path=/; HttpOnly\r\n"
+            "Set-Cookie: csrf=xyz; Path=/\r\n\r\n" % challenge,
+            _class=HTTPMessage)
+        okHeaders = message_from_string("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n", _class=HTTPMessage)
+
+        class _FakeResponse(object):
+            def __init__(self, status, reason, headers):
+                self.status = status
+                self.reason = reason
+                self.msg = headers
+                self.code = status
+            def read(self, *args, **kwargs):
+                return b""
+            def readline(self, *args, **kwargs):
+                return b""
+            def close(self):
+                pass
+            def getheader(self, name, default=None):
+                values = self.msg.get_all(name)
+                return values[0] if values else default
+            def getheaders(self, name):
+                return self.msg.get_all(name) or []
+
+        instances = []
+        class _FakeConnection(object):
+            def __init__(self, host, *args, **kwargs):
+                self.host = host
+                self.requests = []
+                self.responses = [_FakeResponse(401, "Unauthorized", challengeHeaders),
+                                  _FakeResponse(200, "OK", okHeaders)]
+                instances.append(self)
+            def request(self, method, selector, data, headers):
+                self.requests.append((method, selector, data, dict(headers)))
+            def getresponse(self):
+                return self.responses.pop(0)
+
+        original = ntlm._http_client.HTTPConnection
+        ntlm._http_client.HTTPConnection = _FakeConnection
+        try:
+            url = "http://example.test/protected"
+            handler = ntlm.HTTPNtlmAuthHandler()
+            handler.add_password(None, url, "DOMAIN\\user", "pass")
+            req = _urllib.request.Request(url, headers={"Cookie": "user=u"})
+            result = handler.http_error_401(req, io.BytesIO(b""), 401, "Unauthorized", challengeHeaders)
+            self.assertIsNotNone(result)
+            self.assertEqual(len(instances), 1)
+            self.assertEqual(len(instances[0].requests), 2)
+            secondHeaders = dict((_.lower(), v) for _, v in instances[0].requests[1][3].items())
+            self.assertEqual(secondHeaders.get("cookie"), "user=u; sid=abc; csrf=xyz")
+            self.assertTrue(secondHeaders.get("authorization", "").startswith("NTLM "))
+        finally:
+            ntlm._http_client.HTTPConnection = original
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -89,6 +89,8 @@ class WebSocket(object):
                  "Sec-WebSocket-Key: %s" % key,
                  "Sec-WebSocket-Version: 13"]
         for _ in (header or ()):
+            if cookie and getText(_).partition(":")[0].strip().lower() == "cookie":
+                continue                        # the explicit cookie argument replaces any Cookie header already present
             lines.append(_)
         if cookie:
             lines.append("Cookie: %s" % cookie)

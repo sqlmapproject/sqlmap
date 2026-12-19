@@ -72,7 +72,15 @@ class TestRecognition(unittest.TestCase):
         self.assertIsNone(antibot._jsonScript(None, "x"))
 
     def test_malformed_challenge(self):
-        for page in ('<script id="anubis_challenge" type="application/json">{broken</script>', '<script id="anubis_challenge" type="application/json">[]</script>', '<script id="anubis_challenge" type="application/json">{"rules":{},"challenge":null}</script>', "anubis_challenge"):
+        pages = ('<script id="anubis_challenge" type="application/json">{broken</script>',
+                 '<script id="anubis_challenge" type="application/json">[]</script>',
+                 '<script id="anubis_challenge" type="application/json">{"rules":{},"challenge":null}</script>',
+                 "anubis_challenge",
+                 # invalid hex randomData for the raw sha256 worker
+                 '<script id="anubis_challenge" type="application/json">{"rules":{"algorithm":"sha256","difficulty":1},"challenge":{"id":"x","randomData":"zz"}}</script>',
+                 # impossible difficulty (negative shift in the proof-of-work target)
+                 '<script id="anubis_challenge" type="application/json">{"rules":{"algorithm":"sha256","difficulty":300},"challenge":{"id":"x","randomData":"ab"}}</script>')
+        for page in pages:
             self.assertFalse(antibot.solveAnubis(page, "http://127.0.0.1:1/"), page)
 
     def test_unsupported_algorithm(self):
@@ -139,6 +147,12 @@ class TestAdoptCookies(unittest.TestCase):
     def test_no_header(self):
         self.assertEqual(self._run([], _http_cookiejar.CookieJar(), {}, [("c", "v")])[0], None)    # Note: cookie jar takes care of it
         self.assertEqual(self._run([], None, {}, [("c", "v"), ("d", "w")])[0], "c=v; d=w")           # Note: '--drop-set-cookie' (i.e. no cookie jar)
+
+    def test_lowercase_cookie_header_is_replaced_not_duplicated(self):
+        conf.httpHeaders, conf.cj, conf.parameters, conf.cookieDel = [("cookie", "a=1; x-id=2")], None, {}, None
+        antibot._adoptCookies([("a", "M"), ("id", "N")])
+        self.assertEqual(len(conf.httpHeaders), 1)
+        self.assertEqual(conf.httpHeaders[0][1], "a=M; x-id=2; id=N")
 
 
 class _Server(socketserver.ThreadingMixIn, BaseHTTPServer.HTTPServer):
@@ -309,10 +323,12 @@ class TestGetPage(unittest.TestCase):
         conf.browser = True
         kb.browserPath = antibot.findBrowser()
         conf.parameters[PLACE.USER_AGENT] = "sqlmap-test"                          # Note: as with queryPage() (i.e. explicit 'ua')
+        conf.agent = "sqlmap-test"
         page, _, code = Connect.getPage(ua="sqlmap-test", raise404=False)
         self.assertEqual((page, code), ("<html><body>regular content</body></html>", 200))
         ua = dict(conf.httpHeaders)["User-Agent"]
         self.assertEqual(conf.parameters[PLACE.USER_AGENT], ua)
+        self.assertEqual(conf.agent, ua)
         self.assertTrue(re.search(r"\bChrome/", ua) and "HeadlessChrome" not in ua, ua)
         self.assertEqual(self.server.requests[-1][3], ua)
         self.assertTrue(any(cookie.name == "cf_clearance" for cookie in conf.cj))

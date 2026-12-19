@@ -479,5 +479,50 @@ class TestOpenApi(unittest.TestCase):
         self.assertEqual(len(targets), 3)                                          # all three still produced
 
 
+class TestOpenApiCookieMerge(unittest.TestCase):
+    def test_user_cookie_is_merged_with_spec_cookie_parameter(self):
+        import tempfile
+        from lib.core import option
+        from lib.core.data import conf, kb
+        from lib.core.datatype import OrderedSet
+
+        spec = {"openapi": "3.0.0", "servers": [{"url": "http://api.test"}], "paths": {
+            "/users/{id}": {"get": {"parameters": [
+                {"name": "id", "in": "path", "schema": {"type": "integer"}},
+                {"name": "sess", "in": "cookie", "schema": {"type": "string"}}]}}}}
+        handle, filename = tempfile.mkstemp(suffix=".json")
+        try:
+            with os.fdopen(handle, "w") as f:
+                json.dump(spec, f)
+
+            keys = ("openApiFile", "openApiBase", "openApiTags", "cookie", "cookieDel", "scope", "method",
+                    "authType", "authCred", "authFile", "httpHeaders", "multipleTargets")
+            existed = set(_ for _ in keys if _ in conf)
+            savedConf = dict((_, conf.get(_)) for _ in keys)
+            savedTargets = kb.targets
+            try:
+                conf.openApiFile, conf.openApiBase, conf.openApiTags = filename, None, None
+                conf.cookie, conf.cookieDel = "user=u", None
+                conf.scope, conf.method = None, None
+                conf.authType = conf.authCred = conf.authFile = None
+                conf.httpHeaders, conf.multipleTargets = [], False
+                kb.targets = OrderedSet()
+                option._setOpenApiTargets()
+                self.assertEqual(len(kb.targets), 1)
+                _, _, _, targetCookie, targetHeaders = list(kb.targets)[0]
+                self.assertEqual(targetCookie, "user=u; sess=1*")
+                cookieHeaders = [value for name, value in targetHeaders if name.upper() == "COOKIE"]
+                self.assertEqual(cookieHeaders, ["user=u; sess=1*"])
+            finally:
+                for key in keys:
+                    if key in existed:
+                        conf[key] = savedConf[key]
+                    else:
+                        conf.pop(key, None)
+                kb.targets = savedTargets
+        finally:
+            os.unlink(filename)
+
+
 if __name__ == "__main__":
     unittest.main()

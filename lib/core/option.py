@@ -111,6 +111,7 @@ from lib.core.optiondict import optDict
 from lib.core.settings import CODECS_LIST_PAGE
 from lib.core.settings import CUSTOM_INJECTION_MARK_CHAR
 from lib.core.settings import DBMS_ALIASES
+from lib.core.settings import DEFAULT_COOKIE_DELIMITER
 from lib.core.settings import DEFAULT_GET_POST_DELIMITER
 from lib.core.settings import DEFAULT_PAGE_ENCODING
 from lib.core.settings import DEFAULT_TOR_HTTP_PORTS
@@ -562,7 +563,18 @@ def _setOpenApiTargets():
             continue
         if method not in ("GET", "HEAD", "OPTIONS"):
             mutating += 1
-        kb.targets.add((url, method, data, conf.cookie, tuple(headers) if headers else None))
+        targetCookie = conf.cookie
+        targetHeaders = list(headers) if headers else None
+        if conf.cookie and targetHeaders:
+            # A user-supplied --cookie must be merged with the spec's cookie parameter instead of the
+            # target's Cookie header replacing it (or conf.cookie overriding it back on later requests).
+            for index, (name, value) in enumerate(targetHeaders):
+                if name.upper() == HTTP_HEADER.COOKIE.upper():
+                    delimiter = conf.cookieDel or DEFAULT_COOKIE_DELIMITER
+                    targetCookie = "%s%s %s" % (conf.cookie.rstrip(), delimiter, value.lstrip())
+                    targetHeaders[index] = (name, targetCookie)
+                    break
+        kb.targets.add((url, method, data, targetCookie, tuple(targetHeaders) if targetHeaders else None))
 
     added = len(kb.targets) - before
     if added:

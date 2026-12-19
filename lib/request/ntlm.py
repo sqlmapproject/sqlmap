@@ -182,6 +182,97 @@ def create_NTLM_AUTHENTICATE_MESSAGE(nonce, user, domain, password, negotiate_fl
     fields += struct.pack("<BBHBBBB", 5, 1, 2600, 0, 0, 0, 15)
     return getText(base64.b64encode(fields + payload))
 
+def _headerValues(headers, name):
+    """All values of an HTTP header across py2/py3 Message objects, dicts and response wrappers."""
+
+    retVal = []
+    if headers is None:
+        return retVal
+
+    for method in ("get_all", "getheaders"):
+        getter = getattr(headers, method, None)
+        if callable(getter):
+            try:
+                values = getter(name)
+            except Exception:
+                values = None
+            if values:
+                retVal = [getText(value) for value in values if value is not None]
+                break
+
+    if not retVal:
+        try:
+            items = headers.items()
+        except AttributeError:
+            items = ()
+        for key, value in items:
+            if getText(key).lower() == name.lower() and value is not None:
+                if isinstance(value, (list, tuple)):
+                    retVal.extend(getText(_) for _ in value if _ is not None)
+                else:
+                    retVal.append(getText(value))
+
+    if not retVal and hasattr(headers, "get"):
+        try:
+            value = headers.get(name)
+        except Exception:
+            value = None
+        if value is not None:
+            retVal.append(getText(value))
+
+    return retVal
+
+def _mergeCookies(cookieHeader, setCookies, delimiter="; "):
+    """Merge one or more Set-Cookie headers into an existing Cookie header, keeping only name=value pairs."""
+
+    entries, index = [], {}
+
+    for part in getText(cookieHeader or "").split(";"):
+        part = part.strip()
+        if not part:
+            continue
+        name = part.split("=", 1)[0].strip()
+        if name and name not in index:
+            index[name] = len(entries)
+            entries.append([name, part])
+        elif not name:
+            entries.append([None, part])
+
+    for setCookie in setCookies or ():
+        parts = [_.strip() for _ in getText(setCookie).split(";")]
+        if not parts or "=" not in parts[0]:
+            continue
+        name, value = parts[0].split("=", 1)
+        name, value = name.strip(), value.strip()
+        if not name:
+            continue
+        attrs = {}
+        for attr in parts[1:]:
+            key, sep, val = attr.partition("=")
+            attrs[key.strip().lower()] = val.strip() if sep else ""
+        deleted = False
+        if "max-age" in attrs:
+            try:
+                deleted = int(attrs["max-age"]) <= 0
+            except ValueError:
+                deleted = False
+        if deleted:
+            if name in index:
+                entries[index[name]] = None
+            continue
+        pair = "%s=%s" % (name, value)
+        if name in index:
+            if entries[index[name]] is None:
+                index[name] = len(entries)
+                entries.append([name, pair])
+            else:
+                entries[index[name]] = [name, pair]
+        else:
+            index[name] = len(entries)
+            entries.append([name, pair])
+
+    return delimiter.join(entry[1] for entry in entries if entry)
+
 # ---------- urllib handler ----------
 class _AbstractNtlmAuthHandler(object):
     def __init__(self, password_mgr=None):
@@ -189,8 +280,7 @@ class _AbstractNtlmAuthHandler(object):
         self.add_password = self.passwd.add_password
 
     def _authenticate(self, auth_header_field, req, headers):
-        auth_header_value = headers.get(auth_header_field, None)
-        if auth_header_value is not None and 'ntlm' in auth_header_value.lower():
+        if any('ntlm' in value.lower() for value in _headerValues(headers, auth_header_field)):
             return self._retry_ntlm(req, auth_header_field)
 
     def _retry_ntlm(self, req, auth_header_field):
@@ -230,11 +320,22 @@ class _AbstractNtlmAuthHandler(object):
         conn.request(method, selector, req.data, headers)
         resp = conn.getresponse()
         resp.read()                                              # drain the challenge body, keep the socket
-        if resp.getheader("set-cookie"):                         # some apps track auth state in a cookie
-            headers["Cookie"] = resp.getheader("set-cookie")
-        auth_header_value = resp.getheader(auth_header_field, None)
+        responseHeaders = getattr(resp, "msg", None) or resp
+        setCookies = _headerValues(responseHeaders, "set-cookie")
+        if setCookies:                                           # some apps track auth state in a cookie
+            existingKey = next((key for key in headers if key.lower() == "cookie"), None)
+            merged = _mergeCookies(headers.get(existingKey) if existingKey else "", setCookies)
+            for key in list(headers):
+                if key.lower() == "cookie":
+                    del headers[key]
+            if merged:
+                headers["Cookie"] = merged
 
-        match = re.match(r"(NTLM [A-Za-z0-9+\-/=]+)", auth_header_value or "")
+        match = None
+        for auth_header_value in _headerValues(responseHeaders, auth_header_field):
+            match = re.search(r"(NTLM [A-Za-z0-9+\-/=]+)", auth_header_value or "", re.I)
+            if match:
+                break
         if not match:
             return None
         server_challenge, negotiate_flags = parse_NTLM_CHALLENGE_MESSAGE(match.group(1)[5:])
