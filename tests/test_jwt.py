@@ -183,6 +183,39 @@ class JWTEngineTest(unittest.TestCase):
         findings = self._run(token, _MockServer(verifySig=False))
         self.assertIn("signature-not-verified", findings)
 
+    def test_signature_not_verified_enables_claim_and_expiry_probes(self):
+        token = forgeJWT({"alg": "HS256"}, {"user": "admin", "exp": 9999999999}, key="topsecret-not-in-list")
+        findings = self._run(token, _MockServer(verifySig=False, sink=("claim", "user")))
+        self.assertIn("signature-not-verified", findings)
+        self.assertIn("expired-accepted", findings)
+        self.assertIn("claim-injection-confirmed", findings)
+
+    def test_send_handles_wildcard_ignore_code_and_restores_conf(self):
+        from lib.core.compat import xrange
+        savedIgnore, savedSkip = conf.get("ignoreCode"), conf.get("skipUrlEncode")
+        wildcard = xrange(0, 1000)
+        try:
+            conf.parameters = {PLACE.GET: "auth=orig"}
+            conf.ignoreCode = wildcard
+            conf.skipUrlEncode = False
+            inject._TOKEN, inject._PLACE, inject._HEADER, inject._HEADER_VALUE = "orig", PLACE.GET, None, None
+            seen = {}
+
+            def fakeGetPage(**kwargs):
+                seen["ignore"] = list(conf.ignoreCode)
+                seen["skip"] = conf.skipUrlEncode
+                return ("accepted", None, 200)
+
+            inject.Request.getPage = staticmethod(fakeGetPage)
+            self.assertEqual(inject._send("forged"), "accepted")
+            self.assertIn(401, seen["ignore"])
+            self.assertIn(403, seen["ignore"])
+            self.assertTrue(seen["skip"])
+            self.assertIs(conf.ignoreCode, wildcard)
+            self.assertFalse(conf.skipUrlEncode)
+        finally:
+            conf.ignoreCode, conf.skipUrlEncode = savedIgnore, savedSkip
+
     def test_strict_server_yields_no_forgery(self):
         token = forgeJWT({"alg": "HS256"}, {"user": "admin", "exp": 9999999999}, key="topsecret-not-in-list")
         findings = self._run(token, _MockServer(secret="topsecret-not-in-list"))
@@ -229,6 +262,17 @@ class JWTEngineTest(unittest.TestCase):
         conf.parameters = {PLACE.GET: "q=hello"}
         inject.Request.getPage = staticmethod(lambda **kwargs: ("x", None, 200))
         self.assertEqual(inject.jwtScan(), None)
+
+    def test_corrupt_signature_changes_decoded_bytes_even_for_padding_tail(self):
+        from lib.core.convert import decodeBase64
+        for suffix in ("A" * 43, "A" * 42 + "B", "A" * 42 + "E"):
+            token = "e30.e30.%s" % suffix
+            corrupted = inject._corruptSignature(token)
+            originalHeader, originalPayload, originalSignature = token.split(".")
+            corruptedHeader, corruptedPayload, corruptedSignature = corrupted.split(".")
+            self.assertEqual((corruptedHeader, corruptedPayload), (originalHeader, originalPayload))
+            self.assertNotEqual(decodeBase64(corruptedSignature, binary=True), decodeBase64(originalSignature, binary=True),
+                                msg="corruption of a signature ending in %r must change its decoded bytes" % suffix[-1])
 
 
 if __name__ == "__main__":

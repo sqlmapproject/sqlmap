@@ -989,9 +989,8 @@ def _setTamperingFunctions():
         # '--tamper'. One tuple drives both the test and the name lookup - keeping two lists in step is
         # exactly how this raised StopIteration, and leaving an engine OUT (as '--hql' was) is how the
         # warning silently stops covering one.
-        _nonSqlEngines = ("graphql", "nosql", "ldap", "xpath", "ssti", "xslt", "xxe", "hql", "sparql", "odata")
-        if kb.tamperFunctions and any(conf.get(_) for _ in _nonSqlEngines):
-            engine = next(_ for _ in _nonSqlEngines if conf.get(_))
+        if kb.tamperFunctions and any(conf.get(_) for _ in NONSQL_TECHNIQUES):
+            engine = next(_ for _ in NONSQL_TECHNIQUES if conf.get(_))
             warnMsg = "tamper scripts are applied to SQL injection payloads only and "
             warnMsg += "will be ignored by the '--%s' engine" % engine
             logger.warning(warnMsg)

@@ -24,6 +24,7 @@ from lib.core.dicts import POST_HINT_CONTENT_TYPES
 from lib.core.enums import CUSTOM_LOGGING
 from lib.core.enums import HTTP_HEADER
 from lib.core.enums import HTTPMETHOD
+from lib.core.enums import PLACE
 from lib.core.settings import ASTERISK_MARKER
 from lib.core.settings import XXE_BLACKHOLE_HOST
 from lib.core.settings import XXE_ERROR_SIGNATURES
@@ -104,6 +105,10 @@ def _cleanBody():
     _MARKER = None
     data = getText(conf.data or "")
     mark = kb.customInjectionMark or "\x00"
+    if kb.get("processUserMarks") and mark not in data:
+        # target processing strips the marker from conf.data after recording the pre-strip body in
+        # conf.parameters[CUSTOM_POST]; recover it so an explicit marker is still honoured
+        data = getText(conf.parameters.get(PLACE.CUSTOM_POST) or "") or data
     if kb.get("processUserMarks") and mark in data:
         # user chose the injection point explicitly - honour it as the SOLE spot
         _MARKER = "xxemark%s" % randomStr(10, lowercase=True)
@@ -660,6 +665,8 @@ def _tryErrorExfil(xml, rootName, errorChannel=False):
              (_toSystemId(fileName), False))
 
     def _extract(page, isB64):
+        if not page or _echoed(page):
+            return None
         pattern = (r"file:/+%s/([A-Za-z0-9+/=]+)" if isB64 else r"file:/+%s/([^\s'\"<>;)]+)") % re.escape(marker)
         match = re.search(pattern, getUnicode(page))
         if not match:
@@ -669,7 +676,13 @@ def _tryErrorExfil(xml, rootName, errorChannel=False):
                 return getText(decodeBase64(match.group(1))) or None
             except Exception:
                 return None
-        return match.group(1)
+        content = match.group(1)
+        # An error page that merely echoes the requested systemId (e.g. a parser refusing to resolve the
+        # external entity) contains the unexpanded '%file;' placeholder escaped as '&#x25;file;' - never
+        # file content. Reject it instead of presenting the payload fragment as the read file.
+        if "%file" in content or "&#x25;" in content or "&#37;" in content:
+            return None
+        return content
 
     # (a) local-DTD repurposing - no egress
     for dtdPath, entName in XXE_LOCAL_DTDS:

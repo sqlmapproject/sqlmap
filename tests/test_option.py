@@ -856,6 +856,21 @@ class TestSetTamperingFunctions(_ImportSandboxMixin, unittest.TestCase):
             conf.tamper = "definitely_not_a_tamper_script_xyz"
             self.assertRaises(SqlmapFilePathException, option._setTamperingFunctions)
 
+    def test_tamper_warning_covers_all_nonsql_techniques(self):
+        with _preserve(conf, "tamper", *NONSQL_TECHNIQUES), _preserve(kb, "tamperFunctions"):
+            kb.tamperFunctions = []
+            for engine in NONSQL_TECHNIQUES:
+                conf[engine] = engine == "jwt"
+            conf.tamper = "space2comment"
+            warnings = []
+            saved = option.logger.warning
+            option.logger.warning = lambda message, *args: warnings.append(message % args if args else message)
+            try:
+                option._setTamperingFunctions()
+            finally:
+                option.logger.warning = saved
+            self.assertTrue(any("'--jwt'" in _ for _ in warnings), warnings)
+
 
 class TestSetPreprocessFunctions(_ImportSandboxMixin, unittest.TestCase):
     """_setPreprocessFunctions imports a preprocess(req) script and appends it to

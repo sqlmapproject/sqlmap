@@ -83,16 +83,17 @@ def _send(token):
     on a transport failure/block, which must never enter the oracle as an empty string)."""
 
     skipUrlEncode = conf.skipUrlEncode
-    conf.skipUrlEncode = True
-
-    # Note: a rejected token is commonly answered with HTTP 401/403 - that is an oracle answer here, not a connection problem
     ignoreCode = conf.ignoreCode
-    conf.ignoreCode = list(set((ignoreCode or []) + [401, 403]))
-
-    if conf.delay:
-        time.sleep(conf.delay)
 
     try:
+        conf.skipUrlEncode = True
+
+        # Note: a rejected token is commonly answered with HTTP 401/403 - that is an oracle answer here, not a connection problem
+        conf.ignoreCode = list(ignoreCode or []) + [401, 403]
+
+        if conf.delay:
+            time.sleep(conf.delay)
+
         kwargs = {"raise404": False, "silent": True}
 
         if _PLACE == _HEADER_PLACE:
@@ -145,7 +146,10 @@ def _corruptSignature(token):
     does not verify the signature at all."""
 
     header, payload, signature = token.split('.')
-    flipped = (signature[:-1] + ("A" if not signature.endswith("A") else "B")) if signature else "AAAA"
+    # Mutate the FIRST base64url character: changing the LAST one can alter only unused padding bits
+    # (e.g. an HS256 signature ending in 'A' changed to 'B' decodes to the same 32 bytes), leaving the
+    # signature valid and fabricating a 'signature-not-verified' finding on a correctly verifying server.
+    flipped = ("A" if not signature.startswith("A") else "B") + signature[1:] if signature else "AAAA"
     return "%s.%s.%s" % (header, payload, flipped)
 
 def _makeOracle():
@@ -263,6 +267,7 @@ def jwtScan():
             findings.append(("weak-hmac-secret", "critical", "HMAC secret recovered ('%s')" % secret, "arbitrary tokens can be forged and re-signed", True))
 
     algNoneAccepted = False
+    signatureNotVerified = False
 
     # 2. active oracle: which forgeries does the server actually accept?
     oracle = _makeOracle()
@@ -272,6 +277,7 @@ def jwtScan():
         # signature not verified: same claims, wrong signature (skip when the token is already unsigned - the
         # 'alg:none' finding below covers that, and signing an unsigned token proves nothing)
         if (header.get("alg") or "").lower() != "none" and data["signature"] and oracle(_send(_corruptSignature(_TOKEN))):
+            signatureNotVerified = True
             findings.append(("signature-not-verified", "critical", "server accepts a token with an invalid signature", "any claim can be forged without a key", True))
 
         # alg:none accepted: strip the signature entirely, keep the claims
@@ -283,21 +289,22 @@ def jwtScan():
         except ValueError:
             pass
 
-        # expired token accepted: only meaningful once we can re-sign (cracked secret or alg:none)
-        if isinstance(payload, dict) and "exp" in payload and (secret or algNoneAccepted):
-            forged = dict(payload, exp=1)     # 1970 - unmistakably expired
-            expToken = forgeJWT(header, forged, key=secret) if secret else forgeJWT(dict(header, alg="none"), forged)
-            if oracle(_send(expToken)):
-                findings.append(("expired-accepted", "high", "server accepts an expired token", "expiry ('exp') is not enforced - stolen tokens never lapse", True))
-
-    # a re-signing primitive (recovered secret, else an accepted alg:none) keeps a tampered token valid so
-    # its mutated component actually reaches the back-end
+    # a forgery primitive (recovered secret, accepted invalid signature, else accepted alg:none) keeps a
+    # tampered token valid so its mutated component actually reaches the back-end
     if secret:
         signer = lambda hdr, pl: forgeJWT(hdr, pl, key=secret)
+    elif signatureNotVerified:
+        signer = lambda hdr, pl: "%s.%s.%s" % (encodeSegment(hdr), encodeSegment(pl), data["signature"] or "AAAA")
     elif algNoneAccepted:
         signer = lambda hdr, pl: forgeJWT(dict(hdr, alg="none"), pl)
     else:
         signer = None
+
+    # expired token accepted: only meaningful once we can re-sign/forge
+    if oracle is not None and isinstance(payload, dict) and "exp" in payload and signer:
+        forged = dict(payload, exp=1)     # 1970 - unmistakably expired
+        if oracle(_send(signer(header, forged))):
+            findings.append(("expired-accepted", "high", "server accepts an expired token", "expiry ('exp') is not enforced - stolen tokens never lapse", True))
 
     # 3. 'kid' header injection: with a primitive, tamper 'kid' in a validly (re)signed token; without one,
     # keep the original signature (this only reaches the sink when 'kid' is resolved before verification)

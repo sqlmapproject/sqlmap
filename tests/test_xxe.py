@@ -268,6 +268,22 @@ class TestMarkerHonored(unittest.TestCase):
             kb.processUserMarks = False
             xxe._MARKER = None
 
+    def test_clean_body_recovers_marker_stripped_by_target_processing(self):
+        from lib.core.enums import PLACE
+        mark = kb.customInjectionMark or "*"
+        saved = (conf.get("data"), conf.get("parameters"), kb.get("processUserMarks"))
+        try:
+            conf.parameters = {PLACE.CUSTOM_POST: "<u><n>1</n><m>2%s</m></u>" % mark}
+            conf.data = "<u><n>1</n><m>2</m></u>"       # target.py stripped the custom mark already
+            kb.processUserMarks = True
+            cleaned = xxe._cleanBody()
+            self.assertIsNotNone(xxe._MARKER)
+            self.assertIn("<m>2%s</m>" % xxe._MARKER, cleaned)
+            self.assertIn("<n>1</n>", cleaned)
+        finally:
+            conf.data, conf.parameters, kb.processUserMarks = saved
+            xxe._MARKER = None
+
 
 class TestReportMethod(unittest.TestCase):
     def test_report_uses_conf_method(self):
@@ -476,6 +492,27 @@ class TestDetectionMocked(unittest.TestCase):
             conf.fileRead = None
         self.assertEqual(name, "/etc/passwd")
         self.assertIn("root:x:0:0", content or "")
+
+    def test_error_exfil_rejects_echoed_or_unexpanded_payload(self):
+        # An endpoint that echoes the XML body (or reports the unexpanded external entity URL) must not
+        # be reported as a successful file read.
+        xxe._send = lambda body: "You sent: %s" % body
+        conf.fileRead = "/etc/passwd"
+        try:
+            self.assertIsNone(xxe._tryErrorExfil("<u><n>x</n></u>", "u")[0])
+        finally:
+            conf.fileRead = None
+
+        def reflectUrl(body):
+            m = re.search(r'file:///(\w+)/', body)
+            return 'failed to load "file:///%s/&#x25;file;"' % (m.group(1) if m else "zzz")
+
+        xxe._send = reflectUrl
+        conf.fileRead = "/etc/passwd"
+        try:
+            self.assertIsNone(xxe._tryErrorExfil("<u><n>x</n></u>", "u")[0])
+        finally:
+            conf.fileRead = None
 
 
 class TestRealXmlPayloads(unittest.TestCase):
