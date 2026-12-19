@@ -62,6 +62,8 @@ from lib.core.settings import XSLT_BRIDGE_JAVA
 from lib.core.settings import XSLT_ADVISORY_PROBES
 from lib.core.settings import XSLT_VENDOR_PROPERTIES
 from lib.request.connect import Connect as Request
+from lib.utils.nonsql import customPostOriginalValue
+from lib.utils.nonsql import customPostPayload
 # NOT lib.core.common.urlencode: that one keeps '&', '=' and '%' safe by design, which is exactly what
 # has to be escaped here. Imported under a distinct name because _quote() below is the XPath literal.
 from thirdparty.six.moves.urllib.parse import quote as _urlquote
@@ -92,6 +94,8 @@ def _delim(place):
 
 
 def _originalValue(place, parameter):
+    if place == PLACE.CUSTOM_POST:
+        return customPostOriginalValue(place, parameter)
     # decoded on the way in, re-encoded by _send() on the way out, so the module works in plain text
     # and the untouched baseline probe reproduces exactly what the application originally received
     for pair in (conf.parameters.get(place) or "").split(_delim(place)):
@@ -126,17 +130,25 @@ def _send(place, parameter, value):
         time.sleep(conf.delay)
 
     saved = conf.parameters.get(place, "")
-    conf.parameters[place] = _replaceSegment(place, parameter, _urlquote(value, safe=""))
+    kwargs = {}
+    if place == PLACE.CUSTOM_POST:
+        payload = customPostPayload(place, parameter, value)
+        if payload is None:
+            return None
+        kwargs["post"] = payload
+    else:
+        conf.parameters[place] = _replaceSegment(place, parameter, _urlquote(value, safe=""))
     try:
         if conf.verbose >= 3:
             logger.log(CUSTOM_LOGGING.PAYLOAD, "%s=%s" % (parameter, value))
-        page, _, _ = Request.getPage(raise404=False, silent=True)
+        page, _, _ = Request.getPage(raise404=False, silent=True, **kwargs)
         return page
     except Exception as ex:
         logger.debug("XSLT probe request failed: %s" % getUnicode(ex))
         return None
     finally:
-        conf.parameters[place] = saved
+        if place != PLACE.CUSTOM_POST:
+            conf.parameters[place] = saved
 
 
 def _isError(page):

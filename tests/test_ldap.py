@@ -320,11 +320,11 @@ class TestExtraction(unittest.TestCase):
         self.assertEqual(value, "admin")
 
     def test_inferAttribute_empty(self):
-        """No probes match."""
+        """No charset chars match -> a confirmed empty value, not an inconclusive abort."""
         oracle = _mockOracle("")
         builder = ldap._ProbeBuilder(")")
         value = ldap._inferAttribute(oracle, builder, "uid")
-        self.assertIsNone(value)
+        self.assertEqual(value, "")
 
     def test_inferAttribute_partial(self):
         """Probe matches a single char only."""
@@ -351,6 +351,28 @@ class TestExtraction(unittest.TestCase):
 
         builder = ldap._ProbeBuilder(")")
         self.assertIsNone(ldap._inferAttribute(InconclusiveOracle(), builder, "uid"))
+
+
+class TestDumpEntriesEmptyValue(unittest.TestCase):
+    def test_confirmed_empty_attribute_is_not_marked_inconclusive(self):
+        saved = (ldap._enumerateEntryKeys, ldap._exists, ldap._dumpTable)
+        captured = {}
+
+        class EmptyOracle(object):
+            def extract(self, payload):
+                return False
+
+        try:
+            ldap._enumerateEntryKeys = lambda oracle, builder: ("uid", ["u1"], False)
+            ldap._exists = lambda oracle, builder, attr, constraint=None, exclusions=None: attr == "cn"
+            ldap._dumpTable = lambda title, columns, rows: captured.update(columns=columns, rows=rows)
+            dumped = ldap._dumpEntries(EmptyOracle(), ldap._ProbeBuilder(")"), "GET", "q")
+        finally:
+            ldap._enumerateEntryKeys, ldap._exists, ldap._dumpTable = saved
+
+        self.assertTrue(dumped)
+        self.assertIn("cn", captured["columns"])
+        self.assertEqual(captured["rows"][0][captured["columns"].index("cn")], "")
 
 
 class TestMultiValueDump(unittest.TestCase):

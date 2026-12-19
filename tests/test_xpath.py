@@ -343,6 +343,16 @@ class TestExtraction(unittest.TestCase):
         self.assertEqual(xpath._inferString(oracle, builder, "string(//user[1]/name)", maxLen=32), "luther")
         self.assertEqual(xpath._inferString(oracle, builder, "string(//user[1]/@id)", maxLen=32), "1")
 
+    def test_infer_string_confirmed_empty_is_empty_not_none(self):
+        boundary = xpath._BREAKOUT_BOUNDARY["') or true() or ('"]
+        builder = xpath._XPathPayloadBuilder("x", boundary)
+
+        class EmptyOracle(object):
+            def extract(self, payload):
+                return False
+
+        self.assertEqual(xpath._inferString(EmptyOracle(), builder, "string(/*)", maxLen=8), "")
+
     def test_infer_string_matches_linear(self):
         # The fast extractor must agree with the legacy linear extractor.
         boundary = xpath._BREAKOUT_BOUNDARY["') or true() or ('"]

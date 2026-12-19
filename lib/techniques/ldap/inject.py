@@ -25,6 +25,8 @@ from lib.utils.nonsql import resolveBit
 from lib.utils.nonsql import stripReflection
 from lib.utils.nonsql import sqlErrorPresent
 from lib.utils.nonsql import blockedStatus
+from lib.utils.nonsql import customPostOriginalValue
+from lib.utils.nonsql import customPostPayload
 from lib.utils.nonsql import ratio as _ratio
 from lib.utils.nonsql import userOracleActive
 from lib.core.settings import LDAP_CHAR_MAX
@@ -128,6 +130,8 @@ def _confParameters(place):
 
 
 def _originalValue(place, parameter):
+    if place == PLACE.CUSTOM_POST:
+        return customPostOriginalValue(place, parameter)
     for segment in _confParameters(place).split(_delim(place)):
         name, _, value = segment.partition('=')
         if name.strip() == parameter:
@@ -165,8 +169,14 @@ def _send(place, parameter, value):
 
     try:
         kwargs = {"raise404": False, "silent": True}
-        payload = _replaceSegment(place, parameter, value)
-        kwargs["post" if place in (PLACE.POST, PLACE.CUSTOM_POST) else "get"] = payload
+        if place == PLACE.CUSTOM_POST:
+            payload = customPostPayload(place, parameter, value)
+            if payload is None:
+                return None
+            kwargs["post"] = payload
+        else:
+            payload = _replaceSegment(place, parameter, value)
+            kwargs["post" if place == PLACE.POST else "get"] = payload
 
         if conf.verbose >= 3:
             logger.log(CUSTOM_LOGGING.PAYLOAD, payload)
@@ -536,7 +546,7 @@ def _inferAttribute(oracle, builder, attr, constraint=None, exclusions=None, max
         return None
 
     logger.debug("LDAP blind inference: %d probes for attribute '%s' (length=%d)" % (probes, attr, len(value)))
-    return value if value else None
+    return value
 
 
 def _fingerprintByAttribute(oracle, builder):

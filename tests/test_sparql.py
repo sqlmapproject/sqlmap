@@ -56,12 +56,13 @@ def _cmp(value, expr):
     if match:
         return len("%s" % value) >= int(match.group(1))
     # the literal may be escaped ('\"' / '\\'), the way a real store receives it
-    match = re.match(r'^SUBSTR\(STR\(\?v\),(\d+),1\) >= "(\\.|.)"$', expr)
+    match = re.match(r'^SUBSTR\(STR\(\?v\),(\d+),1\) (>=|<=) "(\\.|.)"$', expr)
     if match:
-        pos, ch = int(match.group(1)), match.group(2)
+        pos, op, ch = int(match.group(1)), match.group(2), match.group(3)
         ch = {'\\"': '"', "\\\\": "\\"}.get(ch, ch)
         text = "%s" % value
-        return (text[pos - 1] if pos <= len(text) else "") >= ch
+        actual = text[pos - 1] if pos <= len(text) else ""
+        return actual >= ch if op == ">=" else actual <= ch
     return False
 
 
@@ -323,6 +324,26 @@ class TestDetectionAndExtraction(unittest.TestCase):
         sparql._send = lambda place, parameter, value, raw=False: _ROWS
         template, _p, boundary = sparql._detectBoolean(sparql.PLACE.GET, "q")
         self.assertIsNone(template)      # no true/false divergence -> not even boolean-detected
+
+    def test_non_ascii_character_becomes_question_mark_not_tilde(self):
+        class ValueTruth(object):
+            def __init__(self, value):
+                self.value = value
+
+            def __call__(self, payload):
+                match = re.search(r"STRLEN\(STR\(\?v\)\) >= (\d+)", payload)
+                if match:
+                    return len(self.value) >= int(match.group(1))
+                match = re.search(r'SUBSTR\(STR\(\?v\),(\d+),1\) (>=|<=) "(\\.|.)"', payload)
+                if match:
+                    pos, op, ch = int(match.group(1)), match.group(2), match.group(3)
+                    ch = {'\\"': '"', "\\\\": "\\"}.get(ch, ch)
+                    actual = self.value[pos - 1] if pos <= len(self.value) else ""
+                    return actual >= ch if op == ">=" else actual <= ch
+                return False
+
+        self.assertEqual(sparql._inferString(ValueTruth(u"a\u00e9b"), "INNER"), u"a?b")
+        self.assertEqual(sparql._inferString(ValueTruth(u"a~b"), "INNER"), u"a~b")
 
 
 class _Dumper(object):

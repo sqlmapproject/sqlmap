@@ -146,6 +146,45 @@ class TestDetection(unittest.TestCase):
         self.assertFalse(hql._confirmHql("GET", "name", boundary, "x"))   # ...but the battery no longer uses casts
 
 
+class TestHttpErrorBodies(unittest.TestCase):
+    """ORM parser diagnostics commonly arrive with HTTP 500; error/entity probes must inspect those
+    bodies even though the boolean oracle must still reject 5xx as a sample."""
+
+    def setUp(self):
+        self._saved = (hql.conf.get("parameters"), hql.conf.get("paramDict"), hql.conf.get("delay"), hql.conf.get("verbose"), hql.Request.getPage)
+        hql.conf.parameters = {"GET": "name=alice"}
+        hql.conf.paramDict = {"GET": {"name": "alice"}}
+        hql.conf.delay = 0
+        hql.conf.verbose = 0
+
+    def tearDown(self):
+        hql.conf.parameters, hql.conf.paramDict, hql.conf.delay, hql.conf.verbose, hql.Request.getPage = self._saved
+
+    def _installServer(self, normal="<html>ok</html>", error="org.hibernate.query.SyntaxException: unexpected token", errorCode=500):
+        def getPage(**kwargs):
+            raw = hql.conf.parameters.get("GET", "")
+            value = raw.split("=", 1)[1] if "=" in raw else raw
+            if value == "alice":
+                return (normal, {}, 200)
+            return (error, {}, errorCode)
+        hql.Request.getPage = staticmethod(getPage)
+
+    def test_default_send_rejects_5xx_error_body(self):
+        self._installServer()
+        self.assertIsNone(hql._send("GET", "name", "alice'"))
+
+    def test_probe_error_inspects_5xx_orm_diagnostic(self):
+        self._installServer()
+        backend, page = hql._probeError("GET", "name")
+        self.assertEqual(backend, "Hibernate")
+        self.assertIn("SyntaxException", page)
+
+    def test_leak_entity_inspects_5xx_diagnostic(self):
+        self._installServer(error="Could not resolve attribute 'xyz' of 'com.app.User'", errorCode=503)
+        boundary = hql.Boundary("' OR ", " OR '1'='2", True)
+        self.assertEqual(hql._leakEntity("GET", "name", boundary, "alice"), "com.app.User")
+
+
 def _recordOracle(record, entity="Member"):
     """Build a truth(predicate) that answers the LENGTH/SUBSTRING/EXISTS predicates
     the engine emits, evaluated against an in-memory record dict."""

@@ -27,6 +27,8 @@ from lib.utils.nonsql import resolveBit
 from lib.utils.nonsql import stripReflection
 from lib.utils.nonsql import sqlErrorPresent
 from lib.utils.nonsql import blockedStatus
+from lib.utils.nonsql import customPostOriginalValue
+from lib.utils.nonsql import customPostPayload
 from lib.utils.nonsql import ratio as _ratio
 from lib.utils.nonsql import userOracleActive
 from lib.core.settings import UPPER_RATIO_BOUND
@@ -118,6 +120,8 @@ def _confParameters(place):
 
 
 def _originalValue(place, parameter):
+    if place == PLACE.CUSTOM_POST:
+        return customPostOriginalValue(place, parameter)
     for segment in _confParameters(place).split(_delim(place)):
         name, _, value = segment.partition('=')
         if name.strip() == parameter:
@@ -155,11 +159,17 @@ def _send(place, parameter, value):
         time.sleep(conf.delay)
 
     old_params = conf.parameters.get(place, "")
-    # Note: POST body is sent as-is (i.e. raw '+', '&', '%' would be misinterpreted), while GET is URL encoded later on
-    conf.parameters[place] = _replaceSegment(place, parameter, _quote(value, safe="") if place == PLACE.POST else value)
+    kwargs = {"raise404": False, "silent": True}
+    if place == PLACE.CUSTOM_POST:
+        payload = customPostPayload(place, parameter, value)
+        if payload is None:
+            return None
+        kwargs["post"] = payload
+    else:
+        # Note: POST body is sent as-is (i.e. raw '+', '&', '%' would be misinterpreted), while GET is URL encoded later on
+        conf.parameters[place] = _replaceSegment(place, parameter, _quote(value, safe="") if place == PLACE.POST else value)
 
     try:
-        kwargs = {"raise404": False, "silent": True}
         if conf.verbose >= 3:
             logger.log(CUSTOM_LOGGING.PAYLOAD, "%s=%s" % (parameter, value))
         page, _, code = Request.getPage(**kwargs)
@@ -182,7 +192,8 @@ def _send(place, parameter, value):
         logger.debug("XPath probe request failed: %s" % getUnicode(ex))
         return None
     finally:
-        conf.parameters[place] = old_params
+        if place != PLACE.CUSTOM_POST:
+            conf.parameters[place] = old_params
 
 
 def _isError(page):
@@ -557,7 +568,7 @@ def _inferString(oracle, builder, target, maxLen=XPATH_MAX_LENGTH, ords=None, li
 
     try:
         if not oracle.extract(builder.stringLengthAtLeast(target, 1)):
-            return None
+            return ""
 
         lo, hi = 1, maxLen
         while lo < hi:
@@ -594,7 +605,7 @@ def _inferString(oracle, builder, target, maxLen=XPATH_MAX_LENGTH, ords=None, li
 
     value = "".join(chars)
     logger.debug("XPath blind inference: %d probes (length=%d)" % (probes, length))
-    return value or None
+    return value
 
 
 # File content carries bytes the XML-tree charset deliberately excludes (tab, newline, quotes, angle

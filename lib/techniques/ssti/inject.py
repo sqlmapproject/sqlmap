@@ -27,6 +27,8 @@ from lib.core.settings import UPPER_RATIO_BOUND
 from lib.request.connect import Connect as Request
 from lib.utils.nonsql import ratio as _ratio
 from lib.utils.nonsql import blockedStatus
+from lib.utils.nonsql import customPostOriginalValue
+from lib.utils.nonsql import customPostPayload
 from thirdparty.six.moves.urllib.parse import quote as _quote
 
 
@@ -229,6 +231,8 @@ def _confParameters(place):
 
 
 def _originalValue(place, parameter):
+    if place == PLACE.CUSTOM_POST:
+        return customPostOriginalValue(place, parameter)
     for segment in _confParameters(place).split(_delim(place)):
         name, _, value = segment.partition('=')
         if name.strip() == parameter:
@@ -257,7 +261,7 @@ def _replaceSegment(place, parameter, value):
     return delimiter.join(retVal)
 
 
-def _send(place, parameter, value):
+def _send(place, parameter, value, errorBody=False):
     """Issue a single HTTP request with the target parameter set to `value`.
     Temporarily mutates conf.parameters so sqlmap's normal request machinery
     (URL construction, cookies, headers, encodings) is fully preserved."""
@@ -266,26 +270,36 @@ def _send(place, parameter, value):
         time.sleep(conf.delay)
 
     old_params = conf.parameters.get(place, "")
-    # URL-encode the injected value so payload metacharacters survive on the wire: '%' (OGNL/ERB
-    # delimiters, e.g. Struts2 '%{...}'), '#' (OGNL context vars / fragment delimiter), and '&'/'='/
-    # space would otherwise be mangled or split by the server before the template ever sees them.
-    conf.parameters[place] = _replaceSegment(place, parameter, _quote(value, safe=""))
+    kwargs = {"raise404": False, "silent": True}
+    if place == PLACE.CUSTOM_POST:
+        payload = customPostPayload(place, parameter, value)
+        if payload is None:
+            return None
+        kwargs["post"] = payload
+    else:
+        # URL-encode the injected value so payload metacharacters survive on the wire: '%' (OGNL/ERB
+        # delimiters, e.g. Struts2 '%{...}'), '#' (OGNL context vars / fragment delimiter), and '&'/'='/
+        # space would otherwise be mangled or split by the server before the template ever sees them.
+        conf.parameters[place] = _replaceSegment(place, parameter, _quote(value, safe=""))
+        if place == PLACE.COOKIE:
+            kwargs["cookie"] = conf.parameters[place]
 
     try:
-        kwargs = {"raise404": False, "silent": True}
         if conf.verbose >= 3:
             logger.log(CUSTOM_LOGGING.PAYLOAD, "%s=%s" % (parameter, value))
         page, _, code = Request.getPage(**kwargs)
         # a transport failure or a BLOCKED/ERROR status (5xx, 403/429) is not a usable oracle sample -
-        # signal None so the detection routines (which reject None) can never decide on it
-        if blockedStatus(code):
+        # signal None so the detection routines (which reject None) can never decide on it. Error
+        # probes opt into keeping a 5xx body because template exceptions commonly arrive with HTTP 500.
+        if blockedStatus(code) and not (errorBody and code >= 500):
             return None
         return page or ""
     except Exception as ex:
         logger.debug("SSTI probe request failed: %s" % getUnicode(ex))
         return None
     finally:
-        conf.parameters[place] = old_params
+        if place != PLACE.CUSTOM_POST:
+            conf.parameters[place] = old_params
 
 
 def _isError(page, engine):
@@ -388,7 +402,7 @@ def _probeError(place, parameter, engine):
 
     for probe in engine.errorProbes:
         payload = original + probe
-        page = _send(place, parameter, payload)
+        page = _send(place, parameter, payload, errorBody=True)
         if not page:
             continue
         if _isError(page, engine):
@@ -419,7 +433,7 @@ def _probeFamily(place, parameter, engine, cache):
 
     payload = (_originalValue(place, parameter) or "") + engine.delimiter + "1/0" + engine.delimiterClose
     if payload not in cache:
-        cache[payload] = _send(place, parameter, payload)
+        cache[payload] = _send(place, parameter, payload, errorBody=True)
     page = cache[payload]
     if not page:
         return None
@@ -616,7 +630,7 @@ def _fingerprint(place, parameter):
 
     # generic parser-family error only -> informational, never a confirmed engine
     for suffix in ("{{", "${", "<%=", "#{"):
-        page = _send(place, parameter, _originalValue(place, parameter) + suffix)
+        page = _send(place, parameter, _originalValue(place, parameter) + suffix, errorBody=True)
         backend = _backendFromError(page) if page else None
         if backend:
             logger.info("%s parameter '%s' triggers a template parser error (%s), but SSTI could not be "

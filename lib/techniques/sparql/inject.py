@@ -48,6 +48,8 @@ from lib.utils.nonsql import InconclusiveError
 from lib.utils.nonsql import resolveBit
 from lib.utils.nonsql import sqlErrorPresent
 from lib.utils.nonsql import blockedStatus
+from lib.utils.nonsql import customPostOriginalValue
+from lib.utils.nonsql import customPostPayload
 from lib.utils.nonsql import ratio as _ratio
 from lib.utils.nonsql import userDecision
 from lib.utils.nonsql import userOracleActive
@@ -124,6 +126,8 @@ def _confParameters(place):
 
 
 def _originalValue(place, parameter):
+    if place == PLACE.CUSTOM_POST:
+        return customPostOriginalValue(place, parameter)
     # decoded on the way in, re-encoded by _send() on the way out, so the module works in plain text
     # and a value carrying %XX/'+' round-trips to exactly what the application originally received
     for pair in _confParameters(place).split(_delim(place)):
@@ -163,11 +167,18 @@ def _send(place, parameter, value, raw=False):
         time.sleep(conf.delay)
 
     saved = conf.parameters.get(place, "")
-    conf.parameters[place] = _replaceSegment(place, parameter, _quote(value, safe=""))
+    kwargs = {}
+    if place == PLACE.CUSTOM_POST:
+        payload = customPostPayload(place, parameter, value)
+        if payload is None:
+            return None
+        kwargs["post"] = payload
+    else:
+        conf.parameters[place] = _replaceSegment(place, parameter, _quote(value, safe=""))
     try:
         if conf.verbose >= 3:
             logger.log(CUSTOM_LOGGING.PAYLOAD, "%s=%s" % (parameter, value))
-        page, _, code = Request.getPage(raise404=False, silent=True)
+        page, _, code = Request.getPage(raise404=False, silent=True, **kwargs)
         # A transport failure, a BLOCKED status (403/429) or ANY error status is not a usable oracle
         # sample. Nulling only 5xx was not enough: a front-end that serves its parser failure as a 400
         # with a body carrying no recognisable store signature slipped past _isError(), and when that
@@ -181,7 +192,8 @@ def _send(place, parameter, value, raw=False):
         logger.debug("SPARQL probe request failed: %s" % getUnicode(ex))
         return None
     finally:
-        conf.parameters[place] = saved
+        if place != PLACE.CUSTOM_POST:
+            conf.parameters[place] = saved
 
 
 def _isError(page):
@@ -344,6 +356,9 @@ def _cmpChar(pos, ordinal):
     # lexicographic '>=' on a single character bisects the codepoint-ordered charset
     return 'SUBSTR(STR(?v),%d,1) >= %s' % (pos, _literal(ordinal))
 
+def _cmpCharAtMost(pos, ordinal):
+    return 'SUBSTR(STR(?v),%d,1) <= %s' % (pos, _literal(ordinal))
+
 
 # inner sub-patterns that bind ?v to something worth reading
 _COUNT_TRIPLES = "{ SELECT (COUNT(*) AS ?v) WHERE {?s ?p ?o} }"
@@ -418,7 +433,10 @@ def _inferString(truth, inner, maxLen=SPARQL_MAX_LENGTH):
                     clo = cmid
                 else:
                     chi = cmid - 1
-            chars.append(chr(_CS_ORDS[clo]))
+            if clo == last and not truth(_existsBind(inner, _cmpCharAtMost(pos, _CS_ORDS[last]))):
+                chars.append("?")                                    # character above the recoverable printable-ASCII range
+            else:
+                chars.append(chr(_CS_ORDS[clo]))
     except InconclusiveError:
         logger.warning("SPARQL string inference aborted (responses still inconclusive after retries)")
         return None

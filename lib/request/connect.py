@@ -34,7 +34,7 @@ from lib.core.common import checkSameHost
 from lib.core.common import chunkSplitPostData
 from lib.core.common import clearConsoleLine
 from lib.core.common import dataToStdout
-from lib.core.common import escapeJsonValue
+from lib.core.common import escapePostHintValue
 from lib.core.common import evaluateCode
 from lib.core.common import extractRegexResult
 from lib.core.common import filterNone
@@ -135,8 +135,6 @@ from lib.core.settings import RATE_LIMIT_INITIAL_DELAY
 from lib.core.settings import RATE_LIMIT_MAX_DELAY
 from lib.core.settings import RATE_LIMIT_MAX_RETRIES
 from lib.core.settings import RATE_LIMIT_PAGE_REGEX
-from lib.core.settings import REPLACEMENT_MARKER
-from lib.core.settings import SAFE_HEX_MARKER
 from lib.core.settings import TEXT_CONTENT_TYPE_REGEX
 from lib.core.settings import TOO_MANY_REQUESTS_HTTP_CODE
 from lib.core.settings import UNENCODED_ORIGINAL_VALUE
@@ -1407,18 +1405,7 @@ class Connect(object):
             logger.log(CUSTOM_LOGGING.PAYLOAD, safecharencode(payload.replace('\\', BOUNDARY_BACKSLASH_MARKER)).replace(BOUNDARY_BACKSLASH_MARKER, '\\'))
 
             if place == PLACE.CUSTOM_POST and kb.postHint:
-                if kb.postHint in (POST_HINT.SOAP, POST_HINT.XML) and not conf.skipXmlEncode:
-                    # payloads in SOAP/XML should have chars > and < replaced
-                    # with their HTML encoded counterparts
-                    payload = payload.replace("&#", SAFE_HEX_MARKER)
-                    payload = payload.replace('&', "&amp;").replace('>', "&gt;").replace('<', "&lt;").replace('"', "&quot;").replace("'", "&apos;")  # Reference: https://stackoverflow.com/a/1091953
-                    payload = payload.replace(SAFE_HEX_MARKER, "&#")
-                elif kb.postHint in (POST_HINT.JSON, POST_HINT.GRPC_WEB):
-                    payload = escapeJsonValue(payload)
-                elif kb.postHint == POST_HINT.JSON_LIKE:
-                    payload = payload.replace("'", REPLACEMENT_MARKER).replace('"', "'").replace(REPLACEMENT_MARKER, '"')
-                    payload = escapeJsonValue(payload)
-                    payload = payload.replace("'", REPLACEMENT_MARKER).replace('"', "'").replace(REPLACEMENT_MARKER, '"')
+                payload = escapePostHintValue(payload)
                 value = agent.replacePayload(value, payload)
             else:
                 # GET, POST, URI and Cookie payload needs to be thoroughly URL encoded

@@ -23,6 +23,8 @@ from lib.utils.nonsql import userDecision
 from lib.utils.nonsql import resolveBit
 from lib.utils.nonsql import sqlErrorPresent
 from lib.utils.nonsql import blockedStatus
+from lib.utils.nonsql import customPostOriginalValue
+from lib.utils.nonsql import customPostPayload
 from lib.utils.nonsql import ratio as _ratio
 from lib.utils.nonsql import userOracleActive
 from lib.core.settings import HQL_CHAR_MAX
@@ -90,6 +92,8 @@ def _confParameters(place):
 
 
 def _originalValue(place, parameter):
+    if place == PLACE.CUSTOM_POST:
+        return customPostOriginalValue(place, parameter)
     for segment in _confParameters(place).split(_delim(place)):
         name, _, value = segment.partition('=')
         if name.strip() == parameter:
@@ -118,32 +122,44 @@ def _replaceSegment(place, parameter, value):
     return delimiter.join(retVal)
 
 
-def _send(place, parameter, value):
+def _send(place, parameter, value, errorBody=False):
     """Issue a single HTTP request with the target parameter set to `value`,
     temporarily mutating conf.parameters so sqlmap's normal request machinery
-    (URL construction, cookies, headers, encodings) is fully preserved."""
+    (URL construction, cookies, headers, encodings) is fully preserved.
+    `errorBody` keeps a 5xx response body for parser-diagnostic probes while still
+    rejecting it as a boolean-oracle sample."""
 
     if conf.delay:
         time.sleep(conf.delay)
 
     old_params = conf.parameters.get(place, "")
-    # Note: URL encoded value (raw '+', '&', '%', '#', '?' would be misinterpreted), as with other non-SQL engines (e.g. OData)
-    conf.parameters[place] = _replaceSegment(place, parameter, _quote(value, safe=""))
+    kwargs = {}
+    if place == PLACE.CUSTOM_POST:
+        payload = customPostPayload(place, parameter, value)
+        if payload is None:
+            return None
+        kwargs["post"] = payload
+    else:
+        # Note: URL encoded value (raw '+', '&', '%', '#', '?' would be misinterpreted), as with other non-SQL engines (e.g. OData)
+        conf.parameters[place] = _replaceSegment(place, parameter, _quote(value, safe=""))
 
     try:
         if conf.verbose >= 3:
             logger.log(CUSTOM_LOGGING.PAYLOAD, "%s=%s" % (parameter, value))
-        page, _, code = Request.getPage(raise404=False, silent=True)
+        page, _, code = Request.getPage(raise404=False, silent=True, **kwargs)
         # a transport failure or a BLOCKED/ERROR status (5xx, 403/429) is not a usable oracle sample -
-        # signal None so the boolean routines (which reject None) can never decide a bit on it
-        if blockedStatus(code):
+        # signal None so the boolean routines (which reject None) can never decide a bit on it. Error
+        # probes opt into keeping a 5xx body because Hibernate/JPQL parser diagnostics commonly arrive
+        # with HTTP 500.
+        if blockedStatus(code) and not (errorBody and code >= 500):
             return None
         return page or ""
     except Exception as ex:
         logger.debug("HQL probe request failed: %s" % getUnicode(ex))
         return None
     finally:
-        conf.parameters[place] = old_params
+        if place != PLACE.CUSTOM_POST:
+            conf.parameters[place] = old_params
 
 
 def _isError(page):
@@ -175,10 +191,12 @@ def _probeError(place, parameter):
     Returns (backend, page) - a hint only; the boolean oracle is authoritative."""
 
     original = _originalValue(place, parameter) or "1"
-    normal = _send(place, parameter, original)
+    normal = _send(place, parameter, original, errorBody=True)
+    if normal is None:
+        return None, None
 
     for suffix in ("'", '"', "'||", " and", ")"):
-        broken = _send(place, parameter, original + suffix)
+        broken = _send(place, parameter, original + suffix, errorBody=True)
         if not broken or _ratio(normal, broken) >= UPPER_RATIO_BOUND:
             continue
         backend = _backendFromError(broken)
@@ -337,7 +355,7 @@ def _leakEntity(place, parameter, boundary, original):
 
     for reference in ("%s", "u.%s", "e.%s", "o.%s", "x.%s", "this.%s"):
         predicate = "%s IS NOT NULL" % (reference % marker)
-        page = _send(place, parameter, _wrap(base, boundary, predicate))
+        page = _send(place, parameter, _wrap(base, boundary, predicate), errorBody=True)
         entity = _entityFromError(page)
         if entity:
             return entity

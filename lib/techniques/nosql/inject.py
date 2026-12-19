@@ -560,10 +560,11 @@ def _fingerprintLucene(place, parameter):
         # most commonly Elasticsearch, but Solr/OpenSearch/Lucene share the syntax)
         return "Lucene query_string-compatible back-end"
 
-def _constraint(place, parameter, eq='=', conj=" AND ", prefix="u."):
+def _constraint(place, parameter, eq='=', conj=" AND ", prefix="u.", quote=None):
     """Re-expresses sibling parameters as query constraints (field == parameter name) so extraction
     stays bound to the originally matched record. `prefix`/`eq`/`conj` adapt the per-dialect syntax
-    (Cypher: 'u.'/'='/' AND '; AQL: 'u.'/'=='/' && '; $where JS: 'this.'/'=='/'&&')"""
+    (Cypher: 'u.'/'='/' AND '; AQL: 'u.'/'=='/' && '; $where JS: 'this.'/'=='/'&&'). `quote` overrides
+    the default single-quote/backslash escaping for dialects with a different literal syntax."""
 
     parts = []
 
@@ -581,7 +582,7 @@ def _constraint(place, parameter, eq='=', conj=" AND ", prefix="u."):
             continue
         # escape the literal so a quote/backslash in the value cannot break out of the single-quoted
         # string and alter/invalidate the predicate (Cypher/AQL/$where-JS all single-quote + backslash)
-        literal = value.replace("\\", "\\\\").replace("'", "\\'")
+        literal = quote(value) if quote is not None else value.replace("\\", "\\\\").replace("'", "\\'")
         parts.append("%s%s%s'%s'" % (prefix, name, eq, literal))
 
     return (conj.join(parts) + conj) if parts else ""
@@ -888,12 +889,15 @@ def _cypherDump(place, parameter):
     # BOUND: every field of every record was pinned to a unique native node id (id(u)=k)
     return (columns, [[row.get(_, "") for _ in columns] for row in records], True, complete) if records else None
 
+def _partiqlQuote(value):
+    return value.replace("'", "''")              # PartiQL escapes a single quote by doubling it
+
 def _partiqlValue(place, parameter, bind, field):
     """Blind extraction of `field` for the bound record on a DynamoDB PartiQL point. PartiQL has no
     regexp, so each character is recovered by an ordered string comparison (field >= 'prefix'+char),
     bisected over the printable-ASCII range. Returns the value or None"""
 
-    quote = lambda value: value.replace("'", "''")              # PartiQL escapes a single quote by doubling it
+    quote = _partiqlQuote
     fetch = lambda payload: _fetchValue(place, parameter, payload)
     template = _reproduced(lambda: fetch("%s' OR %s%s >= '" % (NOSQL_SENTINEL, bind, field)))   # field >= '' -> match (TRUE model)
     # FALSE model: `... OR '1'='2` never matches (the bound record is absent), so each comparison bit is
@@ -904,6 +908,7 @@ def _partiqlValue(place, parameter, bind, field):
         return None
 
     truth = lambda value: _contentBit(lambda v: fetch("%s' OR %s%s >= '%s" % (NOSQL_SENTINEL, bind, field, quote(v))), value, template, falseModel)
+    truthBegins = lambda value: _contentBit(lambda v: fetch("%s' OR %sbegins_with(%s, '%s') AND 'a' >= 'a" % (NOSQL_SENTINEL, bind, field, quote(v))), value, template, falseModel)
 
     try:
         retVal = ""
@@ -917,6 +922,9 @@ def _partiqlValue(place, parameter, bind, field):
                     lo = mid
                 else:
                     hi = mid - 1
+            if lo == NOSQL_CHAR_MAX and not truthBegins(retVal + chr(NOSQL_CHAR_MAX)):
+                logger.warning("PartiQL extraction aborted for a value containing a character outside the printable-ASCII range")
+                return None
             retVal += chr(lo)
     except InconclusiveError:
         logger.warning("PartiQL extraction aborted for a value (responses still inconclusive after retries)")
@@ -928,7 +936,7 @@ def _partiqlDump(place, parameter, key):
     """DynamoDB PartiQL: comparison-extract the injected field, bound to its record by sibling
     parameters (PartiQL exposes no key-enumeration, so the dumpable field is the injected one)"""
 
-    bind = _constraint(place, parameter, "=", " AND ", prefix="")
+    bind = _constraint(place, parameter, "=", " AND ", prefix="", quote=_partiqlQuote)
     if not bind:                                                # need a sibling to pin a single record
         return None
     value = _partiqlValue(place, parameter, bind, key)

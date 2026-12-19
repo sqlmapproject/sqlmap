@@ -673,17 +673,21 @@ class TestNoSqlNumericAQL(unittest.TestCase):
         self.assertEqual(bypass, "1 || 1==1")
 
 
-def _partiql(place, parameter, value):
+def _partiqlFor(secret):
     # DynamoDB PartiQL string-context oracle: 'field >= prefix' matches the bound record iff
-    # SECRET >= prefix (ordered comparison, the basis of the comparison-bisection extraction);
-    # 'begins_with(field, prefix)' matches iff SECRET starts with prefix
-    m = re.search(r">= '(.*)$", value)
-    if m:
-        return MATCH if SECRET >= m.group(1).replace("''", "'") else NOMATCH
-    m = re.search(r"begins_with\([^,]+, '(.*?)'\) OR '1'='2", value)
-    if m:
-        return MATCH if SECRET.startswith(m.group(1)) else NOMATCH
-    return NOMATCH
+    # secret >= prefix (ordered comparison, the basis of the comparison-bisection extraction);
+    # 'begins_with(field, prefix)' matches iff secret starts with prefix
+    def fetch(place, parameter, value):
+        m = re.search(r"begins_with\([^,]+, '(.*?)'\)", value)
+        if m:
+            return MATCH if secret.startswith(m.group(1).replace("''", "'")) else NOMATCH
+        m = re.search(r">= '(.*)$", value)
+        if m:
+            return MATCH if secret >= m.group(1).replace("''", "'") else NOMATCH
+        return NOMATCH
+    return fetch
+
+_partiql = _partiqlFor(SECRET)
 
 
 class TestNoSqlPartiQL(unittest.TestCase):
@@ -712,6 +716,34 @@ class TestNoSqlPartiQL(unittest.TestCase):
         ni.conf.parameters = {"GET": "password=x"}                  # no sibling to pin a single record
         ni.conf.paramDict = {"GET": {"password": "x"}}
         self.assertIsNone(ni._partiqlDump("GET", "password", "password"))
+
+    def test_extract_tilde_at_upper_bound(self):
+        ni._fetchValue = _partiqlFor(u"a~b")
+        self.assertEqual(ni._partiqlValue("GET", "password", "", "password"), u"a~b")
+
+    def test_extract_non_ascii_aborts_instead_of_saturating_tilde(self):
+        ni._fetchValue = _partiqlFor(u"caf\u00e9")
+        warnings = []
+        savedWarn = ni.logger.warning
+        ni.logger.warning = lambda message, *args: warnings.append(message)
+        try:
+            self.assertIsNone(ni._partiqlValue("GET", "password", "", "password"))
+        finally:
+            ni.logger.warning = savedWarn
+        self.assertTrue(any("printable-ASCII" in _ for _ in warnings), warnings)
+
+    def test_dump_escapes_sibling_quote_with_partiql_doubling(self):
+        ni.conf.parameters = {"GET": "username=o'brien&password=x"}
+        ni.conf.paramDict = {"GET": {"password": "x"}}
+        captured = []
+        savedInfer = ni._partiqlValue
+        ni._partiqlValue = lambda place, parameter, bind, field: captured.append(bind) or "v"
+        try:
+            self.assertEqual(ni._partiqlDump("GET", "password", "password"), (["password"], [["v"]], False, True))
+        finally:
+            ni._partiqlValue = savedInfer
+        self.assertIn("username='o''brien' AND ", captured[0])
+        self.assertNotIn("\\'", captured[0])
 
 
 def _numericDdb(place, parameter, value):

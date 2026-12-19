@@ -12,12 +12,18 @@ in one place rather than drifting across six files.
 """
 
 import difflib
+import json
 import re
 
+from lib.core.common import escapePostHintValue
+from lib.core.common import extractRegexResult
+from lib.core.common import htmlUnescape
 from lib.core.common import urldecode
 from lib.core.common import urlencode
 from lib.core.convert import getUnicode
 from lib.core.data import conf
+from lib.core.data import kb
+from lib.core.enums import POST_HINT
 from lib.core.settings import REFLECTED_VALUE_MARKER
 from lib.core.settings import UPPER_RATIO_BOUND
 from lib.parse.html import htmlParser
@@ -186,3 +192,95 @@ def userDecision(page):
     if getattr(conf, "regexp", None):
         return re.search(conf.regexp, page) is not None
     return None
+
+
+def _xmlValueStart(prefix):
+    """Start offset of the XML text/attribute value that contains the injection marker.
+
+    Scans the markup before the marker rather than splitting on the last quote/'>' character: a quote
+    or '>' inside text, or the OPPOSITE quote inside an attribute value, is data and must not truncate
+    the value being replaced (e.g. <n>O'Brien*</n> or <item id='say "hi"*'>)."""
+
+    lastBoundary = 0
+    inTag = False
+    quote = None
+    for index, char in enumerate(prefix):
+        if inTag:
+            if quote:
+                if char == quote:
+                    quote = None
+            elif char in ('"', "'"):
+                quote = char
+                lastBoundary = index + 1
+            elif char == '>':
+                inTag = False
+                lastBoundary = index + 1
+        elif char == '<':
+            inTag = True
+            lastBoundary = index
+    return lastBoundary if (not inTag or quote) else len(prefix)
+
+def _customPostParts(place, parameter):
+    """Return (body, markerIndex, rawOriginal, decodedOriginal) for a custom-POST injection point.
+
+    conf.paramDict[place][parameter] carries the whole request body with ONLY this parameter's custom
+    injection marker still present (the others are already stripped by target.py), so replacing that
+    marker's value span is enough to rebuild the body without losing sibling fields/markup."""
+
+    body = ((conf.paramDict or {}).get(place) or {}).get(parameter) or ""
+    mark = kb.get("customInjectionMark") or "*"
+    index = body.find(mark)
+    if index < 0:
+        return body, -1, "", ""
+    prefix = body[:index]
+    hint = kb.get("postHint")
+    if hint in (POST_HINT.SOAP, POST_HINT.XML):
+        raw = prefix[_xmlValueStart(prefix):]
+        decoded = htmlUnescape(raw) if '&' in raw else raw
+    elif hint in (POST_HINT.JSON, POST_HINT.JSON_LIKE, POST_HINT.GRPC_WEB):
+        match = re.search(r"['\"]", prefix)
+        quote = match.group(0) if match else '"'
+        raw = extractRegexResult(r"%s\s*:\s*(?P<result>\d+)\Z" % quote, prefix) or extractRegexResult(r"(?P<result>[^%s]*)\Z" % quote, prefix) or ""
+        decoded = raw
+        if quote == '"' and hint != POST_HINT.JSON_LIKE and '\\' in raw:
+            try:
+                decoded = json.loads('"%s"' % raw)
+            except ValueError:
+                pass
+    else:
+        _ = extractRegexResult(r"(?s)(?P<result>[^\s<>{}();'\"&]+\Z)", prefix) or ""
+        raw = _.split('=', 1)[1] if '=' in _ else _
+        decoded = raw
+    return body, index, raw, decoded
+
+
+def customPostOriginalValue(place, parameter):
+    """Original (decoded) value prefix of a custom-POST injection point, or None when not locatable."""
+
+    _, index, _, decoded = _customPostParts(place, parameter)
+    return decoded if index >= 0 else None
+
+
+def _escapeCustomPostValue(value):
+    value = getUnicode(value)
+    if kb.get("postHint"):
+        return escapePostHintValue(value)
+    if kb.get("postUrlEncode"):
+        return urlencode(value, safe="")
+    return value
+
+
+def customPostPayload(place, parameter, value):
+    """Rebuild a custom-POST request body with the parameter's marker value replaced by `value`.
+
+    `value` is the complete replacement for the decoded original value (as the non-SQL _send
+    helpers expect), escaped for the detected body syntax. Returns None if the injection point is gone."""
+
+    body, index, raw, _ = _customPostParts(place, parameter)
+    if index < 0:
+        return None
+    mark = kb.get("customInjectionMark") or "*"
+    start = index - len(raw or "")
+    if start < 0:
+        start = index
+    return body[:start] + _escapeCustomPostValue(value) + body[index + len(mark):]

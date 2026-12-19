@@ -176,6 +176,7 @@ from lib.core.settings import REFLECTED_REPLACEMENT_TIMEOUT
 from lib.core.settings import REFLECTED_VALUE_MARKER
 from lib.core.settings import REFLECTIVE_MISS_THRESHOLD
 from lib.core.settings import REPLACEMENT_MARKER
+from lib.core.settings import SAFE_HEX_MARKER
 from lib.core.settings import SENSITIVE_DATA_REGEX
 from lib.core.settings import SENSITIVE_OPTIONS
 from lib.core.settings import STDIN_PIPE_DASH
@@ -1914,6 +1915,28 @@ def escapeJsonValue(value):
             retVal += char
 
     return retVal
+
+def escapePostHintValue(value):
+    """
+    Escapes a value injected into a custom POST body of the detected (kb.postHint) syntax
+
+    >>> kb.postHint = POST_HINT.XML; escapePostHintValue("<a&#65;>") == "&lt;a&#65;&gt;"; kb.postHint = None
+    True
+    """
+
+    if kb.postHint in (POST_HINT.SOAP, POST_HINT.XML) and not conf.skipXmlEncode:
+        # chars > and < (etc.) have to be replaced with their HTML encoded counterparts
+        value = value.replace("&#", SAFE_HEX_MARKER)
+        value = value.replace('&', "&amp;").replace('>', "&gt;").replace('<', "&lt;").replace('"', "&quot;").replace("'", "&apos;")  # Reference: https://stackoverflow.com/a/1091953
+        value = value.replace(SAFE_HEX_MARKER, "&#")
+    elif kb.postHint in (POST_HINT.JSON, POST_HINT.GRPC_WEB):
+        value = escapeJsonValue(value)
+    elif kb.postHint == POST_HINT.JSON_LIKE:
+        value = value.replace("'", REPLACEMENT_MARKER).replace('"', "'").replace(REPLACEMENT_MARKER, '"')
+        value = escapeJsonValue(value)
+        value = value.replace("'", REPLACEMENT_MARKER).replace('"', "'").replace(REPLACEMENT_MARKER, '"')
+
+    return value
 
 def expandAsteriskForColumns(expression):
     """

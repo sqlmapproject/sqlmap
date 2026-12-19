@@ -939,9 +939,11 @@ class TestLdapOracle(_LdapOracleCase):
         oracle, builder = self._oracle(), ldap._ProbeBuilder(")")
         self.assertEqual(ldap._inferAttribute(oracle, builder, "mail"), "bob")
 
-    def test_infer_attribute_missing_none(self):
+    def test_infer_attribute_missing_is_confirmed_empty(self):
+        # _inferAttribute extracts a value (None is reserved for an inconclusive abort); existence is
+        # established separately with _exists() before callers treat a value as meaningful
         oracle, builder = self._oracle(), ldap._ProbeBuilder(")")
-        self.assertIsNone(ldap._inferAttribute(oracle, builder, "zzz"))
+        self.assertEqual(ldap._inferAttribute(oracle, builder, "zzz"), "")
 
     def test_enumerate_entry_keys(self):
         oracle, builder = self._oracle(), ldap._ProbeBuilder(")")
