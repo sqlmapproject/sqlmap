@@ -83,6 +83,13 @@ class TestBasicDecodePage(unittest.TestCase):
         # empty page short-circuits to getUnicode(page)
         self.assertEqual(getText(decodePage(b"", None, "text/html")), "")
 
+    def test_non_printable_bytes_regex_matches_printable_bytes_invariant(self):
+        # The C-level scan must accept exactly the bytes the old PRINTABLE_BYTES set accepted.
+        from lib.request import basic
+        from lib.core.settings import PRINTABLE_BYTES
+        matched = set(i for i in range(256) if not basic._NON_PRINTABLE_BYTES_REGEX.search(bytes(bytearray([i]))))
+        self.assertEqual(matched, set(PRINTABLE_BYTES))
+
 
 class TestRedirectSetCookieMerge(unittest.TestCase):
     """A 302 that sets more than one cookie sends SEPARATE Set-Cookie headers (RFC-6265 forbids

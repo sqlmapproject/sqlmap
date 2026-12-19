@@ -3491,12 +3491,8 @@ def findDynamicContent(firstPage, secondPage, merge=False):
     if not merge:
         kb.dynamicMarkings = []
 
-    # Removing too small matching blocks
-    for block in blocks[:]:
-        (_, _, length) = block
-
-        if length <= 2 * DYNAMICITY_BOUNDARY_LENGTH:
-            blocks.remove(block)
+    # Removing too small matching blocks (filter once; repeated list.remove() was quadratic on block count)
+    blocks = [block for block in blocks if block[2] > 2 * DYNAMICITY_BOUNDARY_LENGTH]
 
     # Making of dynamic markings based on prefix/suffix principle
     if len(blocks) > 0:

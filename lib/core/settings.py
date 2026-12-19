@@ -19,7 +19,7 @@ from lib.core.enums import OS
 from thirdparty import six
 
 # sqlmap version (<major>.<minor>.<month>.<monthly commit>)
-VERSION = "1.10.12.51"
+VERSION = "1.10.12.52"
 TYPE = "dev" if VERSION.count('.') > 2 and VERSION.split('.')[-1] != '0' else "stable"
 TYPE_COLORS = {"dev": 33, "stable": 90, "pip": 34}
 VERSION_STRING = "sqlmap/%s#%s" % ('.'.join(VERSION.split('.')[:-1]) if VERSION.count('.') > 2 and VERSION.split('.')[-1] == '0' else VERSION, TYPE)
@@ -309,6 +309,9 @@ JSON_AGG_CHUNK_ROWS = 1000
 
 # Maximum size of cache used in @cachedmethod decorator
 MAX_CACHE_ITEMS = 1024
+
+# Maximum length of a (string) argument used as a key in @cachedmethod decorator (larger ones are not cached)
+MAX_CACHE_ITEM_SIZE = 4096
 
 # Suffix used for naming meta databases in DBMS(es) without explicit database name
 METADB_SUFFIX = "_masterdb"

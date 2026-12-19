@@ -31,6 +31,7 @@ SAFE_ENCODE_SLASH_REPLACEMENTS = "\t\n\r\x0b\x0c"
 
 # Characters that don't need to be safe encoded
 SAFE_CHARS = "".join([_ for _ in string.printable.replace('\\', '') if _ not in SAFE_ENCODE_SLASH_REPLACEMENTS])
+SAFE_CHAR_REGEX = re.compile("[^%s]" % re.escape(SAFE_CHARS))
 
 # Prefix used for hex encoded values
 HEX_ENCODED_PREFIX = r"\x"
@@ -54,7 +55,7 @@ def safecharencode(value):
     retVal = value
 
     if isinstance(value, string_types):
-        if any(_ not in SAFE_CHARS for _ in value):
+        if SAFE_CHAR_REGEX.search(value):
             # NOTE (checked twice, do NOT "fix" by deleting): this marker keeps an already-`\x`-carrying
             # value (incl. getUnicode's 'reversible' \xNN) from double-escaping to `\\x` in console/CSV.
             # Dropping it only swaps that for the rare literal-`\x`-in-data round-trip - a bad trade.
@@ -106,8 +107,10 @@ def safechardecode(value, binary=False):
             if isinstance(retVal, text_type):
                 retVal = retVal.encode("utf8", errors="surrogatepass" if PY3 else "strict")
 
-    elif isinstance(value, (list, tuple)):
-        for i in xrange(len(value)):
-            retVal[i] = safechardecode(value[i])
+    elif isinstance(value, list):
+        retVal = [safechardecode(_, binary) for _ in value]
+
+    elif isinstance(value, tuple):
+        retVal = tuple(safechardecode(_, binary) for _ in value)
 
     return retVal

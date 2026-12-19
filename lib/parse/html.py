@@ -37,8 +37,7 @@ class HTMLHandler(ContentHandler):
         self.dbms = None
 
     def _markAsErrorPage(self):
-        threadData = getCurrentThreadData()
-        threadData.lastErrorPage = (threadData.lastRequestUID, self._page)
+        _markErrorPage(self._page)
 
     def startElement(self, name, attrs):
         if self.dbms:
@@ -59,6 +58,10 @@ class HTMLHandler(ContentHandler):
                 self._markAsErrorPage()
                 kb.forkNote = kb.forkNote or attrs.get("fork")
 
+def _markErrorPage(page):
+    threadData = getCurrentThreadData()
+    threadData.lastErrorPage = (threadData.lastRequestUID, page)
+
 def htmlParser(page):
     """
     This function calls a class that parses the input HTML page to
@@ -72,20 +75,24 @@ def htmlParser(page):
     """
 
     page = page[:HEURISTIC_PAGE_SIZE_THRESHOLD]
+    key = hash(page)
+
+    # Cache check before constructing the handler / URL-decoding + lowercasing the page: response pages
+    # repeat across requests (boolean oracle, same template), so the common hit must not redo that work.
+    cached = kb.cache.parsedDbms.get(key, kb.cache.parsedDbms)    # Note: get() as LRU entry can get evicted (between 'in' and '[]') by other thread
+    if cached is not kb.cache.parsedDbms:
+        dbms, errorPage = cached
+        if dbms or errorPage:
+            _markErrorPage(page)
+        return dbms
 
     xmlfile = paths.ERRORS_XML
     handler = HTMLHandler(page)
-    key = hash(page)
 
     # generic SQL warning/error messages
-    if re.search(r"SQL (warning|error|syntax)", page, re.I):
+    genericError = re.search(r"SQL (warning|error|syntax)", page, re.I) is not None
+    if genericError:
         handler._markAsErrorPage()
-
-    retVal = kb.cache.parsedDbms.get(key, kb.cache.parsedDbms)    # Note: get() as LRU entry can get evicted (between 'in' and '[]') by other thread
-    if retVal is not kb.cache.parsedDbms:
-        if retVal:
-            handler._markAsErrorPage()
-        return retVal
 
     try:
         parseXmlFile(xmlfile, handler)
@@ -100,6 +107,6 @@ def htmlParser(page):
     else:
         kb.lastParserStatus = None
 
-    kb.cache.parsedDbms[key] = handler.dbms
+    kb.cache.parsedDbms[key] = (handler.dbms, bool(genericError or handler.dbms))
 
     return handler.dbms

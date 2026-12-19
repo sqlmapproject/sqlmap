@@ -10,8 +10,10 @@ import threading
 
 from lib.core.datatype import LRUDict
 from lib.core.datatype import cacheLock
+from lib.core.settings import MAX_CACHE_ITEM_SIZE
 from lib.core.settings import MAX_CACHE_ITEMS
 from lib.core.threads import getCurrentThreadData
+from thirdparty import six
 
 _cache = {}
 _method_locks = {}
@@ -52,6 +54,9 @@ def cachedmethod(f):
 
     @functools.wraps(f)
     def _f(*args, **kwargs):
+        if any(isinstance(_, (six.string_types, six.binary_type)) and len(_) > MAX_CACHE_ITEM_SIZE for _ in args):    # Note: don't keep whole (e.g. response) pages alive as cache keys
+            return f(*args, **kwargs)
+
         lock, cache = _method_locks[f], _cache[f]
 
         try:

@@ -90,6 +90,34 @@ class TestHtmlParserForks(unittest.TestCase):
         self.assertLessEqual(len(kb.cache.parsedDbms), capacity)
         self.assertEqual(htmlParser("Warning: mysql_fetch_array() expects parameter 1 to be resource"), DBMS.MYSQL)
 
+    def test_cache_hit_skips_handler_construction_and_preserves_error_marking(self):
+        import lib.parse.html as html_module
+        from lib.core.threads import getCurrentThreadData
+
+        threadData = getCurrentThreadData()
+        savedErrorPage = threadData.lastErrorPage
+        originalHandler = html_module.HTMLHandler
+        try:
+            # benign page: first call parses, second call must hit cache without constructing a handler
+            page = "benign cache-hit page"
+            self.assertIsNone(htmlParser(page))
+            class _Boom(object):
+                def __init__(self, *args, **kwargs):
+                    raise AssertionError("HTMLHandler constructed on cache hit")
+            html_module.HTMLHandler = _Boom
+            self.assertIsNone(htmlParser(page))
+
+            # a generic SQL error page still marks lastErrorPage on a cache hit
+            html_module.HTMLHandler = originalHandler
+            errorPage = "SQL syntax error in query"
+            self.assertIsNone(htmlParser(errorPage))
+            threadData.lastErrorPage = None
+            self.assertIsNone(htmlParser(errorPage))
+            self.assertEqual(threadData.lastErrorPage[1], errorPage)
+        finally:
+            html_module.HTMLHandler = originalHandler
+            threadData.lastErrorPage = savedErrorPage
+
     def test_starrocks_error_fingerprint(self):
         for page in (
             "com.mysql.jdbc.exceptions.MySQLSyntaxErrorException at com.starrocks.qe.ConnectProcessor",
