@@ -345,6 +345,7 @@ def crawl(target, post=None, cookie=None):
         # limits into ~100k fetches, and a sitemap listed twice is fetched once
         sitemapItems = OrderedSet()
         sitemapVisited = set()
+        sitemapState = {"aborted": False}
 
         # robots.txt Disallow/Allow entries expose unlinked paths (admin panels, API roots) that crawlers
         # (Burp, Acunetix) routinely harvest as seeds; the file itself must be in scope before it is fetched
@@ -375,7 +376,7 @@ def crawl(target, post=None, cookie=None):
                 if not _inScope(sitemapUrl, target):
                     continue
                 try:
-                    parseSitemap(sitemapUrl, retVal=sitemapItems, visited=sitemapVisited, urlFilter=lambda _: _inScope(_, target))
+                    parseSitemap(sitemapUrl, retVal=sitemapItems, visited=sitemapVisited, urlFilter=lambda _: _inScope(_, target), state=sitemapState)
                 except Exception:
                     pass
 
@@ -406,7 +407,7 @@ def crawl(target, post=None, cookie=None):
         url = _urllib.parse.urljoin(target, "/sitemap.xml")
         if kb.checkSitemap and _inScope(url, target):
             try:                                                  # into the same shared budget/visited as the robots sitemaps
-                parseSitemap(url, retVal=sitemapItems, visited=sitemapVisited, urlFilter=lambda _: _inScope(_, target))
+                parseSitemap(url, retVal=sitemapItems, visited=sitemapVisited, urlFilter=lambda _: _inScope(_, target), state=sitemapState)
             except SqlmapConnectionException as ex:
                 if "page not found" in getSafeExString(ex):
                     logger.warning("'sitemap.xml' not found")

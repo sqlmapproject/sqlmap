@@ -205,6 +205,38 @@ class TestParamToDict(unittest.TestCase):
         result = paramToDict(PLACE.GET, "a=1&nope=2")
         self.assertEqual(list(result.items()), [("a", "1"), ("nope", "2")])
 
+    def test_json_deserializable_candidates_keep_json_escaping(self):
+        # The candidate value is spliced into the parameter string: backslashes/newlines inside JSON
+        # data must not be interpreted as re.sub replacement escapes (which corrupted the JSON).
+        import lib.core.common as common
+        from lib.core.settings import BOUNDED_INJECTION_MARKER
+
+        keys = ("testParameter", "multipleTargets", "base64Parameter", "paramDel", "cookieDel", "csrfToken")
+        existed = set(_ for _ in keys if _ in conf)
+        saved = dict((_, conf.get(_)) for _ in keys)
+        original_readInput = common.readInput
+        try:
+            conf.testParameter = conf.multipleTargets = conf.base64Parameter = None
+            conf.paramDel = conf.cookieDel = conf.csrfToken = None
+            common.readInput = lambda *a, **k: 'Y'
+            for body, expected in (
+                ('q={"name":"a\\\\b"}', 'a\\b'),
+                ('q={"name":"a\\nb"}', 'a\nb'),
+                ('q={"name":"a\\"b"}', 'a"b'),
+            ):
+                result = paramToDict(PLACE.GET, body)
+                self.assertEqual(len(result), 1)
+                candidate = list(result.values())[0]
+                parsed = json.loads(candidate.split("=", 1)[1])
+                self.assertEqual(parsed["name"], expected + BOUNDED_INJECTION_MARKER)
+        finally:
+            common.readInput = original_readInput
+            for key in keys:
+                if key in existed:
+                    conf[key] = saved[key]
+                else:
+                    conf.pop(key, None)
+
 
 class TestGetCharset(unittest.TestCase):
     """Inference charsets are fixed integer tables."""
