@@ -28,16 +28,18 @@ def _challenge_message():
     return getText(base64.b64encode(raw))
 
 
-try:
-    from http.client import HTTPMessage
-except ImportError:
-    from httplib import HTTPMessage
+def _headers(text):
+    try:
+        from http.client import parse_headers
+        return parse_headers(io.BytesIO(text.encode("latin-1")))
+    except ImportError:
+        from httplib import HTTPMessage
+        return HTTPMessage(io.BytesIO(text))
 
 
 class TestNtlmHeaders(unittest.TestCase):
     def test_header_values_reads_all_duplicate_headers(self):
-        from email import message_from_string
-        msg = message_from_string("WWW-Authenticate: Negotiate\r\nWWW-Authenticate: NTLM abc\r\n\r\n", _class=HTTPMessage)
+        msg = _headers("WWW-Authenticate: Negotiate\r\nWWW-Authenticate: NTLM abc\r\n\r\n")
         self.assertEqual(ntlm._headerValues(msg, "www-authenticate"), ["Negotiate", "NTLM abc"])
         self.assertEqual(ntlm._headerValues({"Cookie": "a=1"}, "cookie"), ["a=1"])
 
@@ -52,16 +54,13 @@ class TestNtlmHeaders(unittest.TestCase):
 
 class TestNtlmHandshake(unittest.TestCase):
     def test_multiple_www_authenticate_and_set_cookie_handling(self):
-        from email import message_from_string
-
         challenge = _challenge_message()
-        challengeHeaders = message_from_string(
+        challengeHeaders = _headers(
             "WWW-Authenticate: Negotiate\r\n"
             "WWW-Authenticate: NTLM %s\r\n"
             "Set-Cookie: sid=abc; Path=/; HttpOnly\r\n"
-            "Set-Cookie: csrf=xyz; Path=/\r\n\r\n" % challenge,
-            _class=HTTPMessage)
-        okHeaders = message_from_string("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n", _class=HTTPMessage)
+            "Set-Cookie: csrf=xyz; Path=/\r\n\r\n" % challenge)
+        okHeaders = _headers("Content-Length: 0\r\n\r\n")
 
         class _FakeResponse(object):
             def __init__(self, status, reason, headers):
@@ -76,10 +75,10 @@ class TestNtlmHandshake(unittest.TestCase):
             def close(self):
                 pass
             def getheader(self, name, default=None):
-                values = self.msg.get_all(name)
+                values = ntlm._headerValues(self.msg, name)
                 return values[0] if values else default
             def getheaders(self, name):
-                return self.msg.get_all(name) or []
+                return ntlm._headerValues(self.msg, name)
 
         instances = []
         class _FakeConnection(object):
@@ -101,6 +100,8 @@ class TestNtlmHandshake(unittest.TestCase):
             handler = ntlm.HTTPNtlmAuthHandler()
             handler.add_password(None, url, "DOMAIN\\user", "pass")
             req = _urllib.request.Request(url, headers={"Cookie": "user=u"})
+            if hasattr(req, "get_host"):
+                req.get_host()                                  # Python 2: host is parsed lazily (as urlopen() does)
             result = handler.http_error_401(req, io.BytesIO(b""), 401, "Unauthorized", challengeHeaders)
             self.assertIsNotNone(result)
             self.assertEqual(len(instances), 1)

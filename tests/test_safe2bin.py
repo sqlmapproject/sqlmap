@@ -17,6 +17,11 @@ import random
 import sys
 import unittest
 
+try:
+    _unichr = unichr
+except NameError:
+    _unichr = chr
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _testutils import bootstrap
 bootstrap()
@@ -62,7 +67,7 @@ class TestRoundTrip(unittest.TestCase):
             self.assertEqual(safechardecode(safecharencode(s)), s, msg="round-trip failed for %r" % s)
 
     def test_large_all_byte_roundtrip(self):
-        raw = u"".join(chr(i) for i in range(1, 256)) * 32
+        raw = u"".join(_unichr(i) for i in range(1, 256)) * 32
         encoded = safecharencode(raw)
         self.assertEqual(safechardecode(encoded), raw)
 

@@ -88,7 +88,7 @@ class TestBasicDecodePage(unittest.TestCase):
         from lib.request import basic
         from lib.core.settings import PRINTABLE_BYTES
         matched = set(i for i in range(256) if not basic._NON_PRINTABLE_BYTES_REGEX.search(bytes(bytearray([i]))))
-        self.assertEqual(matched, set(PRINTABLE_BYTES))
+        self.assertEqual(matched, set(_ if isinstance(_, int) else ord(_) for _ in PRINTABLE_BYTES))
 
 
 class TestRedirectSetCookieMerge(unittest.TestCase):
