@@ -17,8 +17,10 @@ This requires the full injection context (conf.parameters / conf.paramDict /
 kb.injection) because column detection builds real payloads via agent.payload.
 """
 
+import json
 import os
 import re
+import sqlite3
 import sys
 import unittest
 
@@ -138,6 +140,86 @@ class TestNestedOrderBy(unittest.TestCase):
             uu._oneShotUnionUse = original_use
             kb.jsonAggMode = saved_json
             kb.partRun = saved_run
+
+
+class TestChunkedJsonAgg(unittest.TestCase):
+    """Chunked (windowed) JSON aggregation must alias projected fields in the derived table: the outer
+    aggregate cannot re-evaluate qualified/expression fields from the original query scope."""
+
+    def setUp(self):
+        self._saved = (kb.get("jsonAggMode"), kb.get("respTruncated"), uu._oneShotUnionUse)
+
+    def tearDown(self):
+        kb.jsonAggMode, kb.respTruncated, uu._oneShotUnionUse = self._saved
+
+    def test_sqlite_qualified_and_expression_fields_execute(self):
+        set_dbms("SQLite")
+        db = sqlite3.connect(":memory:")
+        db.execute("CREATE TABLE users(name TEXT, id INT)")
+        db.executemany("INSERT INTO users VALUES (?,?)", [("alice", 1), ("bob", 2), ("carol", 3)])
+        expression = "SELECT users.name, LENGTH(users.name) FROM users ORDER BY id"
+        _, _, _, _, _, fieldsList, fields, _ = agent.getFields(expression)
+        start, stop = kb.chars.start, kb.chars.stop
+
+        def fakeOneShot(query, unpack=True, limited=False):
+            row = db.execute(query).fetchone()
+            if not row or row[0] is None:
+                return None
+            body = row[0][len(start):-len(stop)]
+            return "".join("%s%s%s" % (start, item, stop) for item in json.loads(body))
+
+        uu._oneShotUnionUse = fakeOneShot
+        try:
+            rows = uu._chunkedJsonAggUse(expression, fields, fieldsList, 3)
+        finally:
+            db.close()
+        self.assertEqual([list(_) for _ in rows], [["alice", "5"], ["bob", "3"], ["carol", "5"]])
+
+    def test_postgres_query_aggregates_aliases_not_original_expressions(self):
+        set_dbms("PostgreSQL")
+        expression = "SELECT users.name, LENGTH(users.name) FROM users"
+        _, _, _, _, _, fieldsList, fields, _ = agent.getFields(expression)
+        captured = []
+
+        def fakeOneShot(query, unpack=True, limited=False):
+            captured.append(query)
+            return None
+
+        uu._oneShotUnionUse = fakeOneShot
+        self.assertIsNone(uu._chunkedJsonAggUse(expression, fields, fieldsList, 1))
+        query = captured[0]
+        self.assertIn("users.name AS sqlmap_c0", query)
+        self.assertIn("LENGTH(users.name) AS sqlmap_c1", query)
+        self.assertIn("COALESCE(sqlmap_c0::text,' ')", query)
+        self.assertNotIn("COALESCE(users.name", query)
+
+    def _captured(self, dbms, expression):
+        set_dbms(dbms)
+        _, _, _, _, _, fieldsList, fields, _ = agent.getFields(expression)
+        captured = []
+        uu._oneShotUnionUse = lambda query, *a, **k: captured.append(query) or None
+        uu._chunkedJsonAggUse(expression, fields, fieldsList, 1)
+        return captured[0] if captured else None
+
+    def test_cast_field_is_not_mistaken_for_an_alias(self):
+        query = self._captured("PostgreSQL", "SELECT CAST(id AS TEXT), name FROM users")
+        self.assertIn("CAST(id AS TEXT) AS sqlmap_c0", query)
+        self.assertIn("COALESCE(sqlmap_c0::text,' ')", query)
+
+    def test_bare_columns_and_inner_distinct_are_not_rewritten(self):
+        expression = "SELECT schemaname FROM (SELECT DISTINCT(schemaname) AS schemaname FROM pg_tables) AS sqlmap_schemas"
+        query = self._captured("PostgreSQL", expression)
+        self.assertIn("COALESCE(schemaname::text,' ')", query)
+        self.assertIn("(%s ORDER BY 1" % expression, query)
+
+    def test_distinct_query_falls_back_instead_of_invalid_rewrite(self):
+        set_dbms("SQLite")
+        expression = "SELECT DISTINCT name FROM users"
+        _, _, _, _, _, fieldsList, fields, _ = agent.getFields(expression)
+        calls = []
+        uu._oneShotUnionUse = lambda *a, **k: calls.append(a) or None
+        self.assertIsNone(uu._chunkedJsonAggUse(expression, fields, fieldsList, 1))
+        self.assertEqual(calls, [])
 
 
 class TestMssqlJsonAggFalsyValues(unittest.TestCase):

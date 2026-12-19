@@ -281,7 +281,33 @@ def _chunkedJsonAggUse(expression, expressionFields, expressionFieldsList, count
     # a stable total ordering (all output columns) so the LIMIT/OFFSET windows never overlap or drop rows
     base = re.sub(r"(?i)\s+ORDER BY\s+.+\Z", "", expression)
     orderBy = "ORDER BY %s" % ','.join(str(_ + 1) for _ in range(len(expressionFieldsList)))
-    nulled = [agent.nullAndCastField(_) for _ in expressionFieldsList]
+
+    # The outer aggregate is a separate SELECT scope: a qualified field (users.name) or an expression
+    # (LENGTH(name)) from the original query cannot be re-evaluated there, and a derived table exposes
+    # bare output column names. Alias every projected field inside the derived table and aggregate the
+    # aliases outside. Plain (bare/quoted) column names are visible as-is and need no rewrite; a top-level
+    # DISTINCT or a wildcard is left to the per-row fallback (safer than rewriting them).
+    identifier = r'(?:\w+|`[^`]+`|"[^"]+"|\[[^\]]+\])'
+    if all(re.match(r"\A%s\Z" % identifier, _.strip()) for _ in expressionFieldsList):
+        aliasedBase, aliases = base, expressionFieldsList
+    else:
+        if re.match(r"(?i)\s*SELECT\s+DISTINCT\b", base) or expressionFields not in base:
+            return None
+        innerFields, aliases = [], []
+        for index, field in enumerate(expressionFieldsList):
+            field = field.strip()
+            if not field or field.startswith("*"):
+                return None
+            match = re.match(r"(?is)\A(.+?)\s+AS\s+(%s)\Z" % identifier, field)
+            if match and match.group(1).count('(') == match.group(1).count(')'):     # e.g. not 'CAST(a AS CHAR)'
+                innerFields.append(field)
+                aliases.append(match.group(2))
+            else:
+                alias = "sqlmap_c%d" % index
+                innerFields.append("%s AS %s" % (field, alias))
+                aliases.append(alias)
+        aliasedBase = base.replace(expressionFields, ", ".join(innerFields), 1)
+    nulled = [agent.nullAndCastField(_) for _ in aliases]
 
     # per-DBMS: aggregate-over-windowed-columns expression (mirrors the single-shot branches) plus
     # the "K rows at offset" window clause appended to the inner derived table
@@ -289,10 +315,10 @@ def _chunkedJsonAggUse(expression, expressionFields, expressionFieldsList, count
         aggExpr = "CONCAT('%s',JSON_ARRAYAGG(CONCAT_WS('%s',%s)),'%s')" % (start, delimiter, ','.join(nulled), stop)
         window = lambda o, k: "%s LIMIT %d,%d" % (orderBy, o, k)
     elif dbms == DBMS.PGSQL:
-        aggExpr = "STRING_AGG('%s'||%s||'%s','')" % (start, ("||'%s'||" % delimiter).join("COALESCE(%s::text,' ')" % _ for _ in expressionFieldsList), stop)
+        aggExpr = "STRING_AGG('%s'||%s||'%s','')" % (start, ("||'%s'||" % delimiter).join("COALESCE(%s::text,' ')" % _ for _ in aliases), stop)
         window = lambda o, k: "%s LIMIT %d OFFSET %d" % (orderBy, k, o)
     elif dbms == DBMS.SQLITE:
-        aggExpr = "'%s'||JSON_GROUP_ARRAY(%s)||'%s'" % (start, ("||'%s'||" % delimiter).join("COALESCE(%s,' ')" % _ for _ in expressionFieldsList), stop)
+        aggExpr = "'%s'||JSON_GROUP_ARRAY(%s)||'%s'" % (start, ("||'%s'||" % delimiter).join("COALESCE(%s,' ')" % _ for _ in aliases), stop)
         window = lambda o, k: "%s LIMIT %d OFFSET %d" % (orderBy, k, o)
     elif dbms in (DBMS.H2, DBMS.HSQLDB):
         aggExpr = "GROUP_CONCAT('%s'||%s||'%s' SEPARATOR '')" % (start, ("||'%s'||" % delimiter).join(nulled), stop)
@@ -310,7 +336,7 @@ def _chunkedJsonAggUse(expression, expressionFields, expressionFieldsList, count
     offset = 0
 
     while offset < count:
-        query = "SELECT %s FROM (%s %s) %s" % (aggExpr, base, window(offset, chunk), randomStr())
+        query = "SELECT %s FROM (%s %s) %s" % (aggExpr, aliasedBase, window(offset, chunk), randomStr())
 
         kb.jsonAggMode = True
         output = _oneShotUnionUse(query, False)
