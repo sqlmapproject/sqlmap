@@ -1511,6 +1511,46 @@ class TestRangeLimiting(_InferenceCase):
         _, value = self._bisect(self.SECRET, firstChar=3, lastChar=6)
         self.assertEqual(value, "CDEF")
 
+    def test_last_char_not_bypassed_by_prediction_shortcut(self):
+        # A common-output prediction hit asks for full-value equality; with --last active that must
+        # not discard the range limit and return the whole wordlist candidate.
+        conf.lastChar = 2
+        conf.noHuffman = True
+        saved = save_attrs(agent, "prefixQuery", "suffixQuery", "payload")
+        savedGetTechData = inf.getTechniqueData
+        savedPartRun, savedCommon = kb.get("partRun"), kb.get("commonOutputs")
+        vector = AttribDict()
+        vector.vector = inf.INFERENCE_MARKER
+        vector.title = "mock"
+        vector.falseCode = vector.trueCode = None
+        try:
+            inf.getTechniqueData = lambda: vector
+            kb.partRun = "Tables"
+            kb.commonOutputs = {"Tables": set(["admin"])}
+            agent.prefixQuery = lambda x: x
+            agent.suffixQuery = lambda x: x
+            agent.payload = lambda *args, **kwargs: kwargs.get("newValue")
+
+            def oracle(payload=None, *args, **kwargs):
+                if "admin" in (payload or ""):
+                    return True                  # the whole-value shortcut probe
+                match = _PARSE.search(payload)
+                if not match:
+                    return False
+                idx, op, threshold = int(match.group(1)), match.group(2), int(match.group(3))
+                ch = ord("admin"[idx - 1]) if 0 <= idx - 1 < 5 else 0
+                return (ch > threshold) if op == ">" else (ch == threshold)
+
+            Connect.queryPage = staticmethod(oracle)
+            inf.Request.queryPage = staticmethod(oracle)
+            self._reset_thread()
+            _, value = inf.bisection(TEMPLATE, "SELECT secret", length=5, dump=False)
+            self.assertEqual(value, "ad")
+        finally:
+            inf.getTechniqueData = savedGetTechData
+            kb.partRun, kb.commonOutputs = savedPartRun, savedCommon
+            restore_attrs(saved)
+
 
 class TestHexConvert(_InferenceCase):
     def test_hex_output_decoded(self):
@@ -1607,6 +1647,93 @@ class TestHexEncodedShortcutsGated(_InferenceCase):
         self.assertEqual(value, self._HEXED)
         self.assertEqual(calls["guess"], 0, "shortcuts must be skipped for a --binary-fields column")
         self.assertEqual(calls["litmus"], 0)
+
+    def test_litmus_skipped_for_range_limited_subsets(self):
+        conf.hexConvert = False
+        kb.lowCardCache = {}
+        calls = {"litmus": 0}
+
+        def litmus_spy(*args, **kwargs):
+            calls["litmus"] += 1
+            return True
+
+        inf.oracleReliabilityLitmus = litmus_spy
+        conf.firstChar = 2
+        _, value = self._bisect("Hello", expression="SELECT secret", length=5, dump=True)
+        self.assertEqual(value, "ello")
+        self.assertEqual(calls["litmus"], 0)
+        conf.firstChar = None
+        _, value = self._bisect("Hello", expression="SELECT secret", length=5, dump=True, firstChar=2)
+        self.assertEqual(value, "ello")
+        self.assertEqual(calls["litmus"], 0)
+
+    def _wire_low_card_context(self, expression):
+        vector = AttribDict()
+        vector.vector = inf.INFERENCE_MARKER
+        vector.title = "mock"
+        vector.falseCode = vector.trueCode = None
+        savedGetTechData = inf.getTechniqueData
+        savedHashWrite = inf.hashDBWrite
+        savedAgent = save_attrs(agent, "prefixQuery", "suffixQuery", "payload")
+        writes = []
+
+        inf.getTechniqueData = lambda: vector
+        inf.valueMatchCondition = lambda expr, candidate: "MATCH"
+        inf.hashDBWrite = lambda key, value: writes.append((key, value))
+        agent.prefixQuery = lambda x: x
+        agent.suffixQuery = lambda x: x
+        agent.payload = lambda *args, **kwargs: kwargs.get("newValue")
+
+        def oracle(payload=None, *args, **kwargs):
+            if payload == "MATCH":
+                return True
+            match = _PARSE.search(payload)
+            if not match:
+                return False
+            idx, op, threshold = int(match.group(1)), match.group(2), int(match.group(3))
+            ch = ord("Hello"[idx - 1]) if 0 <= idx - 1 < 5 else 0
+            return (ch > threshold) if op == ">" else (ch == threshold)
+
+        Connect.queryPage = staticmethod(oracle)
+        inf.Request.queryPage = staticmethod(oracle)
+        kb.lowCardCache[inf.normalizedExpression(expression)] = {"Hello": 3}
+        return writes, (savedGetTechData, savedHashWrite, savedAgent)
+
+    def _restore_low_card_context(self, saved):
+        savedGetTechData, savedHashWrite, savedAgent = saved
+        inf.getTechniqueData = savedGetTechData
+        inf.hashDBWrite = savedHashWrite
+        restore_attrs(savedAgent)
+
+    def test_low_card_hit_propagates_to_hashdb_write(self):
+        conf.hexConvert = False
+        expression = "SELECT secret"
+        writes, saved = self._wire_low_card_context(expression)
+        try:
+            self._reset_thread()
+            _, value = inf.bisection(TEMPLATE, expression, length=5, dump=True)
+            self.assertEqual(value, "Hello")
+            self.assertIn((expression, "Hello"), writes)
+        finally:
+            self._restore_low_card_context(saved)
+
+    def test_low_card_hit_respects_range_limit(self):
+        conf.hexConvert = False
+        expression = "SELECT secret"
+        writes, saved = self._wire_low_card_context(expression)
+        try:
+            self._reset_thread()
+            conf.firstChar = 2
+            _, value = inf.bisection(TEMPLATE, expression, length=5, dump=True)
+            self.assertEqual(value, "ello")
+            self.assertEqual(writes, [])
+            self._reset_thread()
+            conf.firstChar = None
+            _, value = inf.bisection(TEMPLATE, expression, length=5, dump=True, firstChar=2)
+            self.assertEqual(value, "ello")
+            self.assertEqual(writes, [])
+        finally:
+            self._restore_low_card_context(saved)
 
 
 class TestRecordDumpValue(unittest.TestCase):

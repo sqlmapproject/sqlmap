@@ -97,6 +97,9 @@ from thirdparty import six
 # is outside the ASCII model (e.g. multi-byte/Unicode) - defer to the classic bisection".
 _HUFFMAN_FALLBACK = object()
 
+class _LowCardHit(Exception):
+    pass
+
 # Cache of character-level Markov priors keyed by (order, scale, dbms); built once per process
 _huffmanPriorCache = {}
 
@@ -629,7 +632,8 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
     threadData = getCurrentThreadData()
     threadData.lowCardHit = False  # set when this value is confirmed by the (self-verifying) low-card guess
     timeBasedCompare = (getTechnique() in (PAYLOAD.TECHNIQUE.TIME, PAYLOAD.TECHNIQUE.STACKED))
-    retVal = hashDBRetrieve(expression, checkConf=True) if not (conf.firstChar or conf.lastChar) else None  # Note: stored (complete) value doesn't correspond to a --first/--last range
+    rangeLimited = bool(conf.firstChar or conf.lastChar or firstChar or lastChar)
+    retVal = hashDBRetrieve(expression, checkConf=True) if not rangeLimited else None  # Note: stored (complete) value doesn't correspond to a --first/--last range
 
     if retVal:
         if conf.repair and INFERENCE_UNKNOWN_CHAR in retVal:
@@ -727,7 +731,7 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
         # Especially valuable for TIME-BASED blind: a hit confirms the whole value in a single delayed
         # request instead of ~7 delays/char x N chars. The repetition gate below ensures it only ever fires
         # on genuinely low-cardinality columns, so unique identifier names never pay a wasted probe/delay.
-        if columnKey is not None and not partialValue and not hexEncoded:
+        if columnKey is not None and not partialValue and not hexEncoded and not rangeLimited:
             # Snapshot the shared cache under the lock (value-parallel workers may mutate it concurrently).
             with kb.locks.prediction:
                 seen = dict(kb.lowCardCache.get(columnKey) or ())
@@ -754,8 +758,8 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
                         incrementCounter(getTechnique())
                     if hit:
                         threadData.lowCardHit = True
-                        recordDumpValue(columnKey, candidate)
-                        return getCounter(getTechnique()), safecharencode(candidate) if kb.safeCharEncode else candidate
+                        finalValue = candidate
+                        raise _LowCardHit()
 
         # Model driving the Huffman set-membership tree. Name enumeration keys on the enumeration context
         # and is seeded with the fingerprinted back-end's identifier prior, so the tree predicts a name
@@ -1572,8 +1576,11 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
                     commonValue, commonPattern, commonCharset, otherCharset = predictValue(partialValue, asciiTbl)
 
                     # If a single wordlist entry matches the prefix, confirm
-                    # it via equal against the query output
-                    if commonValue is not None:
+                    # it via equal against the query output. Skipped for a
+                    # range-limited (--first/--last) extraction: a full-value
+                    # equality hit returns the WHOLE candidate and would bypass
+                    # the requested window (e.g. --last 2 returning a 5-char word).
+                    if commonValue is not None and not rangeLimited:
                         # One-shot query containing equals commonValue
                         testValue = unescaper.escape("'%s'" % commonValue) if "'" not in commonValue else unescaper.escape("%s" % commonValue, quote=False)
 
@@ -1596,7 +1603,8 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
 
                     # If there is a common pattern starting with partialValue,
                     # check it via equal against the substring-query output
-                    if commonPattern is not None:
+                    # (likewise skipped when a --first/--last window is active)
+                    if commonPattern is not None and not rangeLimited:
                         # Substring-query containing equals commonPattern
                         subquery = queries[Backend.getIdentifiedDbms()].substring.query % (expressionUnescaped, 1, len(commonPattern))
                         testValue = unescaper.escape("'%s'" % commonPattern) if "'" not in commonPattern else unescaper.escape("%s" % commonPattern, quote=False)
@@ -1681,6 +1689,8 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
                     partialValue = None
                     break
 
+    except _LowCardHit:
+        pass
     except KeyboardInterrupt:
         abortedFlag = True
     finally:
@@ -1689,7 +1699,7 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
 
         if finalValue is not None:
             finalValue = decodeDbmsHexValue(finalValue) if conf.hexConvert else finalValue
-            if not (conf.firstChar or conf.lastChar):  # Note: --first/--last give a range-limited (non-complete) output; caching it unmarked would let a later resume serve the truncated value as the full one
+            if not rangeLimited:  # Note: --first/--last give a range-limited (non-complete) output; caching it unmarked would let a later resume serve the truncated value as the full one
                 hashDBWrite(expression, finalValue)
 
             # Adaptive intra-run prediction: remember this extracted name for its enumeration context so
@@ -1700,7 +1710,7 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
                     and 0 < len(finalValue) <= PREDICTION_FEEDBACK_MAX_LENGTH
                     and len(kb.commonOutputs.get(kb.partRun) or ()) < PREDICTION_FEEDBACK_MAX_ITEMS):
                 kb.commonOutputs.setdefault(kb.partRun, set()).add(finalValue)
-        elif partialValue and not (conf.firstChar or conf.lastChar):  # Note: same as above (otherwise resumed as the start of the complete value)
+        elif partialValue and not rangeLimited:  # Note: same as above (otherwise resumed as the start of the complete value)
             hashDBWrite(expression, "%s%s" % (PARTIAL_VALUE_MARKER if not conf.hexConvert else PARTIAL_HEX_VALUE_MARKER, partialValue))
 
     if conf.hexConvert and not any((abortedFlag, conf.api, kb.bruteMode)):
@@ -1730,6 +1740,7 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
     # SILENT garbage instead raises a one-time "results may be unreliable" warning. First value is always
     # checked (catch it before a whole bad dump), then every ORACLE_LITMUS_CHECK_EVERY-th.
     if (ORACLE_LITMUS_CHECK_EVERY and finalValue and not kb.reliabilityAlarm and not kb.bruteMode and not hexEncoded
+            and not rangeLimited and not threadData.lowCardHit
             and (columnKey is not None or kb.partRun in NAME_PREDICTION_CONTEXTS)):
         with kb.locks.prediction:
             kb.litmusCounter += 1
