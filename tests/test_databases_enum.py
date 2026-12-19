@@ -498,6 +498,40 @@ class TestGetStatements(_BaseEnumTest):
         result = d.getStatements()
         self.assertEqual(sorted(result), sorted(stmts))
 
+    def test_statements_mysql_blind_processlist_text_not_parsed_as_int(self):
+        set_dbms("MySQL")
+        self._enable_inference()
+        d = self._fresh()
+        root = queries["MySQL"].statements
+        stmts = ["SELECT 1 FROM dual", "SHOW PROCESSLIST -- non-numeric SQL text"]
+        ids = [101, 102]
+        calls = []
+
+        def gv(query, *a, **k):
+            calls.append((query, k.get("expected")))
+            if k.get("expected") == EXPECTED.INT:
+                if query == root.blind.count:
+                    return str(len(stmts))
+                if query == root.blind.query3 % 0:
+                    return ids[0]
+                if query == root.blind.query3 % 1:
+                    return ids[1]
+                return None
+            if query == root.blind.query2 % ids[0]:
+                return [stmts[0]]
+            if query == root.blind.query2 % ids[1]:
+                return [stmts[1]]
+            if query == root.blind.query % 0:
+                return ["fallback"]
+            if query == root.blind.query % 1:
+                return ["fallback"]
+            return None
+
+        dbmod.inject.getValue = gv
+        self.assertEqual(d.getStatements(), stmts)
+        self.assertNotIn((root.blind.query2 % ids[0], EXPECTED.INT), calls)
+        self.assertIn((root.blind.query2 % ids[0], None), calls)
+
 
 class TestGetSchema(_BaseEnumTest):
     def test_schema_mysql(self):
@@ -671,6 +705,9 @@ class _DbBase(unittest.TestCase):
         self._saved_injection_data = kb.injection.data
         self._saved_has_is = kb.data.get("has_information_schema")
         self._saved_hintValue = kb.get("hintValue")
+        self._saved_brute = kb.brute
+        self._saved_cached_tables = kb.data.get("cachedTables")
+        self._saved_cached_columns = kb.data.get("cachedColumns")
         self._saved_choices = dict(kb.choices)
         self._saved_readInput = dbmod.readInput
         self._saved_forceDbmsEnum = getattr(Databases, "forceDbmsEnum", None)
@@ -693,6 +730,12 @@ class _DbBase(unittest.TestCase):
         kb.injection.data = self._saved_injection_data
         kb.data.has_information_schema = self._saved_has_is
         kb.hintValue = self._saved_hintValue
+        kb.brute = self._saved_brute
+        for key, value in (("cachedTables", self._saved_cached_tables), ("cachedColumns", self._saved_cached_columns)):
+            if value is None:
+                kb.data.pop(key, None)
+            else:
+                kb.data[key] = value
         kb.choices.clear()
         kb.choices.update(self._saved_choices)
         if self._saved_forceDbmsEnum is not None:
@@ -854,6 +897,105 @@ class TestDatabasesInference(_DbBase):
 
 
 class TestDatabasesBruteForce(_DbBase):
+    def test_get_columns_bruteforce_resume_does_not_mix_tables(self):
+        # Cached columns belong to one table each; a multi-table -T call must not reuse table 1's
+        # dict for table 2 (which leaked every earlier table's columns into later ones).
+        set_dbms("MySQL")
+        conf.direct = True
+        d = self._fresh()
+        conf.db = "testdb"
+        conf.tbl = "t1,t2"
+        kb.data.has_information_schema = False
+        kb.brute.columns = [
+            ("testdb", "t1", "id", "int"),
+            ("testdb", "t2", "email", "text"),
+        ]
+
+        def boom(*a, **k):
+            raise AssertionError("fully cached tables must resume without querying")
+
+        dbmod.inject.getValue = boom
+        result = d.getColumns()
+        self.assertEqual(result["testdb"]["t1"], {"id": "int"})
+        self.assertEqual(result["testdb"]["t2"], {"email": "text"})
+
+    def test_get_columns_bruteforce_partial_cache_is_not_treated_as_complete(self):
+        # Only 't1' is in kb.brute.columns; 't2' was never brute-forced. Resuming would present
+        # 't2' with no columns instead of probing it.
+        set_dbms("MySQL")
+        conf.direct = True
+        d = self._fresh()
+        conf.db = "testdb"
+        conf.tbl = "t1,t2"
+        kb.data.has_information_schema = False
+        kb.brute.columns = [("testdb", "t1", "id", "int")]
+        kb.choices.columnExists = "Y"
+        called = []
+        saved = dbmod.columnExists
+
+        def fakeColumnExists(*a, **k):
+            called.append(True)
+            return {"testdb": {"t1": {"id": "int"}, "t2": {"email": "text"}}}
+
+        dbmod.columnExists = fakeColumnExists
+        try:
+            d.getColumns()
+        finally:
+            dbmod.columnExists = saved
+        self.assertTrue(called, "partial cache must fall through to columnExists()")
+
+    def test_get_columns_bruteforce_resume_honors_fresh_queries_and_collist(self):
+        set_dbms("MySQL")
+        conf.direct = True
+        d = self._fresh()
+        conf.db = "testdb"
+        conf.tbl = "t1"
+        conf.col = "id"
+        kb.data.has_information_schema = False
+        kb.brute.columns = [
+            ("testdb", "t1", "id", "int"),
+            ("testdb", "t1", "email", "text"),
+        ]
+
+        # -C id must filter cached columns, not add all cached columns
+        dbmod.inject.getValue = lambda *a, **k: None
+        result = d.getColumns()
+        self.assertEqual(result["testdb"]["t1"], {"id": "int"})
+
+        # --fresh-queries must bypass even a cached result (with colList set)
+        conf.freshQueries = True
+        kb.choices.columnExists = "Y"
+        called = []
+        saved = dbmod.columnExists
+
+        def fakeColumnExists(*a, **k):
+            called.append(True)
+            return {"testdb": {"t1": {"id": "int"}}}
+
+        dbmod.columnExists = fakeColumnExists
+        try:
+            d.getColumns()
+        finally:
+            dbmod.columnExists = saved
+        self.assertTrue(called, "--fresh-queries with -C must not resume cached columns")
+
+    def test_get_tables_bruteforce_resume_multiple_databases(self):
+        # -D a,b caches one kb.brute.tables entry per database; resume must match those entries (and
+        # not compare each single-db key against the joined "a,b" string).
+        set_dbms("MySQL")
+        conf.direct = True
+        d = self._fresh()
+        conf.db = "db1,db2"
+        kb.data.has_information_schema = False
+        kb.brute.tables = [("db1", "t1"), ("db2", "t2")]
+
+        def boom(*a, **k):
+            raise AssertionError("fully cached databases must resume without probing")
+
+        dbmod.tableExists = boom
+        result = d.getTables()
+        self.assertEqual(result, {"db1": ["t1"], "db2": ["t2"]})
+
     def test_get_columns_mysql_lt5_bruteforce_decline(self):
         # MySQL < 5 (no information_schema) forces bruteForce in getColumns; with
         # the common-column-existence prompt answered 'N' it returns None without

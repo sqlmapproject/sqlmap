@@ -176,6 +176,13 @@ def _target(count):
 
     return count
 
+def _expected(count):
+    """Rows actually available in the requested --start/--stop window of a table with `count` rows."""
+
+    start = conf.limitStart or 1
+    stop = conf.limitStop if conf.limitStop is not None else count
+    return max(0, min(count, stop) - start + 1)
+
 def _dumpSingle(tbl, colList, count, cursor, tableRef, entries, lengths):
     """False when the walk gave up mid-table (the caller then discards the partial result)."""
 
@@ -231,6 +238,15 @@ def _dumpSingle(tbl, colList, count, cursor, tableRef, entries, lengths):
             entries[column].append(colValue)
 
         produced += 1
+
+    # A missing cursor value (an error-channel miss, a blocked payload, a failed row-id probe) looks
+    # exactly like end-of-table here. Only an end that returned every row the count/range allows is
+    # complete; a short walk must hand back None so the caller redumps with OFFSET instead of
+    # publishing a silently truncated table.
+    expected = _expected(count)
+    if produced < expected:
+        singleTimeWarnMessage("keyset pagination stopped after %d of %d row(s)" % (produced, expected))
+        return False
 
     return True
 
@@ -303,6 +319,11 @@ def _dumpComposite(tbl, colList, count, cursorCols, tableRef, entries, lengths):
 
         produced += 1
 
+    expected = _expected(count)
+    if produced < expected:
+        singleTimeWarnMessage("keyset pagination stopped after %d of %d row(s)" % (produced, expected))
+        return False
+
     return True
 
 def keysetDumpTable(tbl, colList, count, cursor):
@@ -318,6 +339,13 @@ def keysetDumpTable(tbl, colList, count, cursor):
     that stopped advancing): a short table is worse than a slow one, so the caller redoes it
     with the standard OFFSET dump instead of showing whatever was reached.
     """
+
+    if conf.limitStart and conf.limitStop and conf.limitStart > conf.limitStop:
+        # reverse ranges (--start > --stop) are supported by the standard getLimitRange() path but
+        # not by a forward seek walk; handing back None makes the caller fall back to OFFSET instead
+        # of treating a zero-row target as a complete (empty) dump
+        logger.debug("keyset pagination does not support reverse ranges, falling back to the standard dump")
+        return None
 
     tableRef = _tableRef(tbl)
     lengths = {}

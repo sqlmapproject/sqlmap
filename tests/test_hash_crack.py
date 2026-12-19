@@ -115,6 +115,14 @@ class TestDictionaryAttack(_CrackBase):
         results = H.dictionaryAttack({"u2": [h]})
         self.assertEqual(results, [("u2", h, PW)])
 
+    def test_multiple_salted_hashes_are_all_attempted(self):
+        # the salted path mutates attack_info via _finalize after each crack; it must not skip the
+        # following hash when iterating (two crackable hashes must both be returned)
+        h1 = H.django_md5_passwd(PW, "salt1")
+        h2 = H.django_md5_passwd(PW, "salt2")
+        results = H.dictionaryAttack({"u1": [h1], "u2": [h2]})
+        self.assertEqual(sorted(results), sorted([("u1", h1, PW), ("u2", h2, PW)]))
+
     def test_no_password_found_returns_empty(self):
         # plaintext not in wordlist -> nothing cracked
         h = hashlib.md5(b"not-in-wordlist-xyz").hexdigest()

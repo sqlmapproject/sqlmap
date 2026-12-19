@@ -120,6 +120,91 @@ class TestKeysetCompositeCursor(unittest.TestCase):
         self.assertIsNone(self._walk(rowValueSupported=True, dropped={("b", (2, 5, "gamma"))}))
 
 
+_SINGLE_ROWS = [(1, "alpha"), (2, "beta"), (3, "gamma"), (4, "delta")]
+_SINGLE_COLS = {"id": 0, "name": 1}
+
+
+class TestKeysetSingleCursorTruncation(unittest.TestCase):
+    """A single-column cursor walk must not present a short walk as a complete dump."""
+
+    def setUp(self):
+        self._s = {
+            "db": conf.get("db"), "limitStart": conf.get("limitStart"), "limitStop": conf.get("limitStop"),
+            "dumpWhere": conf.get("dumpWhere"), "cachedColumns": kb.data.get("cachedColumns"),
+            "gv": inject.getValue,
+        }
+        conf.db = "testdb"
+        conf.limitStart = conf.limitStop = conf.dumpWhere = None
+        kb.data.cachedColumns = {}
+        set_dbms("MySQL")
+
+    def tearDown(self):
+        conf.db = self._s["db"]
+        conf.limitStart = self._s["limitStart"]
+        conf.limitStop = self._s["limitStop"]
+        conf.dumpWhere = self._s["dumpWhere"]
+        kb.data.cachedColumns = self._s["cachedColumns"]
+        inject.getValue = self._s["gv"]
+
+    def _install_oracle(self, dropped=()):
+        def oracle(query=None, **kwargs):
+            query = query or ""
+            m = re.search(r"SELECT (\w+) FROM .+? WHERE (.+) ORDER BY .+ LIMIT 1", query)
+            if m:
+                field, condition = m.group(1), m.group(2)
+                if ">" in condition:
+                    pivot = int(condition.split(">", 1)[1].strip())
+                    candidates = [row for row in _SINGLE_ROWS if row[0] > pivot]
+                else:
+                    candidates = list(_SINGLE_ROWS)
+                if not candidates or candidates[0][0] in dropped:
+                    return None                                # dropped key cell / failed advance
+                return str(candidates[0][_SINGLE_COLS[field]])
+
+            m = re.search(r"SELECT MAX\((\w+)\) FROM .+? WHERE id=(\d+)", query)
+            if m:
+                field, value = m.group(1), int(m.group(2))
+                for row in _SINGLE_ROWS:
+                    if row[0] == value:
+                        return str(row[_SINGLE_COLS[field]])
+            m = re.search(r"SELECT (\w+) FROM .+? ORDER BY \w+ LIMIT 1 OFFSET (\d+)", query)
+            if m:
+                index = int(m.group(2))
+                if index < len(_SINGLE_ROWS):
+                    return str(_SINGLE_ROWS[index][_SINGLE_COLS[m.group(1)]])
+            return None
+
+        inject.getValue = oracle
+
+    def test_complete_single_cursor_walk(self):
+        self._install_oracle()
+        entries, _ = ks.keysetDumpTable("users", ["id", "name"], len(_SINGLE_ROWS), ["id"])
+        self.assertEqual(list(entries["id"]), [str(row[0]) for row in _SINGLE_ROWS])
+        self.assertEqual(list(entries["name"]), [row[1] for row in _SINGLE_ROWS])
+
+    def test_dropped_row_mid_walk_returns_none_for_fallback(self):
+        self._install_oracle(dropped={2, 4})
+        self.assertIsNone(ks.keysetDumpTable("users", ["id", "name"], len(_SINGLE_ROWS), ["id"]))
+
+    def test_range_beyond_table_end_is_complete(self):
+        conf.limitStart, conf.limitStop = 2, 10
+        self._install_oracle()
+        entries, _ = ks.keysetDumpTable("users", ["id", "name"], len(_SINGLE_ROWS), ["id"])
+        self.assertEqual(list(entries["id"]), ["2", "3", "4"])
+        self.assertEqual(list(entries["name"]), ["beta", "gamma", "delta"])
+
+    def test_reverse_range_falls_back_instead_of_returning_empty(self):
+        # --start > --stop is a supported reverse range in getLimitRange(); a forward keyset walk
+        # would return an empty "complete" dump, so it must decline and let OFFSET handle it
+        conf.limitStart, conf.limitStop = 4, 2
+
+        def forbidden(*a, **k):
+            raise AssertionError("reverse range must fall back before issuing keyset queries")
+
+        inject.getValue = forbidden
+        self.assertIsNone(ks.keysetDumpTable("users", ["id", "name"], len(_SINGLE_ROWS), ["id"]))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
 

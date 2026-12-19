@@ -231,6 +231,7 @@ def columnExists(columnFile, regex=None):
 
     for table in conf.tbl.split(','):
         table = safeSQLIdentificatorNaming(table, True)
+        tableKey = table
 
         if conf.db and METADB_SUFFIX not in conf.db and Backend.getIdentifiedDbms() not in (DBMS.SQLITE, DBMS.ACCESS, DBMS.FIREBIRD):
             table = "%s.%s" % (safeSQLIdentificatorNaming(conf.db), table)
@@ -315,9 +316,9 @@ def columnExists(columnFile, regex=None):
 
             if conf.db not in kb.data.cachedColumns:
                 kb.data.cachedColumns[conf.db] = {}
-            kb.data.cachedColumns[conf.db][table] = columnData
+            kb.data.cachedColumns[conf.db][tableKey] = columnData
 
-            for _ in ((conf.db, table, item[0], item[1]) for item in columnData.items()):
+            for _ in ((conf.db, tableKey, item[0], item[1]) for item in columnData.items()):
                 if _ not in kb.brute.columns:
                     kb.brute.columns.append(_)
 

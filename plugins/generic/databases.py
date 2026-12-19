@@ -267,20 +267,24 @@ class Databases(object):
             dbs[dbs.index(db)] = safeSQLIdentificatorNaming(db)
 
         if bruteForce:
-            resumeAvailable = False
+            cachedTables = {}
 
-            for db, table in kb.brute.tables:
-                if db == conf.db:
-                    resumeAvailable = True
-                    break
+            for cachedDb, table in kb.brute.tables:
+                cachedDb = safeSQLIdentificatorNaming(cachedDb)
+                if cachedDb in dbs:
+                    cachedTables.setdefault(cachedDb, []).append(table)
+
+            # A partial cache (only some requested databases were brute-forced) is not resumable:
+            # returning it would silently present the missing database(s) as empty.
+            resumeAvailable = bool(dbs) and all(db in cachedTables for db in dbs)
 
             if resumeAvailable and not conf.freshQueries:
-                for db, table in kb.brute.tables:
-                    if db == conf.db:
-                        if conf.db not in kb.data.cachedTables:
-                            kb.data.cachedTables[conf.db] = [table]
-                        else:
-                            kb.data.cachedTables[conf.db].append(table)
+                for db in dbs:
+                    for table in cachedTables.get(db, []):
+                        if db not in kb.data.cachedTables:
+                            kb.data.cachedTables[db] = [table]
+                        elif table not in kb.data.cachedTables[db]:
+                            kb.data.cachedTables[db].append(table)
 
                 return kb.data.cachedTables
 
@@ -581,29 +585,29 @@ class Databases(object):
                 bruteForce = True
 
         if bruteForce:
-            resumeAvailable = False
+            cachedColumns = {}
 
             for tbl in tblList:
                 for db, table, colName, colType in kb.brute.columns:
-                    if db == conf.db and table == tbl:
-                        resumeAvailable = True
-                        break
+                    if db == conf.db and table == tbl and (not colList or colName in colList):
+                        cachedColumns.setdefault(tbl, {})[colName] = colType
 
-            if resumeAvailable and not (conf.freshQueries and not colList):
-                columns = {}
+            # Resume only when EVERY requested table has cached columns, and never under
+            # --fresh-queries. A partial cache must fall through to the brute-force probe rather than
+            # presenting the unprobed table(s) as empty, and each table needs its OWN columns dict (the
+            # old code reused one dict across the whole tblList, leaking earlier tables' columns into
+            # every later table). Requested -C names filter the resumed columns like the normal paths.
+            resumeAvailable = bool(tblList) and all(tbl in cachedColumns for tbl in tblList)
 
-                for column in colList:
-                    columns[column] = None
-
+            if resumeAvailable and not conf.freshQueries:
                 for tbl in tblList:
-                    for db, table, colName, colType in kb.brute.columns:
-                        if db == conf.db and table == tbl:
-                            columns[colName] = colType
+                    columns = cachedColumns[tbl]
+                    key = safeSQLIdentificatorNaming(tbl, True)
 
-                    if conf.db in kb.data.cachedColumns:
-                        kb.data.cachedColumns[safeSQLIdentificatorNaming(conf.db)][safeSQLIdentificatorNaming(tbl, True)] = columns
+                    if safeSQLIdentificatorNaming(conf.db) in kb.data.cachedColumns:
+                        kb.data.cachedColumns[safeSQLIdentificatorNaming(conf.db)][key] = columns
                     else:
-                        kb.data.cachedColumns[safeSQLIdentificatorNaming(conf.db)] = {safeSQLIdentificatorNaming(tbl, True): columns}
+                        kb.data.cachedColumns[safeSQLIdentificatorNaming(conf.db)] = {key: columns}
 
                 return kb.data.cachedColumns
 
@@ -1166,7 +1170,7 @@ class Databases(object):
 
                     if not isNoneValue(identifier):
                         query = rootQuery.blind.query2 % identifier
-                        value = unArrayizeValue(inject.getValue(query, union=False, error=False, expected=EXPECTED.INT))
+                        value = unArrayizeValue(inject.getValue(query, union=False, error=False))
 
                 if isNoneValue(value):
                     query = rootQuery.blind.query % index

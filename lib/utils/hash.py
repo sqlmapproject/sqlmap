@@ -1704,7 +1704,9 @@ def dictionaryAttack(attack_dict):
                 logger.warning(warnMsg)
 
         else:
-            for ((user, hash_), kwargs) in attack_info:
+            # Snapshot: _finalize() removes solved entries from attack_info after each item, and
+            # iterating the live list while it shrinks skips the next hash (every other salted hash).
+            for ((user, hash_), kwargs) in list(attack_info):
                 if processException:
                     break
 
