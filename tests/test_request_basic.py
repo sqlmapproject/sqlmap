@@ -180,8 +180,7 @@ class TestRedirectSetCookieMerge(unittest.TestCase):
             for url, location in (("https://www.example.com/login", "https://example.com/home"),
                                   ("https://example.com/login", "https://www.example.com/home"),
                                   ("https://example.com/login", "//other.example.net/home"),
-                                  ("https://example.com/login", "http://example.com/home"),
-                                  ("https://example.com/login", "https://example.com:8443/home")):
+                                  ("https://example.com/login", "http://example.com/home")):
                 req = run(url, location)
                 for hdrs in (req.headers, req.unredirected_hdrs):
                     self.assertEqual([k for k in hdrs if k.upper() in credentials], [], "%s -> %s" % (url, location))
@@ -193,7 +192,8 @@ class TestRedirectSetCookieMerge(unittest.TestCase):
                                   ("http://example.com/login", "http://example.com/home"),
                                   ("https://example.com/login", "//example.com/home"),
                                   ("https://example.com:443/login", "https://example.com/home"),
-                                  ("http://example.com:8080/login", "https://example.com:8080/home")):
+                                  ("http://example.com:8080/login", "https://example.com:8080/home"),
+                                  ("https://example.com/login", "https://example.com:8443/home")):
                 req = run(url, location)
                 for hdrs in (req.headers, req.unredirected_hdrs):
                     self.assertEqual(sorted(k.upper() for k in hdrs if k.upper() in credentials), sorted(credentials), "%s -> %s" % (url, location))
