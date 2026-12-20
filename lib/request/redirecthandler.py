@@ -119,8 +119,8 @@ class SmartRedirectHandler(_urllib.request.HTTPRedirectHandler):
 
         if redurl:
             try:
-                if not _urllib.parse.urlsplit(redurl).netloc:
-                    redurl = _urllib.parse.urljoin(req.get_full_url(), redurl)
+                # Note: resolve relative and scheme-relative (//host) redirects against the original URL
+                redurl = _urllib.parse.urljoin(req.get_full_url(), redurl)
 
                 self._infinite_loop_check(req)
                 crawlRedirectFilter = getattr(threadData, "crawlRedirectFilter", None)
@@ -183,8 +183,16 @@ class SmartRedirectHandler(_urllib.request.HTTPRedirectHandler):
 
                 # Note: credentials are not to be forwarded on an exact hostname change (e.g. www.example.com -> example.com)
             # or an https downgrade (like browsers, curl and requests do) (#6185)
-                oldParts, newParts = urlparse(req.get_full_url()), urlparse(redurl)
-            if oldParts.hostname != newParts.hostname or (oldParts.scheme.lower() == "https" and newParts.scheme.lower() != "https"):
+                try:
+                    oldParts, newParts = _urllib.parse.urlparse(req.get_full_url()), _urllib.parse.urlparse(redurl)
+                    oldPort = oldParts.port or (443 if oldParts.scheme.lower() == "https" else 80 if oldParts.scheme.lower() == "http" else None)
+                    newPort = newParts.port or (443 if newParts.scheme.lower() == "https" else 80 if newParts.scheme.lower() == "http" else None)
+                    # Note: an http -> https upgrade on default ports (80 -> 443) is not treated as a port change
+                    stripCredentials = oldParts.hostname != newParts.hostname or (oldParts.scheme.lower() == "https" and newParts.scheme.lower() != "https") or (oldPort != newPort and not (oldParts.scheme.lower() == "http" and newParts.scheme.lower() == "https" and oldPort == 80 and newPort == 443))
+                except ValueError:
+                    # Note: malformed redirect URL (e.g. invalid port) - fail closed
+                    stripCredentials = True
+                if stripCredentials:
                     req.headers = dict((key, value) for key, value in req.headers.items() if key.upper() not in (HTTP_HEADER.COOKIE.upper(), HTTP_HEADER.AUTHORIZATION.upper(), HTTP_HEADER.PROXY_AUTHORIZATION.upper()))
                 req.unredirected_hdrs = dict((key, value) for key, value in req.unredirected_hdrs.items() if key.upper() not in (HTTP_HEADER.COOKIE.upper(), HTTP_HEADER.AUTHORIZATION.upper(), HTTP_HEADER.PROXY_AUTHORIZATION.upper()))
                 result = _urllib.request.HTTPRedirectHandler.http_error_302(self, req, fp, code, msg, headers)
