@@ -196,7 +196,7 @@ class TestRedirectSetCookieMerge(unittest.TestCase):
                                   ("https://example.com/login", "https://example.com:8443/home")):
                 req = run(url, location)
                 for hdrs in (req.headers, req.unredirected_hdrs):
-                    self.assertEqual(sorted(k.upper() for k in hdrs if k.upper() in credentials), sorted(credentials), "%s -> %s: %r" % (url, location, sorted(hdrs.keys())))
+                    self.assertEqual(sorted(k.upper() for k in hdrs if k.upper() in credentials), sorted(credentials), "%s -> %s: headers=%r unredirected=%r authRefresh=%r" % (url, location, sorted(req.headers.keys()), sorted(req.unredirected_hdrs.keys()), conf.authRefresh))
         finally:
             _urllib.request.HTTPRedirectHandler.http_error_302 = saved
 
