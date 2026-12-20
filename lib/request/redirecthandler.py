@@ -185,10 +185,7 @@ class SmartRedirectHandler(_urllib.request.HTTPRedirectHandler):
             # or an https downgrade (like browsers, curl and requests do) (#6185)
                 try:
                     oldParts, newParts = _urllib.parse.urlparse(req.get_full_url()), _urllib.parse.urlparse(redurl)
-                    oldPort = oldParts.port or (443 if oldParts.scheme.lower() == "https" else 80 if oldParts.scheme.lower() == "http" else None)
-                    newPort = newParts.port or (443 if newParts.scheme.lower() == "https" else 80 if newParts.scheme.lower() == "http" else None)
-                    # Note: an http -> https upgrade on default ports (80 -> 443) is not treated as a port change
-                    stripCredentials = oldParts.hostname != newParts.hostname or (oldParts.scheme.lower() == "https" and newParts.scheme.lower() != "https") or (oldPort != newPort and not (oldParts.scheme.lower() == "http" and newParts.scheme.lower() == "https" and oldPort == 80 and newPort == 443))
+                    stripCredentials = oldParts.hostname != newParts.hostname or (oldParts.scheme.lower() == "https" and newParts.scheme.lower() != "https")
                 except ValueError:
                     # Note: malformed redirect URL (e.g. invalid port) - fail closed
                     stripCredentials = True
