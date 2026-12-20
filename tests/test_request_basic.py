@@ -96,7 +96,7 @@ class TestRedirectSetCookieMerge(unittest.TestCase):
     comma-folding them). The handler must merge ALL of them into the follow-up request's Cookie
     header; a __getitem__ read returns only the first, silently dropping the 2nd+ (e.g. a CSRF token)."""
 
-    _CONF = ("cookieDel", "scope")
+    _CONF = ("cookieDel", "scope", "authRefresh")
 
     def setUp(self):
         self._c = dict((k, conf.get(k)) for k in self._CONF)
@@ -144,6 +144,57 @@ class TestRedirectSetCookieMerge(unittest.TestCase):
         merged = req.headers.get(HTTP_HEADER.COOKIE) or req.headers.get("Cookie") or ""
         self.assertIn("sid=NEW", merged)
         self.assertIn("csrf=XYZ", merged)   # the 2nd Set-Cookie must survive the redirect (order-independent)
+
+
+    def test_credentials_stripped_on_hostname_change_or_https_downgrade(self):
+        from lib.core.enums import REDIRECTION
+        from thirdparty import six
+        from thirdparty.six.moves import urllib as _urllib
+        import lib.request.redirecthandler as rh
+
+        conf.cookieDel = None
+        conf.scope = None
+        conf.authRefresh = None
+        kb.choices.redirect = REDIRECTION.YES
+
+        credentials = ("COOKIE", "AUTHORIZATION", "PROXY-AUTHORIZATION")
+
+        def run(url, location):
+            if six.PY2:
+                import mimetools
+                headers = mimetools.Message(six.StringIO("Location: %s\r\n\r\n" % location))
+            else:
+                from email import message_from_string
+                from thirdparty.six.moves.http_client import HTTPMessage
+                headers = message_from_string("Location: %s\r\n\r\n" % location, _class=HTTPMessage)
+            req = _urllib.request.Request(url, headers={"Cookie": "sid=OLD", "Authorization": "Bearer SECRET", "Proxy-Authorization": "Basic SECRET", "X-Custom": "keep"})
+            req.unredirected_hdrs = {"cookie": "sid=OLD", "AUTHORIZATION": "Bearer SECRET", "Proxy-authorization": "Basic SECRET", "X-Custom": "keep"}
+            fp = _urllib.response.addinfourl(six.BytesIO(b""), headers, req.get_full_url())
+            rh.SmartRedirectHandler().http_error_302(req, fp, 302, "Found", headers)
+            return req
+
+        saved = _urllib.request.HTTPRedirectHandler.http_error_302
+        _urllib.request.HTTPRedirectHandler.http_error_302 = lambda self, req, fp, code, msg, headers: fp
+        try:
+            # exact hostname change (incl. www -> apex and protocol-relative) or https downgrade: strip
+            for url, location in (("https://www.example.com/login", "https://example.com/home"),
+                                  ("https://example.com/login", "https://www.example.com/home"),
+                                  ("https://example.com/login", "//other.example.net/home"),
+                                  ("https://example.com/login", "http://example.com/home")):
+                req = run(url, location)
+                for hdrs in (req.headers, req.unredirected_hdrs):
+                    self.assertEqual([k for k in hdrs if k.upper() in credentials], [], "%s -> %s" % (url, location))
+                    self.assertIn("keep", list(hdrs.values()))
+            # same exact hostname without downgrade (incl. relative and http -> https upgrade): keep
+            for url, location in (("https://example.com/login", "https://example.com/home"),
+                                  ("https://example.com/login", "/home"),
+                                  ("http://example.com/login", "https://example.com/home"),
+                                  ("http://example.com/login", "http://example.com/home")):
+                req = run(url, location)
+                for hdrs in (req.headers, req.unredirected_hdrs):
+                    self.assertEqual(sorted(k.upper() for k in hdrs if k.upper() in credentials), sorted(credentials), "%s -> %s" % (url, location))
+        finally:
+            _urllib.request.HTTPRedirectHandler.http_error_302 = saved
 
 
 class TestForgeHeadersCookieMerge(unittest.TestCase):
