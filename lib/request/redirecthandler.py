@@ -10,7 +10,6 @@ import re
 import time
 import types
 
-from lib.core.common import checkSameHost
 from lib.core.common import getHostHeader
 from lib.core.common import getSafeExString
 from lib.core.common import logHTTPTraffic
@@ -182,9 +181,12 @@ class SmartRedirectHandler(_urllib.request.HTTPRedirectHandler):
                     req.headers = authrefresh.stripHeaders(req.headers)
                     req.unredirected_hdrs = authrefresh.stripHeaders(req.unredirected_hdrs)
 
-                # Note: credentials are not to be forwarded to a different host (like browsers, curl and requests do) (#6185)
-                if not checkSameHost(req.get_full_url(), redurl):
-                    req.headers = dict((key, value) for key, value in req.headers.items() if key.upper() not in (HTTP_HEADER.COOKIE.upper(), HTTP_HEADER.AUTHORIZATION.upper()))
+                # Note: credentials are not to be forwarded on an exact hostname change (e.g. www.example.com -> example.com)
+            # or an https downgrade (like browsers, curl and requests do) (#6185)
+                oldParts, newParts = urlparse(req.get_full_url()), urlparse(redurl)
+            if oldParts.hostname != newParts.hostname or (oldParts.scheme.lower() == "https" and newParts.scheme.lower() != "https"):
+                    req.headers = dict((key, value) for key, value in req.headers.items() if key.upper() not in (HTTP_HEADER.COOKIE.upper(), HTTP_HEADER.AUTHORIZATION.upper(), HTTP_HEADER.PROXY_AUTHORIZATION.upper()))
+                req.unredirected_hdrs = dict((key, value) for key, value in req.unredirected_hdrs.items() if key.upper() not in (HTTP_HEADER.COOKIE.upper(), HTTP_HEADER.AUTHORIZATION.upper(), HTTP_HEADER.PROXY_AUTHORIZATION.upper()))
                 result = _urllib.request.HTTPRedirectHandler.http_error_302(self, req, fp, code, msg, headers)
             except _urllib.error.HTTPError as ex:
                 result = error = ex
