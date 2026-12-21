@@ -120,8 +120,7 @@ class SmartRedirectHandler(_urllib.request.HTTPRedirectHandler):
 
         if redurl:
             try:
-                if not _urllib.parse.urlsplit(redurl).netloc:
-                    redurl = _urllib.parse.urljoin(req.get_full_url(), redurl)
+                redurl = _urllib.parse.urljoin(req.get_full_url(), redurl)     # Note: also resolves scheme-relative ('//host/path') locations
 
                 self._infinite_loop_check(req)
                 crawlRedirectFilter = getattr(threadData, "crawlRedirectFilter", None)
@@ -182,8 +181,8 @@ class SmartRedirectHandler(_urllib.request.HTTPRedirectHandler):
                     req.headers = authrefresh.stripHeaders(req.headers)
                     req.unredirected_hdrs = authrefresh.stripHeaders(req.unredirected_hdrs)
 
-                # Note: credentials are not to be forwarded to a different host (like browsers, curl and requests do) (#6185)
-                if not checkSameHost(req.get_full_url(), redurl):
+                # Note: credentials are not to be forwarded to a different host or over a downgraded connection (like browsers, curl and requests do) (#6185, #6210)
+                if not checkSameHost(req.get_full_url(), redurl) or req.get_full_url().lower().startswith("https://") and redurl.lower().startswith("http://"):
                     req.headers = dict((key, value) for key, value in req.headers.items() if key.upper() not in (HTTP_HEADER.COOKIE.upper(), HTTP_HEADER.AUTHORIZATION.upper()))
                 result = _urllib.request.HTTPRedirectHandler.http_error_302(self, req, fp, code, msg, headers)
             except _urllib.error.HTTPError as ex:

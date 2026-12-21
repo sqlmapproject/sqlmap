@@ -145,6 +145,40 @@ class TestRedirectSetCookieMerge(unittest.TestCase):
         self.assertIn("sid=NEW", merged)
         self.assertIn("csrf=XYZ", merged)   # the 2nd Set-Cookie must survive the redirect (order-independent)
 
+    def test_credentials_not_forwarded_on_https_downgrade(self):
+        from lib.core.enums import REDIRECTION
+        from thirdparty import six
+        from thirdparty.six.moves import urllib as _urllib
+        import lib.request.redirecthandler as rh
+
+        conf.cookieDel = None
+        conf.scope = None
+        kb.choices.redirect = REDIRECTION.YES
+
+        def _redirect(url, location):
+            raw = "Location: %s\r\n\r\n" % location
+            if six.PY2:
+                import mimetools
+                headers = mimetools.Message(six.StringIO(raw))
+            else:
+                from email import message_from_string
+                from thirdparty.six.moves.http_client import HTTPMessage
+                headers = message_from_string(raw, _class=HTTPMessage)
+            saved = _urllib.request.HTTPRedirectHandler.http_error_302
+            _urllib.request.HTTPRedirectHandler.http_error_302 = lambda self, req, fp, code, msg, headers: fp
+            try:
+                req = _urllib.request.Request(url, headers={"Cookie": "sid=1", "Authorization": "Basic eDp5"})
+                fp = _urllib.response.addinfourl(six.BytesIO(b""), headers, req.get_full_url())
+                rh.SmartRedirectHandler().http_error_302(req, fp, 302, "Found", headers)
+            finally:
+                _urllib.request.HTTPRedirectHandler.http_error_302 = saved
+            return set(_.lower() for _ in req.headers)
+
+        self.assertFalse({"cookie", "authorization"} & _redirect("https://example.com/login", "http://example.com/home"))
+        self.assertFalse({"cookie", "authorization"} & _redirect("https://example.com/login", "//other.com/home"))
+        self.assertTrue({"cookie", "authorization"} <= _redirect("https://example.com/login", "https://www.example.com/home"))
+        self.assertTrue({"cookie", "authorization"} <= _redirect("http://example.com/login", "https://example.com/home"))
+
 
 class TestForgeHeadersCookieMerge(unittest.TestCase):
     """A domain-scoped jar cookie (Domain=example.com -> '.example.com') must merge into the
