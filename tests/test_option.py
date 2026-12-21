@@ -1718,5 +1718,20 @@ class TestSetHTTPHandlersProxyCredentials(unittest.TestCase):
                 self._run("http://127.0.0.1:%s" % port)
 
 
+
+
+
+class TestStandaloneModesIgnoreStdin(unittest.TestCase):
+    """Standalone modes must not treat a non-TTY STDIN pipe as targets."""
+
+    def test_standalone_modes_do_not_set_stdin_pipe(self):
+        from lib.parse.cmdline import cmdLineParser
+
+        for argv in (["--update"], ["--smoke-test"], ["--vuln-test"], ["--fp-test"], ["--payload-lint"], ["--api-test"], ["--wizard"], ["--dependencies"], ["--purge"], ["--list-tampers"], ["--crack=hash.txt"]):
+            args = cmdLineParser(argv)
+            self.assertFalse(args.stdinPipe, argv)
+
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
