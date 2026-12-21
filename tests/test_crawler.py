@@ -23,6 +23,7 @@ bootstrap()
 
 from lib.core.data import conf, kb
 from lib.core.datatype import OrderedSet
+from lib.core.threads import getCurrentThreadData
 from lib.request.connect import Connect
 from lib.utils.crawler import crawl, normalizeCrawlingResults
 
@@ -86,6 +87,7 @@ class TestCrawlLinks(unittest.TestCase):
         conf.crawlDepth, conf.threads, conf.crawlExclude, conf.forms, conf.scope, conf.bulkFile = 1, 1, None, False, None, None
         kb.targets, kb.crawledHosts, kb.threadContinue = OrderedSet(), set(), True
         kb.checkSitemap, kb.normalizeCrawlingChoice, kb.storeCrawlingChoice = False, False, False
+        getCurrentThreadData().lastRedirectURL = None       # Note: a real redirect left by an earlier test would rebase every link (mocked getPage() keeps the same request UID)
 
     def tearDown(self):
         restore_attrs(self.saved)
