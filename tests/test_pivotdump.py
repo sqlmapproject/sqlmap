@@ -69,6 +69,24 @@ class TestPivotDumpTable(unittest.TestCase):
         finally:
             kb.dumpTable = saved
 
+    def test_dump_flag(self):
+        # '--first' / '--last' are used only for dumped values (i.e. flag dump), while the pivot itself has to be complete
+        seen, getValue = {}, P.inject.getValue
+
+        def _(query, *args, **kwargs):
+            seen["value" if query.startswith("SELECT MAX") else "pivot"] = kwargs.get("dump", False)
+            return getValue(query, *args, **kwargs)
+
+        P.inject.getValue = _
+        saved = kb.dumpTable
+        try:
+            for table, blind in (("t", True), ("t", False), (None, True)):
+                kb.dumpTable = table
+                P.pivotDumpTable("t", ["key", "key_id"], blind=blind)
+                self.assertEqual(seen, {"pivot": False, "value": bool(table and blind)})
+        finally:
+            kb.dumpTable = saved
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -155,7 +155,7 @@ def pivotDumpTable(table, colList, count=None, blind=True, alias=None):
             query = dumpNode.query2.replace("'%s'" if unescaper.escape(pivotValue, False) != pivotValue else "%s", "%s") % (agent.preprocessField(table, column), table, agent.preprocessField(table, colList[0]), unescaper.escape(pivotValue, False) if SINGLE_QUOTE_MARKER not in dumpNode.query2 else pivotValue)
 
         query = agent.whereQuery(query)
-        return unArrayizeValue(inject.getValue(query, blind=blind, time=blind, union=not blind, error=not blind))
+        return unArrayizeValue(inject.getValue(query, blind=blind, time=blind, union=not blind, error=not blind, dump=blind and bool(kb.dumpTable) and column != colList[0]))     # Note: pivot value has to be complete (e.g. regardless of --first)
 
     limitStart, limitStop = conf.limitStart, conf.limitStop
     if limitStart and limitStop and limitStart > limitStop:  # Note: reversed range (cf. getLimitRange())
