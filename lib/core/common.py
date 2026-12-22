@@ -3121,10 +3121,14 @@ def extractErrorMessage(page):
 
         if not retVal and wasLastResponseDBMSError():
             page = re.sub(r"<[^>]+>", "", page)
-            match = re.search(r"[^\n]*SQL[^\n:]*:[^\n]*", page, re.IGNORECASE)
 
-            if match:
-                retVal = match.group(0)
+            # Note: line by line, as doing it with a single regular expression takes quadratic time (e.g. in case of a minified page)
+            for line in page.split('\n'):
+                match = re.search(r"SQL", line, re.IGNORECASE)
+
+                if match and ':' in line[match.end():]:
+                    retVal = line
+                    break
 
     return retVal
 

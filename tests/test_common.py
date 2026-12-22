@@ -21,8 +21,10 @@ stdlib unittest only (no pytest / no pip); works on Python 2.7 and 3.x.
 
 import atexit
 import base64
+import itertools
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -46,6 +48,7 @@ from lib.core.enums import (
 from lib.core.exception import (
     SqlmapSystemException,
 )
+from lib.core.threads import getCurrentThreadData
 from lib.core.settings import (
     NULL,
     PAYLOAD_DELIMITER,
@@ -1792,6 +1795,25 @@ class TestCommonRegexAndPage(unittest.TestCase):
     def test_extract_error_message_generic_prose_still_rejected(self):
         # the generic '(fatal|error|warning): ...' path must still drop natural-language prose
         self.assertIsNone(extractErrorMessage("Error: everything is working fine and nothing is wrong here"))
+
+    def test_extract_error_message_unknown_sql(self):
+        threadData = getCurrentThreadData()
+        original = threadData.lastErrorPage
+
+        try:
+            threadData.lastErrorPage = (threadData.lastRequestUID, "")  # Note: response recognized as an DBMS error page
+
+            for parts in itertools.product(("SQL", "mysql ", ":", "<b>", "\n", "x"), repeat=5):
+                page = "".join(parts)
+                match = re.search(r"[^\n]*SQL[^\n:]*:[^\n]*", re.sub(r"<[^>]+>", "", page), re.I)
+                self.assertEqual(extractErrorMessage(page), match.group(0) if match else None, repr(page))
+
+            # Note: used to take a quadratic time (i.e. minutes for the content used here)
+            page = "<p>foo SQL bar</p>" * 10000
+            self.assertIsNone(extractErrorMessage(page))
+            self.assertEqual(extractErrorMessage("%s\nfoobar SQL problem: 1" % page), "foobar SQL problem: 1")
+        finally:
+            threadData.lastErrorPage = original
 
     def test_extract_error_message_non_string(self):
         self.assertIsNone(extractErrorMessage(None))
