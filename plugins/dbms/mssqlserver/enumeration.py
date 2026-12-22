@@ -98,7 +98,7 @@ class Enumeration(GenericEnumeration):
                     singleTimeLogMessage(infoMsg)
                     continue
 
-                if conf.exclude and re.search(conf.exclude, db, re.I) is not None:
+                if conf.exclude and re.search(conf.exclude, unsafeSQLIdentificatorNaming(db), re.I) is not None:
                     infoMsg = "skipping database '%s'" % db
                     singleTimeLogMessage(infoMsg)
                     continue
@@ -121,7 +121,7 @@ class Enumeration(GenericEnumeration):
                     singleTimeLogMessage(infoMsg)
                     continue
 
-                if conf.exclude and re.search(conf.exclude, db, re.I) is not None:
+                if conf.exclude and re.search(conf.exclude, unsafeSQLIdentificatorNaming(db), re.I) is not None:
                     infoMsg = "skipping database '%s'" % db
                     singleTimeLogMessage(infoMsg)
                     continue
@@ -166,7 +166,7 @@ class Enumeration(GenericEnumeration):
             raise SqlmapNoneDataException(errMsg)
         else:
             for db, tables in kb.data.cachedTables.items():
-                kb.data.cachedTables[db] = sorted(tables) if tables else tables
+                kb.data.cachedTables[db] = sorted(_ for _ in tables if not conf.exclude or re.search(conf.exclude, unsafeSQLIdentificatorNaming(_), re.I) is None) if tables else tables
 
         return kb.data.cachedTables
 
@@ -211,7 +211,7 @@ class Enumeration(GenericEnumeration):
                     singleTimeLogMessage(infoMsg)
                     continue
 
-                if conf.exclude and re.search(conf.exclude, db, re.I) is not None:
+                if conf.exclude and re.search(conf.exclude, unsafeSQLIdentificatorNaming(db), re.I) is not None:
                     infoMsg = "skipping database '%s'" % db
                     singleTimeLogMessage(infoMsg)
                     continue
@@ -346,7 +346,7 @@ class Enumeration(GenericEnumeration):
                 if conf.excludeSysDbs and unsafeSQLIdentificatorNaming(db) in self.excludeDbsList:
                     continue
 
-                if conf.exclude and re.search(conf.exclude, db, re.I) is not None:
+                if conf.exclude and re.search(conf.exclude, unsafeSQLIdentificatorNaming(db), re.I) is not None:
                     continue
 
                 if any(isTechniqueAvailable(_) for _ in (PAYLOAD.TECHNIQUE.UNION, PAYLOAD.TECHNIQUE.ERROR, PAYLOAD.TECHNIQUE.QUERY)) or conf.direct:

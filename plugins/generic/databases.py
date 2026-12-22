@@ -492,7 +492,7 @@ class Databases(object):
                 kb.data.cachedTables[db] = list(set(kb.data.cachedTables[db]))
 
                 if conf.exclude and kb.data.cachedTables[db]:
-                    kb.data.cachedTables[db] = [_ for _ in kb.data.cachedTables[db] if re.search(conf.exclude, _, re.I) is None]
+                    kb.data.cachedTables[db] = [_ for _ in kb.data.cachedTables[db] if re.search(conf.exclude, unsafeSQLIdentificatorNaming(_), re.I) is None]
 
         return kb.data.cachedTables
 

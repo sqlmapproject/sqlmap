@@ -260,6 +260,17 @@ class TestSearch(_SearchEnumBase):
         # dumpFoundTables is invoked with the same mapping.
         self.assertEqual(s.dumpFoundTablesCalls[-1], {"testdb": ["users"], "otherdb": ["users"]})
 
+    def test_search_table_exclude_list(self):
+        class _Exclude(str):
+            _original = "logs, temp.*"
+
+        s = _TestSearch()
+        conf.tbl, conf.db, conf.exclude = "users", None, _Exclude(r"\A(?:logs|temp.*)\Z")
+        queries = []
+        smod.inject.getValue = lambda query, *a, **k: queries.append(query)
+        s.searchTable()
+        self.assertTrue(queries[0].endswith(" AND table_schema NOT LIKE 'logs' AND table_schema NOT LIKE 'temp%'"), queries[0])
+
     def test_search_table_with_db_filter(self):
         s = _TestSearch()
         conf.tbl = "users"
@@ -496,6 +507,27 @@ class TestSearchInference(_SearchBase):
         s.searchTable()
         self.assertEqual(conf.dumper.dbTablesArg, {"testdb": ["users"]})
         self.assertEqual(s.dumpFoundTablesCalls[-1], {"testdb": ["users"]})
+
+    def test_search_table_inference_exclude(self):
+        # (Not) providing '--exclude-sysdbs' / '--exclude' must not limit the search to the current database
+        for options in ({"excludeSysDbs": True}, {"exclude": "foobar"}):
+            s = _TestSearchInf()
+            conf.tbl, conf.db = "users", None
+            conf.excludeSysDbs = options.get("excludeSysDbs", False)
+            conf.exclude = None
+            if options.get("exclude"):
+                class _Exclude(str):
+                    _original = options["exclude"]
+                conf.exclude = _Exclude(options["exclude"])
+
+            def gv(query, *a, **k):
+                if k.get("expected") == EXPECTED.INT:
+                    return "1"
+                return ["otherdb" if "table_schema='" not in query else "users"]
+
+            smod.inject.getValue = gv
+            s.searchTable()
+            self.assertEqual(conf.dumper.dbTablesArg, {"otherdb": ["users"]})
 
     def test_search_table_mysql_lt5_bruteforce_decline(self):
         # MySQL < 5 forces the bruteforce path; declining the prompt returns None

@@ -429,6 +429,18 @@ class TestEntriesDumpTable(_GenericBase):
         self.assertIn("id", dumped)
         self.assertNotIn("secret", dumped)
 
+    def test_exclude_filters_quoted_columns(self):
+        set_dbms("MySQL")
+        e = self._entries(cols=("id", "`order`"))
+        conf.db = "testdb"
+        conf.tbl = "users"
+        conf.col = None
+        conf.exclude = r"\A(?:order)\Z"
+        emod.inject.getValue = lambda *a, **k: [["1"]]
+
+        e.dumpTable()
+        self.assertEqual([_ for _ in conf.dumper.tableValues[-1] if _ != "__infos__"], ["id"])
+
     def test_exclude_all_columns_skips(self):
         set_dbms("MySQL")
         e = self._entries(cols=("secret",))

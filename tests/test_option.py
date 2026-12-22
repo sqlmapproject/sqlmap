@@ -537,6 +537,15 @@ class TestCleanupOptions(_BackendGuard):
             option._cleanupOptions()
             self.assertEqual(conf.testParameter, ["id", "name"])
 
+    def test_exclude_list(self):
+        with _preserve(conf, *self._KEYS), _preserve(kb, "explicitSettings", "randomPool", "dbmsFilter", "adjustTimeDelay"):
+            kb.explicitSettings = set()
+            kb.randomPool = {}
+            self._base()
+            conf.exclude = "users, logs,temp"
+            option._cleanupOptions()
+            self.assertEqual([_ for _ in ("users", "logs", "temp", "users_archive", "blogs", "mytemp") if re.search(conf.exclude, _) is None], ["users_archive", "blogs", "mytemp"])
+
     def test_empty_test_parameter_becomes_list(self):
         with _preserve(conf, *self._KEYS), _preserve(kb, "explicitSettings", "randomPool", "dbmsFilter", "adjustTimeDelay"):
             kb.explicitSettings = set()

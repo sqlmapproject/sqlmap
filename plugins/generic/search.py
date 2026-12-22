@@ -196,7 +196,7 @@ class Search(object):
                 whereDbsQuery = ""
 
             if dbCond and conf.exclude:
-                whereDbsQuery += " AND %s NOT LIKE '%s'" % (dbCond, re.sub(r"\.[*+]", '%', conf.exclude._original))
+                whereDbsQuery += "".join(" AND %s NOT LIKE '%s'" % (dbCond, re.sub(r"\.[*+]", '%', _.strip())) for _ in conf.exclude._original.split(','))
 
             logger.info(infoMsg)
 
@@ -234,7 +234,7 @@ class Search(object):
 
             if not values and isInferenceAvailable() and not conf.direct:
                 if Backend.getIdentifiedDbms() not in (DBMS.SQLITE, DBMS.FIREBIRD):
-                    if len(whereDbsQuery) == 0:
+                    if not conf.db:
                         infoMsg = "fetching number of databases with table"
                         if tblConsider == "1":
                             infoMsg += "s LIKE"
@@ -273,7 +273,7 @@ class Search(object):
                         if tblConsider == "2":
                             continue
                     else:
-                        for db in conf.db.split(',') if conf.db else (self.getCurrentDb(),):
+                        for db in conf.db.split(','):
                             db = safeSQLIdentificatorNaming(db)
                             if db not in foundTbls:
                                 foundTbls[db] = []
@@ -436,7 +436,7 @@ class Search(object):
                     infoMsgDb = " across all databases"
 
                 if conf.exclude:
-                    whereDbsQuery += " AND %s NOT LIKE '%s'" % (dbCond, re.sub(r"\.[*+]", '%', conf.exclude._original))
+                    whereDbsQuery += "".join(" AND %s NOT LIKE '%s'" % (dbCond, re.sub(r"\.[*+]", '%', _.strip())) for _ in conf.exclude._original.split(','))
 
             logger.info("%s%s%s" % (infoMsg, infoMsgTbl, infoMsgDb))
 

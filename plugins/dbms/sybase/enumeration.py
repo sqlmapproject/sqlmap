@@ -157,7 +157,7 @@ class Enumeration(GenericEnumeration):
                     break
 
         for db, tables in kb.data.cachedTables.items():
-            kb.data.cachedTables[db] = sorted(tables) if tables else tables
+            kb.data.cachedTables[db] = sorted(_ for _ in tables if not conf.exclude or re.search(conf.exclude, unsafeSQLIdentificatorNaming(_), re.I) is None) if tables else tables
 
         return kb.data.cachedTables
 

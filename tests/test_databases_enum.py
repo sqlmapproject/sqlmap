@@ -242,6 +242,13 @@ class TestGetTables(_BaseEnumTest):
         self.assertIn("testdb", result)
         self.assertEqual(sorted(result["testdb"]), ["posts", "users"])
 
+    def test_get_tables_exclude_quoted(self):
+        set_dbms("MySQL")
+        conf.direct = True
+        conf.db, conf.exclude = "testdb", r"\A(?:order|my table)\Z"
+        dbmod.inject.getValue = lambda *a, **k: ["order", "my table", "users"]
+        self.assertEqual(self._fresh().getTables(), {"testdb": ["users"]})
+
     def test_get_tables_cached_short_circuit(self):
         set_dbms("MySQL")
         conf.direct = True

@@ -86,6 +86,13 @@ class TestMSSQLServerEnum(_EnumBaseMSSQL):
         self.assertIn("dbo.users", stored)
         self.assertEqual(stored, ["dbo.customers", "dbo.products", "dbo.users"])
 
+    def test_get_tables_exclude(self):
+        self.addCleanup(conf.__setitem__, "exclude", conf.get("exclude"))
+        conf.db, conf.exclude = "appdb", r"\A(?:users|order details)\Z"
+        self.module.inject.getValue = lambda q, *a, **k: [["users"], ["order details"], ["sales.users"], ["products"]]
+        self._handler().getTables()
+        self.assertEqual(kb.data.cachedTables, {"appdb": ["dbo.products", "sales.users"]})
+
     def test_get_tables_multiple_dbs(self):
         # exercise the per-database keying with two DBs (conf.db = "a,b"): each db
         # in the loop gets its OWN sorted table list. Rows are single-column;
