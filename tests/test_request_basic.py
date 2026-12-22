@@ -831,5 +831,23 @@ class TestDeflate(unittest.TestCase):
             kb.pageCompress = old
 
 
+class TestCoolOffPage(unittest.TestCase):
+    def test_unclosed_headings(self):
+        import time
+        from lib.request.connect import Connect
+
+        old = kb.get("originalPage")
+        kb.originalPage = None
+        try:
+            self.assertTrue(Connect._isCoolOffPage("<html><title>x</title><h1 class='a'><b>Too many requests</b></h1></html>"))
+            self.assertFalse(Connect._isCoolOffPage("<html><title>x</title><p>Too many requests</p></html>"))
+            start = time.time()
+            for page in ("<h1>" * 15000, "<h1 " * 15000 + "</h1>"):     # Note: used to be quadratic
+                self.assertFalse(Connect._isCoolOffPage(page))
+            self.assertLess(time.time() - start, 1)
+        finally:
+            kb.originalPage = old
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

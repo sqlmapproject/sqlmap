@@ -286,7 +286,7 @@ class Connect(object):
 
         def _(page):  # Note: only the title/headings (or a short non-HTML response) count, so a regular page merely reflecting (e.g. dumped) content can't trigger it
             page = page or ""
-            text = " ".join(re.findall(r"(?is)<(?:title|h[1-3])\b[^>]*>(.*?)</", page)) if '<' in page else page[:1024]
+            text = " ".join(re.findall(r"(?is)<(?:title|h[1-3])\b[^<>]*>(.*?)</", page[:page.rfind("</") + 2])) if '<' in page else page[:1024]
             return re.search(RATE_LIMIT_PAGE_REGEX, text) is not None
 
         return _(page) and not _(kb.originalPage)
