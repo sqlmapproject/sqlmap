@@ -124,7 +124,7 @@
 
     <!-- InterBase/Firebird -->
     <dbms value="Firebird">
-        <error regexp="Dynamic SQL Error.{1,10}SQL error code"/>
+        <error regexp="(?s)Dynamic SQL Error.{1,10}SQL error code"/>
         <error regexp="Warning.*?\Wibase_"/>
         <error regexp="org\.firebirdsql\.jdbc"/>
         <error regexp="Pdo[./_\\]Firebird"/>

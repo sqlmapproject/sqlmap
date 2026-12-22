@@ -156,6 +156,10 @@ class TestHtmlParserForks(unittest.TestCase):
         # unbalanced quotes are being reported by the (thin) driver itself (i.e. without ORA- code)
         self.assertEqual(htmlParser("<b>DPY-2041: missing ending quote (')</b>"), DBMS.ORACLE)
 
+    def test_firebird_multiline_error(self):
+        # message as given by the client library (e.g. isql, Python's drivers)
+        self.assertEqual(htmlParser("Dynamic SQL Error\n-SQL error code = -104\n-Token unknown - line 1, column 44\n-'"), DBMS.FIREBIRD)
+
 
 if __name__ == "__main__":
     unittest.main()
