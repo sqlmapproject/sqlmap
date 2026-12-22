@@ -569,5 +569,42 @@ class TestRealXPathSyntax(unittest.TestCase):
                 "Boundary '%s' in '%s' produced no count" % (bk, tkey))
 
 
+class TestDetectionOnRealXPath(unittest.TestCase):
+    """Whole detection against a real XPath engine, for the usual login/search templates"""
+
+    XML = "<users><user><name>luther</name><pass>blisset</pass></user><user><name>fluffy</name><pass>bunny</pass></user></users>"
+
+    def _detect(self, template, original):
+        try:
+            from lxml import etree
+        except ImportError:
+            self.skipTest("lxml not available")
+
+        document = etree.fromstring(self.XML).getroottree()
+
+        def fakeSend(place, parameter, value):
+            try:
+                return "<b>Welcome back, dear customer</b>" if document.xpath(template % value) else "<i>nothing found</i>"
+            except etree.XPathError:
+                return None
+
+        saved = (xpath._send, xpath._originalValue)
+        try:
+            xpath._send, xpath._originalValue = fakeSend, lambda place, parameter: original
+            _, _, boundary = xpath._detectBoolean("GET", "q")
+            return boundary and xpath._makeOracle("GET", "q", boundary, xpath._extractionBase(original, boundary))
+        finally:
+            xpath._send, xpath._originalValue = saved
+
+    def test_matching_original(self):
+        for template, original in (("//user[contains(name,'%s')]", "lu"), ("//user[name='%s']", "luther"), ('//user[name="%s"]', "luther")):
+            self.assertTrue(self._detect(template, original), template)
+
+    def test_followed_by_and(self):
+        for template in ("//user[name='%s' and pass='x']", '//user[name="%s" and pass="x"]'):
+            for original in ("luther", "unknown"):
+                self.assertTrue(self._detect(template, original), (template, original))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

