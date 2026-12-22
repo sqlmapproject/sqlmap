@@ -41,6 +41,7 @@ from lib.core.defaults import defaults
 from lib.core.enums import HTTP_HEADER
 from lib.core.enums import HTTPMETHOD
 from lib.core.enums import MKSTEMP_PREFIX
+from lib.core.exception import SqlmapBaseException
 from lib.core.option import initOptions
 from lib.core.optiondict import optDict
 from lib.core.settings import CONSOLE_LOG_ENV
@@ -129,7 +130,7 @@ FACTS = (("DBMS", "DBMS"), ("Version", "BANNER"), ("User", "CURRENT_USER"), ("Ad
 # Default number of rows to be retrieved at once
 DEFAULT_LIMIT = 50
 
-class UIException(Exception):
+class UIException(SqlmapBaseException):
     """
     Problem that should be presented to the user (e.g. invalid value of an option)
     """

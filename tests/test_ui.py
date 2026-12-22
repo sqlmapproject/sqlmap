@@ -20,6 +20,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _testutils import bootstrap
 bootstrap()
 
+from lib.core.common import getSafeExString
 from lib.core.settings import CONSOLE_LOG_LEVEL
 from lib.utils import gui
 from lib.utils import tui
@@ -184,6 +185,10 @@ class TestParseTarget(unittest.TestCase):
     def test_invalid(self):
         for text in ("", "foobar", "sqlmap -u", "sqlmap --no-such-option", "curl 'http://www.target.com"):
             self.assertRaises(ui.UIException, ui.parseTarget, text)
+
+    def test_message(self):
+        # Note: presented to the user as is (i.e. without the name of the class)
+        self.assertEqual(getSafeExString(ui.UIException("foobar")), "foobar")
 
 
 class _Job(object):
