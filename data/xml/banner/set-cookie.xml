@@ -67,7 +67,7 @@
         <info technology="Ruby on Rails"/>
     </regexp>
 
-    <regexp value="sessionid">
+    <regexp value="\bsessionid=">
         <info technology="Django"/>
     </regexp>
 

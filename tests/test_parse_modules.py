@@ -21,7 +21,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _testutils import bootstrap, set_dbms, reset_dbms
 bootstrap()
 
-from lib.core.data import kb, conf
+from lib.core.common import parseXmlFile
+from lib.core.data import kb, conf, paths
 from lib.core.enums import DBMS
 from lib.parse.banner import bannerParser, MSSQLBannerHandler
 from lib.parse.handler import FingerprintHandler
@@ -48,6 +49,13 @@ class TestFingerprintHandler(unittest.TestCase):
         h._feedInfo("type", "None")
         h._feedInfo("type", None)
         self.assertNotIn("type", info)
+
+    def test_set_cookie_technology(self):
+        # Note: 'sessionid' (Django) is part of the names used by Java and ASP.NET too
+        for cookie, technology in (("JSESSIONID=9C6FE1DD; Path=/app; HttpOnly", "JSP"), ("ASP.NET_SessionId=x2b4; path=/", "ASP.NET"), ("sessionid=3kq1; Path=/", "Django"), ("csrftoken=a, sessionid=3kq1; Path=/", "Django")):
+            info = {}
+            parseXmlFile(os.path.join(paths.SQLMAP_XML_BANNER_PATH, "set-cookie.xml"), FingerprintHandler(cookie, info))
+            self.assertEqual(info.get("technology"), set([technology]), msg=cookie)
 
 
 class TestBannerParser(unittest.TestCase):
