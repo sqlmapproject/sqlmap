@@ -148,6 +148,14 @@ class TestQueriesXmlCoverage(unittest.TestCase):
         for name in ("count", "query"):
             self.assertIn("WHERE U_IS_ROLE=0", users["Virtuoso"].get(name))
 
+    def test_isnull_uses_the_null_marker(self):
+        # single space is the NULL marker, while an empty string is being dumped as '<blank>' (DUMP_REPLACEMENTS)
+        tree = ET.parse(os.path.join(ROOT, "data", "xml", "queries.xml"))
+        for dbms in tree.findall(".//dbms"):
+            query = dbms.find("isnull").get("query")
+            if query:
+                self.assertIn("' '", query, msg=dbms.get("value"))
+
 
 class TestErrorsXmlCompile(unittest.TestCase):
     def test_all_error_regexes_compile(self):
