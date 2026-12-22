@@ -118,7 +118,11 @@
 * sqlmap now finds more injections with the default options: on pages with volatile content, on pages with only small differences, and in the UNION queries on SQLite.
 * Corrected `--file-write` on MySQL and MariaDB (binary files were damaged, and large ones were cut), and the output of `--os-cmd` and `--os-shell` (e.g. nothing came back on PostgreSQL with the blind techniques).
 * Corrected the time-based technique on CockroachDB, and `--passwords` on Sybase and on MySQL before version 5.7.
-* Corrected more than 280 smaller issues. They were in the request handling (cookies, anti-CSRF tokens, `--param-del`, `-p`, HTTP/2, proxies), in the handling of the SQL queries (`--sql-query` with LIMIT and OFFSET, MIN() and MAX(), string literals), and in the dumps (`--dump-format`, `--start` and `--stop`, `--count`).
+* Corrected more than 330 smaller issues. They were in the request handling (cookies, anti-CSRF tokens, `--param-del`, `-p`, HTTP/2, proxies), in the handling of the SQL queries (`--sql-query` with LIMIT and OFFSET, MIN() and MAX(), string literals), and in the dumps (`--dump-format`, `--start` and `--stop`, `--count`).
+* sqlmap now recognizes a target that blocks only its default User-Agent, and it offers to get around that. It also uses the tamper scripts that it chose on its own when it resumes a session.
+* Corrected more than 15 tamper scripts. The payloads with quoted names, values with spaces, or more than one UNION were damaged (e.g. by `between`, `space2comment`, and `modsecurityversioned`).
+* Corrected `--hex` for binary columns, and the values that contain the word NULL. They were shown as missing.
+* Corrected the switch `--mine-params`. It reported each parameter on the pages that repeat the whole query string.
 * Corrected the retrieval of rows on Microsoft SQL Server 2012+ and Azure. Duplicate rows were lost.
 * Corrected the REST API results of a scan with many targets. Only the results of the last target came back. Each target now also has its own group in `--report-json`.
 * A Cookie header given with `-H` or `--headers` is now tested in the same way as `--cookie`.
@@ -141,6 +145,8 @@
 * The REST API no longer accepts the options `--preprocess`, `--postprocess`, and `--auth-refresh`, and it no longer accepts a path to a tamper script. All of them run local code.
 * The switches `--http2` and `--chunked` can no longer be used together.
 * WebSocket connections now go through the HTTP proxy (`--proxy`).
+* The option `--timeout` now also applies to SOCKS proxies and to Tor.
+* With the option `-p`, sqlmap no longer tests the URL itself when the target has no other parameters (e.g. `-p uid` for a cookie).
 * The value given to `--eval` for a JSON parameter is now escaped automatically.
 * The tamper script `space2mysqlblank` no longer uses the character `%A0`, and the tamper script `least` now uses `!=`.
 * A session of a target on a port other than 80 or 443 from an older version is not resumed. The target is tested again.
