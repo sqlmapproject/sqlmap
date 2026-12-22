@@ -212,6 +212,19 @@ class TestHeuristicCheckSqlInjection(_ChecksTestBase):
         self.assertEqual(result, HEURISTIC_TEST.NEGATIVE)
         self.assertEqual(kb.heuristicTest, HEURISTIC_TEST.NEGATIVE)
 
+    def test_arithmetic_expression(self):
+        checks.agent.payload = lambda *args, **kwargs: kwargs.get("newValue")
+        kb.dynamicParameter = True
+
+        def _evaluated(value):
+            match = re.search(r"\A(\d+)-(\d+)\Z", value)
+            return match is not None and int(match.group(1)) - int(match.group(2)) == 1
+
+        # a target which responds the same to any expression (e.g. falls back to the default value) evaluates nothing
+        for response, expected in ((_evaluated, HEURISTIC_TEST.POSITIVE), (lambda value: not value.isdigit(), HEURISTIC_TEST.NEGATIVE), (lambda value: value.startswith("1."), HEURISTIC_TEST.CASTED)):
+            self._patchQueryPage(lambda value, *args, **kwargs: ("page", None, 200) if kwargs.get("content") else response(value))
+            self.assertEqual(checks.heuristicCheckSqlInjection(PLACE.GET, "id"), expected)
+
     def test_file_inclusion_message(self):
         messages = []
         checks.agent.payload = lambda *args, **kwargs: kwargs.get("newValue")

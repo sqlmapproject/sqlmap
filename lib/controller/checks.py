@@ -1243,6 +1243,11 @@ def heuristicCheckSqlInjection(place, parameter):
             payload = "%s%s%s" % (prefix, "%s.%d%s" % (origValue, random.randint(1, 9), randStr), suffix)
             payload = agent.payload(place, parameter, newValue=payload, where=PAYLOAD.WHERE.REPLACE)
             casting = Request.queryPage(payload, place, raise404=False)
+        else:
+            # Note: target which only reflects the value or falls back to the default one (e.g. page=1) responds the same to any expression
+            payload = "%s%s%s" % (prefix, "%d-%d" % (int(origValue) + 2 * randInt, randInt), suffix)
+            payload = agent.payload(place, parameter, newValue=payload, where=PAYLOAD.WHERE.REPLACE)
+            result = not Request.queryPage(payload, place, raise404=False)
 
     kb.heuristicTest = HEURISTIC_TEST.CASTED if casting else HEURISTIC_TEST.NEGATIVE if not result else HEURISTIC_TEST.POSITIVE
 
