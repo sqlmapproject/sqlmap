@@ -150,6 +150,8 @@ class Filesystem(GenericFilesystem):
             count = inject.getValue("SELECT COUNT(*) FROM %s" % (hexTbl), resumeValue=False, expected=EXPECTED.INT, charsetType=CHARSET_TYPE.DIGITS)
 
             if not isNumPosStrValue(count):
+                inject.goStacked("DROP TABLE %s" % hexTbl)
+
                 errMsg = "unable to retrieve the content of the "
                 errMsg += "file '%s'" % remoteFile
                 raise SqlmapNoneDataException(errMsg)

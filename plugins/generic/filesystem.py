@@ -34,6 +34,7 @@ from lib.core.enums import CHARSET_TYPE
 from lib.core.enums import DBMS
 from lib.core.enums import EXPECTED
 from lib.core.enums import PAYLOAD
+from lib.core.exception import SqlmapNoneDataException
 from lib.core.exception import SqlmapUndefinedMethod
 from lib.core.settings import UNICODE_ENCODING
 from lib.request import inject
@@ -235,31 +236,34 @@ class Filesystem(object):
             fileContent = None
             kb.fileReadMode = True
 
-            if conf.direct or isStackingAvailable():
-                if isStackingAvailable():
-                    debugMsg = "going to try to read the file with stacked query SQL "
-                    debugMsg += "injection technique"
+            try:
+                if conf.direct or isStackingAvailable():
+                    if isStackingAvailable():
+                        debugMsg = "going to try to read the file with stacked query SQL "
+                        debugMsg += "injection technique"
+                        logger.debug(debugMsg)
+
+                    fileContent = self.stackedReadFile(remoteFile)
+                elif Backend.isDbms(DBMS.MYSQL) or Backend.isDbms(DBMS.PGSQL) or Backend.isDbms(DBMS.H2) or Backend.isDbms(DBMS.SQLITE):
+                    debugMsg = "going to try to read the file with non-stacked query "
+                    debugMsg += "SQL injection technique"
                     logger.debug(debugMsg)
 
-                fileContent = self.stackedReadFile(remoteFile)
-            elif Backend.isDbms(DBMS.MYSQL) or Backend.isDbms(DBMS.PGSQL) or Backend.isDbms(DBMS.H2) or Backend.isDbms(DBMS.SQLITE):
-                debugMsg = "going to try to read the file with non-stacked query "
-                debugMsg += "SQL injection technique"
-                logger.debug(debugMsg)
+                    fileContent = self.nonStackedReadFile(remoteFile)
+                else:
+                    errMsg = "none of the SQL injection techniques detected can "
+                    errMsg += "be used to read files from the underlying file "
+                    errMsg += "system of the back-end %s server" % Backend.getDbms()
+                    logger.error(errMsg)
 
-                fileContent = self.nonStackedReadFile(remoteFile)
-            else:
-                errMsg = "none of the SQL injection techniques detected can "
-                errMsg += "be used to read files from the underlying file "
-                errMsg += "system of the back-end %s server" % Backend.getDbms()
-                logger.error(errMsg)
-
-                fileContent = None
-
-            kb.fileReadMode = False
+                    fileContent = None
+            except SqlmapNoneDataException as ex:
+                if not kb.bruteMode:
+                    logger.warning(ex)
+            finally:
+                kb.fileReadMode = False
 
             if (isNoneValue(fileContent) or isNullValue(fileContent)) and not Backend.isDbms(DBMS.PGSQL):
-                self.cleanup(onlyFileTbl=True)
                 fileContent = None
             elif isListLike(fileContent):
                 newFileContent = ""
@@ -279,23 +283,22 @@ class Filesystem(object):
             if fileContent is not None:
                 fileContent = decodeDbmsHexValue(fileContent, True)
 
-                if fileContent.strip():
-                    localFilePath = dataToOutFile(remoteFile, fileContent)
+            if fileContent:
+                localFilePath = dataToOutFile(remoteFile, fileContent)
+                sameFile = self.askCheckReadFile(localFilePath, remoteFile)
 
-                    if not Backend.isDbms(DBMS.PGSQL):
-                        self.cleanup(onlyFileTbl=True)
+                if sameFile is True:
+                    localFilePath += " (same file)"
+                elif sameFile is False:
+                    localFilePath += " (size differs from remote file)"
 
-                    sameFile = self.askCheckReadFile(localFilePath, remoteFile)
+                localFilePaths.append(localFilePath)
+            elif not kb.bruteMode:
+                errMsg = "no data retrieved"
+                logger.error(errMsg)
 
-                    if sameFile is True:
-                        localFilePath += " (same file)"
-                    elif sameFile is False:
-                        localFilePath += " (size differs from remote file)"
-
-                    localFilePaths.append(localFilePath)
-                elif not kb.bruteMode:
-                    errMsg = "no data retrieved"
-                    logger.error(errMsg)
+            if not Backend.isDbms(DBMS.PGSQL):  # Note: has to be done after the length check (as it can use the support table too)
+                self.cleanup(onlyFileTbl=True)
 
         return localFilePaths
 

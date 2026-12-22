@@ -24,6 +24,7 @@ logic fails the test. No live target / network / DBMS involved.
 """
 
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -277,6 +278,34 @@ class TestGenericFilesystem(_FsBase):
         # askCheckReadFile True -> suffix annotation
         self.assertEqual(out, ["/out (same file)"])
 
+    def test_readFile_missing_and_whitespace_files(self):
+        from lib.core.exception import SqlmapNoneDataException
+        set_dbms("MySQL")
+        cleanups = []
+
+        class FS(self.module.Filesystem):
+            def checkDbmsOs(self):
+                pass
+
+            def cleanup(self, *a, **k):
+                cleanups.append(True)
+
+            def stackedReadFile(self, remoteFile):
+                if remoteFile == "/missing":
+                    raise SqlmapNoneDataException("unable to retrieve the content")
+                return "0A"
+
+            def askCheckReadFile(self, localFile, remoteFile):
+                return None
+
+        errors = []
+        self.patch(self.module.logger, "error", errors.append)
+        self.patch(self.module, "dataToOutFile", lambda name, data: (name, data))
+        self.assertEqual(FS().readFile("/missing,/newline"), [("/newline", b"\n")])
+        self.assertEqual(errors, ["no data retrieved"])
+        self.assertEqual(len(cleanups), 2)
+        self.assertFalse(kb.fileReadMode)
+
     # -- writeFile dispatch ------------------------------------------------ #
     def test_writeFile_dispatches_to_stacked(self):
         # With stacking available (conf.direct True), writeFile must route to
@@ -371,6 +400,24 @@ class TestMSSQLFilesystem(_FsBase):
         self.assertIn("DATALENGTH", binhex[0])
         # result is the raw hex string returned by getValue
         self.assertEqual(result, encodeHex(b"file-bytes", binary=False))
+
+    def test_readFile_leaves_no_tables(self):
+        import plugins.generic.filesystem as gmod
+        h = self._handler()
+        tables = set()
+
+        def goStacked(query, *a, **k):
+            match = re.search(r"\A(CREATE|DROP) TABLE (\w+)", query)
+            if match:
+                (tables.add if match.group(1) == "CREATE" else tables.discard)(match.group(2))
+
+        self.patch(self.module.inject, "goStacked", goStacked)
+        self.patch(self.module.inject, "getValue", lambda q, *a, **k: "2" if "DATALENGTH" in q else ("1" if "COUNT" in q else "4142"))
+        self.patch(gmod, "dataToOutFile", lambda name, data: "/out")
+        conf.batch = True
+        h.checkDbmsOs = lambda *a, **k: None
+        h.readFile("C:/boot.ini")
+        self.assertEqual(tables, set())
 
     def test_stackedReadFile_chunked_when_no_union(self):
         # No UNION technique -> COUNT(*) then per-row TOP-1 retrieval into a list
