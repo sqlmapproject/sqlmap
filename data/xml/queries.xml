@@ -51,7 +51,7 @@
             <blind query="SELECT INFO FROM INFORMATION_SCHEMA.PROCESSLIST WHERE INFO IS NOT NULL ORDER BY ID LIMIT %d,1" query2="SELECT INFO FROM INFORMATION_SCHEMA.PROCESSLIST WHERE ID=%d" query3="SELECT ID FROM INFORMATION_SCHEMA.PROCESSLIST WHERE INFO IS NOT NULL ORDER BY ID LIMIT %d,1" count="SELECT COUNT(INFO) FROM INFORMATION_SCHEMA.PROCESSLIST"/>
         </statements>
         <procedures>
-            <inband query="SELECT CONCAT(ROUTINE_NAME,' [',ROUTINE_TYPE,'/',SQL_DATA_ACCESS,'/',SECURITY_TYPE,'] ',IFNULL(ROUTINE_DEFINITION,'')) FROM INFORMATION_SCHEMA.ROUTINES WHERE ROUTINE_SCHEMA NOT IN ('mysql','sys','information_schema','performance_schema')"/>
+            <inband query="SELECT routine FROM (SELECT CONCAT(ROUTINE_NAME,' [',ROUTINE_TYPE,'/',SQL_DATA_ACCESS,'/',SECURITY_TYPE,'] ',IFNULL(ROUTINE_DEFINITION,'')) AS routine FROM INFORMATION_SCHEMA.ROUTINES WHERE ROUTINE_SCHEMA NOT IN ('mysql','sys','information_schema','performance_schema')) x"/>
             <blind query="SELECT CONCAT(ROUTINE_NAME,' [',ROUTINE_TYPE,'/',SQL_DATA_ACCESS,'/',SECURITY_TYPE,'] ',IFNULL(ROUTINE_DEFINITION,'')) FROM INFORMATION_SCHEMA.ROUTINES WHERE ROUTINE_SCHEMA NOT IN ('mysql','sys','information_schema','performance_schema') ORDER BY ROUTINE_SCHEMA,ROUTINE_NAME LIMIT %d,1" count="SELECT COUNT(*) FROM INFORMATION_SCHEMA.ROUTINES WHERE ROUTINE_SCHEMA NOT IN ('mysql','sys','information_schema','performance_schema')"/>
         </procedures>
         <dbs>
@@ -174,7 +174,7 @@
 
     <dbms value="Microsoft SQL Server">
         <links>
-            <inband query="SELECT CAST(name AS NVARCHAR(MAX)) COLLATE DATABASE_DEFAULT+N' -> '+ISNULL(data_source COLLATE DATABASE_DEFAULT,N'&lt;unknown&gt;') FROM master.sys.servers WHERE is_linked=1 ORDER BY server_id"/>
+            <inband query="SELECT name COLLATE DATABASE_DEFAULT+N' -> '+ISNULL(data_source COLLATE DATABASE_DEFAULT,N'&lt;unknown&gt;') FROM master.sys.servers WHERE is_linked=1 ORDER BY server_id"/>
             <blind query="SELECT link_name FROM (SELECT CAST(name AS NVARCHAR(MAX)) COLLATE DATABASE_DEFAULT+N' -> '+ISNULL(data_source COLLATE DATABASE_DEFAULT,N'&lt;unknown&gt;') AS link_name,ROW_NUMBER() OVER (ORDER BY server_id) AS rn FROM master.sys.servers WHERE is_linked=1) AS links WHERE rn=%d+1" count="SELECT COUNT(*) FROM master.sys.servers WHERE is_linked=1"/>
         </links>
         <cast query="CAST(%s AS NVARCHAR(MAX))"/>
@@ -508,7 +508,7 @@
             <blind query="SELECT FIRST 1 SKIP %d DISTINCT(RDB$PRIVILEGE) FROM RDB$USER_PRIVILEGES WHERE RDB$USER='%s' AND RDB$USER_TYPE=8" count="SELECT COUNT(DISTINCT(RDB$PRIVILEGE)) FROM RDB$USER_PRIVILEGES WHERE RDB$USER='%s' AND RDB$USER_TYPE=8"/>
         </privileges>
         <roles>
-            <inband query="SELECT TRIM(RDB$USER),TRIM(RDB$RELATION_NAME) FROM RDB$USER_PRIVILEGES WHERE RDB$PRIVILEGE='M' AND RDB$USER_TYPE=8 AND RDB$OBJECT_TYPE=13" condition="RDB$USER"/>
+            <inband query="SELECT x.u,x.r FROM (SELECT TRIM(RDB$USER) AS u,TRIM(RDB$RELATION_NAME) AS r FROM RDB$USER_PRIVILEGES WHERE RDB$PRIVILEGE='M' AND RDB$USER_TYPE=8 AND RDB$OBJECT_TYPE=13) x" condition="RDB$USER"/>
             <blind query="SELECT FIRST 1 SKIP %d r FROM (SELECT DISTINCT(TRIM(RDB$RELATION_NAME)) AS r FROM RDB$USER_PRIVILEGES WHERE RDB$PRIVILEGE='M' AND RDB$USER_TYPE=8 AND RDB$OBJECT_TYPE=13 AND RDB$USER='%s') AS x ORDER BY r" count="SELECT COUNT(DISTINCT(RDB$RELATION_NAME)) FROM RDB$USER_PRIVILEGES WHERE RDB$PRIVILEGE='M' AND RDB$USER_TYPE=8 AND RDB$OBJECT_TYPE=13 AND RDB$USER='%s'"/>
         </roles>
         <statements>

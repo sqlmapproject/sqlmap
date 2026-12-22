@@ -268,5 +268,20 @@ class TestSettingsIntegrity(unittest.TestCase):
         self.assertTrue(re.match(r"^\d+\.\d+(\.\d+)*$", VERSION), msg="unexpected VERSION %r" % VERSION)
 
 
+class TestInbandListings(unittest.TestCase):
+    def test_not_recognized_as_scalar(self):
+        # listing starting with a function call is treated as a single row query (i.e. only the first or no row at all would be retrieved)
+        from lib.core.settings import SQL_SCALAR_REGEX
+        tree = ET.parse(os.path.join(ROOT, "data", "xml", "queries.xml"))
+        offenders = []
+        for dbms in tree.getroot():
+            for node in dbms:
+                for inband in node.findall("inband"):
+                    query = inband.get("query") or ""
+                    if re.search(SQL_SCALAR_REGEX, query, re.I) and not re.search(r"(?i)\ASELECT\s+(DISTINCT|MAX)\(", query):
+                        offenders.append((dbms.get("value"), node.tag))
+        self.assertEqual(offenders, [])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
