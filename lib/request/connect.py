@@ -892,7 +892,7 @@ class Connect(object):
             kb.connErrorCounter = 0
 
             if not refreshing:
-                refresh = responseHeaders.get(HTTP_HEADER.REFRESH, "").split("url=")[-1].strip()
+                refresh = re.sub(r"(?i)\A[\s\d.]*[;,]?\s*(url\s*=\s*)?", "", responseHeaders.get(HTTP_HEADER.REFRESH, "")).strip("'\" ")
 
                 if extractRegexResult(META_REFRESH_REGEX, page):
                     refresh = htmlUnescape(extractRegexResult(META_REFRESH_REGEX, page))

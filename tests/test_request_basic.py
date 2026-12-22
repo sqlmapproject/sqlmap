@@ -492,5 +492,43 @@ class TestCsrfTokenEncoding(unittest.TestCase):
             self.assertEqual(self.sent[-1]["post"], expected)
 
 
+class TestRefreshHeader(unittest.TestCase):
+    def setUp(self):
+        import test_authrefresh
+        self.env = test_authrefresh.TestAuthRefresh("setUp")
+        self.env.setUp()
+        conf.authRefresh = None
+
+    def tearDown(self):
+        self.env.tearDown()
+
+    def test_target(self):
+        import io
+        from test_ntlm import _headers
+        from lib.request.connect import Connect
+        from thirdparty.six.moves import urllib as _urllib
+
+        visited = []
+
+        def urlopen(req, *args, **kwargs):
+            visited.append(_urllib.parse.urlsplit(req.get_full_url()).path)
+            return _urllib.response.addinfourl(io.BytesIO(b"ok"), _headers("Content-Type: text/html\r\nRefresh: %s\r\n\r\n" % refresh if len(visited) == 1 else "X-Foo: bar\r\n\r\n"), req.get_full_url(), 200)
+
+        _urllib.request.urlopen = urlopen
+
+        for refresh, expected in (
+            ("0; url=/landing", "/landing"),
+            ("0; URL=/landing", "/landing"),
+            ("0; Url = '/landing'", "/landing"),
+            ("0;/landing", "/landing"),
+            ("0; url=/landing?url=/other", "/landing"),
+            ("/landing", "/landing"),
+            ("5", None),
+        ):
+            del visited[:]
+            Connect.getPage(url=conf.url)
+            self.assertEqual(visited, ["/test", expected] if expected else ["/test"], refresh)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
