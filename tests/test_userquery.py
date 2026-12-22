@@ -1,0 +1,158 @@
+#!/usr/bin/env python
+
+"""
+Copyright (c) 2006-2026 sqlmap developers (https://sqlmap.org)
+See the file 'LICENSE' for copying permission
+
+User provided SQL queries (i.e. --sql-query, --sql-shell and --sql-file).
+
+Forged queries are being run - the way that error-based and blind techniques do it (COUNT(*) followed by
+a separate query for each field of each row) - against a real (SQLite) database, where the result has to
+be the same as for the original query.
+"""
+
+import os
+import re
+import sqlite3
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _testutils import bootstrap, set_dbms, reset_dbms
+bootstrap()
+
+from lib.core.agent import agent
+from lib.core.common import cleanStatement
+from lib.core.common import maskNested
+from lib.core.common import stripOrderBy
+from lib.core.enums import DBMS
+from lib.core.settings import SQL_SCALAR_REGEX
+from lib.utils.userquery import forgeUserQuery
+
+ROWS = ((1, "ann", "it", 500), (2, "bob", "it", 300), (3, "cid", "hr", 300), (4, "dee", "hr", 700), (5, "eve", "ops", 100), (6, "fay", None, 100), (7, "o'neil, jr", "ops", 900))
+
+QUERIES = (
+    "SELECT name FROM emp",
+    "SELECT dept,id FROM emp",                                              # index on dept vs table order
+    "SELECT name n, salary s FROM emp",
+    "SELECT name AS T, id AS S FROM emp",                                   # letters contained in SELECT
+    "SELECT name AS \"My Name\" FROM emp ORDER BY \"My Name\" DESC",
+    "SELECT name,name FROM emp",
+    "SELECT dept FROM emp",
+    "SELECT name FROM emp ORDER BY salary DESC, name",
+    "SELECT salary,name FROM emp ORDER BY 1 DESC,2",
+    "SELECT id, salary*2 AS s FROM emp ORDER BY s, id LIMIT 3",
+    "SELECT id FROM emp ORDER BY id LIMIT 2 OFFSET 3",
+    "SELECT dept,COUNT(*) FROM emp GROUP BY dept",
+    "SELECT dept d,COUNT(*) c FROM emp GROUP BY d HAVING c>1 ORDER BY c DESC,d",
+    "SELECT COUNT(*) FROM emp GROUP BY dept",
+    "SELECT MAX(salary),MIN(name) FROM emp",
+    "SELECT MAX(salary) FROM emp",                                          # numeric (not lexicographic)
+    "SELECT COUNT(DISTINCT dept) FROM emp",
+    "SELECT DISTINCT dept FROM emp",
+    "SELECT DISTINCT salary FROM emp ORDER BY salary DESC",
+    "SELECT name FROM emp WHERE id=1 UNION SELECT dept FROM emp",
+    "SELECT 'a' AS x,name FROM emp WHERE id<3 UNION ALL SELECT 'b',dept FROM emp ORDER BY 1,2",
+    "SELECT UPPER(name),salary+1 FROM emp",
+    "SELECT CASE WHEN salary>400 THEN 'x' ELSE 'y' END FROM emp",
+    "SELECT name,' LIMIT 1, FROM (' FROM emp",
+    "SELECT name FROM emp WHERE name IN ('o''neil, jr',' ORDER BY ')",
+    "SELECT x.d FROM (SELECT dept AS d,id FROM emp ORDER BY id DESC LIMIT 2) x",
+    "SELECT a.name,b.name FROM emp a JOIN emp b ON a.id=b.id+1 ORDER BY b.id DESC",
+    "SELECT e.name,(SELECT COUNT(*) FROM emp i WHERE i.dept=e.dept) FROM emp e",
+    "SELECT * FROM (SELECT dept,MAX(id) FROM emp GROUP BY dept) x",
+    "SELECT name /* a, b */,id -- c\nFROM\n\temp;",
+    "SELECT 1+1",
+    "SELECT 1,'b'",
+    "SELECT name FROM emp WHERE id>100",
+)
+
+class TestForgeUserQuery(unittest.TestCase):
+    def setUp(self):
+        self.connection = sqlite3.connect(":memory:")
+        self.connection.execute("CREATE TABLE emp (id INTEGER, name TEXT, dept TEXT, salary INTEGER)")
+        self.connection.executemany("INSERT INTO emp VALUES (?,?,?,?)", ROWS)
+        self.connection.execute("CREATE INDEX idx ON emp(dept)")
+
+    def tearDown(self):
+        self.connection.close()
+        reset_dbms()
+
+    def _run(self, query):
+        return [tuple(_) for _ in self.connection.execute(query).fetchall()]
+
+    def _retrieve(self, query):
+        """
+        Mimics the row/field based retrieval (e.g. errorUse() and _goInferenceProxy())
+        """
+
+        if re.search(SQL_SCALAR_REGEX, query, re.I):
+            return self._run("SELECT %s" % query)
+
+        _, _, _, _, _, fieldsList, fields, _ = agent.getFields(query)
+        query, limitCond, _, start, stop = agent.limitCondition(query)
+        self.assertTrue(limitCond, msg=query)
+        self.assertEqual((start, stop), (0, None), msg=query)
+
+        retVal = []
+        for num in range(self._run(stripOrderBy(query.replace(fields, "COUNT(*)", 1)))[0][0]):
+            retVal.append(tuple(self._run(agent.limitQuery(num, query, field, fieldsList[0]).replace(fields, field, 1))[0][0] for field in fieldsList))
+        return retVal
+
+    def test_sqlite_equivalence(self):
+        set_dbms(DBMS.SQLITE)
+        for query in QUERIES:
+            for stable in (True, False):
+                forged = forgeUserQuery(query, stable)
+                expected, result = self._run(query), self._retrieve(forged)
+                if " ORDER BY " not in maskNested(cleanStatement(query)):
+                    expected, result = sorted(expected, key=repr), sorted(result, key=repr)
+                self.assertEqual(result, expected, msg="%s -> %s" % (query, forged))
+
+    def test_untouched(self):
+        for dbms in (DBMS.MYSQL, DBMS.PGSQL, DBMS.MSSQL, DBMS.ORACLE, DBMS.SQLITE, DBMS.FIREBIRD):
+            set_dbms(dbms)
+            for query in ("SELECT name FROM emp", "SELECT name FROM emp WHERE id=1", "CREATE TABLE a(b INT)"):
+                self.assertEqual(forgeUserQuery(query), query)
+
+        set_dbms(DBMS.FIREBIRD)
+        self.assertEqual(forgeUserQuery("SELECT DISTINCT a AS b FROM c"), "SELECT DISTINCT a AS b FROM c")
+
+    def test_mssql(self):
+        set_dbms(DBMS.MSSQL)
+        for query, expected in (
+            ("SELECT name FROM emp ORDER BY id", "SELECT name FROM (SELECT TOP 2147483647 name FROM emp ORDER BY id) x ORDER BY (SELECT NULL)"),
+            ("SELECT DISTINCT TOP 2 dept FROM emp ORDER BY dept", "SELECT dept FROM (SELECT DISTINCT TOP 2 dept FROM emp ORDER BY dept) x ORDER BY (SELECT NULL)"),
+            ("SELECT TOP 1 WITH TIES a,b FROM c ORDER BY a", "SELECT a,b FROM (SELECT TOP 1 WITH TIES a,b FROM c ORDER BY a) x ORDER BY (SELECT NULL)"),
+            ("SELECT total=COUNT(*) FROM emp GROUP BY dept", "SELECT total FROM (SELECT total=COUNT(*) FROM emp GROUP BY dept) x"),
+            # Note: the same column can't be used twice inside of the ORDER BY clause
+            ("SELECT a AS b,c FROM d ORDER BY b DESC", "SELECT b,c FROM (SELECT TOP 2147483647 a AS b,c FROM d ORDER BY b DESC,2) x ORDER BY (SELECT NULL)"),
+            ("SELECT a FROM b UNION SELECT c FROM d ORDER BY 1", "SELECT a FROM (SELECT TOP 2147483647 a FROM (SELECT a FROM b UNION SELECT c FROM d) x ORDER BY 1) x ORDER BY (SELECT NULL)"),
+            ("WITH t(a) AS (SELECT id FROM emp),u AS (SELECT a FROM t) SELECT COUNT(*) FROM u", "(SELECT COUNT(*) FROM (SELECT a FROM (SELECT id FROM emp) t(a)) u)"),
+        ):
+            self.assertEqual(forgeUserQuery(query), expected)
+
+        # Note: nested ORDER BY clauses have to stay intact
+        limited = agent.limitQuery(1, "SELECT a FROM (SELECT TOP 2 a FROM b ORDER BY c) x ORDER BY (SELECT NULL)", "a", "a")
+        self.assertIn("(SELECT TOP 2 a FROM b ORDER BY c) x", limited)
+
+    def test_mysql(self):
+        set_dbms(DBMS.MYSQL)
+        self.assertEqual(forgeUserQuery("SELECT a,b FROM c"), "SELECT a,b FROM (SELECT a,b FROM c LIMIT 9223372036854775807) x")
+        self.assertEqual(forgeUserQuery("SELECT a,b FROM c ORDER BY b LIMIT 5"), "SELECT a,b FROM (SELECT a,b FROM c ORDER BY b,1 LIMIT 5) x")
+        self.assertEqual(forgeUserQuery("SELECT 'it\\'s, ok' AS a FROM b # c"), "SELECT a FROM (SELECT 'it''s, ok' AS a FROM b) x")
+
+    def test_typed_literals(self):
+        set_dbms(DBMS.ORACLE)
+        self.assertEqual(forgeUserQuery("SELECT a FROM b WHERE c>DATE '2020-01-02'"), "SELECT a FROM b WHERE c>TO_DATE('2020-01-02','YYYY-MM-DD')")
+        self.assertEqual(forgeUserQuery("SELECT USER"), "(SELECT USER FROM DUAL)")
+        set_dbms(DBMS.PGSQL)
+        self.assertEqual(forgeUserQuery("SELECT a FROM b WHERE c>now()-INTERVAL '1 day'"), "SELECT a FROM b WHERE c>now()-CAST('1 day' AS INTERVAL)")
+
+    def test_nested_limit(self):
+        set_dbms(DBMS.MYSQL)
+        query = "SELECT a FROM (SELECT a FROM b LIMIT 2,3) x"
+        self.assertEqual(agent.limitCondition(query)[:2] + agent.limitCondition(query)[3:], (query, True, 0, None))
+
+if __name__ == "__main__":
+    unittest.main()

@@ -5638,6 +5638,88 @@ def zeroDepthSearch(expression, value):
 
     return retVal
 
+def maskNested(expression):
+    """
+    Returns (same length) expression having everything that is not a part of the outermost statement
+    (i.e. content of parentheses, string literals and quoted identifiers) masked, so that a search
+    for a keyword can't end up inside of (e.g.) a subquery
+
+    >>> maskNested("SELECT a,(SELECT MAX(b) FROM c) FROM d WHERE e='x LIMIT 1' LIMIT 2")
+    "SELECT a,(____________________) FROM d WHERE e='_________' LIMIT 2"
+    """
+
+    retVal = []
+    depth = 0
+    quote = None
+    index = 0
+
+    while index < len(expression):
+        char = expression[index]
+
+        if quote:
+            if char == quote:
+                if expression[index + 1:index + 2] == quote:  # escaped quote (e.g. '')
+                    retVal.append("__")
+                    index += 2
+                    continue
+                quote = None
+                retVal.append('_' if depth else char)
+            else:
+                retVal.append('_')
+        else:
+            if char == ')':
+                depth = max(0, depth - 1)
+
+            retVal.append('_' if depth else char)
+
+            if char == '(':
+                depth += 1
+            elif char in ('"', "'", '`', '['):
+                quote = ']' if char == '[' else char
+
+        index += 1
+
+    return "".join(retVal)
+
+def cleanStatement(statement):
+    """
+    Strips comments and collapses whitespace characters outside of the quoted parts of a SQL statement
+
+    >>> cleanStatement("SELECT a, -- first\\n\\tb /* second */ FROM c WHERE d='x  -- y'")
+    "SELECT a, b FROM c WHERE d='x  -- y'"
+    """
+
+    comment = r"/\*(?!!).*?\*/|--[^\n]*"
+    string = r"'(?:''|[^'])*'|\"(?:\"\"|[^\"])*\"|`[^`]*`"
+
+    if Backend.getIdentifiedDbms() == DBMS.MYSQL:
+        comment = r"/\*(?!!).*?\*/|--(?=\s|\Z)[^\n]*|#[^\n]*"
+        string = r"'(?:''|\\.|[^'\\])*'|\"(?:\"\"|\\.|[^\"\\])*\"|`[^`]*`"
+
+    def replace(match):
+        retVal = match.group(1)
+        if not retVal:
+            return " "
+        elif Backend.getIdentifiedDbms() == DBMS.MYSQL:     # Note: only doubled quotes are being recognized elsewhere
+            retVal = re.sub(r"(?s)\\(.)", lambda _: retVal[0] * 2 if _.group(1) == retVal[0] else _.group(0), retVal)
+        return retVal
+
+    return re.sub(r"(?s)(%s)|(?:\s|%s)+" % (string, comment), replace, statement).strip("; ")
+
+def stripOrderBy(expression):
+    """
+    Strips the (outermost) ORDER BY clause
+
+    >>> stripOrderBy("SELECT a FROM (SELECT a FROM b ORDER BY c LIMIT 2) d")
+    'SELECT a FROM (SELECT a FROM b ORDER BY c LIMIT 2) d'
+    >>> stripOrderBy("SELECT a FROM b ORDER BY c")
+    'SELECT a FROM b'
+    """
+
+    index = maskNested(expression).upper().rfind(" ORDER BY ")
+
+    return expression[:index] if index >= 0 else expression
+
 def splitFields(fields, delimiter=','):
     """
     Returns list of (0-depth) fields split by delimiter

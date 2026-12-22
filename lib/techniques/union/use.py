@@ -30,11 +30,13 @@ from lib.core.common import isListLike
 from lib.core.common import isNoneValue
 from lib.core.common import isNumPosStrValue
 from lib.core.common import listToStrValue
+from lib.core.common import maskNested
 from lib.core.common import parseUnionPage
 from lib.core.common import randomStr
 from lib.core.common import removeReflectiveValues
 from lib.core.common import singleTimeDebugMessage
 from lib.core.common import singleTimeWarnMessage
+from lib.core.common import stripOrderBy
 from lib.core.common import unArrayizeValue
 from lib.core.common import wasLastResponseDBMSError
 from lib.core.common import zeroDepthSearch
@@ -150,6 +152,7 @@ def _oneShotUnionUse(expression, unpack=True, limited=False):
                         try:
                             retVal = ""
                             for row in json.loads(output):
+                                row = ' ' if row is None else getUnicode(row)
                                 # NOTE: for cases with automatic MySQL Base64 encoding of JSON array values, like: ["base64:type15:MQ=="]
                                 for match in re.finditer(r"base64:type\d+:([^ ]+)", row):
                                     row = row.replace(match.group(0), decodeBase64(match.group(1), binary=False))
@@ -395,12 +398,12 @@ def unionUse(expression, unpack=True, dump=False):
     # Note: Oracle, PostgreSQL, Microsoft SQL Server and SQLite aggregate the raw (not hex-converted) fields, while parseUnionPage() decodes them all in case of '--hex'
     if not limited and Backend.getIdentifiedDbms() in (DBMS.MYSQL, DBMS.ORACLE, DBMS.PGSQL, DBMS.MSSQL, DBMS.SQLITE, DBMS.H2, DBMS.HSQLDB, DBMS.FIREBIRD) and expressionFields and not any((conf.binaryFields, conf.limitStart, conf.limitStop, conf.disableJson)) and not (conf.hexConvert and Backend.getIdentifiedDbms() in (DBMS.ORACLE, DBMS.PGSQL, DBMS.MSSQL, DBMS.SQLITE)):
         match = re.search(r"SELECT\s*(.+?)\bFROM", expression, re.I)
-        if match and not (Backend.isDbms(DBMS.ORACLE) and FROM_DUMMY_TABLE[DBMS.ORACLE] in expression) and not re.search(r"\b(MIN|MAX|COUNT|EXISTS)\(", expression):
+        if match and not (Backend.isDbms(DBMS.ORACLE) and FROM_DUMMY_TABLE[DBMS.ORACLE] in expression) and not re.search(r"\b(MIN|MAX|COUNT|EXISTS)\(", maskNested(expression)):
             kb.jsonAggMode = True
             if Backend.isDbms(DBMS.MYSQL):
                 query = expression.replace(expressionFields, "CONCAT('%s',JSON_ARRAYAGG(CONCAT_WS('%s',%s)),'%s')" % (kb.chars.start, kb.chars.delimiter, ','.join(agent.nullAndCastField(field) for field in expressionFieldsList), kb.chars.stop), 1)
             elif Backend.isDbms(DBMS.ORACLE):
-                query = expression.replace(expressionFields, "'%s'||JSON_ARRAYAGG(%s)||'%s'" % (kb.chars.start, ("||'%s'||" % kb.chars.delimiter).join(expressionFieldsList), kb.chars.stop), 1)
+                query = expression.replace(expressionFields, "'%s'||JSON_ARRAYAGG(%s%s NULL ON NULL)||'%s'" % (kb.chars.start, ("||'%s'||" % kb.chars.delimiter).join(expressionFieldsList), " ORDER BY ROWNUM" if " ORDER BY " in expression.upper() else "", kb.chars.stop), 1)
             elif Backend.isDbms(DBMS.SQLITE):
                 query = expression.replace(expressionFields, "'%s'||JSON_GROUP_ARRAY(%s)||'%s'" % (kb.chars.start, ("||'%s'||" % kb.chars.delimiter).join("COALESCE(%s,' ')" % field for field in expressionFieldsList), kb.chars.stop), 1)
             elif Backend.isDbms(DBMS.PGSQL):
@@ -420,9 +423,7 @@ def unionUse(expression, unpack=True, dump=False):
             # JSON aggregation) before the slow per-row fallback. Done here (independent of the
             # detected UNION where-clause) so it engages for any dumpable FROM-table query.
             if value is None and " FROM " in expression.upper() and not re.search(SQL_SCALAR_REGEX, expression, re.I) and not any((conf.disableJson, conf.binaryFields, conf.limitStart, conf.limitStop)):
-                chunkCountExpr = expression.replace(expressionFields, queries[Backend.getIdentifiedDbms()].count.query % '*', 1)
-                if " ORDER BY " in chunkCountExpr.upper():
-                    chunkCountExpr = chunkCountExpr[:chunkCountExpr.upper().rindex(" ORDER BY ")]
+                chunkCountExpr = stripOrderBy(expression.replace(expressionFields, queries[Backend.getIdentifiedDbms()].count.query % '*', 1))
                 chunkCount = unArrayizeValue(parseUnionPage(_oneShotUnionUse(chunkCountExpr, unpack)))
                 if isNumPosStrValue(chunkCount) and (int(chunkCount) >= JSON_AGG_CHUNK_ROWS or kb.respTruncated):
                     value = _chunkedJsonAggUse(expression, expressionFields, expressionFieldsList, int(chunkCount))
@@ -439,11 +440,7 @@ def unionUse(expression, unpack=True, dump=False):
             # Count the number of SQL query entries output. NOTE: always COUNT(*) (row count); a single
             # field must NOT use COUNT(field) as that excludes NULLs and would drop NULL-valued rows from
             # the dump (e.g. a column whose value is NULL on some rows).
-            countedExpression = expression.replace(expressionFields, queries[Backend.getIdentifiedDbms()].count.query % '*', 1)
-
-            if " ORDER BY " in countedExpression.upper():
-                _ = countedExpression.upper().rindex(" ORDER BY ")
-                countedExpression = countedExpression[:_]
+            countedExpression = stripOrderBy(expression.replace(expressionFields, queries[Backend.getIdentifiedDbms()].count.query % '*', 1))
 
             output = _oneShotUnionUse(countedExpression, unpack)
             count = unArrayizeValue(parseUnionPage(output))
@@ -598,6 +595,9 @@ def unionUse(expression, unpack=True, dump=False):
                     kb.suppressResumeInfo = False
 
     if not value and not abortedFlag:
+        if Backend.isDbms(DBMS.MSSQL):
+            expression = stripOrderBy(expression)  # Note: can't be used inside of a (non-limited) UNION
+
         output = _oneShotUnionUse(expression, unpack)
         value = parseUnionPage(output)
 

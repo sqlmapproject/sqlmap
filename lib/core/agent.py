@@ -18,6 +18,7 @@ from lib.core.common import hashDBRetrieve
 from lib.core.common import isDBMSVersionAtLeast
 from lib.core.common import isNumber
 from lib.core.common import isTechniqueAvailable
+from lib.core.common import maskNested
 from lib.core.common import randomInt
 from lib.core.common import randomStr
 from lib.core.common import safeSQLIdentificatorNaming
@@ -675,14 +676,14 @@ class Agent(object):
         fieldsExists = re.search(r"EXISTS\(([^)]*)\)\Z", query, re.I)
         fieldsSelect = re.search(r"\ASELECT%s\s+(.*)" % prefixRegex, query, re.I | re.S)
         fieldsSubstr = re.search(r"\A(SUBSTR|MID\()", query, re.I)
-        fieldsMinMaxstr = re.search(r"(?:MIN|MAX)\(([^\(\)]+)\)", query, re.I)
+        fieldsMinMaxstr = re.search(r"(?:MIN|MAX)\(([^\(\)]+)\)", query[:unArrayizeValue(zeroDepthSearch(query, " FROM "))], re.I)
         fieldsNoSelect = query
 
         _ = zeroDepthSearch(query, " FROM ")
         if not _:
             fieldsSelectFrom = None
 
-        if re.search(r"\bWHERE\b.+(MIN|MAX)", query, re.I):
+        if query.startswith('(') or re.search(r"\bWHERE\b.+(MIN|MAX)", query, re.I):
             fieldsMinMaxstr = None
 
         # Note: shortcut is meant only for a single MIN()/MAX() field (e.g. 'SELECT MAX(id),MIN(id) FROM users' has two)
@@ -1080,23 +1081,26 @@ class Agent(object):
         limitCond = True
         limitClause = None
 
-        topLimit = re.search(r"TOP\s+([\d]+)\s+", expression, re.I)
+        # Note: nested ones (e.g. '... FROM (SELECT ... LIMIT 5) x') limit only the subquery itself
+        outer = maskNested(expression)
+
+        topLimit = re.search(r"TOP\s+([\d]+)\s+", outer, re.I)
 
         # Note: Microsoft SQL Server 2012+ paging (e.g. 'ORDER BY id OFFSET 2 ROWS FETCH NEXT 2 ROWS ONLY')
-        offsetFetch = re.search(r"(?i)\s+OFFSET\s+(?P<start>\d+)\s+ROWS?\s+FETCH\s+(?:NEXT|FIRST)\s+(?P<stop>\d+)\s+ROWS?\s+ONLY", expression) if Backend.isDbms(DBMS.MSSQL) else None
-
-        limitRegExp = re.search(queries[Backend.getIdentifiedDbms()].limitregexp.query, expression, re.I)
-
-        if hasattr(queries[Backend.getIdentifiedDbms()].limitregexp, "query2"):
-            limitRegExp2 = re.search(queries[Backend.getIdentifiedDbms()].limitregexp.query2, expression, re.I)
-        else:
-            limitRegExp2 = None
+        offsetFetch = re.search(r"(?i)\s+OFFSET\s+(?P<start>\d+)\s+ROWS?\s+FETCH\s+(?:NEXT|FIRST)\s+(?P<stop>\d+)\s+ROWS?\s+ONLY", outer) if Backend.isDbms(DBMS.MSSQL) else None
 
         # DBMSes whose paging is a simple appended "LIMIT ... OFFSET ..." (limitQuery '% (1, num)' group,
         # limitregexp 'query2' for a bare LIMIT, groupstart=2/stop=1): a user-supplied LIMIT must be parsed
         # AND stripped here, else limitQuery appends a SECOND LIMIT (e.g. '... LIMIT 3 LIMIT 1 OFFSET n' on
         # ClickHouse) and per-row extraction (blind/error) reads bogus offsets - only UNION was unaffected.
         limitOffsetAppendDbmses = (DBMS.MYSQL, DBMS.PGSQL, DBMS.SQLITE, DBMS.H2, DBMS.CLICKHOUSE, DBMS.CRATEDB, DBMS.SPANNER, DBMS.HANA)
+
+        limitRegExp = re.search(queries[Backend.getIdentifiedDbms()].limitregexp.query, outer if Backend.getIdentifiedDbms() in limitOffsetAppendDbmses else expression, re.I)
+
+        if hasattr(queries[Backend.getIdentifiedDbms()].limitregexp, "query2"):
+            limitRegExp2 = re.search(queries[Backend.getIdentifiedDbms()].limitregexp.query2, outer, re.I)
+        else:
+            limitRegExp2 = None
 
         if (limitRegExp or limitRegExp2 or offsetFetch) or (Backend.getIdentifiedDbms() in (DBMS.MSSQL, DBMS.SYBASE) and topLimit):
             if Backend.getIdentifiedDbms() in limitOffsetAppendDbmses:
@@ -1114,7 +1118,7 @@ class Agent(object):
                         stopLimit = limitRegExp2.group(1)
 
                 # Note: standard 'LIMIT n OFFSET m' (or 'OFFSET m LIMIT n') isn't (fully) covered by limitregexp (e.g. OFFSET was silently ignored on MySQL)
-                limitClause = re.search(r"(?i)\s+LIMIT\s+(?P<stop>\d+)\s+OFFSET\s+(?P<start>\d+)", expression) or re.search(r"(?i)\s+OFFSET\s+(?P<start>\d+)\s+LIMIT\s+(?P<stop>\d+)", expression)
+                limitClause = re.search(r"(?i)\s+LIMIT\s+(?P<stop>\d+)\s+OFFSET\s+(?P<start>\d+)", outer) or re.search(r"(?i)\s+OFFSET\s+(?P<start>\d+)\s+LIMIT\s+(?P<stop>\d+)", outer)
                 if limitClause:
                     startLimit, stopLimit = int(limitClause.group("start")), limitClause.group("stop")
 
@@ -1155,10 +1159,10 @@ class Agent(object):
                     stopLimit += startLimit
                     if limitClause:
                         _ = limitClause.start()
-                    elif expression.find(queries[Backend.getIdentifiedDbms()].limitstring.query) > 0:
-                        _ = expression.index(queries[Backend.getIdentifiedDbms()].limitstring.query)
+                    elif outer.find(queries[Backend.getIdentifiedDbms()].limitstring.query) > 0:
+                        _ = outer.index(queries[Backend.getIdentifiedDbms()].limitstring.query)
                     else:
-                        _ = re.search(r"\bLIMIT\b", expression, re.I).start()
+                        _ = re.search(r"\bLIMIT\b", outer, re.I).start()
                     expression = expression[:_]
 
                 elif Backend.getIdentifiedDbms() in (DBMS.MSSQL, DBMS.SYBASE):
@@ -1281,9 +1285,10 @@ class Agent(object):
         elif Backend.getIdentifiedDbms() in (DBMS.MSSQL, DBMS.SYBASE):
             forgeNotIn = True
 
-            if " ORDER BY " in limitedQuery:
-                orderBy = limitedQuery[limitedQuery.index(" ORDER BY "):]
-                limitedQuery = limitedQuery[:limitedQuery.index(" ORDER BY ")]
+            index = maskNested(limitedQuery).find(" ORDER BY ")
+            if index >= 0:
+                orderBy = limitedQuery[index:]
+                limitedQuery = limitedQuery[:index]
 
             # Note: Microsoft SQL Server 2012+ (and Azure) supports OFFSET/FETCH (row position based), while the (old) NOT IN forging is value based (i.e. collapses duplicate values)
             if Backend.isDbms(DBMS.MSSQL) and (Backend.isVersionGreaterOrEqualThan("2012") or Backend.isVersionWithin(("Azure",))) and not re.search(r"(?i)\A(SELECT\s+)?(TOP|DISTINCT)\b", limitedQuery):

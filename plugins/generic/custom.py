@@ -11,10 +11,15 @@ import re
 import sys
 
 from lib.core.common import Backend
+from lib.core.common import cleanStatement
 from lib.core.common import dataToStdout
 from lib.core.common import isListLike
+from lib.core.common import isNoneValue
 from lib.core.common import isStackingAvailable
 from lib.core.common import joinValue
+from lib.core.common import maskNested
+from lib.core.common import popValue
+from lib.core.common import pushValue
 from lib.core.common import readCachedFileContent
 from lib.core.common import splitFields
 from lib.core.common import zeroDepthSearch
@@ -31,6 +36,7 @@ from lib.core.settings import NULL
 from lib.core.settings import PARAMETER_SPLITTING_REGEX
 from lib.core.shell import autoCompletion
 from lib.request import inject
+from lib.utils.userquery import forgeUserQuery
 from thirdparty.six.moves import input as _input
 
 class Custom(object):
@@ -44,8 +50,7 @@ class Custom(object):
     def sqlQuery(self, query):
         output = None
         sqlType = None
-        query = query.rstrip(';')
-
+        query = (cleanStatement(query) if not conf.direct else query).rstrip(';')
 
         try:
             for sqlTitle, sqlStatements in SQL_STATEMENTS.items():
@@ -54,18 +59,46 @@ class Custom(object):
                         sqlType = sqlTitle
                         break
 
-            if not re.search(r"\b(OPENROWSET|INTO)\b", query, re.I) and (not sqlType or "SELECT" in sqlType):
+            if not re.search(r"\b(OPENROWSET|INTO)\b", maskNested(query), re.I) and (not sqlType or "SELECT" in sqlType):
                 infoMsg = "fetching %s query output: '%s'" % (sqlType if sqlType is not None else "SQL", query)
                 logger.info(infoMsg)
 
                 if Backend.isDbms(DBMS.MSSQL):
                     match = re.search(r"(\bFROM\s+)([^\s]+)", query, re.I)
-                    if match and match.group(2).count('.') == 1:
+                    if match and match.group(2).count('.') == 1 and not re.search(r"(?i)\A\W?(dbo|sys|INFORMATION_SCHEMA)\b", match.group(2)):
                         query = query.replace(match.group(0), "%s%s" % (match.group(1), match.group(2).replace('.', ".dbo.")))
 
                 query = re.sub(r"(?i)\w+%s\.?" % METADB_SUFFIX, "", query)
 
-                output = inject.getValue(query, fromUser=True)
+                if not conf.direct and re.search(r"(?i)\ASHOW\b", query):
+                    warnMsg = "SHOW statements can't be used inside of a subquery. "
+                    warnMsg += "You are advised to use a SELECT statement instead "
+                    warnMsg += "(e.g. from INFORMATION_SCHEMA)"
+                    logger.warning(warnMsg)
+
+                if conf.direct:
+                    output = inject.getValue(query, fromUser=True)
+                else:
+                    forged = None
+
+                    # Note: columns of some types (e.g. XML) can't be used for ordering, hence the second run
+                    for stable in (True, False):
+                        previous = forged
+
+                        pushValue(conf.db)
+                        pushValue(conf.tbl)
+
+                        try:
+                            forged = forgeUserQuery(query, stable)
+                        finally:
+                            conf.tbl = popValue()
+                            conf.db = popValue()
+
+                        if forged != previous:
+                            output = inject.getValue(forged, fromUser=True)
+
+                        if not isNoneValue(output):
+                            break
 
                 if sqlType and "SELECT" in sqlType and isListLike(output):
                     for i in xrange(len(output)):

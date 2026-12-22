@@ -1,0 +1,312 @@
+#!/usr/bin/env python
+
+"""
+Copyright (c) 2006-2026 sqlmap developers (https://sqlmap.org)
+See the file 'LICENSE' for copying permission
+"""
+
+import re
+
+from lib.core.common import Backend
+from lib.core.common import cleanStatement
+from lib.core.common import expandAsteriskForColumns
+from lib.core.common import isTechniqueAvailable
+from lib.core.common import maskNested
+from lib.core.common import splitFields
+from lib.core.common import zeroDepthSearch
+from lib.core.compat import xrange
+from lib.core.dicts import FROM_DUMMY_TABLE
+from lib.core.enums import DBMS
+from lib.core.enums import PAYLOAD
+
+# Note: all regular expressions are meant for a maskNested() form of a query
+IDENTIFIER = r"(?:[A-Za-z_][\w$#]*|\"_*\"|`_*`|\[_*\])"
+SELECT_REGEX = r"(?i)\bSELECT\b(?P<quantifier>\s+(?:ALL\b|DISTINCT\s+ON\s*\(_*\)|DISTINCT\b))?(?P<top>\s*\bTOP\s*(?:\(_*\)|\d+)(?:\s+PERCENT\b)?(?:\s+WITH\s+TIES\b)?)?\s*"
+COMBINE_REGEX = r"(?i)\b(?:UNION|INTERSECT|EXCEPT|MINUS)\b"
+LIMIT_REGEX = r"(?i)\s(?:LIMIT|OFFSET|FETCH)\s"
+CLAUSE_REGEX = r"(?i)\s*(?:\b(?:FROM|WHERE|GROUP\s+BY|HAVING|ORDER\s+BY|LIMIT|OFFSET|FETCH|UNION|INTERSECT|EXCEPT|MINUS)\b|\Z)"
+AFTER_FROM_REGEX = CLAUSE_REGEX.replace("FROM|", "").replace(r"\s*(?:", r"\s*(?:\bSTART\s+WITH\b|\bCONNECT\s+BY\b|", 1)
+AGGREGATE_REGEX = r"(?i)\b(?:COUNT|SUM|AVG|MIN|MAX)\((_*)\)"
+
+# Words that can't be an implicit alias (e.g. 'CASE ... END'), nor be followed by one (e.g. 'NOT active')
+NON_ALIAS_REGEX = r"(?i)\A(?:END|NULL|TRUE|FALSE|UNKNOWN|PRECISION|VARYING|ZONE)\Z"
+NON_ALIAS_PREFIX_REGEX = r"(?i)(?:\A|\W)(?:AND|OR|XOR|NOT|IS|I?LIKE|RLIKE|REGEXP|IN|BETWEEN|ESCAPE|DIV|MOD|COLLATE|BINARY|INTERVAL(?:\s+\S+)?|CASE|WHEN|THEN|ELSE|PRIOR|CONNECT_BY_ROOT|OVER|ALL|ANY|SOME)\Z"
+
+# Names that can't be (safely) referenced from the outer query (i.e. pseudo-columns, functions without parentheses and reserved words)
+UNSAFE_NAME_REGEX = r"(?i)\A(?:ROWNUM|ROWID|_ROWID_|OID|CTID|LEVEL|USER|UID|SYSDATE|SYSTIMESTAMP|CURRENT_\w+|SESSION_USER|SYSTEM_USER|LOCALTIME\w*|NULL|TRUE|FALSE|DEFAULT|ORDER|GROUP|KEY|KEYS|INDEX|DESC|ASC|RANK|ROW|ROWS|ROW_NUMBER|TABLE|COLUMN|CHECK|PRIMARY|UNIQUE|END|TO|IN|IS|AS|BY|ON|OR|IF|LIMIT|OFFSET|SET|VALUES|SIZE|MODE|DATE|NUMBER|COMMENT|ACCESS|SESSION|START|RANGE|INTERVAL|FUNCTION|SYSTEM|WINDOW|LEAD|LAG|FIRST_VALUE|LAST_VALUE|FILE|SHARE|OPTION|AUDIT|ONLINE|OFFLINE|RESOURCE|PUBLIC|LONG|RAW|CONDITION|SIGNAL|TRIGGER|USAGE|READ|WRITE|LINEAR|SCHEMA|DATABASE|DATABASES|PERCENT|PLAN|RULE|SAVE|BACKUP)\Z"
+
+# "Unlimited" LIMIT/TOP, needed for keeping (or simply allowing) the ORDER BY clause inside of a derived table
+MAX_LIMIT = 9223372036854775807
+MAX_TOP = 2147483647
+
+def _splitAlias(field):
+    """
+    Returns (expression, alias) parts of a query field
+
+    >>> _splitAlias("COUNT(*) AS total")
+    ('COUNT(*)', 'total')
+    >>> _splitAlias("a.name owner")
+    ('a.name', 'owner')
+    >>> _splitAlias("CASE WHEN a>b THEN a ELSE b END")
+    ('CASE WHEN a>b THEN a ELSE b END', None)
+    >>> _splitAlias("CAST(a AS CHAR)")
+    ('CAST(a AS CHAR)', None)
+    """
+
+    outer = maskNested(field)
+
+    match = re.search(r"(?i)\s+AS\s+(%s|'_*')\Z" % IDENTIFIER, outer) or re.search(r"\s*(?<=[\w)\]\"'`])\s*(?<!\w)(%s)\Z" % IDENTIFIER, outer)
+    if match and (match.group(0).strip()[:3].upper() == "AS " or not (re.search(NON_ALIAS_REGEX, match.group(1)) or re.search(NON_ALIAS_PREFIX_REGEX, outer[:match.start()]) or match.group(1).startswith('[') and match.group(0) == match.group(1))):
+        return field[:match.start()], field[match.start(1):]
+
+    if Backend.isDbms(DBMS.MSSQL):      # e.g. 'SELECT total=COUNT(*)'
+        match = re.search(r"\A(%s)\s*=\s*" % IDENTIFIER, outer)
+        if match:
+            return field[match.end():], field[match.start(1):match.end(1)]
+
+    return field, None
+
+def _expandAsterisk(field, tail):
+    """
+    Returns columns represented by an asterisk (e.g. '*' or 'u.*'), based on the rest of the query (e.g.
+    ' FROM users u JOIN (SELECT ...) r ON ...'), along with the (adjusted) rest of the query
+    """
+
+    columns = []
+    outer = maskNested(tail)
+    outer = outer[:re.search(AFTER_FROM_REGEX, outer).start()]
+    prefix = field[:-1].strip().rstrip('.').lower()
+    shift = 0
+
+    if re.search(r"(?i)\b(?:NATURAL|USING|LATERAL|APPLY)\b", outer):
+        return None, tail
+
+    regex = r"(?i)(?:\bFROM|\bJOIN|,)\s*(?P<table>\(_*\)|%s(?:\.+%s)*(?P<call>\s*\()?)(?:\s*(?:\bAS\s+)?(?<!\w)(?P<alias>(?!(?:ON|JOIN|INNER|LEFT|RIGHT|FULL|CROSS)\b)%s))?" % ((IDENTIFIER,) * 3)
+
+    matches = list(re.finditer(regex, outer))
+
+    if len(matches) == 1 and not prefix and re.search(r"\A\w", matches[0].group("table")) and not matches[0].group("call"):
+        query = expandAsteriskForColumns("SELECT *%s" % tail)       # Note: takes care of the option '-D' too
+        if query.startswith("SELECT *"):
+            return None, tail
+
+        index = zeroDepthSearch(query, " FROM ")[0]
+        return splitFields(query[len("SELECT "):index]), query[index:]
+
+    for match in matches:
+        start, end = match.start("table") + shift, match.end("table") + shift
+        table = tail[start:end]
+        alias = tail[match.start("alias") + shift:match.end("alias") + shift]
+        name = alias or ("" if table.startswith('(') else table)
+
+        if prefix and prefix not in (name.lower(), name.split('.')[-1].lower()):
+            continue
+
+        if match.group("call"):
+            return None, tail
+        elif table.startswith('('):
+            query, fields = _nameFields(table[1:-1].strip())
+            names = [_[1] for _ in fields or ()]
+            tail = "%s(%s)%s" % (tail[:start], query, tail[end:])
+            shift += len(query) + 2 - len(table)
+        else:
+            query = expandAsteriskForColumns("SELECT * FROM %s" % table)
+            names = splitFields(query[len("SELECT "):query.index(" FROM ")]) if not query.startswith("SELECT *") else None
+
+        if not names:
+            return None, tail
+
+        columns.extend("%s.%s" % (name, _) if name else _ for _ in names)
+
+    return columns, tail
+
+def _nameFields(query):
+    """
+    Returns query having all of its output columns uniquely named, along with the list of (expression, name)
+    values (or None if that's not possible)
+    """
+
+    if query.startswith('('):       # e.g. '(SELECT ...) UNION (SELECT ...)'
+        end = maskNested(query).find(')')
+        inner, fields = _nameFields(query[1:end].strip())
+        return "(%s%s" % (inner, query[end:]), fields
+
+    outer = maskNested(query)
+    match = re.search(SELECT_REGEX, outer)
+    if not match:
+        return query, None
+
+    start = match.end()
+    end = start + re.search(CLAUSE_REGEX, outer[start:]).start()
+    tail = query[end:]
+    fields = []
+
+    for field in splitFields(query[start:end]):
+        if re.search(r"(?:\A|\.)\s*\*\Z", field.strip()):
+            columns, tail = _expandAsterisk(field.strip(), tail)
+            if not columns:
+                return query, None
+            fields.extend(columns)
+        else:
+            fields.append(field.strip())
+
+    parts, retVal, names = [], [], []
+
+    for field in fields:
+        expression, alias = _splitAlias(field)
+        name = alias
+
+        if not alias and re.search(r"\A(?:%s\.)*%s\Z" % (IDENTIFIER, IDENTIFIER), maskNested(field)):
+            name = field.split('.')[-1]
+
+        # Note: engine replaces the (first occurrence of) field's name, hence it must not be a part of the word SELECT
+        if name and re.search(r"\A[A-Za-z_]\w*\Z", name) and name in "SELECT":
+            name = name.lower()
+
+        if not name or not re.search(r"\A[A-Za-z_]\w*\Z", name) or re.search(UNSAFE_NAME_REGEX, name) or name.lower() in names:
+            unique = "c%d" % (len(names) + 1)
+            while re.search(r"(?i)\b%s\b" % unique, query):
+                unique = "c%s" % unique
+
+            if alias and alias.lower() not in names:
+                match = re.search(r"(?i)\b(?:GROUP\s+BY|HAVING|ORDER\s+BY)\b", maskNested(tail))
+                if match:
+                    tail = tail[:match.start()] + re.sub(r"(?i)(?<![\w.])%s(?!\w)" % re.escape(alias), unique, tail[match.start():])
+
+            name, field = unique, "%s AS %s" % (expression, unique)
+
+        names.append(name.lower())
+        parts.append(field)
+        retVal.append((expression, name))
+
+    return "%s%s%s" % (query[:start], ','.join(parts), tail), retVal
+
+def _inlineTables(query):
+    """
+    Replaces common table expressions with derived tables (e.g. Microsoft SQL Server doesn't allow WITH
+    inside of a subquery)
+
+    >>> _inlineTables("WITH a AS (SELECT 1 AS b) SELECT b FROM a")
+    'SELECT b FROM (SELECT 1 AS b) a'
+    """
+
+    match = re.search(r"(?i)\bSELECT\b", maskNested(query))
+    if not match:
+        return query
+
+    tables = []
+
+    def inline(value):
+        for name, columns, body in reversed(tables):
+            regex = r"(?i)('(?:''|[^'])*')|(\b(?:FROM|JOIN)\s+|,\s*)%s(?![\w.(])(\s+(?:AS\s+)?(?!(?:ON|WHERE|JOIN|INNER|LEFT|RIGHT|FULL|CROSS|GROUP|ORDER|HAVING|UNION|EXCEPT|INTERSECT|OPTION)\b)\w+)?(?=\s|\)|,|\Z)" % re.escape(name)
+            value = re.sub(regex, lambda _: _.group(1) or "%s(%s)%s%s" % (_.group(2), body, _.group(3) or " %s" % name, columns), value)
+        return value
+
+    for definition in splitFields(query[len("WITH "):match.start()]):
+        _ = re.search(r"(?i)\A\s*(%s)\s*(\(_*\))?\s*AS\s*\((_*)\)\s*\Z" % IDENTIFIER, maskNested(definition))
+        if not _:
+            return query
+
+        name, columns, body = (definition[max(0, _.start(i)):max(0, _.end(i))] for i in xrange(1, 4))
+        if re.search(r"(?i)\b(?:FROM|JOIN)\s+%s(?!\w)" % re.escape(name), body):    # recursive ones can't be inlined
+            return query
+
+        tables.append((name, columns, inline(body)))
+
+    return inline(query[match.start():])
+
+def _isSingleRow(expression, outer):
+    """
+    Checks if a query with a given (only) field is known to result with a single row
+    """
+
+    if re.search(r"(?i)\A(?:WITH\b|\()|\b(?:GROUP\s+BY|HAVING|OVER|TOP|START\s+WITH|CONNECT\s+BY)\b|%s" % COMBINE_REGEX[4:], outer) or re.search(LIMIT_REGEX, outer):
+        return False
+
+    dummy = FROM_DUMMY_TABLE.get(Backend.getIdentifiedDbms())
+    if not re.search(r"(?i)\bFROM\b", outer) or dummy and outer.upper().endswith(dummy):
+        return not (Backend.isDbms(DBMS.PGSQL) and re.search(r"\w\(", expression))      # e.g. 'SELECT pg_ls_dir('/')'
+
+    match = re.search(AGGREGATE_REGEX, maskNested(expression))
+    return match is not None and len(splitFields(expression[match.start(1):match.end(1)])) == 1
+
+def forgeUserQuery(query, stable=True):
+    """
+    Forges an arbitrary (user provided) row-returning query into the form that all of the techniques can
+    deal with (i.e. 'SELECT <names> FROM (<query>) x'). Otherwise, as they are based on textual replacements
+    inside of the query, things like aliases, DISTINCT, GROUP BY, ORDER BY, UNION, WITH, etc. would either
+    fail or (even worse) silently result with a wrong output
+
+    @param stable: enforce the total ordering of rows in cases when their fields are retrieved separately
+    """
+
+    dbms = Backend.getIdentifiedDbms()
+    query = cleanStatement(query)
+
+    while query.startswith('(') and maskNested(query).find(')') == len(query) - 1:
+        query = query[1:-1].strip()
+
+    if dbms not in (DBMS.MYSQL, DBMS.PGSQL, DBMS.MSSQL, DBMS.ORACLE, DBMS.SQLITE) or not re.search(r"(?i)\A\(*\s*(?:SELECT|WITH)\b", query):
+        return query
+
+    # Note: strings are being escaped (e.g. CHR(...)||CHR(...)), while typed literals can't be used that way
+    if Backend.isDbms(DBMS.PGSQL):
+        query = re.sub(r"(?i)\b(DATE|TIME|TIMESTAMP|TIMESTAMPTZ|INTERVAL)\s*('[^']+')(?!\s*(?:YEAR|MONTH|DAY|HOUR|MINUTE|SECOND)\b)", r"CAST(\g<2> AS \g<1>)", query)
+    elif Backend.isDbms(DBMS.ORACLE):
+        query = re.sub(r"(?i)\bDATE\s*('[\d-]+')", r"TO_DATE(\g<1>,'YYYY-MM-DD')", query)
+        query = re.sub(r"(?i)\bTIMESTAMP\s*('[\d:. -]+')", r"TO_TIMESTAMP(\g<1>,'YYYY-MM-DD HH24:MI:SS.FF')", query)
+
+    if Backend.isDbms(DBMS.MSSQL) and re.search(r"(?i)\AWITH\b", query):
+        query = _inlineTables(query)
+
+    if dbms in FROM_DUMMY_TABLE and re.search(r"(?i)\ASELECT\b", query) and not re.search(r"(?i)\bFROM\b|%s" % COMBINE_REGEX[4:], maskNested(query)):
+        query += FROM_DUMMY_TABLE[dbms]
+
+    forged, fields = _nameFields(query)
+    if not fields:
+        if Backend.isDbms(DBMS.PGSQL):      # Note: usage of a whole-row reference (e.g. for 'SELECT * FROM func()')
+            return "SELECT c1 FROM (SELECT CAST(x AS TEXT) AS c1 FROM (%s) x) x" % query
+        return query
+
+    outer = maskNested(forged)
+    names = [name for _, name in fields]
+    combined = re.search(COMBINE_REGEX, outer) is not None
+    top = re.search(SELECT_REGEX, outer).group("top") if not outer.startswith('(') else None
+    limit = re.search(LIMIT_REGEX, outer)
+    ordered = re.search(r"(?i)\sORDER\s+BY\s", outer)
+    separated = len(fields) > 1 and not isTechniqueAvailable(PAYLOAD.TECHNIQUE.UNION)
+
+    if _isSingleRow(fields[0][0], outer) and len(fields) == 1:
+        start = re.search(SELECT_REGEX, outer).end()
+        end = start + re.search(CLAUSE_REGEX, outer[start:]).start()
+        return "(%s%s%s)" % (forged[:start], fields[0][0], forged[end:ordered.start() if ordered else len(forged)])
+
+    # Note: plain column(s) of a plain table (i.e. nothing to be forged)
+    if not separated and not any((combined, top, limit, ordered)) and re.search(r"(?i)\ASELECT (?!ALL\b|DISTINCT\b)", outer) and not re.search(r"(?i)\b(?:GROUP\s+BY|HAVING|CONNECT\s+BY)\b", outer):
+        if all(re.search(r"\A\w+\Z" if Backend.isDbms(DBMS.ORACLE) else r"\A[\w.]+\Z", expression) and name == expression.split('.')[-1] for expression, name in fields) and forged == query.replace(", ", ','):
+            return query
+
+    # Fields of the same row are being retrieved with separate queries, while (e.g.) usage of a different index
+    # changes the order of rows, thus silently mixing the data of different ones
+    # Note: MySQL materializes such derived table, hence only the ambiguous ORDER BY has to be dealt with
+    if stable and separated and (ordered or dbms != DBMS.MYSQL) and not re.search(r"(?i)\bWITH\s+TIES\b", outer):
+        end = limit.start() if limit else len(forged)
+        used = [re.sub(r"(?i)\s+(ASC|DESC)\b.*", "", _).strip().lower() for _ in splitFields(forged[ordered.end():end])] if ordered else []
+        ties = [str(i + 1) for i in xrange(len(fields)) if not any(_ in used for _ in (str(i + 1), fields[i][0].lower(), fields[i][1].lower()))]
+        if ties:
+            forged = "%s%s%s%s" % (forged[:end], ',' if ordered else " ORDER BY ", ','.join(ties), forged[end:])
+            ordered = ordered or True
+
+    if Backend.isDbms(DBMS.MSSQL):
+        if ordered and not top and not limit:
+            if combined:
+                index = re.search(r"(?i)\sORDER\s+BY\s", maskNested(forged)).start()
+                forged = "SELECT TOP %d %s FROM (%s) x%s" % (MAX_TOP, ','.join(names), forged[:index], forged[index:])
+            else:
+                index = re.search(SELECT_REGEX, maskNested(forged)).end()
+                forged = "%s TOP %d %s" % (forged[:index].rstrip(), MAX_TOP, forged[index:])
+    elif dbms in (DBMS.MYSQL, DBMS.SQLITE) and not limit and (ordered or separated):
+        forged = "%s LIMIT %d" % (forged, MAX_LIMIT)
+
+    # Note: otherwise, the engine would order rows by itself
+    return "SELECT %s FROM (%s) x%s" % (','.join(names), forged, " ORDER BY (SELECT NULL)" if (ordered or separated) and Backend.isDbms(DBMS.MSSQL) else "")

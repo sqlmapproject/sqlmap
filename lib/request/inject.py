@@ -15,6 +15,7 @@ from lib.core.agent import agent
 from lib.core.bigarray import BigArray
 from lib.core.common import applyFunctionRecursively
 from lib.core.common import dataToStdout
+from lib.core.common import stripOrderBy
 from lib.core.common import unArrayizeValue
 from lib.core.datatype import AttribDict
 from lib.utils.progress import ProgressBar
@@ -238,11 +239,7 @@ def _goInferenceProxy(expression, fromUser=False, batch=False, unpack=True, char
                 # COUNT(<first field>) - the latter excludes NULLs and would drop NULL-valued rows from
                 # the dump (e.g. dumping a single column whose value is NULL on some rows).
                 countField = queries[Backend.getIdentifiedDbms()].count.query % '*'
-                countedExpression = expression.replace(expressionFields, countField, 1)
-
-                if " ORDER BY " in countedExpression.upper():
-                    _ = countedExpression.upper().rindex(" ORDER BY ")
-                    countedExpression = countedExpression[:_]
+                countedExpression = stripOrderBy(expression.replace(expressionFields, countField, 1))
 
                 if not stopLimit:
                     count = _goInference(payload, countedExpression, charsetType=CHARSET_TYPE.DIGITS, firstChar=firstChar, lastChar=lastChar)
@@ -654,7 +651,7 @@ def getValue(expression, blind=True, union=True, error=True, time=True, fromUser
     kb.resumeValues = resumeValue
 
     for keyword in GET_VALUE_UPPERCASE_KEYWORDS:
-        expression = re.sub(r"(?i)(\A|\(|\)|\s)%s(\Z|\(|\)|\s)" % keyword, r"\g<1>%s\g<2>" % keyword, expression)
+        expression = re.sub(r"(?i)('[^']*')|(\A|\(|\)|\s)%s(?=\Z|\(|\)|\s)" % keyword, lambda match: match.group(1) or "%s%s" % (match.group(2), keyword), expression)
 
     if suppressOutput is not None:
         pushValue(getCurrentThreadData().disableStdOut)
@@ -683,9 +680,11 @@ def getValue(expression, blind=True, union=True, error=True, time=True, fromUser
             count = 0
 
             if query and not re.search(r"COUNT.*FROM.*\(.*DISTINCT", query, re.I):
-                if fromUser and re.search(r"(?i)\bDISTINCT\b", query):
+                if not fromUser:
+                    query = query.replace("DISTINCT ", "")
+                elif query.startswith("SELECT DISTINCT "):  # Note: nested ones (e.g. from agent.forgeUserQuery()) are perfectly fine
                     singleTimeWarnMessage("DISTINCT is not supported in provided SQL queries (results can contain duplicates)")
-                query = query.replace("DISTINCT ", "")
+                    query = query.replace("DISTINCT ", "", 1)
 
             if not conf.forceDns:
                 if union and isTechniqueAvailable(PAYLOAD.TECHNIQUE.UNION):

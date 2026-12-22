@@ -29,6 +29,7 @@ from lib.core.common import initTechnique
 from lib.core.common import isListLike
 from lib.core.common import isNumPosStrValue
 from lib.core.common import listToStrValue
+from lib.core.common import stripOrderBy
 from lib.core.common import unArrayizeValue
 from lib.core.common import wasLastResponseHTTPError
 from lib.core.compat import xrange
@@ -333,11 +334,7 @@ def errorUse(expression, dump=False):
             # Count the number of SQL query entries output. NOTE: always COUNT(*) (row count); a single
             # field must NOT use COUNT(field) as that excludes NULLs and would drop NULL-valued rows from
             # the dump (e.g. a column whose value is NULL on some rows).
-            countedExpression = expression.replace(expressionFields, queries[Backend.getIdentifiedDbms()].count.query % '*', 1)
-
-            if " ORDER BY " in countedExpression.upper():
-                _ = countedExpression.upper().rindex(" ORDER BY ")
-                countedExpression = countedExpression[:_]
+            countedExpression = stripOrderBy(expression.replace(expressionFields, queries[Backend.getIdentifiedDbms()].count.query % '*', 1))
 
             _, _, _, _, _, _, countedExpressionFields, _ = agent.getFields(countedExpression)
             count = unArrayizeValue(_oneShotErrorUse(countedExpression, countedExpressionFields))
@@ -456,6 +453,9 @@ def errorUse(expression, dump=False):
                     kb.suppressResumeInfo = False
 
     if not value and not abortedFlag:
+        if Backend.isDbms(DBMS.MSSQL):
+            expression = stripOrderBy(expression)  # Note: can't be used inside of a (non-limited) subquery
+
         value = _errorFields(expression, expressionFields, expressionFieldsList)
 
     if value and isListLike(value):
