@@ -3684,6 +3684,10 @@ def parseSqliteTableSchema(value, tbl=None):
     True
     >>> tuple(kb.data.cachedColumns[conf.db][conf.tbl].items()) == (('country_id', 'INTEGER'), ('language_id', 'INTEGER'))
     True
+    >>> parseSqliteTableSchema("CREATE TABLE notes(id INTEGER, -- old, unused\\n/* foo, bar */ body TEXT DEFAULT 'x, y', kind TEXT CHECK (kind IN (\\n'a',\\n'b')), size INT)");
+    True
+    >>> tuple(kb.data.cachedColumns[conf.db][conf.tbl].items()) == (('id', 'INTEGER'), ('body', 'TEXT'), ('kind', 'TEXT'), ('size', 'INT'))
+    True
     """
 
     retVal = False
@@ -3694,9 +3698,20 @@ def parseSqliteTableSchema(value, tbl=None):
         table = {}
         columns = OrderedDict()
 
-        value = re.sub(r"\(.+?\)", "", value).strip()
+        value = decodeStringEscape(value)
 
-        for match in re.finditer(r"(?:\A|,)\s*(([\"'`]).+?\2|\[.+?\]|\w+)(?:\s+(INT|INTEGER|TINYINT|SMALLINT|MEDIUMINT|BIGINT|UNSIGNED BIG INT|INT2|INT8|INTEGER|CHARACTER|VARCHAR|VARYING CHARACTER|NCHAR|NATIVE CHARACTER|NVARCHAR|TEXT|CLOB|LONGTEXT|BLOB|NONE|REAL|DOUBLE|DOUBLE PRECISION|FLOAT|REAL|NUMERIC|DECIMAL|BOOLEAN|DATE|DATETIME|NUMERIC)\b)?", decodeStringEscape(value), re.I):
+        # Note: removing everything that could contain a comma not being a column delimiter (i.e. comments, default literals and (nested) parentheses)
+        value = re.sub(r"(?is)('(?:[^']|'')*'|\"[^\"]*\"|`[^`]*`|\[[^\]]*\])|--[^\n]*|/\*.*?\*/", lambda match: match.group(1) or " ", value)
+        value = re.sub(r"(?i)\b(DEFAULT\s+)('(?:[^']|'')*'|\"[^\"]*\")", r"\1''", value)
+
+        previous = None
+        while value != previous:
+            previous = value
+            value = re.sub(r"\((?:'[^']*'|[^()'])*\)", "", value)
+
+        value = value.strip()
+
+        for match in re.finditer(r"(?:\A|,)\s*(([\"'`]).+?\2|\[.+?\]|\w+)(?:\s+(INT|INTEGER|TINYINT|SMALLINT|MEDIUMINT|BIGINT|UNSIGNED BIG INT|INT2|INT8|INTEGER|CHARACTER|VARCHAR|VARYING CHARACTER|NCHAR|NATIVE CHARACTER|NVARCHAR|TEXT|CLOB|LONGTEXT|BLOB|NONE|REAL|DOUBLE|DOUBLE PRECISION|FLOAT|REAL|NUMERIC|DECIMAL|BOOLEAN|DATE|DATETIME|NUMERIC)\b)?", value, re.I):
             column = match.group(1).strip(match.group(2) or "[]")
             if re.search(r"(?i)\A(CONSTRAINT|PRIMARY|UNIQUE|CHECK|FOREIGN)\b", match.group(1)):    # Note: quoted names (e.g. [primary]) are columns
                 continue

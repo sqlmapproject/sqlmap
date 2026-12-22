@@ -1954,6 +1954,29 @@ class TestSafeCompareStringsNonAscii(unittest.TestCase):
         self.assertFalse(safeCompareStrings(u"p\u0161\u010d", u"p\u0161c"))
         self.assertFalse(safeCompareStrings("admin", u"\u0161"))
         self.assertTrue(safeCompareStrings(b"abc", b"abc"))
+class TestParseSqliteTableSchemaDelimiters(unittest.TestCase):
+    """Commas inside of comments, literals and (multi-line) parentheses do not delimit columns"""
+
+    def test_against_sqlite(self):
+        import sqlite3
+
+        from lib.core.common import parseSqliteTableSchema
+
+        db, tbl, cached = conf.get("db"), conf.get("tbl"), kb.data.get("cachedColumns")
+        try:
+            conf.db, conf.tbl = "SQLite_masterdb", 't'
+            for schema in (
+                "CREATE TABLE t(id INTEGER, -- old, unused\n/* foo, bar */ body TEXT DEFAULT 'x, y', kind TEXT CHECK (kind IN (\n'a',\n'b')), size INT)",
+                "CREATE TABLE t(a INT, -- it's a\n b TEXT, c TEXT DEFAULT 'it''s, ok')",
+                "CREATE TABLE t(a TEXT CHECK (a IN ('x)','y(')), b DECIMAL(10,2) DEFAULT (abs(-1)), c TEXT, CONSTRAINT u UNIQUE (\na,\nb))",
+            ):
+                kb.data.cachedColumns = {}
+                parseSqliteTableSchema(schema)
+                connection = sqlite3.connect(":memory:")
+                connection.execute(schema)
+                self.assertEqual(list(kb.data.cachedColumns[conf.db]['t']), [_[1] for _ in connection.execute("PRAGMA table_info(t)")])
+        finally:
+            conf.db, conf.tbl, kb.data.cachedColumns = db, tbl, cached
 
 
 if __name__ == "__main__":
