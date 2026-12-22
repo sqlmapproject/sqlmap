@@ -63,6 +63,14 @@ class TestLimitQuery(unittest.TestCase):
         # Sybase casts via CONVERT(VARCHAR(...)), distinguishing it from MSSQL's NVARCHAR
         self.assertIn("CONVERT(VARCHAR", q)
 
+    def test_custom_limit_is_consumed(self):
+        # Note: otherwise, the second LIMIT gets appended (or it is ignored)
+        for dbms, clause in ((DBMS.MONETDB, "LIMIT 2 OFFSET 1"), (DBMS.VERTICA, "OFFSET 1 LIMIT 2"), (DBMS.PRESTO, "OFFSET 1 LIMIT 2"), (DBMS.CUBRID, "LIMIT 1,2"), (DBMS.EXTREMEDB, "LIMIT 1,2"), (DBMS.SNOWFLAKE, "LIMIT 2 OFFSET 1")):
+            set_dbms(dbms)
+            for clause, limits in ((clause, (1, 3)), ("LIMIT 2", (0, 2))):
+                expression, _, _, startLimit, stopLimit = agent.limitCondition("SELECT id FROM users %s" % clause)
+                self.assertEqual((expression.strip(), startLimit, stopLimit), ("SELECT id FROM users",) + limits, dbms)
+
 
 class TestNullAndCastField(unittest.TestCase):
     """agent.nullAndCastField('col') differs per dialect - pin each."""

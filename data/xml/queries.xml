@@ -1917,7 +1917,7 @@
         <isnull query="NVL(%s, ' ')"/>
         <delimiter query="||"/>
         <limit query="LIMIT %d OFFSET %d"/>
-        <limitregexp query="\s+LIMIT\s+([\d]+)\s+OFFSET\s+([\d]+)"/>
+        <limitregexp query="\s+LIMIT\s+([\d]+)\s+OFFSET\s+([\d]+)" query2="\s+LIMIT\s+([\d]+)"/>
         <limitgroupstart query="2"/>
         <limitgroupstop query="1"/>
         <limitstring query=" LIMIT "/>

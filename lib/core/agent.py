@@ -1078,7 +1078,7 @@ class Agent(object):
         # limitregexp 'query2' for a bare LIMIT, groupstart=2/stop=1): a user-supplied LIMIT must be parsed
         # AND stripped here, else limitQuery appends a SECOND LIMIT (e.g. '... LIMIT 3 LIMIT 1 OFFSET n' on
         # ClickHouse) and per-row extraction (blind/error) reads bogus offsets - only UNION was unaffected.
-        limitOffsetAppendDbmses = (DBMS.MYSQL, DBMS.PGSQL, DBMS.SQLITE, DBMS.H2, DBMS.CLICKHOUSE, DBMS.CRATEDB, DBMS.SPANNER, DBMS.HANA)
+        limitOffsetAppendDbmses = (DBMS.MYSQL, DBMS.PGSQL, DBMS.SQLITE, DBMS.H2, DBMS.CLICKHOUSE, DBMS.CRATEDB, DBMS.SPANNER, DBMS.HANA, DBMS.MONETDB, DBMS.VERTICA, DBMS.PRESTO, DBMS.CUBRID, DBMS.EXTREMEDB, DBMS.SNOWFLAKE)
 
         limitRegExp = re.search(queries[Backend.getIdentifiedDbms()].limitregexp.query, outer if Backend.getIdentifiedDbms() in limitOffsetAppendDbmses else expression, re.I)
 
