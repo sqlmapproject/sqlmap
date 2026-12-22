@@ -170,6 +170,15 @@ class TestValidateTaskOptions(unittest.TestCase):
         self.assertIn("Unsupported option", msg)
         self.assertIn("reportJson", msg)
 
+    def test_local_code_rejected(self):
+        # everything running a local code has to be refused, not only 'evalCode' and 'alert'
+        for option in ("evalCode", "alert", "preprocess", "postprocess", "authRefresh"):
+            self.assertIn("Unsupported option", api.validate_task_options("t1", {option: "/tmp/evil.py"}, "scan_start") or "", option)
+        for value in ("/tmp/evil.py", "between,/tmp/evil.py", "..\\evil.py", ["/tmp/evil.py"]):
+            self.assertIn("Unsupported value", api.validate_task_options("t1", {"tamper": value}, "scan_start") or "", value)
+        for value in ("between,randomcase", "between.py", "", None):
+            self.assertIsNone(api.validate_task_options("t1", {"tamper": value}, "scan_start"))
+
     def test_readonly_option_rejected(self):
         # taskid is in RESTAPI_READONLY_OPTIONS
         msg = api.validate_task_options("t1", {"taskid": "haxx"}, "option_set")

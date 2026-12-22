@@ -517,6 +517,9 @@ def validate_task_options(taskid, options, caller):
         if key in RESTAPI_UNSUPPORTED_OPTIONS or key in RESTAPI_READONLY_OPTIONS:
             logger.warning("[%s] Unsupported option '%s' provided to %s()" % (taskid, key, caller))
             return "Unsupported option '%s'" % key
+        elif key == "tamper" and re.search(r"[/\\]", "%s" % (options[key],)):  # Note: only those shipped with sqlmap (others are arbitrary local code)
+            logger.warning("[%s] Custom tamper script provided to %s()" % (taskid, caller))
+            return "Unsupported value for option '%s'" % key
         elif key not in DataStore.tasks[taskid].options:
             logger.warning("[%s] Unknown option '%s' provided to %s()" % (taskid, key, caller))
             return "Unknown option '%s'" % key
