@@ -189,5 +189,32 @@ class TestOriginalValueIsNotDoubleEncoded(unittest.TestCase):
             conf.parameters = old
 
 
+class TestSkipParameter(unittest.TestCase):
+    """Options '-p', '--skip' and '--param-exclude'"""
+
+    def test_options(self):
+        saved = (conf.get("testParameter"), conf.get("skip"), conf.get("paramExclude"))
+        try:
+            for testParameter, skip, paramExclude, place, parameter, expected in (
+                (None, None, None, PLACE.GET, "id", False),
+                (["id"], None, None, PLACE.GET, "id", False),
+                (["id"], None, None, PLACE.GET, "name", True),
+                (["id"], None, None, PLACE.CUSTOM_POST, "JSON id", False),
+                (["id"], None, None, PLACE.CUSTOM_POST, "XML (generic) id", False),
+                (["id"], ["id"], None, PLACE.GET, "id", False),
+                (None, ["id"], None, PLACE.GET, "id", True),
+                (None, ["id"], None, PLACE.CUSTOM_POST, "JSON id", True),
+                (None, ["id"], None, PLACE.GET, "name", False),
+                (None, ["cookie"], None, PLACE.COOKIE, "id", True),
+                (None, None, "token|session", PLACE.GET, "mytoken", True),
+                (None, None, "token|session", PLACE.GET, "id", False),
+                (None, None, "cookie", PLACE.COOKIE, "id", True),
+            ):
+                conf.testParameter, conf.skip, conf.paramExclude = testParameter, skip, paramExclude
+                self.assertEqual(nonsql.skipParameter(place, parameter), expected, (testParameter, skip, paramExclude, parameter))
+        finally:
+            conf.testParameter, conf.skip, conf.paramExclude = saved
+
+
 if __name__ == "__main__":
     unittest.main()

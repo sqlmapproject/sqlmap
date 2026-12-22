@@ -18,12 +18,15 @@ import re
 from lib.core.common import escapePostHintValue
 from lib.core.common import extractRegexResult
 from lib.core.common import htmlUnescape
+from lib.core.common import intersect
 from lib.core.common import randomStr
+from lib.core.common import removePostHintPrefix
 from lib.core.common import urldecode
 from lib.core.common import urlencode
 from lib.core.convert import getUnicode
 from lib.core.data import conf
 from lib.core.data import kb
+from lib.core.enums import PLACE
 from lib.core.enums import POST_HINT
 from lib.core.settings import REFLECTED_VALUE_MARKER
 from lib.core.settings import UPPER_RATIO_BOUND
@@ -42,6 +45,20 @@ BLOCKED_HTTP_CODES = frozenset((403, 429))
 # generic SQL/DBMS error marker (mirrors lib/parse/html.py's own generic check), used alongside the
 # DBMS-specific errors.xml signatures that htmlParser() recognizes
 _SQL_ERROR_REGEX = re.compile(r"(?i)SQL (warning|error|syntax)")
+
+
+def skipParameter(place, parameter):
+    """True when the parameter should not be tested because of the options '-p', '--skip' and '--param-exclude' (mirrors
+    the regular SQL injection scan, where names inside of a structured POST body are used without a prefix - e.g. 'JSON id')"""
+
+    names = (parameter, removePostHintPrefix(parameter))
+    if conf.testParameter:
+        return not any(_ in conf.testParameter for _ in names)
+    if place == PLACE.COOKIE and intersect((PLACE.COOKIE,), conf.skip or (), True):
+        return True
+    if any(_ in (conf.skip or ()) for _ in names):
+        return True
+    return bool(conf.paramExclude) and (any(re.search(conf.paramExclude, _, re.I) for _ in names) or re.search(r"\A(?:%s)\Z" % conf.paramExclude, place, re.I) is not None)
 
 
 def ratio(first, second):

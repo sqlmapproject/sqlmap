@@ -31,6 +31,7 @@ from lib.utils.nonsql import customPostPayload
 from lib.utils.nonsql import ratio as _ratio
 from lib.utils.nonsql import twinOperands
 from lib.utils.nonsql import userOracleActive
+from lib.utils.nonsql import skipParameter
 from lib.core.settings import HQL_CHAR_MAX
 from lib.core.settings import HQL_CHAR_MIN
 from lib.core.settings import HQL_COMMON_ENTITIES
@@ -593,7 +594,7 @@ def hqlScan():
 
     for place in (_ for _ in HQL_PLACES if _ in conf.paramDict):
         for parameter in list(conf.paramDict[place].keys()):
-            if conf.testParameter and parameter not in conf.testParameter:
+            if skipParameter(place, parameter):
                 continue
 
             tested += 1

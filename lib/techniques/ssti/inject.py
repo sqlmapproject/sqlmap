@@ -30,6 +30,7 @@ from lib.utils.nonsql import ratio as _ratio
 from lib.utils.nonsql import blockedStatus
 from lib.utils.nonsql import customPostOriginalValue
 from lib.utils.nonsql import customPostPayload
+from lib.utils.nonsql import skipParameter
 from thirdparty.six.moves.urllib.parse import quote as _quote
 
 
@@ -683,7 +684,7 @@ def sstiScan():
         if place == PLACE.COOKIE and conf.level < 2:
             continue
         for parameter in list(conf.paramDict[place].keys()):
-            if conf.testParameter and parameter not in conf.testParameter:
+            if skipParameter(place, parameter):
                 continue
 
             tested += 1

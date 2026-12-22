@@ -33,6 +33,7 @@ from lib.utils.nonsql import INCONCLUSIVE_MARK
 from thirdparty import six
 from lib.utils.nonsql import resolveBit
 from lib.utils.nonsql import stripReflection
+from lib.utils.nonsql import skipParameter
 from lib.core.data import conf
 from lib.core.data import kb
 from lib.core.data import logger
@@ -1283,7 +1284,7 @@ def nosqlScan():
         for parameter in list(conf.paramDict[place].keys()):
             key = _jsonKey(parameter)
 
-            if conf.testParameter and not any(_ in conf.testParameter for _ in (key, parameter)):
+            if skipParameter(place, parameter):
                 continue
 
             tested += 1

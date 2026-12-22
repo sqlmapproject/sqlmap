@@ -64,6 +64,7 @@ from lib.core.settings import XSLT_VENDOR_PROPERTIES
 from lib.request.connect import Connect as Request
 from lib.utils.nonsql import customPostOriginalValue
 from lib.utils.nonsql import customPostPayload
+from lib.utils.nonsql import skipParameter
 # NOT lib.core.common.urlencode: that one keeps '&', '=' and '%' safe by design, which is exactly what
 # has to be escaped here. Imported under a distinct name because _quote() below is the XPath literal.
 from thirdparty.six.moves.urllib.parse import quote as _urlquote
@@ -574,7 +575,7 @@ def xsltScan():
 
     for place in (_ for _ in XSLT_PLACES if _ in conf.paramDict):
         for parameter in list(conf.paramDict[place].keys()):
-            if conf.testParameter and parameter not in conf.testParameter:
+            if skipParameter(place, parameter):
                 continue
 
             tested += 1
