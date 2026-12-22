@@ -55,7 +55,6 @@ from lib.core.exception import SqlmapDataException
 from lib.core.exception import SqlmapSyntaxException
 from lib.core.settings import JSON_AGG_CHUNK_ROWS
 from lib.core.settings import MAX_BUFFERED_PARTIAL_UNION_LENGTH
-from lib.core.settings import NULL
 from lib.core.settings import SQL_SCALAR_REGEX
 from lib.core.settings import TURN_OFF_RESUME_INFO_LIMIT
 from lib.core.threads import getCurrentThreadData
@@ -139,8 +138,8 @@ def _oneShotUnionUse(expression, unpack=True, limited=False):
                                 if fields:
                                     parts = []
                                     for row in json_data:
-                                        # is-None (not falsy) check: a real 0 / '' / False are values, only JSON null is NULL
-                                        parts.append("%s%s%s" % (kb.chars.start, kb.chars.delimiter.join(NULL if row.get(field) is None else getUnicode(int(row.get(field)) if isinstance(row.get(field), bool) else row.get(field)) for field in fields), kb.chars.stop))
+                                        # is-None (not falsy) check: a real 0 / '' / False are values, only JSON null is NULL (Note: ' ' as with all other queries - cf. DUMP_REPLACEMENTS)
+                                        parts.append("%s%s%s" % (kb.chars.start, kb.chars.delimiter.join(" " if row.get(field) is None else getUnicode(int(row.get(field)) if isinstance(row.get(field), bool) else row.get(field)) for field in fields), kb.chars.stop))
                                     retVal = "".join(parts)
                         except:
                             retVal = None

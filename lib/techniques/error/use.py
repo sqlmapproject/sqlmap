@@ -50,7 +50,6 @@ from lib.core.exception import SqlmapDataException
 from lib.core.settings import CHECK_ZERO_COLUMNS_THRESHOLD
 from lib.core.settings import MAX_ERROR_CHUNK_LENGTH
 from lib.core.settings import MIN_ERROR_CHUNK_LENGTH
-from lib.core.settings import NULL
 from lib.core.settings import PARTIAL_VALUE_MARKER
 from lib.core.settings import ROTATING_CHARS
 from lib.core.settings import SQL_SCALAR_REGEX
@@ -255,7 +254,7 @@ def _errorFields(expression, expressionFields, expressionFieldsList, num=None, e
         else:
             expressionReplaced = expression.replace(expressionFields, field, 1)
 
-        output = NULL if emptyFields and field in emptyFields else _oneShotErrorUse(expressionReplaced, field)
+        output = " " if emptyFields and field in emptyFields else _oneShotErrorUse(expressionReplaced, field)
 
         if not kb.threadContinue:
             return None

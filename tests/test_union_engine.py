@@ -323,7 +323,7 @@ class TestMssqlJsonAggFalsyValues(unittest.TestCase):
 
     def test_falsy_values_preserved(self):
         fields = self._dump('[{"a":0,"b":"","c":"ok","d":null}]')
-        self.assertEqual(fields, ["0", "", "ok", "NULL"])   # only JSON null -> NULL
+        self.assertEqual(fields, ["0", "", "ok", " "])      # only JSON null -> NULL (i.e. ' ' - distinguishable from a string 'NULL')
 
     def test_unnamed_columns_aliased(self):
         # FOR JSON refuses unnamed columns (i.e. "Column expressions and data sources without names or aliases cannot be formatted as JSON text")

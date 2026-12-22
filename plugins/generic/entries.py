@@ -50,7 +50,6 @@ from lib.core.settings import CHECK_ZERO_COLUMNS_THRESHOLD
 from lib.core.settings import CURRENT_DB
 from lib.core.settings import KEYSET_MIN_ROWS
 from lib.core.settings import METADB_SUFFIX
-from lib.core.settings import NULL
 from lib.core.settings import PLUS_ONE_DBMSES
 from lib.request import inject
 from lib.utils.hash import attackDumpedTable
@@ -590,7 +589,7 @@ class Entries(object):
                                     lengths.setdefault(column, 0)
 
                                     for row in rows:
-                                        value = row.get(column, NULL)
+                                        value = row.get(column, " ")
                                         value = '' if value is None else value
                                         lengths[column] = max(lengths[column], getConsoleLength(DUMP_REPLACEMENTS.get(getUnicode(value), getUnicode(value))))
                                         entries[column].append(value)
@@ -603,7 +602,7 @@ class Entries(object):
                                         if column not in entries:
                                             entries[column] = BigArray()
 
-                                        value = NULL if column in emptyColumns else inject.getValue(cellQuery(column, index), union=False, error=False, dump=True)
+                                        value = " " if column in emptyColumns else inject.getValue(cellQuery(column, index), union=False, error=False, dump=True)
                                         value = '' if value is None else value
 
                                         lengths[column] = max(lengths[column], getConsoleLength(DUMP_REPLACEMENTS.get(getUnicode(value), getUnicode(value))))

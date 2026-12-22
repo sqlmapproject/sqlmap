@@ -782,16 +782,14 @@ class TestErrorFields(_ErrorCase):
         self.assertEqual(values, ["root@localhost"])
 
     def test_empty_field_yields_null(self):
-        # a field listed in emptyFields is short-circuited to the NULL sentinel (no oracle hit)
-        from lib.core.settings import NULL
-
+        # a field listed in emptyFields is short-circuited to the NULL marker (no oracle hit)
         def boom(*a, **k):
             raise AssertionError("oracle must not be called for an empty field")
         Request.queryPage = staticmethod(boom)
         eu.Request.queryPage = staticmethod(boom)
         values = eu._errorFields("SELECT col FROM t", "col", ["col"],
                                  emptyFields=["col"], suppressOutput=True)
-        self.assertEqual(values, [NULL])
+        self.assertEqual(values, [" "])
 
     def test_rownum_field_skipped(self):
         # a "ROWNUM " field is skipped entirely (Oracle limit artifact)

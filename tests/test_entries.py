@@ -1011,6 +1011,31 @@ class TestEntriesInference(_EntriesBase):
         e.dumpTable()
         self.assertEqual(conf.dumper.tableValues, [])
 
+    def test_dump_table_inference_null_column(self):
+        # NULLs of a (skipped) empty column have to be distinguishable from a string 'NULL'
+        set_dbms("MySQL")
+        e = self._entries(cols=("note", "name"))
+        conf.db = "testdb"
+        conf.tbl = "users"
+        conf.col = None
+
+        def gv(query, *a, **k):
+            if k.get("expected") == EXPECTED.INT:
+                return "12"
+            elif k.get("expected") == EXPECTED.BOOL:
+                return False
+            return "NULL"
+
+        checkBooleanExpression, emod.inject.checkBooleanExpression = emod.inject.checkBooleanExpression, lambda expression, *a, **k: "COUNT(note)" not in expression
+        emod.inject.getValue = gv
+        try:
+            e.dumpTable()
+        finally:
+            emod.inject.checkBooleanExpression = checkBooleanExpression
+        dumped = conf.dumper.tableValues[-1]
+        self.assertEqual(set(dumped["note"]["values"]), set([" "]))
+        self.assertEqual(set(value for key in dumped if key not in ("note", "__infos__") for value in dumped[key]["values"]), set(["NULL"]))
+
 
 if __name__ == "__main__":
     unittest.main()
