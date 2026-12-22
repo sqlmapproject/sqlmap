@@ -699,7 +699,7 @@ def _timedBit(place, parameter, payload, threshold, retries=_NOSQL_RETRIES):
     True; clearly below threshold-margin is False; a reading NEAR the threshold (or an unusable one) is
     RE-SAMPLED, and if it never separates cleanly the bit aborts (InconclusiveError) rather than being
     guessed. A blocked/error response is never counted as a (slow) true bit."""
-    margin = max(0.5, conf.timeSec * 0.25)
+    margin = conf.timeSec * 0.25    # Note: has to be lower than the half of the delay (i.e. threshold), as otherwise nothing can be true
     for _attempt in range(retries + 2):
         elapsed, usable = _timedResponse(place, parameter, payload)
         if not usable:
@@ -1120,6 +1120,8 @@ def _resolve(place, parameter, key):
                 bound = _constraint(place, parameter, "==", "&&", prefix="this.")
                 whereTemplate = _fetchValue(place, parameter, "%s' || (%sthis.%s) || '1'=='2" % (NOSQL_SENTINEL, bound, key))
                 whereFalse = _reproduced(lambda: _fetchValue(place, parameter, "%s' || (%sthis.%s&&/%s/.test(this.%s)) || '1'=='2" % (NOSQL_SENTINEL, bound, key, NOSQL_SENTINEL, key)))
+                if whereFalse and _ratio(whereTemplate, whereFalse) >= UPPER_RATIO_BOUND:
+                    whereFalse = None       # Note: no such field (i.e. its name differs from the name of parameter), hence there is nothing to extract
                 return Vector("MongoDB ($where)",
                               lambda value: _fetchValue(place, parameter, value),
                               lambda n: "%s' || (%sthis.%s&&this.%s.length>=%d) || '1'=='2" % (NOSQL_SENTINEL, bound, key, key, n),

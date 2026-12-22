@@ -1074,6 +1074,33 @@ class TestNoSqlWhereDetection(unittest.TestCase):
         self.assertIsNone(ni._detectWhere("GET", "q"))
 
 
+class TestNoSqlWhereModels(unittest.TestCase):
+    def test_timed_bit_with_a_short_delay(self):
+        # e.g. '--time-sec=1'
+        old, oldTimeSec = ni._timedResponse, ni.conf.timeSec
+        try:
+            for timeSec in (1, 2, 5):
+                ni.conf.timeSec = timeSec
+                ni._timedResponse = lambda place, parameter, payload: ((timeSec if payload else 0) + 0.02, True)
+                self.assertTrue(ni._timedBit("GET", "q", "true", 0.02 + timeSec * 0.5))
+                self.assertFalse(ni._timedBit("GET", "q", "", 0.02 + timeSec * 0.5))
+        finally:
+            ni._timedResponse, ni.conf.timeSec = old, oldTimeSec
+
+    def test_missing_field_disables_extraction(self):
+        # name of the field differs from the name of the parameter (i.e. 'this.password' is undefined)
+        f, fv = ni._fetch, ni._fetchValue
+        ni._fetch = lambda *args, **kwargs: ""
+        ni._fetchValue = lambda place, parameter, value: NOMATCH if "this.password" in value else _jswhere(place, parameter, value)
+        ni.conf.parameters = {"GET": "password=x"}
+        try:
+            vector = ni._resolve("GET", "password", "password")
+            self.assertEqual(vector.dbms, "MongoDB ($where)")
+            self.assertIsNone(vector.falseModel)
+        finally:
+            ni._fetch, ni._fetchValue = f, fv
+
+
 if __name__ == "__main__":
     unittest.main()
 
