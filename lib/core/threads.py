@@ -13,6 +13,8 @@ import threading
 import time
 import traceback
 
+from collections import Counter
+
 from lib.core.compat import WichmannHill
 from lib.core.compat import xrange
 from lib.core.data import conf
@@ -29,6 +31,31 @@ from lib.core.exception import SqlmapValueException
 from lib.core.settings import MAX_NUMBER_OF_THREADS
 
 shared = AttribDict()
+
+class _SequenceMatcher(difflib.SequenceMatcher):
+    """
+    Same results as difflib's own, just without the (slow) indexing of the second sequence (i.e. whole
+    page) which quick_ratio() never uses, and with character counting done by Counter
+
+    >>> _ = _SequenceMatcher(None)
+    >>> _.set_seq1("abcd"); _.set_seq2("bcde")
+    >>> (_.quick_ratio(), _.ratio())
+    (0.75, 0.75)
+    """
+
+    def set_seq2(self, b):
+        self.b = b
+        self.matching_blocks = self.opcodes = self.fullbcount = None
+
+    def quick_ratio(self):
+        length = len(self.a) + len(self.b)
+        first, second = Counter(self.a), Counter(self.b)
+        return 2.0 * sum(min(first[_], second[_]) for _ in first) / length if length else 1.0
+
+    def ratio(self):
+        b, self.b = self.b, None
+        difflib.SequenceMatcher.set_seq2(self, b)
+        return difflib.SequenceMatcher.ratio(self)
 
 class _ThreadData(threading.local):
     """
@@ -68,7 +95,7 @@ class _ThreadData(threading.local):
         self.random = WichmannHill()
         self.resumed = False
         self.retriesCount = 0
-        self.seqMatcher = difflib.SequenceMatcher(None)
+        self.seqMatcher = _SequenceMatcher(None)
         self.shared = shared
         self.technique = None
         self.validationRun = 0

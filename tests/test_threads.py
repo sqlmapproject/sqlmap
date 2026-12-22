@@ -10,7 +10,9 @@ current-thread accessors, the exception-isolating wrapper, and runThreads()
 fast, network-free workers.
 """
 
+import difflib
 import os
+import random
 import sys
 import threading
 import unittest
@@ -166,6 +168,26 @@ class TestRunThreads(unittest.TestCase):
                      cleanupFunction=lambda: flags.append(1),
                      startThreadMsg=False)
         self.assertTrue(flags)
+
+class TestSequenceMatcher(unittest.TestCase):
+    def test_same_results_as_difflib(self):
+        rnd = random.Random(0)
+        ours = T.getCurrentThreadData().seqMatcher
+        for _ in range(200):
+            first, second = ("".join(rnd.choice(u"abc \n\u0161") for _ in range(rnd.randint(0, 40))) for _ in range(2))
+            for convert in (lambda value: value, lambda value: value.encode("utf8"), lambda value: value.split("\n")):
+                reference = difflib.SequenceMatcher(None, convert(first), convert(second))
+                ours.set_seq1(convert(first))
+                ours.set_seq2(convert(second))
+                self.assertEqual(ours.quick_ratio(), reference.quick_ratio())
+                self.assertEqual(ours.ratio(), reference.ratio())
+
+    def test_no_indexing_for_quick_ratio(self):
+        ours = T.getCurrentThreadData().seqMatcher
+        ours.set_seq1("a" * 100)
+        ours.set_seq2("b" * 100)
+        self.assertEqual(ours.quick_ratio(), 0.0)
+        self.assertFalse("b" in getattr(ours, "b2j", {}))
 
 
 if __name__ == "__main__":
