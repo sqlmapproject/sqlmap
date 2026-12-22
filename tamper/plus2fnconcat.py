@@ -43,22 +43,36 @@ def tamper(payload, **kwargs):
     retVal = payload
 
     if payload:
-        match = re.search(r"('[^']+'|CHAR\(\d+\))\+.*(?<=\+)('[^']+'|CHAR\(\d+\))", retVal)
-        if match:
-            old = match.group(0)
+        pos = 0
+
+        while True:
+            match = re.compile(r"(?:'[^']+'|CHAR\(\d+\))\+").search(retVal, pos)
+
+            if not match:
+                break
+
+            # Note: longest concatenation that is a complete expression (e.g. payload can have multiple of those)
+            for end in reversed([_.end() for _ in re.finditer(r"(?<=\+)(?:'[^']+'|CHAR\(\d+\))", retVal) if _.start() >= match.end()]):
+                part = retVal[match.start():end]
+                if part.count('(') == part.count(')') and not any(zeroDepthSearch(part, _) for _ in (' ', ',', ')')):
+                    break
+            else:
+                pos = match.end()
+                continue
+
             parts = []
             last = 0
 
-            for index in zeroDepthSearch(old, '+'):
-                parts.append(old[last:index].strip('+'))
+            for index in zeroDepthSearch(part, '+'):
+                parts.append(part[last:index].strip('+'))
                 last = index
 
-            parts.append(old[last:].strip('+'))
+            parts.append(part[last:].strip('+'))
             replacement = parts[0]
 
             for i in xrange(1, len(parts)):
                 replacement = "{fn CONCAT(%s,%s)}" % (replacement, parts[i])
 
-            retVal = retVal.replace(old, replacement)
+            retVal = "%s%s%s" % (retVal[:match.start()], replacement, retVal[end:])
 
     return retVal

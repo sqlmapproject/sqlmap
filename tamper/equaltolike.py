@@ -47,6 +47,6 @@ def tamper(payload, **kwargs):
     retVal = payload
 
     if payload:
-        retVal = re.sub(r"\s*(?<![<>!=])=(?!=)\s*", " LIKE ", retVal)  # Note: skipping compound operators (e.g. >=, <=, !=)
+        retVal = re.sub(r"(?i)(\bSET\s+@\w+\s*=)|\s*(?<![<>!=])=(?!=)\s*", lambda match: match.group(1) or " LIKE ", retVal)  # Note: skipping compound operators (e.g. >=, <=, !=) and assignments (e.g. SET @x=0x30)
 
     return retVal

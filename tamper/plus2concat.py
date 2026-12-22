@@ -41,15 +41,27 @@ def tamper(payload, **kwargs):
     retVal = payload
 
     if payload:
-        match = re.search(r"('[^']+'|CHAR\(\d+\))\+.*(?<=\+)('[^']+'|CHAR\(\d+\))", retVal)
-        if match:
-            part = match.group(0)
+        pos = 0
+
+        while True:
+            match = re.compile(r"(?:'[^']+'|CHAR\(\d+\))\+").search(retVal, pos)
+
+            if not match:
+                break
+
+            # Note: longest concatenation that is a complete expression (e.g. payload can have multiple of those)
+            for end in reversed([_.end() for _ in re.finditer(r"(?<=\+)(?:'[^']+'|CHAR\(\d+\))", retVal) if _.start() >= match.end()]):
+                part = retVal[match.start():end]
+                if part.count('(') == part.count(')') and not any(zeroDepthSearch(part, _) for _ in (' ', ',', ')')):
+                    break
+            else:
+                pos = match.end()
+                continue
 
             chars = [char for char in part]
             for index in zeroDepthSearch(part, '+'):
                 chars[index] = ','
 
-            replacement = "CONCAT(%s)" % "".join(chars)
-            retVal = retVal.replace(part, replacement)
+            retVal = "%sCONCAT(%s)%s" % (retVal[:match.start()], "".join(chars), retVal[end:])
 
     return retVal

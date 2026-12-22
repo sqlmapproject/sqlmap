@@ -299,6 +299,42 @@ class TestScientificIgnoreSpace(unittest.TestCase):
 
         for name in ("MID", "CAST", "COUNT", "MAX", "SUBSTRING", "GROUP_CONCAT"):
             self.assertTrue("%s(" % name in tamper("1 AND ORD(%s(a))" % name), name)
+class TestCharEncodeUnicode(unittest.TestCase):
+    """Non-ASCII characters have to be encoded as bytes (e.g. 'c' with caron was '%10D')"""
+
+    def test_unicode(self):
+        self.assertEqual(importlib.import_module("tamper.charencode").tamper(u"\u010d\xe9"), "%C4%8D%C3%A9")
+        self.assertEqual(importlib.import_module("tamper.chardoubleencode").tamper(u"\u010d\xe9"), "%25C4%258D%25C3%25A9")
+class TestPlusToConcatMultiple(unittest.TestCase):
+    """Separate concatenations (e.g. second UNION SELECT or the next column) must not be merged"""
+
+    def test_multiple(self):
+        payload = "1 UNION ALL SELECT CHAR(65)+CHAR(66)+(SELECT CHAR(67)+'d'),CHAR(69)+x+CHAR(70) FROM a WHERE b=CHAR(71)+CHAR(72)"
+        self.assertEqual(importlib.import_module("tamper.plus2concat").tamper(payload), "1 UNION ALL SELECT CONCAT(CHAR(65),CHAR(66))+(SELECT CONCAT(CHAR(67),'d')),CONCAT(CHAR(69),x,CHAR(70)) FROM a WHERE b=CONCAT(CHAR(71),CHAR(72))")
+        self.assertEqual(importlib.import_module("tamper.plus2fnconcat").tamper(payload), "1 UNION ALL SELECT {fn CONCAT(CHAR(65),CHAR(66))}+(SELECT {fn CONCAT(CHAR(67),'d')}),{fn CONCAT({fn CONCAT(CHAR(69),x)},CHAR(70))} FROM a WHERE b={fn CONCAT(CHAR(71),CHAR(72))}")
+class TestSymbolicLogicalBetween(unittest.TestCase):
+    """'BETWEEN x && y' is a syntax error (e.g. '--tamper=between,symboliclogical')"""
+
+    def test_chained_with_between(self):
+        payload = importlib.import_module("tamper.between").tamper("1 AND ORD(MID(VERSION(),1,1))>64")
+        self.assertEqual(importlib.import_module("tamper.symboliclogical").tamper(payload), "1 %26%26 ORD(MID(VERSION(),1,1)) NOT BETWEEN 0 AND 64")
+class TestHex2CharPrefix(unittest.TestCase):
+    """Shorter hexadecimal value being a prefix of a longer one, along with the odd number of digits"""
+
+    def test_values(self):
+        tamper = importlib.import_module("tamper.hex2char").tamper
+        self.assertEqual(tamper("1 AND a=0x41 OR a=0x4142 OR a=0x141"), "1 AND a=CHAR(65) OR a=CONCAT(CHAR(65),CHAR(66)) OR a=CONCAT(CHAR(1),CHAR(65))")
+class TestHtmlEncodeUnicode(unittest.TestCase):
+    """Reapplying on non-ASCII characters raised ValueError in case of Python 2"""
+
+    def test_idempotent(self):
+        tamper = importlib.import_module("tamper.htmlencode").tamper
+        self.assertEqual(tamper(u"&#8364;&#32;1"), u"&#8364;&#32;1")
+class TestEqualToLikeAssignment(unittest.TestCase):
+    """'SET @x LIKE 0x30' is a syntax error (i.e. all Microsoft SQL Server stacked queries were invalid)"""
+
+    def test_assignment(self):
+        self.assertEqual(importlib.import_module("tamper.equaltolike").tamper("1;DECLARE @x CHAR(9);SET @x=0x303a303a35;IF(1=1) WAITFOR DELAY @x"), "1;DECLARE @x CHAR(9);SET @x=0x303a303a35;IF(1 LIKE 1) WAITFOR DELAY @x")
 
 
 if __name__ == "__main__":
