@@ -71,6 +71,12 @@ class TestLimitQuery(unittest.TestCase):
                 expression, _, _, startLimit, stopLimit = agent.limitCondition("SELECT id FROM users %s" % clause)
                 self.assertEqual((expression.strip(), startLimit, stopLimit), ("SELECT id FROM users",) + limits, dbms)
 
+    def test_cache_without_field(self):
+        # e.g. partial UNION and (blind) search
+        set_dbms(DBMS.CACHE)
+        self.assertEqual(agent.limitQuery(1, "SELECT id,name FROM users"), "SELECT TOP 1 id,name FROM (SELECT id,name FROM users) WHERE %VID>1")
+        self.assertEqual(agent.limitQuery(1, "SELECT DISTINCT(table_schema) FROM t"), "SELECT TOP 1 table_schema FROM (SELECT DISTINCT(table_schema) FROM t) WHERE %VID>1")
+
 
 class TestNullAndCastField(unittest.TestCase):
     """agent.nullAndCastField('col') differs per dialect - pin each."""

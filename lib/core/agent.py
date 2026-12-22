@@ -1246,7 +1246,7 @@ class Agent(object):
                 orderBy = " %s" % match.group(0)
                 field = match.group(1)
 
-            limitedQuery = queries[Backend.getIdentifiedDbms()].limit.query % (1, field, limitedQuery, num)
+            limitedQuery = queries[Backend.getIdentifiedDbms()].limit.query % (1, field or self.getFields(query)[6], limitedQuery, num)
 
         elif Backend.isDbms(DBMS.FIREBIRD):
             limitStr = queries[Backend.getIdentifiedDbms()].limit.query % (num + 1, num + 1)
