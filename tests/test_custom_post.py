@@ -170,5 +170,24 @@ class TestNonSqlCustomPostDelivery(unittest.TestCase):
         self.assertEqual(conf.parameters[PLACE.COOKIE], "x=test")
 
 
+class TestOriginalValueIsNotDoubleEncoded(unittest.TestCase):
+    """Special characters inside of parameters are kept URL encoded (e.g. 'q=C%2B%2B'), hence need to be decoded before being encoded again"""
+
+    def test_round_trip(self):
+        import importlib
+        from lib.core.data import conf
+        from lib.core.enums import PLACE
+
+        old = conf.parameters
+        try:
+            for place in (PLACE.GET, PLACE.POST):
+                conf.parameters = {place: "q=C%2B%2B 50%25&z=1"}
+                for name in ("hql", "nosql", "odata", "sparql", "ssti", "xpath", "xslt"):
+                    engine = importlib.import_module("lib.techniques.%s.inject" % name)
+                    self.assertEqual(engine._originalValue(place, "q"), "C++ 50%", name)
+        finally:
+            conf.parameters = old
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -15,6 +15,7 @@ from collections import OrderedDict
 from lib.core.common import beep
 from lib.core.common import randomStr
 from lib.core.common import removeReflectiveValues
+from lib.core.common import urldecode
 from lib.core.common import urlencode
 from lib.core.compat import RecursionError
 from lib.core.convert import getUnicode
@@ -322,7 +323,7 @@ def _originalValue(place, parameter):
     for segment in conf.parameters[place].split(_delim(place)):
         name, _, value = segment.partition('=')
         if name.strip() == parameter:
-            return value
+            return urldecode(value, convall=True, spaceplus=place != PLACE.COOKIE)     # Note: encoded (back) in _send()
     return conf.paramDict.get(place, {}).get(parameter) or ""
 
 def _replaceSegment(place, parameter, segment):

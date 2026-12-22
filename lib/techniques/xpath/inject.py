@@ -14,6 +14,7 @@ from lib.core.common import beep
 from lib.core.common import dataToOutFile
 from lib.core.common import randomStr
 from lib.core.common import removeReflectiveValues
+from lib.core.common import urldecode
 from lib.core.convert import getBytes
 from lib.core.convert import getUnicode
 from lib.core.data import conf
@@ -128,7 +129,7 @@ def _originalValue(place, parameter):
     for segment in _confParameters(place).split(_delim(place)):
         name, _, value = segment.partition('=')
         if name.strip() == parameter:
-            return value
+            return urldecode(value, convall=True)       # Note: encoded (back) in _send()
     return conf.paramDict.get(place, {}).get(parameter) or ""
 
 
