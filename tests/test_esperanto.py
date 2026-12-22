@@ -224,6 +224,16 @@ class TestEsperanto(unittest.TestCase):
         self.assertEqual(esp._splitRow("V3:414243;", 1), (["ABC"], True))  # terminated -> valid
         self.assertEqual(esp._splitRow("V4:414243;", 1), (None, False))    # declared 4 != decoded 3
 
+    def test_long_literal(self):
+        # used as a paging bound (e.g. dump of a table without a key), while back-ends limit the depth and number of arguments
+        esp = Esperanto(_oracle())
+        esp.discover()
+        for length in (1, 99, 100, 101, 1500):
+            value = "ab" * length
+            self.assertEqual(sqlite3.connect(":memory:").execute("SELECT %s" % esp.buildLiteral(value)).fetchone()[0], value)
+        esp.dialect.concat = Cap("concat", "CONCAT({a},{b})", variadic="CONCAT")
+        self.assertTrue(all(_.count(",") < 254 for _ in re.findall(r"CONCAT\(((?:CHAR\(\d+\),?)+)\)", esp.buildLiteral("x" * 1500))))
+
     def test_framing_length_of_non_bmp(self):
         # U+1F600 + 'x' is 3 characters long for LEN() on SQL Server (UTF-16 code units), while 2 for the others
         esp = Esperanto(lambda c: False)
