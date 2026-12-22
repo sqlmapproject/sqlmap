@@ -416,6 +416,21 @@ class TestExpansionRecovery(_EngineCase):
             getCurrentThreadData().technique, kb.injection.data = savedTechnique, savedData
 
 
+class TestValueMatchCondition(_EngineCase):
+    """Whole-value shortcuts (low-cardinality guesses, predicted names) must not take 'Admin' for 'admin' on
+    the back-ends with a case-insensitive default collation."""
+
+    def test_comparison_is_binary(self):
+        set_dbms(DBMS.MYSQL)
+        self.assertTrue(inf.valueMatchCondition("SELECT 1", "Abc").startswith("(SELECT 1)=BINARY "))
+        set_dbms(DBMS.MSSQL)
+        condition = inf.valueMatchCondition("SELECT 1", "Abc")
+        self.assertTrue(condition.startswith("CAST(CAST((SELECT 1) AS NVARCHAR(MAX)) AS VARBINARY(MAX))=CAST(CAST(("), condition)
+        self.assertTrue(condition.endswith(") AS NVARCHAR(MAX)) AS VARBINARY(MAX))"), condition)
+        set_dbms(DBMS.PGSQL)
+        self.assertNotIn("BINARY", inf.valueMatchCondition("SELECT 1", "A"))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
 

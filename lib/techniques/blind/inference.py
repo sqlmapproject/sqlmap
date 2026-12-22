@@ -484,6 +484,9 @@ def valueMatchCondition(expressionUnescaped, value):
     text-cast so the quoted form matches anyway. Correctness is unaffected either way - this only decides
     whether a whole-value shortcut hits or falls back to per-character extraction.
 
+    MySQL and Microsoft SQL Server compare strings case-insensitively by default (the latter also ignores
+    trailing spaces, i.e. '' = ' '), so there the comparison is forced to be a binary one.
+
     >>> valueMatchCondition("q", "abc").count("OR")
     0
     >>> valueMatchCondition("q", u"caf\\xe9") is None
@@ -494,9 +497,17 @@ def valueMatchCondition(expressionUnescaped, value):
         return None
 
     quoted = unescaper.escape("'%s'" % value) if "'" not in value else unescaper.escape("%s" % value, quote=False)
-    condition = "(%s)%s%s" % (expressionUnescaped, INFERENCE_EQUALS_CHAR, quoted)
+    dbms = Backend.getIdentifiedDbms()
 
-    if re.match(r"\A-?\d+(\.\d+)?\Z", value) and Backend.getIdentifiedDbms() == DBMS.SQLITE:
+    if dbms == DBMS.MYSQL:
+        condition = "(%s)%sBINARY %s" % (expressionUnescaped, INFERENCE_EQUALS_CHAR, quoted)
+    elif dbms == DBMS.MSSQL:
+        cast = "CAST(%s AS VARBINARY(MAX))" % queries[dbms].cast.query
+        condition = "%s%s%s" % (cast % ("(%s)" % expressionUnescaped), INFERENCE_EQUALS_CHAR, cast % ("(%s)" % quoted))
+    else:
+        condition = "(%s)%s%s" % (expressionUnescaped, INFERENCE_EQUALS_CHAR, quoted)
+
+    if re.match(r"\A-?\d+(\.\d+)?\Z", value) and dbms == DBMS.SQLITE:
         condition = "(%s OR (%s)%s%s)" % (condition, expressionUnescaped, INFERENCE_EQUALS_CHAR, value)
 
     return condition
@@ -1583,12 +1594,12 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
                     # range-limited (--first/--last) extraction: a full-value
                     # equality hit returns the WHOLE candidate and would bypass
                     # the requested window (e.g. --last 2 returning a 5-char word).
-                    if commonValue is not None and not rangeLimited:
-                        # One-shot query containing equals commonValue
-                        testValue = unescaper.escape("'%s'" % commonValue) if "'" not in commonValue else unescaper.escape("%s" % commonValue, quote=False)
+                    matchCondition = valueMatchCondition(expressionUnescaped, commonValue) if not rangeLimited else None
 
+                    if matchCondition is not None:
+                        # One-shot query containing equals commonValue
                         query = getTechniqueData().vector
-                        query = agent.prefixQuery(query.replace(INFERENCE_MARKER, "(%s)%s%s" % (expressionUnescaped, INFERENCE_EQUALS_CHAR, testValue)))
+                        query = agent.prefixQuery(query.replace(INFERENCE_MARKER, matchCondition))
                         query = agent.suffixQuery(query)
 
                         result = Request.queryPage(agent.payload(newValue=query), timeBasedCompare=timeBasedCompare, raise404=False)
@@ -1610,10 +1621,13 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
                     if commonPattern is not None and not rangeLimited:
                         # Substring-query containing equals commonPattern
                         subquery = queries[Backend.getIdentifiedDbms()].substring.query % (expressionUnescaped, 1, len(commonPattern))
-                        testValue = unescaper.escape("'%s'" % commonPattern) if "'" not in commonPattern else unescaper.escape("%s" % commonPattern, quote=False)
+                        matchCondition = valueMatchCondition(subquery, commonPattern)
+                    else:
+                        matchCondition = None
 
+                    if matchCondition is not None:
                         query = getTechniqueData().vector
-                        query = agent.prefixQuery(query.replace(INFERENCE_MARKER, "(%s)=%s" % (subquery, testValue)))
+                        query = agent.prefixQuery(query.replace(INFERENCE_MARKER, matchCondition))
                         query = agent.suffixQuery(query)
 
                         result = Request.queryPage(agent.payload(newValue=query), timeBasedCompare=timeBasedCompare, raise404=False)
