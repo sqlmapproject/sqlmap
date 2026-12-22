@@ -293,6 +293,26 @@ class TestTerminalText(unittest.TestCase):
         self.assertEqual(tui.cleanText(u"a\x1b]0;x\x07b\u202ec\x9bd"), u"a ]0;x b c d")
 
 
+class TestTerminalKeys(unittest.TestCase):
+    @unittest.skipIf(tui.curses is None, "missing 'curses'")
+    def test_explore_tenth_target(self):
+        # Note: letter 'j' is used for scrolling too
+        class _Workspace(object):
+            multiple = True
+
+            def model(self):
+                return {"targets": [{"injections": [_]} for _ in range(10)]}
+
+        explored = []
+        instance = tui.Tui.__new__(tui.Tui)
+        instance.resetWork()
+        for key in "aj":
+            instance.workspace = _Workspace()
+            instance.engine = type("Engine", (), {"explore": lambda self, workspace, index: explored.append(index)})()
+            instance.keyFindings("char", key)
+        self.assertEqual(explored, [0, 9])
+
+
 class _Engine(object):
     groups, workspaces = [], []
 

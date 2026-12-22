@@ -778,6 +778,14 @@ class Tui(object):
         self.drawLines(lines, top, bottom)
 
     def keyFindings(self, kind, key):
+        if self.workspace.multiple and kind == "char" and key in "abcdefghij":    # Note: has to precede the scrolling (i.e. 'j')
+            found = [i for i, _ in enumerate(self.workspace.model()["targets"]) if _["injections"]]
+            index = "abcdefghij".index(key)
+            if index < len(found):
+                self.workspace = self.engine.explore(self.workspace, found[index])
+                self.resetWork()
+                return True
+
         if self.scrollKeys(key):
             return True
         elif key == "p" and any(_["injections"] for _ in self.workspace.model()["targets"]):
@@ -795,14 +803,6 @@ class Tui(object):
                 options.update(DEPTHS[2 if options.get("level", 1) >= 3 else 1][1])
             self.workspace = self.engine.scan(options)
             self.resetWork()
-            return True
-        elif self.workspace.multiple and kind == "char" and key in "abcdefghij":
-            model = self.workspace.model()
-            found = [i for i, _ in enumerate(model["targets"]) if _["injections"]]
-            index = "abcdefghij".index(key)
-            if index < len(found):
-                self.workspace = self.engine.explore(self.workspace, found[index])
-                self.resetWork()
             return True
         return False
 
