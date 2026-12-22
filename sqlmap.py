@@ -448,7 +448,7 @@ def main():
 
         elif all(_ in excMsg for _ in ("Resource temporarily unavailable", "os.fork()", "dictionaryAttack")):
             errMsg = "there has been a problem while running the multiprocessing hash cracking. "
-            errMsg += "Please rerun with option '--threads=1'"
+            errMsg += "Please rerun with switch '--disable-multi'"
             logger.critical(errMsg)
             raise SystemExit
 

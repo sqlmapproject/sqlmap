@@ -19,7 +19,7 @@ from lib.core.enums import OS
 from thirdparty import six
 
 # sqlmap version (<major>.<minor>.<month>.<monthly commit>)
-VERSION = "1.10.12.92"
+VERSION = "1.10.12.93"
 TYPE = "dev" if VERSION.count('.') > 2 and VERSION.split('.')[-1] != '0' else "stable"
 TYPE_COLORS = {"dev": 33, "stable": 90, "pip": 34}
 VERSION_STRING = "sqlmap/%s#%s" % ('.'.join(VERSION.split('.')[:-1]) if VERSION.count('.') > 2 and VERSION.split('.')[-1] == '0' else VERSION, TYPE)
@@ -504,7 +504,7 @@ BASIC_HELP_ITEMS = (
     "checkTor",
     "flushSession",
     "tor",
-    "sqlmapShell",
+    "shell",
     "wizard",
 )
 
@@ -989,7 +989,7 @@ HASH_RECOGNITION_QUIT_THRESHOLD = 1000
 
 # Wall-clock budget (in seconds) for the pure-Python cracking of very slow, per-hash-salted algorithms
 # (bcrypt); candidate-major so the most common passwords are tried against every hash first, then it stops
-# and the remainder is left for a dedicated tool (e.g. 'hashcat'). Overridable via 'SQLMAP_HASH_ATTACK_TIME_LIMIT'
+# and the remainder is left for a dedicated tool (e.g. 'hashcat'). Overridable via 'SQLMAP__HASH_ATTACK_TIME_LIMIT'
 HASH_ATTACK_TIME_LIMIT = 300
 
 # Regular expression used for automatic hex conversion and hash cracking of (RAW) binary column values
@@ -1829,7 +1829,7 @@ KB_CHARS_LOW_FREQUENCY_ALPHABET = "zxjkvbp"
 # Printable bytes
 PRINTABLE_BYTES = set(bytes(string.printable, "ascii") if six.PY3 else string.printable)
 
-# SQL keywords used for splitting in HTTP chunked transfer encoded requests (switch --chunk)
+# SQL keywords used for splitting in HTTP chunked transfer encoded requests (switch --chunked)
 HTTP_CHUNKED_SPLIT_KEYWORDS = ("SELECT", "UPDATE", "INSERT", "FROM", "LOAD_FILE", "UNION", "information_schema", "sysdatabases", "msysaccessobjects", "msysqueries", "sysmodules")
 
 # CSS style used in HTML dump format

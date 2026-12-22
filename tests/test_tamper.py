@@ -6,13 +6,6 @@ See the file 'LICENSE' for copying permission
 
 Tamper scripts (all ~70): contract, robustness on a payload battery, known
 transforms, and documented fragile cases.
-
-NOTE (flagged for author - real minor bugs surfaced by this suite):
-  * tamper/percentage.py raises UnboundLocalError on empty/None payload
-    (retVal is only assigned inside `if payload:`; missing `retVal = payload` init).
-  * tamper/escapequotes.py raises AttributeError on None payload (no guard).
-  68/70 tampers handle ""/None gracefully; these two are inconsistent. Pinned below
-  as KNOWN_FRAGILE so the suite stays green and a fix is a conscious change.
 """
 
 import os

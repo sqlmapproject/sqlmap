@@ -719,7 +719,7 @@ def _setMetasploit():
             warnMsg += "'%s' is not valid. The cause could " % conf.msfPath
             warnMsg += "be that the path does not exist or that one "
             warnMsg += "or more of the needed Metasploit executables "
-            warnMsg += "within msfcli, msfconsole, msfencode and "
+            warnMsg += "within msfcli, msfconsole, msfvenom, msfencode and "
             warnMsg += "msfpayload do not exist"
             logger.warning(warnMsg)
     else:
@@ -1089,7 +1089,7 @@ def _setPreprocessFunctions():
                     handle, filename = tempfile.mkstemp(prefix=MKSTEMP_PREFIX.PREPROCESS, suffix=".py")
                     os.close(handle)
 
-                    openFile(filename, "w+").write("#!/usr/bin/env\n\ndef preprocess(req):\n    pass\n")
+                    openFile(filename, "w+").write("#!/usr/bin/env python\n\ndef preprocess(req):\n    pass\n")
                     openFile(os.path.join(os.path.dirname(filename), "__init__.py"), "w+").write("pass")
 
                     errMsg = "function 'preprocess(req)' "
@@ -1165,7 +1165,7 @@ def _setPostprocessFunctions():
                     handle, filename = tempfile.mkstemp(prefix=MKSTEMP_PREFIX.PREPROCESS, suffix=".py")
                     os.close(handle)
 
-                    openFile(filename, "w+").write("#!/usr/bin/env\n\ndef postprocess(page, headers=None, code=None):\n    return page, headers, code\n")
+                    openFile(filename, "w+").write("#!/usr/bin/env python\n\ndef postprocess(page, headers=None, code=None):\n    return page, headers, code\n")
                     openFile(os.path.join(os.path.dirname(filename), "__init__.py"), "w+").write("pass")
 
                     errMsg = "function 'postprocess(page, headers=None, code=None)' "
@@ -3123,7 +3123,7 @@ def _basicOptionValidation():
         raise SqlmapSyntaxException(errMsg)
 
     if conf.crawlExclude and not conf.crawlDepth:
-        errMsg = "option '--crawl-exclude' requires usage of switch '--crawl'"
+        errMsg = "option '--crawl-exclude' requires usage of option '--crawl'"
         raise SqlmapSyntaxException(errMsg)
 
     if conf.privEsc and not any((conf.osPwn, conf.osSmb, conf.osBof)):

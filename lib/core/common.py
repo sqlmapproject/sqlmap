@@ -5037,7 +5037,7 @@ def isAdminFromPrivileges(privileges):
 
 def findPageForms(content, url, raiseException=False, addToTargets=False):
     """
-    Parses given page content for possible forms (Note: still not implemented for Python3)
+    Parses given page content for possible forms
 
     >>> findPageForms('<html><form action="/input.php" method="POST"><input type="text" name="id" value="1"><input type="submit" value="Submit"></form></html>', 'http://www.site.com') == set([('http://www.site.com/input.php', 'POST', 'id=1', None, None)])
     True
@@ -5803,7 +5803,7 @@ def pollProcess(process, suppress_errors=False):
                 if returncode == 0:
                     dataToStdout(" done\n")
                 elif returncode < 0:
-                    dataToStdout(" process terminated by signal %d\n" % returncode)
+                    dataToStdout(" process terminated by signal %d\n" % -returncode)
                 elif returncode > 0:
                     dataToStdout(" quit unexpectedly with return code %d\n" % returncode)
 

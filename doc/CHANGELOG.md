@@ -69,7 +69,7 @@
 * Added stacked query payloads for Microsoft SQL Server and Sybase that carry no semicolon, so a filtered semicolon alone no longer hides the technique.
 * Added the error signatures that tell the MySQL and the PostgreSQL forks apart: Doris, StarRocks, CockroachDB, YugabyteDB, OpenGauss, DuckDB, and Trino. These forks keep the wording of the engine that they come from, so only a leaked driver package or an engine-internal source reference gives them away.
 * Made the fingerprinting payloads friendlier to a WAF, so the version detection survives where it used to get blocked.
-* Added the tamper scripts `blindbinary`, `castprefix`, `dollarquote`, `infoschema2innodb`, `mid2leftright`, `mssqlnosemicolon`, `odbcbrace`, `oraclequote`, `quote2ltat`, `sign`, `sleep2hex`, and `uniontable`.
+* Added the tamper scripts `blindbinary`, `castprefix`, `dollarquote`, `infoschema2innodb`, `mid2leftright`, `mssqlnosemicolon`, `odbcbrace`, `oraclequote`, `quote2ltat`, `sign`, `sleep2hex`, `uniontable`, `unionvalues`, and `unionvaluesrow`.
 
 ## Fewer dependencies
 
@@ -86,7 +86,7 @@
 
 * Removed all use of `pickle`. sqlmap now uses JSON for the session data and for the other serialized data.
 * The REST API now requires authentication credentials.
-* Put the option `--eval behind the environment variable `SQLMAP_UNSAFE_EVAL`.
+* Put the option `--eval` behind the environment variable `SQLMAP_UNSAFE_EVAL`.
 * Put the option `--alert` behind the environment variable `SQLMAP_UNSAFE_ALERT`.
 * Hardened the Brotli and the Zstandard decoders against hostile input.
 
