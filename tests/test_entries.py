@@ -554,6 +554,18 @@ class TestEntriesDumpTable(_GenericBase):
             self._entries().dumpTable()
             self.assertEqual(list(conf.dumper.tableValues[-1]["id"]["values"]) if conf.dumper.tableValues else [], expected)
 
+    def test_direct_mssql_and_sybase_retrieve_whole_rows(self):
+        for dbms in ("Microsoft SQL Server", "Sybase"):
+            set_dbms(dbms)
+            queries = []
+            emod.inject.getValue = lambda query, *a, **k: queries.append(query) or [["1", "luther"], ["10", "fluffy"]]
+            conf.db, conf.tbl, conf.col = "testdb", "users", None
+            del conf.dumper.tableValues[:]
+            kb.data.dumpedTable = {}
+            self._entries(tbl="dbo.users").dumpTable()
+            self.assertEqual(len(queries), 1, msg=dbms)
+            self.assertEqual(list(conf.dumper.tableValues[-1]["id"]["values"]), ["1", "10"], msg=dbms)
+
     def test_exclude_all_columns_skips(self):
         set_dbms("MySQL")
         e = self._entries(cols=("secret",))
