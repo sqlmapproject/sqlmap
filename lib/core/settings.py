@@ -831,6 +831,9 @@ CODECS_LIST_PAGE = "https://docs.python.org/library/codecs.html#standard-encodin
 # Simple regular expression used to distinguish scalar from multiple-row commands (not sole condition)
 SQL_SCALAR_REGEX = r"\A(SELECT(?!\s+DISTINCT\(?))?\s*\w*\("
 
+# Same, but for the table dumping where column itself can be wrapped inside a (conversion) function (e.g. SELECT CONVERT(VARBINARY(MAX),image) FROM users)
+DUMP_SCALAR_REGEX = r"\ASELECT\s+(MIN|MAX|COUNT)\("
+
 # Option/switch values to ignore during configuration save
 IGNORE_SAVE_OPTIONS = ("saveConfig",)
 

@@ -465,6 +465,10 @@ class TestUnionPartialDump(_UnionLimitCase):
         value = uu.unionUse("SELECT name FROM users")
         self.assertEqual([uu.unArrayizeValue(v) for v in value], ["alice", "bob"])
 
+        # special column types are being preprocessed
+        value = uu.unionUse("SELECT CONVERT(VARBINARY(MAX),name) FROM users", dump=True)
+        self.assertEqual([uu.unArrayizeValue(v) for v in value], ["alice", "bob"])
+
     def test_missing_row_warning(self):
         self._install_row_oracle([("1", "a"), ("2", "b"), ("3", "c")])
         oracle = Request.queryPage
@@ -852,8 +856,9 @@ class TestErrorUse(_ErrorCase):
         Request.queryPage = staticmethod(oracle)
         eu.Request.queryPage = staticmethod(oracle)
 
-        value = eu.errorUse("SELECT name FROM users", dump=True)
-        self.assertEqual([eu.unArrayizeValue(v) for v in value], ["alice", "bob", "carol"])
+        for column in ("name", "CONVERT(VARBINARY(MAX),name)", "(name).STAsText()"):  # Note: special column types are being preprocessed
+            value = eu.errorUse("SELECT %s FROM users" % column, dump=True)
+            self.assertEqual([eu.unArrayizeValue(v) for v in value], ["alice", "bob", "carol"], msg=column)
 
     def test_dump_zero_count_returns_empty(self):
         # COUNT yields "0" (non-positive) -> the query returned no output -> None
