@@ -279,14 +279,13 @@ def _randomFillBlankFields(value):
         message = "do you want to fill blank fields with random values? [Y/n] "
 
         if readInput(message, default='Y', boolean=True):
-            for match in re.finditer(EMPTY_FORM_FIELDS_REGEX, retVal):
+            def _fill(match):
                 item = match.group("result")
-                if not any(_ in item for _ in IGNORE_PARAMETERS) and not re.search(ASP_NET_CONTROL_REGEX, item):
-                    newValue = randomStr() if not re.search(r"^id|id$", item, re.I) else randomInt()
-                    if item[-1] == DEFAULT_GET_POST_DELIMITER:
-                        retVal = retVal.replace(item, "%s%s%s" % (item[:-1], newValue, DEFAULT_GET_POST_DELIMITER))
-                    else:
-                        retVal = retVal.replace(item, "%s%s" % (item, newValue))
+                if any(_ in item for _ in IGNORE_PARAMETERS) or re.search(ASP_NET_CONTROL_REGEX, item):
+                    return match.group(0)
+                return "%s%s" % (match.group(0), randomStr() if not re.search(r"^id|id=$", item, re.I) else randomInt())
+
+            retVal = re.sub(EMPTY_FORM_FIELDS_REGEX, _fill, retVal)  # Note: in place, as a name can be a part of another one (e.g. name=&username=)
 
     return retVal
 

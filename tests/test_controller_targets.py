@@ -8,6 +8,7 @@ Bookkeeping of (already) tested targets in multi-target runs (lib/controller/con
 """
 
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -99,6 +100,14 @@ class TestMultipleTargets(unittest.TestCase):
 
     def test_same_target_once(self):
         self.assertEqual(self._run("http://t:81/?id=1", "http://t:81/?id=2"), ["http://t:81/?id=1"])
+
+    def test_fill_blank_fields(self):
+        batch, conf.batch = conf.batch, True
+        try:
+            for value, regex in (("name=&username=Smith&user_name=", r"\Aname=\w+&username=Smith&user_name=\w+\Z"), ("csrf_token=abc&token=&user_id=&a=", r"\Acsrf_token=abc&token=\w+&user_id=\d+&a=\w+\Z"), ("a=1&b=2", r"\Aa=1&b=2\Z")):
+                self.assertTrue(re.search(regex, controller._randomFillBlankFields(value)), value)
+        finally:
+            conf.batch = batch
 
 
 if __name__ == "__main__":
