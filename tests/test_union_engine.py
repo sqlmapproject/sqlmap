@@ -113,6 +113,10 @@ class TestOrderByColumnCount(unittest.TestCase):
         # > ORDER_BY_STEP (10): forces the expand-then-bisect branch
         self.assertEqual(self._detect(25), 25)
 
+    def test_detect_custom_range_upper_bound(self):
+        conf.uCols, conf.uColsStart, conf.uColsStop = "1-3", 1, 3
+        self.assertEqual(self._detect(3), 3)
+
 
 class TestNestedOrderBy(unittest.TestCase):
     def test_union_preserves_ordering_inside_limited_subquery_and_literals(self):
