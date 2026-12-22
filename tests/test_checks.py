@@ -555,5 +555,13 @@ class TestExtendTests(_ChecksTestBase):
                 conf[key] = savedConf[key]
 
 
+class TestChooseMatchString(unittest.TestCase):
+    def test_numbers_and_short_ones_are_the_last_resort(self):
+        # e.g. "37" is a part of response header "Date: Tue, 22 Dec 2026 16:48:37 GMT" once in a minute
+        self.assertEqual(checks.chooseMatchString(["37", "in", "4070", "available", "widget", "5"]), "widget")
+        self.assertEqual(checks.chooseMatchString(["5", "37", "a.b"]), "37")
+        self.assertEqual(checks.chooseMatchString(["5", "a.b"]), "a.b")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

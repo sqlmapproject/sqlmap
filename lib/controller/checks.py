@@ -123,6 +123,29 @@ from lib.techniques.union.use import configUnion
 from thirdparty import six
 from thirdparty.six.moves import http_client as _http_client
 
+def chooseMatchString(candidates):
+    """
+    Chooses the most reliable option '--string' value from the given candidates
+
+    Note: value of length 1 (e.g. --string=5) could cause trouble, especially in error message pages with partially
+    reflected payload content, while short ones and numbers (e.g. --string=37) are occasionally found in response
+    headers (e.g. Date) and make a False response look like a True one
+
+    >>> chooseMatchString(["37", "in", "1998", "luther", "blisset", "x"]) == "luther"
+    True
+    >>> chooseMatchString(["37", "x", "a-b"]) == "37"
+    True
+    """
+
+    candidates = sorted(candidates, key=len)
+
+    for regex in (r"\A[^\W\d]{4,}\Z", r"\A\w{2,}\Z"):
+        for candidate in candidates:
+            if re.match(regex, candidate):
+                return candidate
+
+    return candidates[-1]
+
 def checkSqlInjection(place, parameter, value):
     # Store here the details about boundaries and payload used to
     # successfully inject
@@ -655,12 +678,7 @@ def checkSqlInjection(place, parameter, value):
                                         candidates = filterNone(_.strip() if _.strip() in trueRawResponse and _.strip() not in falseRawResponse else None for _ in (trueSet - falseSet - errorSet))
 
                                         if candidates:
-                                            candidates = sorted(candidates, key=len)
-                                            for candidate in candidates:
-                                                if re.match(r"\A\w{2,}\Z", candidate):  # Note: length of 1 (e.g. --string=5) could cause trouble, especially in error message pages with partially reflected payload content
-                                                    break
-
-                                            suggestion = conf.string = candidate
+                                            suggestion = conf.string = chooseMatchString(candidates)
 
                                             infoMsg = "%sparameter '%s' appears to be '%s' injectable (with --string=\"%s\")" % ("%s " % paramType if paramType != parameter else "", parameter, title, repr(conf.string).lstrip('u').strip("'"))
                                             logger.info(infoMsg)
