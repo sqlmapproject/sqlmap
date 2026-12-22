@@ -13,7 +13,7 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _testutils import bootstrap
+from _testutils import bootstrap, set_dbms, reset_dbms
 bootstrap()
 
 from lib.core.common import (normalizePath, posixToNtSlashes, ntToPosixSlashes,
@@ -88,6 +88,16 @@ class TestMiscStrings(unittest.TestCase):
     def test_longestCommonPrefix(self):
         self.assertEqual(longestCommonPrefix("abcx", "abcy"), "abc")
         self.assertEqual(longestCommonPrefix("abc", "xyz"), "")
+
+    def test_decodeIntToUnicode_packed_bytes(self):
+        # ORD() on MySQL and ASCII() on Oracle (AL32UTF8) return bytes of a multi-byte character, not its code point
+        try:
+            for dbms in ("MySQL", "Oracle"):
+                set_dbms(dbms)
+                self.assertEqual(decodeIntToUnicode(0xC3A9), u"\xe9")
+                self.assertEqual(decodeIntToUnicode(0xE282AC), u"\u20ac")
+        finally:
+            reset_dbms()
 
     def test_decodeIntToUnicode(self):
         from lib.core.common import Backend
