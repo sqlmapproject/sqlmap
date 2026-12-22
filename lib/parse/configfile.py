@@ -17,6 +17,7 @@ from lib.core.convert import getUnicode
 from lib.core.data import cmdLineOptions
 from lib.core.data import conf
 from lib.core.data import logger
+from lib.core.defaults import defaults
 from lib.core.enums import OPTION_TYPE
 from lib.core.exception import SqlmapMissingMandatoryOptionException
 from lib.core.exception import SqlmapSyntaxException
@@ -46,7 +47,7 @@ def configFileProxy(section, option, datatype):
             errMsg += "'%s' in provided configuration file ('%s')" % (option, getUnicode(ex))
             raise SqlmapSyntaxException(errMsg)
 
-        if value:
+        if value or (option in defaults and config.get(section, option)):  # Note: explicit zero (e.g. 'retries = 0') must not be replaced with a (non-zero) default value
             conf[option] = value
         else:
             conf[option] = None

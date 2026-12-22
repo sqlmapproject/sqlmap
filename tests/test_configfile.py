@@ -137,6 +137,28 @@ class TestConfigFileRoundTrip(unittest.TestCase):
             conf.update(saved)
             os.unlink(path)
 
+    def test_explicit_zero_survives(self):
+        # '-v 0 --retries 0 --save=...' followed by '-c' ended up with defaults (1 and 3)
+        import tempfile
+
+        from lib.core.common import saveConfig
+        from lib.core.data import conf
+        from lib.parse.configfile import configFileParser
+
+        handle, path = tempfile.mkstemp(suffix=".ini")
+        os.close(handle)
+        saved = dict(conf)
+
+        try:
+            saveConfig({"url": "http://127.0.0.1:1/?id=1", "verbose": 0, "retries": 0}, path)
+            conf.verbose = conf.retries = None
+            configFileParser(path)
+            self.assertEqual((conf.verbose, conf.retries), (0, 0))
+        finally:
+            conf.clear()
+            conf.update(saved)
+            os.unlink(path)
+
 
 class TestConfigValues(unittest.TestCase):
     def test_semicolon(self):
