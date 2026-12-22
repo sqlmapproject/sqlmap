@@ -241,7 +241,7 @@ class TestDnsExfilEngine(_DnsCase):
 
 class TestDnsExfilEngineOracle(TestDnsExfilEngine):
     # Oracle: different dns_request snippet (UTL_INADDR.GET_HOST_ADDRESS, '||' concat) and
-    # SUBSTRC substring template - re-runs the whole battery through the Oracle dialect.
+    # SUBSTR4 substring template - re-runs the whole battery through the Oracle dialect.
     DBMS_NAME = "Oracle"
 
 

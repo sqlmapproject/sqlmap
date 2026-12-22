@@ -283,5 +283,12 @@ class TestInbandListings(unittest.TestCase):
         self.assertEqual(offenders, [])
 
 
+class TestOracleSubstring(unittest.TestCase):
+    def test_code_points(self):
+        # SUBSTRC() composes characters (e.g. 'e' + U+0301), where ASCII() returns only the first one and LENGTH() counts both
+        with open(os.path.join(ROOT, "data", "xml", "queries.xml"), "rb") as f:
+            self.assertNotIn(b"SUBSTRC(", f.read())
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
