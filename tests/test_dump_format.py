@@ -525,6 +525,25 @@ class TestReplication(unittest.TestCase):
         self.assertIn("DataType", repr(Replication.REAL))
 
 
+class TestWindowsReservedNames(_FileDumpCase):
+    def test_device_names_not_used(self):
+        import lib.core.dump as dump
+
+        saved, dump.IS_WIN = dump.IS_WIN, True
+
+        try:
+            for fmt in (DUMP_FORMAT.CSV, DUMP_FORMAT.SQLITE):
+                conf.dumpFormat = fmt
+                self.d.dbTableValues({"__infos__": {"count": 1, "db": "aux", "table": "nul"}, "id": {"length": 2, "values": ["1"]}})
+        finally:
+            dump.IS_WIN = saved
+
+        names = sorted(name for _, dirs, files in os.walk(self.tmp) for name in dirs + files)
+        self.assertEqual(len(names), 3)
+        for name in names:
+            self.assertNotIn(name.split('.')[0], ("aux", "nul"))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
 

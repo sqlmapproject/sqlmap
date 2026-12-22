@@ -466,6 +466,8 @@ class Dump(object):
             retVal = re.sub(r"[^\w]", UNSAFE_DUMP_FILEPATH_REPLACEMENT, unsafeSQLIdentificatorNaming(name))
             if len(getBytes(retVal)) > MAX_DUMP_FILEPATH_NAME_LENGTH:
                 retVal = "%s-%s" % (getBytes(retVal)[:MAX_DUMP_FILEPATH_NAME_LENGTH - 9].decode(UNICODE_ENCODING, "ignore"), hashlib.md5(getBytes(name)).hexdigest()[:8])
+            elif IS_WIN and retVal.upper() in WINDOWS_RESERVED_NAMES:   # Note: writing to e.g. nul.csv is not an error, while the data is lost
+                retVal = "%s-%s" % (retVal, hashlib.md5(getBytes(name)).hexdigest()[:8])
             return retVal
 
         safeDb = _safeName(db)
@@ -520,10 +522,7 @@ class Dump(object):
                     raise
                 except:
                     warnFile = True
-                    if IS_WIN and safeTable.upper() in WINDOWS_RESERVED_NAMES:
-                        dumpFileName = os.path.join(dumpDbPath, "%s-%s.%s" % (safeTable, hashlib.md5(getBytes(table)).hexdigest()[:8], conf.dumpFormat.lower()))
-                    else:
-                        dumpFileName = os.path.join(dumpDbPath, "%s.%s" % (safeTable, conf.dumpFormat.lower()))
+                    dumpFileName = os.path.join(dumpDbPath, "%s.%s" % (safeTable, conf.dumpFormat.lower()))
             else:
                 # Note: appending (e.g. of --start/--stop ranges) only to the same table's file (i.e. not to a --dump-file shared among multiple tables)
                 appendToFile = any((conf.limitStart, conf.limitStop)) and self._dumpFiles.get(dumpFileName, table) == table
