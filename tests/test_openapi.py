@@ -161,6 +161,10 @@ class TestOpenApi(unittest.TestCase):
         both = openApiTargets(content, tags=["users", "admin"])                    # union of tags
         self.assertEqual(sorted(_[1] for _ in both), ["GET", "POST"])
 
+        spec["paths"]["/ping"]["get"]["tags"] = 1                                 # malformed value used to end with an unhandled TypeError
+        spec["paths"]["/admin"]["post"]["tags"] = "admin"
+        self.assertEqual([_[1] for _ in openApiTargets(json.dumps(spec), tags=["admin"])], ["POST"])
+
     # --- graceful degradation: a broken/poorly-defined spec must never crash the parser ---
 
     def test_malformed_raises_valueerror(self):

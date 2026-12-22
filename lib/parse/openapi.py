@@ -244,7 +244,8 @@ def openApiTargets(content, origin=None, tags=None):
         for method, operation in item.items():
             if str(method).lower() not in _METHODS or not isinstance(operation, dict):   # str(): YAML keys can be non-string (e.g. 404, 'on'->bool)
                 continue
-            if tagSet is not None and not (tagSet & set(_ for _ in (operation.get("tags") or []) if isinstance(_, six.string_types))):
+            declared = operation.get("tags")
+            if tagSet is not None and not (tagSet & set(_ for _ in (declared if isinstance(declared, list) else [declared]) if isinstance(_, six.string_types))):
                 continue                                  # '--openapi-tags' filter: operation carries none of the requested tags
             try:
                 # effective base URL with OpenAPI precedence: operation 'servers' > path-item 'servers' > root
