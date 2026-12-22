@@ -27,7 +27,6 @@ from lib.core.common import incrementCounter
 from lib.core.common import initTechnique
 from lib.core.common import isDigit
 from lib.core.common import isListLike
-from lib.core.common import isNoneValue
 from lib.core.common import isNumPosStrValue
 from lib.core.common import listToStrValue
 from lib.core.common import maskNested
@@ -587,7 +586,7 @@ def unionUse(expression, unpack=True, dump=False):
 
                                     while threadData.shared.buffered and (threadData.shared.lastFlushed + 1 >= threadData.shared.buffered[0][0] or len(threadData.shared.buffered) > MAX_BUFFERED_PARTIAL_UNION_LENGTH):
                                         threadData.shared.lastFlushed, _ = threadData.shared.buffered[0]
-                                        if not isNoneValue(_):
+                                        if _ not in (None, [[]]):  # Note: row consisting of empty value(s) is a legitimate one
                                             threadData.shared.value.extend(arrayizeValue(_))
                                         del threadData.shared.buffered[0]
 
@@ -619,7 +618,7 @@ def unionUse(expression, unpack=True, dump=False):
 
                 finally:
                     for _ in sorted(threadData.shared.buffered):
-                        if not isNoneValue(_[1]):
+                        if _[1] not in (None, [[]]):
                             threadData.shared.value.extend(arrayizeValue(_[1]))
                     value = threadData.shared.value
                     kb.suppressResumeInfo = False

@@ -506,6 +506,13 @@ class TestUnionPartialDump(_UnionLimitCase):
         self._install_row_oracle([("solo",)])
         self.assertEqual(uu.unionUse("SELECT name FROM users", dump=True), [])
 
+    def test_empty_rows_preserved(self):
+        self._install_row_oracle([("alice",), ("",), ("None",), ("bob",)])
+        self.assertEqual([uu.unArrayizeValue(_) for _ in uu.unionUse("SELECT name FROM users")], ["alice", "", "None", "bob"])
+
+        self._install_row_oracle([("1", "alice"), ("", ""), ("2", "")])
+        self.assertEqual(list(uu.unionUse("SELECT id,name FROM users")), [["1", "alice"], ["", ""], ["2", ""]])
+
 
 class TestOneShotUnionUseLimited(_UnionLimitCase):
     """_oneShotUnionUse called directly with the `limited` flag set (the per-row caller's mode)."""
