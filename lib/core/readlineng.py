@@ -24,7 +24,6 @@ if _readline:
 
 from lib.core.data import logger
 from lib.core.settings import IS_WIN
-from lib.core.settings import PLATFORM
 
 if IS_WIN and _readline:
     try:
@@ -40,20 +39,13 @@ if IS_WIN and _readline:
 # Thanks to Boyd Waters for this patch.
 uses_libedit = False
 
-if PLATFORM == "mac" and _readline:
-    import commands
+if _readline and "libedit" in (getattr(_readline, "__doc__", None) or ""):
+    _readline.parse_and_bind("bind ^I rl_complete")
 
-    (status, result) = commands.getstatusoutput("otool -L %s | grep libedit" % _readline.__file__)
+    debugMsg = "libedit detected when using platform's readline library"
+    logger.debug(debugMsg)
 
-    if status == 0 and len(result) > 0:
-        # We are bound to libedit - new in Leopard
-        _readline.parse_and_bind("bind ^I rl_complete")
-
-        debugMsg = "Leopard libedit detected when using platform's "
-        debugMsg += "readline library"
-        logger.debug(debugMsg)
-
-        uses_libedit = True
+    uses_libedit = True
 
 # the clear_history() function was only introduced in Python 2.4 and is
 # actually optional in the readline API, so we must explicitly check for its
