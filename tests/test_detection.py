@@ -145,6 +145,13 @@ class TestDetection(unittest.TestCase):
             conf.string = conf.notString = conf.code = None
             self.assertIsNone(self._detect("1", "SELECT id, name FROM users WHERE id=%s", render))
 
+    def test_volatile_page(self):
+        # value of a changing token used to move True responses randomly to the wrong side of the ratio bound
+        conf.technique = [PAYLOAD.TECHNIQUE.BOOLEAN]
+        injection = self._detect("1", "SELECT id, name FROM users WHERE id=%s", lambda rows, error: (PAGE % ("<input name='token' value='%032x'><ul class='items'><li>items</li></ul>" % (len(self.requests) * 0x1234567890abcdef1234567) + ("<b>luther</b>" if rows else "")), 200))
+        self.assertTrue(kb.dynamicMarkings)
+        self.assertIn(PAYLOAD.TECHNIQUE.BOOLEAN, injection.data)
+
 
 if __name__ == "__main__":
     unittest.main()

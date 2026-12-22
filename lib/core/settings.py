@@ -19,7 +19,7 @@ from lib.core.enums import OS
 from thirdparty import six
 
 # sqlmap version (<major>.<minor>.<month>.<monthly commit>)
-VERSION = "1.10.12.298"
+VERSION = "1.10.12.299"
 TYPE = "dev" if VERSION.count('.') > 2 and VERSION.split('.')[-1] != '0' else "stable"
 TYPE_COLORS = {"dev": 33, "stable": 90, "pip": 34}
 VERSION_STRING = "sqlmap/%s#%s" % ('.'.join(VERSION.split('.')[:-1]) if VERSION.count('.') > 2 and VERSION.split('.')[-1] == '0' else VERSION, TYPE)
@@ -358,6 +358,9 @@ UNKNOWN_DBMS_VERSION = "Unknown"
 
 # Dynamicity boundary length used in dynamicity removal engine
 DYNAMICITY_BOUNDARY_LENGTH = 20
+
+# Maximum length of a page for removal of dynamic content in case of a tolerable difference (Note: quadratic complexity, while in larger pages such difference has no impact)
+MAX_TOLERABLE_DYNAMICITY_LENGTH = 100 * 1024
 
 # Dummy user prefix used in dictionary attack
 DUMMY_USER_PREFIX = "__dummy__"

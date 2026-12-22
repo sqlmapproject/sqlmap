@@ -24,6 +24,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _testutils import bootstrap
 bootstrap()
 
+from lib.core.common import findDynamicContent
 from lib.core.common import jsonMinimize
 from lib.core.data import conf, kb
 from lib.core.enums import HTTP_HEADER
@@ -102,6 +103,20 @@ class TestDynamicMarkings(_OracleCase):
         self.assertNotEqual(self.ratio(page % "abcdef", page % "uvwxyz", "text/html"), 1.0)
         kb.dynamicMarkings.append(("widget</p><p>", "</p><div>Copyright"))
         self.assertEqual(comparison(page % "uvwxyz", headers, code=200, getRatioValue=True), 1.0)
+
+    def test_time_marking(self):
+        # part of the time common for both pages is going to be changed too
+        page = "<html><body><p>Product is available: widget</p><p>%s</p><div>Copyright (c) 2026 Example</div></body></html>"
+        findDynamicContent(page % "19:10:41", page % "19:10:42")
+        self.assertEqual(self.ratio(page % "19:10:41", page % "20:59:03", "text/html"), 1.0)
+
+    def test_volatile_json_values(self):
+        # response identifiers, timestamps and such are not to be compared
+        page = '{"requestId": "%s", "time": %d, "total": %d}'
+        first, second, third, other = (page % _ for _ in (("abcdef", 12345678, 1), ("ghijkl", 87654321, 1), ("mnopqr", 11223344, 1), ("stuvwx", 99887766, 0)))
+        findDynamicContent(first, second)
+        self.assertEqual(self.ratio(first, third, "application/json"), 1.0)
+        self.assertLess(self.ratio(first, other, "application/json"), 1.0)
 
 
 class TestStructuredOracle(_OracleCase):

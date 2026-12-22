@@ -54,6 +54,15 @@ def _isJsonResponse(headers):
 
     return retVal
 
+def _jsonProjection(page):
+    """
+    Returns minimized form of a JSON document without (previously marked) dynamic values (None if not parseable)
+    """
+
+    retVal = jsonMinimize(page)
+
+    return removeDynamicContent("\n%s\n" % retVal) if retVal and kb.dynamicMarkings else retVal
+
 def comparison(page, headers, code=None, getRatioValue=False, pageLength=None):
     if not isinstance(page, (six.text_type, six.binary_type, type(None))):
         logger.critical("got page of unexpected type %s (%s)" % (type(page), repr(page)[:200]))
@@ -141,7 +150,7 @@ def _comparison(page, headers, code, getRatioValue, pageLength):
                 # Same template-identity memoization for the structure-aware projections (see below): the
                 # template is constant across an extraction, so it must not be re-parsed/re-tokenized on
                 # every inference request - only seq2 (from the live page) is recomputed per response
-                threadData.lastPageTemplateJsonMinimized = jsonMinimize(kb.pageTemplate)
+                threadData.lastPageTemplateJsonMinimized = _jsonProjection(kb.pageTemplate)
                 threadData.lastPageTemplateStructural = "\n".join(sorted(extractStructuralTokens(kb.pageTemplate)))
                 threadData.lastPageTemplate = (kb.pageTemplate, list(kb.dynamicMarkings))   # Note: markings could be found after the first usage of template
 
@@ -190,7 +199,7 @@ def _comparison(page, headers, code, getRatioValue, pageLength):
             # --text-only/--titles) falls back to the exact text path below.
             if _isJsonResponse(headers) and not (conf.titles or conf.textOnly or kb.nullConnection):
                 seq1 = threadData.lastPageTemplateJsonMinimized  # memoized per template (see above)
-                seq2 = jsonMinimize(rawPage)
+                seq2 = _jsonProjection(rawPage)
 
             # Structure-aware comparison for a structurally-stable (but byte-unstable) HTML page:
             # compare the value-free tag/class/id skeleton so dynamic text does not perturb the ratio

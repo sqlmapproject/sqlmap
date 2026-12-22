@@ -3533,6 +3533,15 @@ def findDynamicContent(firstPage, secondPage, merge=False):
     if not merge:
         kb.dynamicMarkings = []
 
+    # Structured (JSON) documents are compared in their minimized form (e.g. lib/request/comparison.py), hence marking volatile values there too
+    first, second = jsonMinimize(firstPage), jsonMinimize(secondPage)
+    if first and second:
+        first, second = (dict(re.findall(r"(?m)^(.*?=)(.*)$", _)) for _ in (first, second))
+        for path in sorted(first):
+            marking = ("\n%s" % path, "\n")
+            if not path.endswith("__len__=") and path in second and first[path] != second[path] and marking not in kb.dynamicMarkings:
+                kb.dynamicMarkings.append(marking)
+
     # Removing too small matching blocks (filter once; repeated list.remove() was quadratic on block count)
     blocks = [block for block in blocks if block[2] > 2 * DYNAMICITY_BOUNDARY_LENGTH]
 
@@ -3560,7 +3569,7 @@ def findDynamicContent(firstPage, secondPage, merge=False):
                     if match:
                         infix = match.group(1)
                         if infix[0].isalnum():
-                            prefix = trimAlphaNum(prefix)
+                            prefix = re.sub(r"\d+(?:[.:-]\d+)*[.:-]\Z", "", trimAlphaNum(prefix)) or prefix  # Note: leading part of time (e.g. 19:10:) is going to be changed too
                         if infix[-1].isalnum():
                             suffix = trimAlphaNum(suffix)
                         break

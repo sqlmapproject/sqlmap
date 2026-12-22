@@ -98,6 +98,7 @@ from lib.core.settings import IPS_WAF_CHECK_PAYLOAD
 from lib.core.settings import IPS_WAF_CHECK_RATIO
 from lib.core.settings import IPS_WAF_CHECK_TIMEOUT
 from lib.core.settings import MAX_DIFFLIB_SEQUENCE_LENGTH
+from lib.core.settings import MAX_TOLERABLE_DYNAMICITY_LENGTH
 from lib.core.settings import MAX_STABILITY_DELAY
 from lib.core.settings import NON_SQLI_CHECK_PREFIX_SUFFIX_LENGTH
 from lib.core.settings import NOSQL_ERROR_REGEX
@@ -1469,10 +1470,13 @@ def checkDynamicContent(firstPage, secondPage):
     if ratio is None:
         kb.skipSeqMatcher = True
 
-    # In case of an intolerable difference turn on dynamicity removal engine
-    elif ratio <= UPPER_RATIO_BOUND:
+    # Note: dynamic content is being removed in case of a tolerable difference too, as it otherwise makes the comparison
+    # unreliable (e.g. True responses randomly getting to the wrong side of the ratio bound because of anti-CSRF tokens)
+    elif ratio <= UPPER_RATIO_BOUND or max(len(firstPage), len(secondPage)) <= MAX_TOLERABLE_DYNAMICITY_LENGTH:
         findDynamicContent(firstPage, secondPage)
 
+    # In case of an intolerable difference turn on dynamicity removal engine
+    if ratio is not None and ratio <= UPPER_RATIO_BOUND:
         count = 0
         while not Request.queryPage():
             count += 1
