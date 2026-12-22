@@ -248,6 +248,26 @@ class TestForgeHeadersCookieMerge(unittest.TestCase):
         self.assertEqual(forgeHeaders().get(HTTP_HEADER.COOKIE), "sid=NEW\\a=1")
 
 
+    def test_cookie_as_second_order_channel(self):
+        # payload carried by a cookie set in the first response has to reach the second-order request in the detection phase too
+        from lib.request.basic import forgeHeaders
+        from lib.core.enums import HTTP_HEADER
+
+        secondUrl = conf.secondUrl
+        try:
+            for conf.secondUrl, expected in (("http://example.com/result.php", "a=1; sid=NEW"), (None, "a=1")):
+                conf.cj = self._jar_with_domain_cookie()
+                conf.hostname = "example.com"
+                conf.httpHeaders = [(HTTP_HEADER.COOKIE, "a=1")]
+                conf.loadCookies = False
+                conf.cookieDel = conf.csrfToken = conf.safeUrl = None
+                kb.testMode = True
+                self.assertEqual(forgeHeaders().get(HTTP_HEADER.COOKIE), expected)
+                self.assertEqual(len(conf.cj), 1 if conf.secondUrl else 0)
+        finally:
+            conf.secondUrl = secondUrl
+
+
 class TestInvalidRefresh(unittest.TestCase):
     def test_ignored(self):
         import shutil

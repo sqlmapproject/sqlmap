@@ -116,6 +116,8 @@ def forgeHeaders(items=None, base=None):
             headers[key] = value
 
     if conf.cj:
+        secondOrder = conf.secondUrl or kb.secondReq  # Note: payload could be carried by a cookie set in the first response
+
         if HTTP_HEADER.COOKIE in headers:
             for cookie in conf.cj:
                 # Note: a domain-scoped cookie (Domain=example.com) is stored by the cookie jar as
@@ -149,10 +151,10 @@ def forgeHeaders(items=None, base=None):
 
                         conf.httpHeaders = [(item[0], item[1] if item[0] != HTTP_HEADER.COOKIE else _(item[1])) for item in conf.httpHeaders]
 
-                elif not kb.testMode:
+                elif not kb.testMode or secondOrder:
                     headers[HTTP_HEADER.COOKIE] += "%s %s=%s" % (conf.cookieDel or DEFAULT_COOKIE_DELIMITER, getUnicode(cookie.name), getUnicode(cookie.value))
 
-        if kb.testMode and not any((conf.csrfToken, conf.safeUrl)):
+        if kb.testMode and not any((conf.csrfToken, conf.safeUrl, secondOrder)):
             resetCookieJar(conf.cj)
 
     return headers
