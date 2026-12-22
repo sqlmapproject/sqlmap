@@ -109,6 +109,18 @@ class TestJsonBareValues(unittest.TestCase):
                 quoted = '%s*"' % original in body
                 self.assertEqual(payload, body.replace("%s*" % original, "%s AND 3=3" % original if quoted else '"%s AND 3=3"' % original))
                 self.assertEqual(agent.removePayloadDelimiters(agent.payload(PLACE.CUSTOM_POST, "JSON id", "", "7")), body.replace("%s*" % original, "7"))
+
+            # quote of the value itself is relevant (i.e. not the first one inside of the body)
+            kb.postHint = POST_HINT.JSON_LIKE
+            for body, original, expected in (
+                ("{a:'x', b:\"y*\"}", "y", "{a:'x', b:\"%s\"}"),
+                ("{\"a\":'x*', \"b\":2}", "x", "{\"a\":'%s', \"b\":2}"),
+                ("{\"a\":'x', \"b\":2*}", "2", "{\"a\":'x', \"b\":'%s'}"),
+                ("{a:\"it's 5*\"}", "it's 5", "{a:\"%s\"}"),
+            ):
+                conf.parameters, conf.paramDict = {PLACE.CUSTOM_POST: body}, {PLACE.CUSTOM_POST: {"JSON-like b": body}}
+                self.assertEqual(agent.removePayloadDelimiters(agent.payload(PLACE.CUSTOM_POST, "JSON-like b", newValue=" AND 3=3", where=1)), expected % ("%s AND 3=3" % original))
+                self.assertEqual(agent.removePayloadDelimiters(agent.payload(PLACE.CUSTOM_POST, "JSON-like b", newValue="7 AND 3=3", where=3)), expected % "7 AND 3=3")
         finally:
             conf.parameters, conf.paramDict, kb.customInjectionMark, kb.postHint, kb.injection.place, kb.injection.parameter = saved
 

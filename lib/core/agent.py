@@ -172,9 +172,9 @@ class Agent(object):
                 lookupValue = origValue
                 origValue = htmlUnescape(origValue) if '&' in origValue else origValue
             elif kb.postHint in (POST_HINT.JSON, POST_HINT.JSON_LIKE, POST_HINT.GRPC_WEB):
-                match = re.search(r"['\"]", origValue)
+                match = re.search(r"['\"]", re.sub(r"(?s)([\"'])(?:(?!\1)[^\\]|\\.)*\1", "", origValue))
                 quote = match.group(0) if match else '"'
-                bareValue = quote not in re.sub(r"(?s)%s(?:[^%s\\]|\\.)*%s" % (quote, quote, quote), "", origValue)  # Note: e.g. number, boolean or null (i.e. not inside of a string)
+                bareValue = match is None  # Note: e.g. number, boolean or null (i.e. not inside of a string)
                 origValue = extractRegexResult(r"(?P<result>[^\s\[\]{},:]*)\Z" if bareValue else r"(?P<result>[^%s]*)\Z" % quote, origValue)
                 lookupValue = origValue
                 if quote == '"' and kb.postHint != POST_HINT.JSON_LIKE and '\\' in (origValue or ""):
