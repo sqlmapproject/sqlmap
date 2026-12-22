@@ -256,7 +256,9 @@ def vulnTest(tests=None, label="vuln"):
 
     # optional HTTP/2 (TLS) endpoint (e.g. for --timeless)
     if any("<h2base>" in _[0] for _ in TESTS):
-        h2port = port + 1 if port < 65535 else port - 1
+        with contextlib.closing(socket.socket(socket.AF_INET, socket.SOCK_STREAM)) as s:
+            s.bind((address, 0))
+            h2port = s.getsockname()[1]
         thread = threading.Thread(target=vulnserver.run_h2, args=(address, h2port))
         thread.daemon = True
         thread.start()
