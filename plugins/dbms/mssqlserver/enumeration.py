@@ -33,6 +33,7 @@ from lib.core.exception import SqlmapNoneDataException
 from lib.core.settings import CURRENT_DB
 from lib.core.settings import CURRENT_USER
 from lib.request import inject
+from lib.utils.safe2bin import safechardecode
 from plugins.generic.enumeration import Enumeration as GenericEnumeration
 from thirdparty import six
 
@@ -47,7 +48,7 @@ class Enumeration(GenericEnumeration):
         areAdmins = set()
 
         if conf.user == CURRENT_USER:
-            conf.user = self.getCurrentUser()
+            conf.user = safechardecode(self.getCurrentUser())
 
         if conf.user:
             users = conf.user.split(',')
@@ -62,7 +63,7 @@ class Enumeration(GenericEnumeration):
             if user is None:
                 continue
 
-            isDba = self.isDba(user)
+            isDba = self.isDba(user if conf.user else safechardecode(user))  # Note: e.g. fetched 'NT AUTHORITY\\SYSTEM'
 
             if isDba is True:
                 areAdmins.add(user)
