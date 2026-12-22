@@ -560,6 +560,37 @@ class TestCheckWaf(_ChecksTestBase):
         finally:
             wafbypass.neutralizeFingerprint = orig
 
+    def test_blocked_default_agent(self):
+        # everything is blocked (original request included) because of the default User-Agent
+        saved = dict((_, conf.get(_)) for _ in ("agent", "randomAgent", "mobile", "hostname"))
+        blocked = lambda: "sqlmap" in dict(conf.httpHeaders)[HTTP_HEADER.USER_AGENT]
+        headers = [(HTTP_HEADER.USER_AGENT, "sqlmap/2.0")]
+
+        def _queryPage(*args, **kwargs):
+            page, code = ("blocked", 403) if blocked() else ("page", 200)
+            threadData = getCurrentThreadData()
+            threadData.lastPage, threadData.lastCode = page, code
+            return (page, None, code) if kwargs.get("content") else (True, 1.0, code)
+
+        try:
+            self._patchQueryPage(_queryPage)
+            conf.randomAgent = conf.mobile = None
+            conf.hostname = "127.0.0.1"
+            for accepted in (True, False):
+                conf.agent, conf.httpHeaders = None, list(headers)
+                kb.originalCode, kb.originalPage, kb.wafBypass = 403, "blocked", None
+                checks.readInput = lambda message, *args, **kwargs: accepted or "bypass" not in message
+                self.assertTrue(checks.checkWaf())
+                self.assertEqual(blocked(), not accepted)
+                self.assertEqual((kb.originalCode, kb.originalPage), (200, "page") if accepted else (403, "blocked"))
+
+            # User-Agent chosen by the user is not touched
+            conf.agent, conf.httpHeaders, kb.originalCode = "sqlmap", list(headers), 403
+            self.assertFalse(checks.checkWaf())
+            self.assertTrue(blocked())
+        finally:
+            conf.update(saved)
+
 
 class TestCheckInternet(_ChecksTestBase):
     def test_internet_available(self):

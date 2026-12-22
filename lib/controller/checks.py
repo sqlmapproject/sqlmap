@@ -1657,6 +1657,34 @@ def checkStability():
 
     return kb.pageStable
 
+def _isDefaultAgentBlocked():
+    """
+    Checks if the original request is blocked only because of the default (scanner) User-Agent. In such
+    case everything is being blocked, hence, there is no difference which checkWaf() could recognize
+    """
+
+    if kb.originalCode not in (_http_client.FORBIDDEN, _http_client.NOT_ACCEPTABLE) or any((conf.agent, conf.randomAgent, conf.mobile)):
+        return False
+
+    from lib.utils.wafbypass import neutralizeFingerprint
+
+    agent_, headers, parameter = neutralizeFingerprint()
+
+    try:
+        code = Request.queryPage(content=True, noteResponseTime=False, silent=True, raise404=False, disableTampering=True)[2]
+    finally:
+        conf.agent, conf.httpHeaders = agent_, headers
+        if parameter is not None:
+            conf.parameters[PLACE.USER_AGENT] = parameter
+
+    retVal = (code or _http_client.BAD_REQUEST) < _http_client.BAD_REQUEST
+
+    if retVal:
+        warnMsg = "the target blocks (%d) requests having the default sqlmap's User-Agent" % kb.originalCode
+        logger.warning(warnMsg)
+
+    return retVal
+
 @stackedmethod
 def checkWaf():
     """
@@ -1679,6 +1707,8 @@ def checkWaf():
                 from lib.utils.wafbypass import neutralizeFingerprint
                 kb.wafBypass = True
                 neutralizeFingerprint()
+                if kb.originalCode in WAF_BLOCK_HTTP_CODES:     # Note: original response was the blocked one
+                    checkConnection(suppressOutput=True)
         return _
 
     if not kb.originalPage:
@@ -1711,7 +1741,7 @@ def checkWaf():
         def _differs(value):
             return (Request.queryPage(place=place, value=value, getRatioValue=True, noteResponseTime=False, silent=True, raise404=False, disableTampering=True)[1] or 0) < IPS_WAF_CHECK_RATIO
 
-        retVal = _differs(value)
+        retVal = _isDefaultAgentBlocked() or _differs(value)
 
         # Note: target can differ for a harmless value too (e.g. API refusing any unknown parameter or a repeated change request)
         if retVal and not kb.identifiedWafs and _differs(value.replace(payload, str(randomInt()))) and not blockedStatus(getCurrentThreadData().lastCode):
@@ -1753,6 +1783,8 @@ def checkWaf():
                     from lib.utils.wafbypass import neutralizeFingerprint
                     neutralizeFingerprint()
                     logger.info("using a random (non-scanner) User-Agent and browser-like headers to bypass the WAF/IPS")
+                    if kb.originalCode in WAF_BLOCK_HTTP_CODES:     # Note: original response was the blocked one
+                        checkConnection(suppressOutput=True)
                 else:
                     singleTimeWarnMessage("please consider manual usage of tamper scripts (option '--tamper')")
 
