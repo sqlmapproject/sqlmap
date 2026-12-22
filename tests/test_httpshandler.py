@@ -150,5 +150,46 @@ class TestProxiedServerName(unittest.TestCase):
         self.assertEqual(self.names, ["example.com"])
 
 
+class TestHostOptionServerName(unittest.TestCase):
+    def setUp(self):
+        self._createConnection = hmod.socket.create_connection
+        self._sslContext = hmod.ssl.SSLContext
+        self._conf = (conf.host, conf.httpHeaders)
+        self.names = names = []
+
+        class _Context(object):
+            def __init__(self, protocol):
+                pass
+
+            def set_ciphers(self, _):
+                pass
+
+            def wrap_socket(self, sock, **kwargs):
+                names.append(kwargs["server_hostname"])
+                return sock
+
+        def connect(connection):
+            # Note: stubbed only after the instantiation, as that one resolves the default context through ssl itself
+            hmod.socket.create_connection = lambda *args, **kwargs: _Socket()
+            hmod.ssl.SSLContext = _Context
+            hmod._contexts.clear()
+            connection.connect()
+            hmod.ssl.SSLContext = self._sslContext
+
+        self._connect = connect
+
+    def tearDown(self):
+        hmod.socket.create_connection = self._createConnection
+        hmod.ssl.SSLContext = self._sslContext
+        hmod._contexts.clear()
+        conf.host, conf.httpHeaders = self._conf
+
+    def test_port_is_stripped(self):
+        conf.httpHeaders = []
+        for conf.host, expected in (("vhost.example", "vhost.example"), ("vhost.example:8443", "vhost.example"), ("[::1]:8443", "::1")):
+            self._connect(hmod.HTTPSConnection("127.0.0.1", 8443))
+            self.assertEqual(self.names.pop(), expected)
+
+
 if __name__ == "__main__":
     unittest.main()

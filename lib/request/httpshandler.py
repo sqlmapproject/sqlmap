@@ -89,14 +89,11 @@ class HTTPSConnection(_http_client.HTTPSConnection):
                             pass
 
                     hostname = serverName
-                    if conf.host:
-                        hostname = conf.host
-                    else:
-                        for header, value in conf.httpHeaders:
-                            if header.lower() == "host":
-                                match = re.search(r"\A\[(?P<hostname>.+)\](:\d+)?\Z", value.strip())
-                                hostname = match.group("hostname") if match else value.rsplit(":", 1)[0] if ":" in value else value
-                                break
+                    for header, value in ([("host", conf.host)] if conf.host else conf.httpHeaders):
+                        if header.lower() == "host":
+                            match = re.search(r"\A\[(?P<hostname>.+)\](:\d+)?\Z", value.strip())
+                            hostname = match.group("hostname") if match else value.rsplit(":", 1)[0] if ":" in value else value
+                            break
                     hostname = hostname if re.search(r"\A[\d.]+\Z", hostname or "") is None else None
                     result = _contexts[protocol].wrap_socket(sock, do_handshake_on_connect=True, server_hostname=hostname)
 
