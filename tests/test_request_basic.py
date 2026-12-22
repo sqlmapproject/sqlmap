@@ -317,7 +317,7 @@ class TestEvalCode(unittest.TestCase):
         original = Connect.__dict__["getPage"]
         Connect.getPage = staticmethod(getPage)
         try:
-            Connect.queryPage(content=True, noteResponseTime=False)
+            getattr(Connect.queryPage, "__func__", Connect.queryPage)(content=True, noteResponseTime=False)  # Note: other tests can leave it as an unbound method (Python 2)
         finally:
             Connect.getPage = original
 
@@ -369,7 +369,7 @@ class TestEvalCodeMultipart(unittest.TestCase):
         original = Connect.__dict__["getPage"]
         Connect.getPage = staticmethod(getPage)
         try:
-            Connect.queryPage(content=True, noteResponseTime=False)
+            getattr(Connect.queryPage, "__func__", Connect.queryPage)(content=True, noteResponseTime=False)  # Note: other tests can leave it as an unbound method (Python 2)
         finally:
             Connect.getPage = original
 
@@ -436,7 +436,7 @@ class TestCsrfTokenParsing(unittest.TestCase):
         original = Connect.__dict__["getPage"]
         Connect.getPage = staticmethod(getPage)
         try:
-            Connect.queryPage(content=True, noteResponseTime=False)
+            getattr(Connect.queryPage, "__func__", Connect.queryPage)(content=True, noteResponseTime=False)  # Note: other tests can leave it as an unbound method (Python 2)
         finally:
             Connect.getPage = original
 
