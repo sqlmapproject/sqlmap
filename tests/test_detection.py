@@ -152,6 +152,17 @@ class TestDetection(unittest.TestCase):
         self.assertTrue(kb.dynamicMarkings)
         self.assertIn(PAYLOAD.TECHNIQUE.BOOLEAN, injection.data)
 
+    def test_random_value_is_not_match_string(self):
+        # value returned by payload itself is different in each of them
+        def render(rows, error):
+            match = re.search(r"\((\d+)=(\d+)\) THEN (\d+)", self.requests[-1])
+            return PAGE % ("" if not match else "<b>%s</b>" % (match.group(3) if match.group(1) == match.group(2) else " ".join("error%s" % _ for _ in "abcdefghijklmnopqrstuvwxyz" * 4))), 200
+
+        conf.level = 5
+        conf.tests = [_ for _ in conf.tests if _.title == "PostgreSQL boolean-based blind - Stacked queries"]
+        self.assertIn(PAYLOAD.TECHNIQUE.BOOLEAN, self._detect("1", "%s", render).data)
+        self.assertIsNone(conf.string)
+
 
 if __name__ == "__main__":
     unittest.main()

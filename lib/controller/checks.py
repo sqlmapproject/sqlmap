@@ -706,6 +706,9 @@ def checkSqlInjection(place, parameter, value):
 
                                         candidates = filterNone(_.strip() if _.strip() in trueRawResponse and _.strip() not in falseRawResponse else None for _ in (trueSet - falseSet - errorSet))
 
+                                        # Note: random value returned by the payload itself (e.g. ;SELECT (CASE WHEN ... THEN 1051 ...)) is different in each of them
+                                        candidates = [_ for _ in candidates if _ in (value or "") or _ not in re.findall(r"\w+", fstPayload)]
+
                                         if candidates:
                                             suggestion = conf.string = chooseMatchString(candidates)
 
