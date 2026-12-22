@@ -23,7 +23,9 @@ bootstrap()
 
 from lib.core import dicts
 from lib.core.enums import DBMS
+from lib.core.common import checkOldOptions
 from lib.core.common import getPublicTypeMembers
+from lib.core.exception import SqlmapSyntaxException
 
 
 class TestDbmsDict(unittest.TestCase):
@@ -48,6 +50,12 @@ class TestDbmsDict(unittest.TestCase):
         for name, entry in dicts.DBMS_DICT.items():
             for alias in entry[0]:
                 self.assertEqual(alias, alias.lower(), msg="alias %r (for %s) is not lowercase" % (alias, name))
+
+
+class TestObsoleteOptions(unittest.TestCase):
+    def test_removed_switches_give_hint(self):
+        for option in ("--keep-alive", "--predict-output"):
+            self.assertRaises(SqlmapSyntaxException, checkOldOptions, ["-u", "http://test.invalid/?id=1", option])
 
 
 class TestFromDummyTable(unittest.TestCase):

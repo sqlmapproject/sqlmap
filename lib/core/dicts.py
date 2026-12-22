@@ -434,6 +434,8 @@ OBSOLETE_OPTIONS = {
     "--check-waf": None,
     "--pickled-options": "use '--api -c ...' instead",
     "--identify-waf": "functionality being done automatically",
+    "--keep-alive": "functionality being done by default",
+    "--predict-output": "functionality being done automatically",
 }
 
 DEPRECATED_OPTIONS = {
