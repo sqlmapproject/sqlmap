@@ -309,6 +309,15 @@ class TestUnionUse(_UnionCase):
         value = uu.unionUse("SELECT 1")
         self.assertIsNone(value)
 
+    def test_ordering_kept_along_with_limit(self):
+        # Note: otherwise, 'ORDER BY id DESC LIMIT 1' results with an arbitrary row
+        set_dbms("CrateDB")
+        self._install_page(_wrap(kb.chars.start, "v"))
+        captured = []
+        agent.concatQuery = lambda expression, unpack=True: captured.append(expression) or expression
+        uu.unionUse("SELECT a,b FROM t ORDER BY a DESC LIMIT 1")
+        self.assertEqual(captured[-1], "SELECT a,b FROM t ORDER BY a DESC LIMIT 1")
+
 
 # ===========================================================================
 # UNION-based:  lib/techniques/union/use.py  (partial / LIMIT-loop branches)

@@ -395,7 +395,10 @@ def unionUse(expression, unpack=True, dump=False):
     # Set kb.partRun in case the engine is called from the API or a JSON report is being collected
     kb.partRun = getPartRun(alias=False) if (conf.api or conf.reportJson) else None
 
-    if expressionFieldsList and len(expressionFieldsList) > 1 and "ORDER BY" in expression.upper():
+    # Note: (outer) LIMIT/OFFSET/FETCH would apply to the single aggregated row (i.e. being ignored), while Microsoft SQL Server's FOR JSON wraps the whole statement
+    limited = not Backend.isDbms(DBMS.MSSQL) and any(zeroDepthSearch(expression.upper(), _) for _ in (" LIMIT ", " OFFSET ", " FETCH "))
+
+    if not limited and expressionFieldsList and len(expressionFieldsList) > 1 and "ORDER BY" in expression.upper():  # Note: in combination with the (outer) LIMIT, ordering decides which rows are being returned
         # Only remove outer ordering. Nested ORDER BY clauses can select which
         # rows survive a ROWNUM/TOP limit and must remain intact.
         match = re.search(r"(?is)\bORDER BY\s.+?(?=\s+(?:LIMIT|OFFSET|FETCH|ROWS|FOR)\b|\Z)", maskNested(expression))
@@ -404,9 +407,6 @@ def unionUse(expression, unpack=True, dump=False):
         debugMsg = "stripping ORDER BY clause from statement because "
         debugMsg += "it does not play well with UNION query SQL injection"
         singleTimeDebugMessage(debugMsg)
-
-    # Note: (outer) LIMIT/OFFSET/FETCH would apply to the single aggregated row (i.e. being ignored), while Microsoft SQL Server's FOR JSON wraps the whole statement
-    limited = not Backend.isDbms(DBMS.MSSQL) and any(zeroDepthSearch(expression.upper(), _) for _ in (" LIMIT ", " OFFSET ", " FETCH "))
 
     # Note: Oracle, PostgreSQL, Microsoft SQL Server and SQLite aggregate the raw (not hex-converted) fields, while parseUnionPage() decodes them all in case of '--hex'
     if not limited and Backend.getIdentifiedDbms() in (DBMS.MYSQL, DBMS.ORACLE, DBMS.PGSQL, DBMS.MSSQL, DBMS.SQLITE, DBMS.H2, DBMS.HSQLDB, DBMS.FIREBIRD) and expressionFields and not any((conf.binaryFields, conf.limitStart, conf.limitStop, conf.disableJson)) and not (conf.hexConvert and Backend.getIdentifiedDbms() in (DBMS.ORACLE, DBMS.PGSQL, DBMS.MSSQL, DBMS.SQLITE)):
@@ -614,7 +614,7 @@ def unionUse(expression, unpack=True, dump=False):
         if Backend.isDbms(DBMS.MSSQL):
             expression = stripOrderBy(expression)  # Note: can't be used inside of a (non-limited) UNION
 
-        output = _oneShotUnionUse(expression, unpack)
+        output = _oneShotUnionUse(expression, unpack, limited)
         value = parseUnionPage(output)
 
     duration = calculateDeltaSeconds(start)
