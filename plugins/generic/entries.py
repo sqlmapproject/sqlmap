@@ -26,6 +26,7 @@ from lib.core.common import singleTimeLogMessage
 from lib.core.common import singleTimeWarnMessage
 from lib.core.common import unArrayizeValue
 from lib.core.common import unsafeSQLIdentificatorNaming
+from lib.core.compat import xrange
 from lib.core.convert import getConsoleLength
 from lib.core.convert import getUnicode
 from lib.core.data import conf
@@ -539,22 +540,20 @@ class Entries(object):
                                 # thread pool and values stream live as they complete - out of order, exactly
                                 # like the error/union dumps - instead of a silent progress counter.
                                 nonEmpty = [_ for _ in colList if _ not in emptyColumns]
-                                tasks = [(column, index) for column in nonEmpty for index in indexRange]
+                                tasks = [(column, index) for index in indexRange for column in nonEmpty]
                                 retrieved = inject._threadedInferenceValues(lambda pair: cellQuery(pair[0], pair[1]), tasks, charsetType=None, dump=True) if tasks else []
                                 retrieved = retrieved if retrieved is not None else [None] * len(tasks)
+                                rows = [dict(zip(nonEmpty, retrieved[_ * len(nonEmpty):(_ + 1) * len(nonEmpty)])) for _ in xrange(len(indexRange))]
 
-                                offset = 0
-                                for column in colList:
+                                if kb.dumpKeyboardInterrupt:  # Note: only the complete rows
+                                    rows = [row for row in rows if None not in row.values()]
+
+                                for column in (colList if rows else ()):
                                     entries[column] = BigArray()
                                     lengths.setdefault(column, 0)
 
-                                    if column in emptyColumns:
-                                        values = [NULL] * len(indexRange)
-                                    else:
-                                        values = retrieved[offset:offset + len(indexRange)]
-                                        offset += len(indexRange)
-
-                                    for value in values:
+                                    for row in rows:
+                                        value = row.get(column, NULL)
                                         value = '' if value is None else value
                                         lengths[column] = max(lengths[column], getConsoleLength(DUMP_REPLACEMENTS.get(getUnicode(value), getUnicode(value))))
                                         entries[column].append(value)

@@ -2090,6 +2090,24 @@ class TestValueParallelVerification(unittest.TestCase):
         self.assertEqual(inject._threadedInferenceValues(lambda index: "q%d" % index, [0]), ["cat"])
         self.assertEqual(len(self.requests), 2)
 
+    def test_partial_values_on_user_abort(self):
+        # values retrieved until the Ctrl+C pressed during the dump are not lost
+        bisection, saved = inject.bisection, kb.dumpKeyboardInterrupt
+
+        def _(payload, expression, **kwargs):
+            if expression == "q2":
+                raise KeyboardInterrupt
+            return bisection(payload, expression, **kwargs)
+
+        inject.bisection = _
+        try:
+            self.assertEqual(inject._threadedInferenceValues(lambda index: "q%d" % index, [0, 1, 2, 3], dump=True), ["cat", "cat", None, None])
+            self.assertTrue(kb.dumpKeyboardInterrupt)
+            kb.dumpKeyboardInterrupt, kb.lastCtrlCTime = False, None
+            self.assertRaises(KeyboardInterrupt, inject._threadedInferenceValues, lambda index: "q%d" % index, [0, 1, 2, 3])
+        finally:
+            kb.dumpKeyboardInterrupt, kb.lastCtrlCTime = saved, None
+
     def test_resumed_value_is_not_verified(self):
         self.session["q0"] = "resumed"
         self.assertEqual(inject._threadedInferenceValues(lambda index: "q%d" % index, [0]), ["resumed"])

@@ -577,6 +577,15 @@ def _threadedInferenceValues(exprBuilder, indices, context=None, charsetType=Non
     kb.partRun = context
     try:
         runThreads(min(conf.threads or 1, len(indices)) or 1, inferenceThread)
+    except KeyboardInterrupt:
+        if not dump:
+            raise
+
+        kb.dumpKeyboardInterrupt = True
+
+        warnMsg = "user aborted during enumeration. sqlmap "
+        warnMsg += "will display partial output"
+        logger.warning(warnMsg)
     finally:
         etaTickerStop.set()
         if etaTicker is not None:
@@ -590,7 +599,7 @@ def _threadedInferenceValues(exprBuilder, indices, context=None, charsetType=Non
     # re-extracted serially via the classic getValue() path - full error handling, and a persistent error
     # surfaces there - rather than being silently returned as an empty value.
     for slot in xrange(len(results)):
-        if results[slot] is None and kb.threadContinue:
+        if results[slot] is None and kb.threadContinue and not (dump and kb.dumpKeyboardInterrupt):
             results[slot] = getValue(exprBuilder(indices[slot]), union=False, error=False, dump=dump, charsetType=charsetType)
 
     return results
