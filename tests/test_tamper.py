@@ -396,6 +396,9 @@ class TestKeywordInsideIdentifier(unittest.TestCase):
             for _ in ("`user name`", "[date of order]", "'select one'", "`order by items`", "\"from\""):
                 self.assertTrue((_.upper() if name == "lowercase" else _) in result, "%s: %s" % (name, result))
 
+        # part of a dictionary view name
+        self.assertTrue("v$version" in importlib.import_module("tamper.multiplespaces").tamper("SELECT banner FROM v$version WHERE ROWNUM=1"))
+
         # Note: only the keywords are checked, as spaces are (also) being replaced
         self.assertFalse(re.search(r"(?i)`order%23[a-z]+%0A%23", importlib.import_module("tamper.space2morehash").tamper(payload)))
 
