@@ -2094,10 +2094,21 @@ def parseFilePaths(page):
     """
 
     if page:
+        found = []
+
         for regex in FILE_PATH_REGEXES:
+            if found:
+                if not re.search(regex, page):  # Note: avoiding (slow) removal of (lots of) already found paths when there is nothing left to be found
+                    continue
+
+                for absFilePath in found:
+                    page = page.replace(absFilePath, "")
+
+                found = []
+
             for match in re.finditer(regex, page):
                 absFilePath = match.group("result").strip()
-                page = page.replace(absFilePath, "")
+                found.append(absFilePath)
 
                 if isWindowsDriveLetterPath(absFilePath):
                     absFilePath = posixToNtSlashes(absFilePath)

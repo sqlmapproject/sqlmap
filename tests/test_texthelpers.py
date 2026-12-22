@@ -13,7 +13,9 @@ parseFilePaths in particular feeds path disclosure / file-read targeting, so
 its extraction is pinned with realistic PHP/ASP error strings.
 """
 
+import itertools
 import os
+import re
 import sys
 import unittest
 
@@ -21,8 +23,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _testutils import bootstrap
 bootstrap()
 
-from lib.core.common import normalizeUnicode, filterStringValue, parseFilePaths, getSafeExString
+from lib.core.common import normalizeUnicode, filterStringValue, parseFilePaths, getSafeExString, isWindowsDriveLetterPath, posixToNtSlashes
 from lib.core.data import kb
+from lib.core.settings import FILE_PATH_REGEXES
 
 
 class TestNormalizeUnicode(unittest.TestCase):
@@ -69,6 +72,24 @@ class TestParseFilePaths(unittest.TestCase):
         self.assertIn("/usr/lib/python3.11/site-packages/app.py", kb.absFilePaths)
         self.assertIn("/opt/tomcat/webapps/app/WEB-INF/web.xml", kb.absFilePaths)
         self.assertIn("C:\\data\\config.ini", kb.absFilePaths)
+
+    def test_same_results_with_postponed_removal(self):
+        # Note: already found paths used to be removed from the page one by one (quadratic time in case of e.g. lots of links)
+        def reference(page):
+            retVal = set()
+            for regex in FILE_PATH_REGEXES:
+                for match in re.finditer(regex, page):
+                    path = match.group("result").strip()
+                    page = page.replace(path, "")
+                    retVal.add(posixToNtSlashes(path) if isWindowsDriveLetterPath(path) else path)
+            return retVal
+
+        parts = ("<b>/var/www/a.php</b> on line 1", " in /var/www/b.php on line 2 ", " in <b>/srv/c.php: line 3", " 'C:/inetpub/d.asp'", "<a href='file:///etc/e.conf'>", "<a href='/f/g'>", "<a href='/f/g/h'>", "\n")
+        for page in itertools.product(parts, repeat=4):
+            page = "".join(page)
+            kb.absFilePaths = set()
+            parseFilePaths(page)
+            self.assertEqual(kb.absFilePaths, reference(page), page)
 
     def test_quoted_non_path_ignored(self):
         # a leading quote must not turn ordinary quoted words or URLs into "paths"
