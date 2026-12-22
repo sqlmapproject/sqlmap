@@ -1017,5 +1017,24 @@ class TestEncodingDetectionCost(unittest.TestCase):
             basic.detect = saved
 
 
+class TestSkipUrlEncode(unittest.TestCase):
+    def setUp(self):
+        import test_authrefresh
+        self.env = test_authrefresh.TestAuthRefresh("setUp")
+        self.env.setUp()
+        conf.authRefresh = None
+
+    def tearDown(self):
+        self.env.tearDown()
+
+    def test_request_line(self):
+        from lib.request.connect import Connect
+
+        conf.skipUrlEncode = True
+        conf.ignoreCode = [401]
+        Connect.getPage(url=conf.url, get=u"id=1 AND '%41'<\"\u0161\"")
+        self.assertEqual(self.env.server.requests[-1][0], "/test?id=1%20AND%20'%41'<\"%C5%A1\"")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

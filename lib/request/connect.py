@@ -571,6 +571,9 @@ class Connect(object):
                         get = urlencode(get, safe="%%&=-_%s" % (conf.paramDel or ""), limit=True)
 
                 if get:
+                    if conf.skipUrlEncode:  # Note: (raw) spaces, control and non-ASCII characters can't be a part of the request line
+                        get = _urllib.parse.quote(getBytes(get), safe=string.punctuation)
+
                     if '?' in url:
                         url = "%s%s%s" % (url, DEFAULT_GET_POST_DELIMITER, get)
                         requestMsg += "%s%s" % (DEFAULT_GET_POST_DELIMITER, get)
