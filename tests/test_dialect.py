@@ -46,6 +46,14 @@ class TestLimitQuery(unittest.TestCase):
         self.assertEqual(agent.limitQuery(0, "SELECT name FROM users", "name"),
                          "SELECT name FROM (SELECT name,ROWNUM AS CAP FROM users) WHERE CAP=1")
 
+    def test_oracle_db2_expressions(self):
+        # (outer) query can't reach into the expressions of a derived table (e.g. silently using the same named column from the vulnerable query)
+        for dbms, counter, alias in ((DBMS.ORACLE, "ROWNUM", ""), (DBMS.DB2, "ROW_NUMBER() OVER ()", " AS qq")):
+            set_dbms(dbms)
+            for field, outer, inner in (("UPPER(name)", "sqlmap_c1", "UPPER(name) AS sqlmap_c1,id"), ("id", "id,UPPER(name)", "id,UPPER(name)"), (["id", "UPPER(name)"], "id,sqlmap_c1", "id,UPPER(name) AS sqlmap_c1"), (None, "id,sqlmap_c1", "id,UPPER(name) AS sqlmap_c1")):
+                self.assertEqual(agent.limitQuery(0, "SELECT id,UPPER(name) FROM users", field), "SELECT %s FROM (SELECT %s,%s AS CAP FROM users)%s WHERE CAP=1" % (outer, inner, counter, alias))
+            self.assertEqual(agent.limitQuery(0, "SELECT u.id,u.name AS \"n\" FROM users u"), "SELECT sqlmap_c0,\"n\" FROM (SELECT u.id AS sqlmap_c0,u.name AS \"n\",%s AS CAP FROM users u)%s WHERE CAP=1" % (counter, alias))
+
     def test_mssql_is_top_based(self):
         set_dbms(DBMS.MSSQL)
         q = agent.limitQuery(0, "SELECT name FROM users", "name")

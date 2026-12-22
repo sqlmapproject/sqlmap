@@ -1275,7 +1275,26 @@ class Agent(object):
 
             if query.startswith("SELECT "):
                 delimiter = queries[Backend.getIdentifiedDbms()].delimiter.query
-                limitedQuery = "%s FROM (%s,%s" % (untilFrom, untilFrom.replace(delimiter, ','), limitStr)
+                outer, inner = untilFrom, untilFrom.replace(delimiter, ',')
+
+                # Note: derived table doesn't expose what is inside of expressions (e.g. UPPER(name)), hence, outer ones would end with an error or
+                # (if there is a column with the same name in the vulnerable query) silently use the value from there
+                if not re.search(r"(?i)\ASELECT\s+DISTINCT\b", untilFrom):
+                    names, parts = [], []
+                    for index, part in enumerate(splitFields(inner[len("SELECT "):])):
+                        name = part
+                        if not re.search(r"\A([\w$#]+|\"[^\"]+\"|\*)\Z", part) and (not isinstance(field, six.string_types) or field == part):
+                            match = re.search(r"(?is)\s+AS\s+(\w+|\"[^\"]+\")\Z", part)
+                            name = match.group(1) if match else "sqlmap_c%d" % index
+                            part = part if match else "%s AS %s" % (part, name)
+                            if isinstance(field, six.string_types):  # Note: the only one being used
+                                names, parts = [name], [part] + parts + splitFields(inner[len("SELECT "):])[index + 1:]
+                                break
+                        names.append(name)
+                        parts.append(part)
+                    outer, inner = "SELECT %s" % ','.join(names), "SELECT %s" % ','.join(parts)
+
+                limitedQuery = "%s FROM (%s,%s" % (outer, inner, limitStr)
             else:
                 limitedQuery = "%s FROM (SELECT %s,%s" % (untilFrom, ','.join(f for f in field), limitStr)
 
