@@ -5,7 +5,9 @@ Copyright (c) 2006-2026 sqlmap developers (https://sqlmap.org)
 See the file 'LICENSE' for copying permission
 """
 
+import itertools
 import os
+import re
 import sys
 import unittest
 
@@ -14,10 +16,42 @@ from _testutils import bootstrap
 bootstrap()
 
 from lib.core.data import kb
+from lib.core.data import paths
 from lib.core.enums import DBMS
 from lib.core.enums import FORK
+from lib.parse.html import _getElements
+from lib.parse.html import _optimizeRegex
 from lib.parse.html import htmlParser
 
+
+class TestOptimizedErrorRegexes(unittest.TestCase):
+    def test_same_results(self):
+        samples = (" mysqli_", " pg_", " mssql_", " oci_", " ifx_", " ibase_", " SQLite3::", " maxdb_", " sybase_", " ingres_", "MySQL", "ERROR", " SQL_Server", " SQL Server", "Driver", "DB2", "Informix", " Roadhouse.Cms.", "Server message", " in statement [", "(at pos 1)")
+        counter = 0
+
+        for name, attrs in _getElements(paths.ERRORS_XML):
+            regexp = attrs.get("regexp") or ""
+            optimized = _optimizeRegex(regexp)
+
+            if optimized != regexp:
+                counter += 1
+                prefix = re.sub(r"\(\?s\)", "", regexp.split(".*?")[0])
+                suffixes = [_ for _ in samples if re.search(regexp, prefix + _, re.I)]
+                self.assertTrue(suffixes, regexp)
+
+                for suffix in suffixes:
+                    for parts in itertools.product((prefix, prefix.lower(), suffix, suffix[1:], " ", "\n"), repeat=4):
+                        content = "".join(parts)
+                        self.assertEqual(re.search(optimized, content, re.I) is not None, re.search(regexp, content, re.I) is not None, "%s: %s" % (regexp, repr(content)))
+
+        self.assertGreaterEqual(counter, 20)
+
+    def test_repeated_words(self):
+        page = '{"level":"Warning","message":"foobar"},' * 1000
+
+        for content, expected in ((page, None), ("%s Warning: mysql_connect()" % page, DBMS.MYSQL), ("%s pg_connect()" % page, DBMS.PGSQL)):
+            kb.cache.parsedDbms.clear()
+            self.assertEqual(htmlParser(content), expected)
 
 class TestHtmlParserForks(unittest.TestCase):
     def setUp(self):

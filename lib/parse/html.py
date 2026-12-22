@@ -18,6 +18,19 @@ from lib.core.decorators import cachedmethod
 from lib.core.settings import HEURISTIC_PAGE_SIZE_THRESHOLD
 from lib.core.threads import getCurrentThreadData
 
+def _optimizeRegex(regexp):
+    """
+    Returns equivalent (in terms of a found match) regular expression where only the last of repeated
+    leading words is allowed to look for the rest, as doing it from each one of them takes quadratic time
+
+    >>> _optimizeRegex(r"Warning.*?\\Wpg_") == r"Warning(?:(?!Warning).)*?\\Wpg_"
+    True
+    >>> _optimizeRegex(r"ORA-\\d{5}") == r"ORA-\\d{5}"
+    True
+    """
+
+    return re.sub(r"\A((?:\(\?s\))?)([\w ]+)\.\*\?", r"\1\2(?:(?!\2).)*?", regexp)
+
 class HTMLHandler(ContentHandler):
     """
     This class defines methods to parse the input HTML page to
@@ -52,9 +65,11 @@ class HTMLHandler(ContentHandler):
             if regexp not in kb.cache.regex:
                 keywords = re.findall(r"\w+", re.sub(r"\\.", " ", regexp))
                 keywords = sorted(keywords, key=len)
-                kb.cache.regex[regexp] = keywords[-1].lower()
+                kb.cache.regex[regexp] = (keywords[-1].lower(), _optimizeRegex(regexp))
 
-            if ('|' in regexp or kb.cache.regex[regexp] in (self._lowerPage or kb.cache.regex[regexp])) and re.search(regexp, self._urldecodedPage, re.I):
+            keyword, optimized = kb.cache.regex[regexp]
+
+            if ('|' in regexp or keyword in (self._lowerPage or keyword)) and re.search(optimized, self._urldecodedPage, re.I):
                 self.dbms = self._dbms
                 self._markAsErrorPage()
                 kb.forkNote = kb.forkNote or attrs.get("fork")
