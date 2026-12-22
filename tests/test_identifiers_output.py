@@ -49,6 +49,17 @@ class TestIdentifierQuoting(unittest.TestCase):
         for name, expected in (("users", "dbo.users"), ("handbook", "dbo.handbook"), ("dbo_log", "dbo.dbo_log"), ("dbo.users", "dbo.users"), ("[dbo].users", "dbo.users"), ("sales.handbook", "sales.handbook"), ("order details", "dbo.[order details]"), ("dbo.order details", "dbo.[order details]")):
             self.assertEqual(safeSQLIdentificatorNaming(name, True), expected)
             self.assertEqual(safeSQLIdentificatorNaming(expected, True), expected)
+
+    def test_mssql_schema_qualified_quoting(self):
+        # table names are being enumerated together with the schema (e.g. dbo.order)
+        for dbms in (DBMS.MSSQL, DBMS.SYBASE):
+            set_dbms(dbms)
+            for name, expected in (("dbo.order", "dbo.[order]"), ("dbo.2fast", "dbo.[2fast]"), ("dbo.foo.bar", "dbo.[foo.bar]"), ("sales.User", "sales.[User]"), ("my-schema.users", "[my-schema].users"), ("order", "dbo.[order]"), ("master..sysdatabases", "master..sysdatabases"), ("INFORMATION_SCHEMA.TABLES", "INFORMATION_SCHEMA.[TABLES]")):
+                self.assertEqual(safeSQLIdentificatorNaming(name, True), expected)
+                self.assertEqual(safeSQLIdentificatorNaming(expected, True), expected)
+            self.assertEqual(unsafeSQLIdentificatorNaming("dbo.[order]"), "order")
+            self.assertEqual(unsafeSQLIdentificatorNaming("sales.[User]"), "sales.User")
+
     def test_mixed_case_quoting(self):
         # unquoted names are being folded to lowercase, hence (e.g.) PostgreSQL table "OrderItem" is otherwise unreachable
         for dbms in (DBMS.PGSQL, DBMS.MONETDB, DBMS.CRATEDB):

@@ -4725,11 +4725,23 @@ def safeSQLIdentificatorNaming(name, isTable=False):
         if _:
             retVal = re.sub(r"(?i)\A\[?%s\]?\." % DEFAULT_MSSQL_SCHEMA, "%s." % DEFAULT_MSSQL_SCHEMA, retVal)
 
+            if not conf.noEscape and ".." not in retVal:    # Note: e.g. master..sysdatabases
+                # Note: each part has to be quoted on its own (e.g. dbo.[order]), while table name itself can contain a dot (e.g. dbo.[foo.bar])
+                parts = list(re.search(r"(?s)\A(?:(\[[^\]]*\]|[^.\[\]]+)\.)?(.*)\Z", retVal).groups())
+                for i in xrange(len(parts)):
+                    if parts[i]:
+                        parts[i] = re.sub(r"(?s)\A\[(.*)\]\Z", r"\1", parts[i])
+                        if re.search(r"\A\d|[^\w@$]", parts[i], re.U) or parts[i].upper() in kb.keywords:
+                            parts[i] = "[%s]" % parts[i]
+                retVal = '.'.join(filterNone(parts))
+
         # Note: SQL 92 has restrictions for identifiers starting with underscore (e.g. http://www.frontbase.com/documentation/FBUsers_4.pdf)
         # Note: column named like a part of "SELECT" (e.g. 'S') has to be quoted, as otherwise (textual) replacing of fields inside the query hits the "SELECT" itself
         ambiguous = not isTable and retVal != "" and retVal in "SELECT"
 
-        if ambiguous or retVal.upper() in kb.keywords or (not isTable and (retVal or " ")[0] == '_') or (retVal or " ")[0].isdigit() or not re.match(r"\A[A-Za-z0-9_@%s\$]+\Z" % ('.' if _ else ""), retVal) or (dbms in (DBMS.PGSQL, DBMS.MONETDB, DBMS.CRATEDB) and retVal != retVal.lower()) or (dbms in UPPER_CASE_DBMSES and retVal != retVal.upper() and METADB_SUFFIX not in retVal):  # MsSQL is the only DBMS where we automatically prepend schema to table name (dot is normal), while others here fold unquoted names to lowercase or uppercase (e.g. "OrderItem")
+        if _:
+            pass
+        elif ambiguous or retVal.upper() in kb.keywords or (not isTable and (retVal or " ")[0] == '_') or (retVal or " ")[0].isdigit() or not re.match(r"\A[A-Za-z0-9_@\$]+\Z", retVal) or (dbms in (DBMS.PGSQL, DBMS.MONETDB, DBMS.CRATEDB) and retVal != retVal.lower()) or (dbms in UPPER_CASE_DBMSES and retVal != retVal.upper() and METADB_SUFFIX not in retVal):  # Note: some DBMSes fold unquoted names to lowercase or uppercase (e.g. "OrderItem")
             if not conf.noEscape:
                 retVal = unsafeSQLIdentificatorNaming(retVal)
 
@@ -4738,15 +4750,8 @@ def safeSQLIdentificatorNaming(name, isTable=False):
                 elif dbms in (DBMS.PGSQL, DBMS.DB2, DBMS.HSQLDB, DBMS.H2, DBMS.INFORMIX, DBMS.MONETDB, DBMS.VERTICA, DBMS.MCKOI, DBMS.PRESTO, DBMS.CRATEDB, DBMS.CACHE, DBMS.EXTREMEDB, DBMS.FRONTBASE, DBMS.RAIMA, DBMS.VIRTUOSO, DBMS.SNOWFLAKE, DBMS.FIREBIRD, DBMS.DERBY, DBMS.MAXDB, DBMS.ORACLE, DBMS.ALTIBASE, DBMS.MIMERSQL, DBMS.HANA):
                     retVal = "\"%s\"" % retVal
                 elif dbms in (DBMS.MSSQL, DBMS.SYBASE):
-                    if isTable:
-                        parts = retVal.split('.', 1)
-                        for i in xrange(len(parts)):
-                            if parts[i] and (re.search(r"\A\d|[^\w]", parts[i], re.U) or parts[i].upper() in kb.keywords):
-                                parts[i] = "[%s]" % parts[i]
-                        retVal = '.'.join(parts)
-                    else:
-                        if ambiguous or re.search(r"\A\d|[^\w]", retVal, re.U) or retVal.upper() in kb.keywords:
-                            retVal = "[%s]" % retVal
+                    if ambiguous or re.search(r"\A\d|[^\w]", retVal, re.U) or retVal.upper() in kb.keywords:
+                        retVal = "[%s]" % retVal
 
         if _ and '.' not in re.sub(r"\[[^]]+\]", "", retVal):
             if (conf.db or "").lower() != "information_schema":     # NOTE: https://github.com/sqlmapproject/sqlmap/issues/5192
