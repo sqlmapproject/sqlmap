@@ -391,6 +391,7 @@ class TestCheckNullConnection(_ChecksTestBase):
         conf.data = None
         kb.pageCompress = False
         kb.nullConnection = None
+        kb.originalPage = None
 
     def test_post_data_disables_null_connection(self):
         conf.data = "a=b"
