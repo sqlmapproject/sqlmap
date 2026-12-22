@@ -240,6 +240,23 @@ def _pgTamper(payload):
     retVal = _rewritePgInference(retVal)
     return re.sub(r"sqlmapliteral(\d+)x", lambda match: literals[int(match.group(1))], retVal)
 
+def _mysqlOrdinal(operator, ordinal):
+    """
+    Value which in a byte-ordered comparison acts the same as ordinal does in a (numeric) comparison with ORD().
+    Those differ for (multi-byte) ordinals that are not valid UTF-8 characters (e.g. ORD(0xC3A9)<0x43FFF, while
+    0xC3A9>0x043FFF), hence a nearest leading byte is being used in such cases.
+    """
+
+    if operator != '=' and ordinal > 0xFF:
+        for first, last, lead in ((0xC280, 0xDFBF, 0x80), (0xE0A080, 0xEFBFBF, 0xE0), (0xF0908080, 0xF48FBFBF, 0xF0)):
+            if ordinal < first:
+                return lead
+            elif ordinal <= last:
+                return ordinal
+        return 0xF5
+
+    return ordinal
+
 def _unwrapIsnull(query):
     """Rewrites sqlmap's MySQL NULL wrapper 'IFNULL(<x>,<y>)' into '(IF(<x> IS NULL,<y>,<x>))'."""
     retVal = query
@@ -366,7 +383,7 @@ def tamper(payload, **kwargs):
         return _pgTamper(payload)
 
     def _mysql(query, rest):
-        position, operator, value = rest.group(1), rest.group(2), int(rest.group(3))
+        position, operator, value = rest.group(1), rest.group(2), _mysqlOrdinal(rest.group(2), int(rest.group(3)))
         query = _unwrapIsnull(query)
         return "RIGHT(LEFT(%s,%s),(%s<=LENGTH(CONVERT(%s USING ascii))))%sBINARY 0x%02x" % (query, position, position, query, operator, value)
 

@@ -12,6 +12,7 @@ the --auto-tamper vuln-test case (lib/core/testing.py) against the vulnserver WA
 """
 
 import os
+import re
 import sys
 import unittest
 
@@ -134,6 +135,18 @@ class TestPostgresBlindBinary(unittest.TestCase):
         self.assertIn("> CONVERT_TO(U&'\\+10FFFF', 'UTF8')", blindbinary.tamper(base + "=56000"))
         for payload in (base + ">55296", base + " IN (65,55296)"):
             self.assertNotIn("\\D8", blindbinary.tamper(payload))
+
+    def test_mysql_multibyte_thresholds(self):
+        # byte-ordered comparison has to have the same outcome as the numeric one (i.e. ORD())
+        set_dbms(DBMS.MYSQL)
+        chars = [bytearray(_.encode("utf8")) for _ in (u"a", u"\xe9", u"\u07ff", u"\u0800", u"\u20ac", u"\uffff", u"\U00010000", u"\U0001f600")]
+        for threshold in (64, 97, 0x4040, 0x7fff, 0x8000, 0xc3a8, 0xc3a9, 0xd000, 0xf000, 0x43fff, 0xe282ab, 0xe282ac, 0xf00000, 0xffffff, 0xf09f987f, 0xf7ffffff):
+            literal = re.search(r">BINARY 0x((?:[0-9a-f]{2})+)$", blindbinary.tamper("1 AND ORD(MID((SELECT 1),1,1))>%d" % threshold)).group(1)
+            for char in chars:
+                ordinal = 0
+                for _ in char:
+                    ordinal = ordinal * 256 + _
+                self.assertEqual(char > bytearray.fromhex(literal), ordinal > threshold, msg="%s > 0x%x" % (char, threshold))
 
     def test_other_dialects_unaffected(self):
         set_dbms(DBMS.H2)
