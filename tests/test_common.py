@@ -240,6 +240,27 @@ class TestParamToDict(unittest.TestCase):
                     conf.pop(key, None)
 
 
+class TestExpandMnemonics(unittest.TestCase):
+    def test_value_with_equal_sign(self):
+        from lib.core.common import expandMnemonics
+        try:
+            from optparse import OptionGroup, OptionParser
+        except ImportError:  # Note: deprecated
+            return
+
+        class _(object):
+            pass
+
+        parser = OptionParser()
+        group = OptionGroup(parser, "Target")
+        group.add_option("-u", "--url", dest="url")
+        group.add_option("--batch", dest="batch", action="store_true")
+        parser.add_option_group(group)
+
+        expandMnemonics("u=http://t/?id=1&x=2,bat", parser, _)
+        self.assertEqual((_.url, _.batch), ("http://t/?id=1&x=2", True))
+
+
 class TestGetCharset(unittest.TestCase):
     """Inference charsets are fixed integer tables."""
 

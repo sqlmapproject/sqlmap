@@ -4826,7 +4826,7 @@ def expandMnemonics(mnemonics, parser, args):
     for mnemonic in (mnemonics or "").split(','):
         found = None
         name = mnemonic.split('=')[0].replace('-', "").strip()
-        value = mnemonic.split('=')[1] if len(mnemonic.split('=')) > 1 else None
+        value = mnemonic.split('=', 1)[1] if '=' in mnemonic else None
         pointer = head
 
         for char in name:
