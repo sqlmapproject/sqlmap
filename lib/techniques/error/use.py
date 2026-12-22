@@ -126,6 +126,7 @@ def _oneShotErrorUse(expression, field=None, chunkTest=False):
                         if extendedField != field:  # e.g. MIN(surname)
                             nulledCastedField = extendedField.replace(field, nulledCastedField)
                             field = extendedField
+                        nulledCastedField = re.sub(r"(?i) AS \w+\Z", "", nulledCastedField)  # Note: alias (e.g. TYPE_NAME(...) AS type_name) is not allowed inside of a function call
                         nulledCastedField = queries[Backend.getIdentifiedDbms()].substring.query % (nulledCastedField, offset, kb.errorChunkLength)
 
                 # Forge the error-based SQL injection request

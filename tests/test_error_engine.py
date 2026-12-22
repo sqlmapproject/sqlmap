@@ -126,6 +126,20 @@ class TestOneShotErrorUse(unittest.TestCase):
             eu.Request.queryPage = staticmethod(oracle)
             self.assertEqual(eu._oneShotErrorUse("SELECT %s FROM users" % field, field), "3" if field == "COUNT(*)" else secret)
 
+    def test_field_with_alias(self):
+        kb.errorChunkLength = 100
+        set_dbms("Microsoft SQL Server")
+        payloads = []
+
+        def oracle(payload=None, content=False, raise404=True, **kwargs):
+            payloads.append(payload)
+            return ("'%s%s%s'" % (kb.chars.start, "int", kb.chars.stop), {}, 200) if content else True
+
+        eu.Request.queryPage = staticmethod(oracle)
+        self.assertEqual(eu._oneShotErrorUse("SELECT TYPE_NAME(xtype) AS type_name FROM syscolumns", "TYPE_NAME(xtype) AS type_name"), "int")
+        self.assertIn(",1,100) FROM syscolumns", payloads[0])
+        self.assertNotIn("type_name", payloads[0])
+
 
 class TestErrorChunkLengthHex(unittest.TestCase):
     """Regression: the error-chunk-length search measures the channel's CHARACTER capacity, which is
