@@ -144,10 +144,10 @@ class TestMetaCharsetRegex(unittest.TestCase):
 
 class TestMalformed(unittest.TestCase):
     def test_invalid_deflate_raises(self):
-        # zlib.compress() adds a 2-byte zlib header that raw-deflate decode rejects;
+        # reserved block type is rejected (Note: zlib wrapped data is a regular "deflate" as per RFC 9110);
         # body has no "<html" so decodePage surfaces it as a compression exception
         self.assertRaises(SqlmapCompressionException,
-                          lambda: decodePage(zlib.compress(BODY), "deflate", "text/plain"))
+                          lambda: decodePage(b"\xff" * 10, "deflate", "text/plain"))
 
 
 if __name__ == "__main__":

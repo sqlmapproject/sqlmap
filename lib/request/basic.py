@@ -332,7 +332,9 @@ def decodePage(page, contentEncoding, contentType, percentDecode=True):
 
         try:
             if contentEncoding == "deflate":
-                obj = zlib.decompressobj(-15)
+                header = bytearray(page[:2])
+                wrapped = len(header) == 2 and header[0] & 0x0f == 8 and (header[0] * 256 + header[1]) % 31 == 0  # Note: standard (zlib) format as per RFC 9110, while some servers are sending it raw
+                obj = zlib.decompressobj(15 if wrapped else -15)
                 page = obj.decompress(page, MAX_CONNECTION_TOTAL_SIZE + 1)
 
                 # catch the deflate bomb before flush() forcefully expands it into RAM

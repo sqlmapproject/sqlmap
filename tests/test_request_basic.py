@@ -814,5 +814,22 @@ class TestLatinReferences(unittest.TestCase):
             conf.encoding, kb.pageEncoding = old, pageEncoding
 
 
+class TestDeflate(unittest.TestCase):
+    def test_raw_and_zlib(self):
+        import zlib
+        from lib.request.basic import decodePage
+
+        old = kb.pageCompress
+        kb.pageCompress = True
+        try:
+            for level in (0, 1, 6, 9):
+                for data in (b"foobar", b"<p>foobar</p>" * 1000):
+                    wrapped = zlib.compress(data, level)
+                    for page in (wrapped, wrapped[2:-4]):
+                        self.assertEqual(decodePage(page, "deflate", "text/plain; charset=utf-8"), data.decode("ascii"))
+        finally:
+            kb.pageCompress = old
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
