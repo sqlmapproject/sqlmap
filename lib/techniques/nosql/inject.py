@@ -22,6 +22,8 @@ from lib.core.convert import getUnicode
 from lib.utils.nonsql import userDecision
 from lib.utils.nonsql import sqlErrorPresent
 from lib.utils.nonsql import blockedStatus
+from lib.utils.nonsql import customPostOriginalValue
+from lib.utils.nonsql import customPostPayload
 from lib.utils.nonsql import evaluated
 from lib.utils.nonsql import ratio as _ratio
 from lib.utils.nonsql import twinOperands
@@ -320,6 +322,8 @@ def _delim(place):
     return (conf.cookieDel or ';') if place == PLACE.COOKIE else '&'
 
 def _originalValue(place, parameter):
+    if place == PLACE.CUSTOM_POST:
+        return customPostOriginalValue(place, parameter)
     for segment in conf.parameters[place].split(_delim(place)):
         name, _, value = segment.partition('=')
         if name.strip() == parameter:
@@ -369,8 +373,19 @@ def _send(place, parameter, segment=None, jsonValue=_UNSET):
             # falls back to a form serializer. When the exact property cannot be located, SKIP the probe
             # rather than send a corrupted body (a fabricated diff would be a false positive).
             payload = _jsonRawReplace(conf.data, parameter, jsonValue)
+            if payload is None:     # Note: e.g. custom injection mark (*) inside of the value
+                token = randomStr(16)
+                payload = customPostPayload(place, parameter, token) if place == PLACE.CUSTOM_POST else None
+                if payload is not None:
+                    payload = re.sub(r"([\"']?)%s\1" % token, lambda match: json.dumps(jsonValue), payload)
             if payload is None:
                 logger.debug("NoSQL: JSON property '%s' not locatable in the body; skipping probe" % _jsonKey(parameter))
+                return None
+            kwargs["post"] = payload
+        elif place == PLACE.CUSTOM_POST:
+            # Note: operator objects (e.g. MongoDB) can't be expressed inside of a generic body (e.g. XML)
+            payload = customPostPayload(place, parameter, jsonValue) if isinstance(jsonValue, six.string_types) else None
+            if payload is None:
                 return None
             kwargs["post"] = payload
         elif place == PLACE.COOKIE:

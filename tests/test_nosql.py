@@ -1136,6 +1136,47 @@ class TestNoSqlSeveralDocuments(unittest.TestCase):
             ni._fetch, ni._fetchValue = f, fv
 
 
+class TestNoSqlCustomPost(unittest.TestCase):
+    """XML bodies and explicitly marked (*) injection points"""
+
+    def setUp(self):
+        from lib.core.data import kb
+        from lib.request.connect import Connect
+        self.kb, self.connect = kb, Connect
+        self._saved = (Connect.getPage, kb.postHint, kb.customInjectionMark, ni.conf.data)
+        self.sent = []
+        Connect.getPage = staticmethod(lambda **kwargs: self.sent.append(kwargs.get("post")) or ("", {}, 200))
+        kb.customInjectionMark = "*"
+
+    def tearDown(self):
+        self.connect.getPage, self.kb.postHint, self.kb.customInjectionMark, ni.conf.data = self._saved
+
+    def _set(self, hint, body):
+        self.kb.postHint = hint
+        ni.conf.data = body
+        ni.conf.parameters = {ni.PLACE.CUSTOM_POST: body}
+        ni.conf.paramDict = {ni.PLACE.CUSTOM_POST: {"#1*": body}}
+
+    def test_xml(self):
+        self._set(ni.POST_HINT.XML, "<r><q>abc*</q><z>1</z></r>")
+        self.assertEqual(ni._originalValue(ni.PLACE.CUSTOM_POST, "#1*"), "abc")
+        ni._fetchValue(ni.PLACE.CUSTOM_POST, "#1*", "x' OR '1'<'2")
+        self.assertEqual(self.sent, ["<r><q>x&apos; OR &apos;1&apos;&lt;&apos;2</q><z>1</z></r>"])
+
+    def test_marked_json(self):
+        for body in ('{"q":"abc*","z":1}', '{"q":12*,"z":1}'):
+            del self.sent[:]
+            self._set(ni.POST_HINT.JSON, body)
+            ni._fetchValue(ni.PLACE.CUSTOM_POST, "#1*", 'a"b')
+            ni._fetch(ni.PLACE.CUSTOM_POST, "#1*", "$ne", "x")
+            self.assertEqual(self.sent, ['{"q":"a\\"b","z":1}', '{"q":{"$ne": "x"},"z":1}'])
+
+    def test_marked_form(self):
+        self._set(None, "q=abc*&z=1")
+        ni._fetchValue(ni.PLACE.CUSTOM_POST, "#1*", "xyz")
+        self.assertEqual(self.sent, ["q=xyz&z=1"])
+
+
 if __name__ == "__main__":
     unittest.main()
 
