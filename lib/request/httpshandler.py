@@ -62,6 +62,7 @@ class HTTPSConnection(_http_client.HTTPSConnection):
             return sock
 
         success = False
+        serverName = getattr(self, "_tunnel_host", None) or self.host  # Note: in case of (HTTP) proxy 'self.host' is the proxy itself
 
         # Reference(s): https://docs.python.org/2/library/ssl.html#ssl.SSLContext
         #               https://www.mnot.net/blog/2014/12/27/python_2_and_tls_sni
@@ -87,7 +88,7 @@ class HTTPSConnection(_http_client.HTTPSConnection):
                         except (ssl.SSLError, AttributeError):
                             pass
 
-                    hostname = self.host
+                    hostname = serverName
                     if conf.host:
                         hostname = conf.host
                     else:
