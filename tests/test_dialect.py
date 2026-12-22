@@ -24,6 +24,7 @@ from _testutils import bootstrap, set_dbms, reset_dbms
 bootstrap()
 
 from lib.core.agent import agent
+from lib.core.data import conf, kb
 from lib.core.enums import DBMS
 
 
@@ -139,6 +140,24 @@ class TestFirebirdEscaping(unittest.TestCase):
         set_dbms(DBMS.FIREBIRD)
         Backend.setVersion("3.0")
         self.assertEqual(Syntax.escape(u"SELECT 'a\u0107'"), "SELECT ASCII_CHAR(97)||UNICODE_CHAR(263)")
+
+
+class TestForgeUnionQueryFillers(unittest.TestCase):
+    """Custom column values have to be used in all the forms of the UNION query."""
+
+    def _forge(self, **kwargs):
+        return agent.forgeUnionQuery("'q'", 1, 3, None, "", "", "NULL", None, **kwargs).strip()
+
+    def test_custom_values_and_template(self):
+        set_dbms(DBMS.SQLITE)
+        saved = (conf.uValues, kb.unionTemplate)
+        try:
+            for conf.uValues, kb.unionTemplate in (("9,'x',*", None), (None, ["9", "'x'", "%s"])):
+                self.assertTrue(self._forge().endswith("UNION ALL SELECT 9,'x','q'"))
+                self.assertTrue(self._forge(limited=True).endswith("UNION ALL SELECT 9,'x',(SELECT 'q')"))
+                self.assertTrue(self._forge(multipleUnions="'r'").endswith("UNION ALL SELECT 9,'x','q' UNION ALL SELECT 9,'x','r'"))
+        finally:
+            conf.uValues, kb.unionTemplate = saved
 
 
 if __name__ == "__main__":

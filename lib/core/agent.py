@@ -991,10 +991,25 @@ class Agent(object):
         def _collate(value):
             return MYSQL_UNION_VALUE_CAST % value if collateField and value and value != NULL and not value.isdigit() else value
 
+        # A fuzzy-discovered per-column type template (kb.unionTemplate, e.g. ['1234', '%s', '5678'])
+        # forces type-compatible fillers on strict DBMSes (e.g. Apache Derby, which rejects bare NULL
+        # and demands UNION column-type parity); '%s' marks the slot carrying the injected expression.
+        template = kb.unionTemplate if isinstance(kb.unionTemplate, (list, tuple)) and len(kb.unionTemplate) == count else None
+
+        values = splitFields(conf.uValues) if conf.uValues else []
+
+        def _columns(value):
+            if len(values) == count:
+                return ','.join(_.replace(CUSTOM_INJECTION_MARK_CHAR, value) for _ in values)
+            elif template is not None:
+                return ','.join(value if _ == "%s" else _ for _ in template)
+            else:
+                return ','.join(value if _ == position else char for _ in xrange(count))
+
         unionQuery = self.prefixQuery("UNION ALL SELECT ", prefix=prefix)
 
         if limited:
-            unionQuery += ','.join(char if _ != position else _collate('(SELECT %s)' % query) for _ in xrange(0, count))
+            unionQuery += _columns(_collate('(SELECT %s)' % query))
             unionQuery += fromTable
             unionQuery = self.suffixQuery(unionQuery, comment, suffix)
 
@@ -1027,26 +1042,7 @@ class Agent(object):
         if not infoFile:
             query = _collate(query)
 
-        # A fuzzy-discovered per-column type template (kb.unionTemplate, e.g. ['1234', '%s', '5678'])
-        # forces type-compatible fillers on strict DBMSes (e.g. Apache Derby, which rejects bare NULL
-        # and demands UNION column-type parity); '%s' marks the slot carrying the injected expression.
-        template = kb.unionTemplate if isinstance(kb.unionTemplate, (list, tuple)) and len(kb.unionTemplate) == count else None
-
-        for element in xrange(0, count):
-            if element > 0:
-                unionQuery += ','
-
-            if conf.uValues and len(splitFields(conf.uValues)) == count:
-                unionQuery += splitFields(conf.uValues)[element]
-            elif template is not None:
-                unionQuery += query if template[element] == "%s" else template[element]
-            elif element == position:
-                unionQuery += query
-            else:
-                unionQuery += char
-
-        if conf.uValues:
-            unionQuery = unionQuery.replace(CUSTOM_INJECTION_MARK_CHAR, query)
+        unionQuery += _columns(query)
 
         if fromTable and not unionQuery.endswith(fromTable):
             unionQuery += fromTable
@@ -1055,18 +1051,7 @@ class Agent(object):
             unionQuery += infoFile
 
         if multipleUnions:
-            unionQuery += " UNION ALL SELECT "
-
-            for element in xrange(count):
-                if element > 0:
-                    unionQuery += ','
-
-                if template is not None:
-                    unionQuery += _collate(multipleUnions) if template[element] == "%s" else template[element]
-                elif element == position:
-                    unionQuery += _collate(multipleUnions)
-                else:
-                    unionQuery += char
+            unionQuery += " UNION ALL SELECT %s" % _columns(_collate(multipleUnions))
 
             if fromTable:
                 unionQuery += fromTable
