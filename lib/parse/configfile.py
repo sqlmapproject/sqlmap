@@ -9,6 +9,7 @@ import io
 import re
 
 from lib.core.common import checkFile
+from lib.core.common import extractRegexResult
 from lib.core.common import getSafeExString
 from lib.core.common import openFile
 from lib.core.common import unArrayizeValue
@@ -23,6 +24,7 @@ from lib.core.exception import SqlmapMissingMandatoryOptionException
 from lib.core.exception import SqlmapSyntaxException
 from lib.core.optiondict import optDict
 from lib.core.settings import PARAMETER_SEMICOLON_MARKER
+from lib.core.settings import QUOTED_CONFIG_VALUE_REGEX
 
 config = None
 
@@ -42,6 +44,7 @@ def configFileProxy(section, option, datatype):
                 value = config.getfloat(section, option) if config.get(section, option) else 0.0
             else:
                 value = (config.get(section, option) or "").replace(PARAMETER_SEMICOLON_MARKER, ';')
+                value = extractRegexResult(QUOTED_CONFIG_VALUE_REGEX, value) or value
         except ValueError as ex:
             errMsg = "error occurred while processing the option "
             errMsg += "'%s' in provided configuration file ('%s')" % (option, getUnicode(ex))

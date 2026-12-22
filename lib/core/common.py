@@ -168,6 +168,7 @@ from lib.core.settings import PRINTABLE_CHAR_REGEX
 from lib.core.settings import PROBLEMATIC_CUSTOM_INJECTION_PATTERNS
 from lib.core.settings import PUSH_VALUE_EXCEPTION_RETRY_COUNT
 from lib.core.settings import PYVERSION
+from lib.core.settings import QUOTED_CONFIG_VALUE_REGEX
 from lib.core.settings import RANDOMIZATION_TLDS
 from lib.core.settings import REFERER_ALIASES
 from lib.core.settings import REFLECTED_BORDER_REGEX
@@ -3895,6 +3896,10 @@ def saveConfig(conf, filename):
             if isinstance(value, six.string_types):
                 # Note: value must not be able to introduce new options/sections (all of these are treated as line boundaries while reading)
                 value = re.sub(u"\r\n|[\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029]", "\n ", getUnicode(value))
+
+                # Note: surrounding whitespace (e.g. --suffix=" -- ") would be stripped while reading
+                if value != value.strip() or re.search(QUOTED_CONFIG_VALUE_REGEX, value):
+                    value = '"%s"' % value
 
             config.set(family, option, value)
 

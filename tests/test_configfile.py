@@ -65,6 +65,27 @@ def _sources():
     return "\n".join(retVal)
 
 
+class TestSurroundingWhitespace(unittest.TestCase):
+    def test_roundtrip(self):
+        from lib.core.common import saveConfig
+        from lib.core.data import conf
+        from lib.parse.configfile import configFileParser
+
+        handle, filename = tempfile.mkstemp()
+        os.close(handle)
+        old = dict((_, conf.get(_)) for _ in ("url", "suffix"))
+
+        try:
+            for value in (" -- ", " AND 'a'='a", "-- -", " ", '" -- "', '"foo"', "'foo '", 'a "b" ', "a;b ;c "):
+                saveConfig({"url": "http://127.0.0.1/?id=1", "suffix": value}, filename)
+                conf.suffix = None
+                configFileParser(filename)
+                self.assertEqual(conf.suffix, value)
+        finally:
+            os.remove(filename)
+            conf.update(old)
+
+
 class TestConfigFileContract(unittest.TestCase):
     def test_template_is_not_empty(self):
         self.assertGreater(len(_configOptions()), 100)
