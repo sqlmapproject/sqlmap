@@ -157,7 +157,7 @@ class UDF(object):
                 else:
                     return False
         else:
-            return True
+            written = True
 
         for udf, inpRet in udfDict.items():
             if udf in self.udfToCreate and udf not in self.createdUdf:

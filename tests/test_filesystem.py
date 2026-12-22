@@ -747,11 +747,16 @@ class TestUDF(_FsBase):
             def writeFile(self, *a, **k):
                 raise AssertionError("writeFile must not be called")
 
+            def udfCreateSupportTbl(self, dataType):
+                tables.append(dataType)
+
+        tables = []
         u = U()
         u.createdUdf = {"sys_eval"}
         result = u.udfInjectCore({"sys_eval": {"return": "string"}})
         self.assertIs(result, True)
         self.assertEqual(u.udfToCreate, set())
+        self.assertEqual(tables, ["longblob"])      # Note: table could be missing (e.g. deleted at the end of a previous run)
 
     # -- MySQL udfCreateFromSharedLib (CREATE FUNCTION ... SONAME) --------- #
     def test_mysql_udfCreateFromSharedLib_sql(self):
