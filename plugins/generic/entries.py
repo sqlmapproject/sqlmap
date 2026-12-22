@@ -12,6 +12,7 @@ from lib.core.bigarray import BigArray
 from lib.core.common import arrayizeValue
 from lib.core.common import Backend
 from lib.core.common import clearConsoleLine
+from lib.core.common import decodeIdentificator
 from lib.core.common import foldIdentificatorCase
 from lib.core.common import getLimitRange
 from lib.core.common import getSafeExString
@@ -180,7 +181,7 @@ class Entries(object):
                     logger.warning(warnMsg)
                     continue
 
-                colNames = ','.join(column for column in colList)
+                colNames = ','.join(unsafeSQLIdentificatorNaming(column) for column in colList)
                 colString = ','.join(agent.preprocessField(tbl, column) for column in colList)
                 rootQuery = queries[Backend.getIdentifiedDbms()].dump_table
 
@@ -244,7 +245,7 @@ class Entries(object):
                                 if result is not None:
                                     entries, lengths = result
                                     for column, columnEntries in entries.items():
-                                        length = max(lengths[column], getConsoleLength(column))
+                                        length = max(lengths[column], getConsoleLength(decodeIdentificator(column)))
                                         kb.data.dumpedTable[column] = {"length": length, "values": columnEntries}
                                         entriesCount = len(columnEntries)
                                     keysetDone = bool(kb.data.dumpedTable)
@@ -345,7 +346,7 @@ class Entries(object):
 
                         for index, column in enumerate(colList):
                             if column not in kb.data.dumpedTable:
-                                kb.data.dumpedTable[column] = {"length": len(column), "values": BigArray()}
+                                kb.data.dumpedTable[column] = {"length": len(decodeIdentificator(column)), "values": BigArray()}
 
                             for entry in entries:
                                 # skip a missing/empty ROW container, but NOT an empty-string CELL value
@@ -358,7 +359,7 @@ class Entries(object):
                                 else:
                                     colEntry = unArrayizeValue(entry[index]) if index < len(entry) else u''
 
-                                maxLen = max(getConsoleLength(column), getConsoleLength(DUMP_REPLACEMENTS.get(getUnicode(colEntry), getUnicode(colEntry))))
+                                maxLen = max(getConsoleLength(decodeIdentificator(column)), getConsoleLength(DUMP_REPLACEMENTS.get(getUnicode(colEntry), getUnicode(colEntry))))
 
                                 if maxLen > kb.data.dumpedTable[column]["length"]:
                                     kb.data.dumpedTable[column]["length"] = maxLen
@@ -421,7 +422,7 @@ class Entries(object):
                         logger.warning(warnMsg)
 
                         for column in colList:
-                            lengths[column] = getConsoleLength(column)
+                            lengths[column] = getConsoleLength(decodeIdentificator(column))
                             entries[column] = []
 
                     elif not isNumPosStrValue(count):
@@ -584,7 +585,7 @@ class Entries(object):
                             logger.warning(warnMsg)
 
                     for column, columnEntries in entries.items():
-                        length = max(lengths[column], getConsoleLength(column))
+                        length = max(lengths[column], getConsoleLength(decodeIdentificator(column)))
 
                         kb.data.dumpedTable[column] = {"length": length, "values": columnEntries}
 

@@ -19,7 +19,7 @@ from lib.core.enums import OS
 from thirdparty import six
 
 # sqlmap version (<major>.<minor>.<month>.<monthly commit>)
-VERSION = "1.10.12.281"
+VERSION = "1.10.12.282"
 TYPE = "dev" if VERSION.count('.') > 2 and VERSION.split('.')[-1] != '0' else "stable"
 TYPE_COLORS = {"dev": 33, "stable": 90, "pip": 34}
 VERSION_STRING = "sqlmap/%s#%s" % ('.'.join(VERSION.split('.')[:-1]) if VERSION.count('.') > 2 and VERSION.split('.')[-1] == '0' else VERSION, TYPE)
@@ -141,6 +141,13 @@ BOUNDED_BASE64_MARKER = "__BOUNDED_BASE64__"
 BOUNDED_INJECTION_MARKER = "__BOUNDED_INJECTION__"
 SAFE_HEX_MARKER = "__SAFE_HEX__"
 DOLLAR_MARKER = "__DOLLAR__"
+
+# Marker for (special) characters inside of quoted SQL identificators (e.g. 'Price (USD)'), being replaced with the original ones just before the usage of payload
+IDENTIFICATOR_CHAR_MARKER = "__ORD_%X__"
+IDENTIFICATOR_CHAR_MARKER_REGEX = r"__ORD_([0-9A-F]+)__"
+
+# Regular expression used for recognition of characters inside of quoted SQL identificators that could interfere with the (textual) processing of SQL queries
+IDENTIFICATOR_CHAR_REGEX = r"(?iu)[^\w $@-]|(?<=-)-| (?=(?:AS|FROM|WHERE|ORDER|LIMIT|OFFSET|FETCH|UNION)\b)"
 
 RANDOM_INTEGER_MARKER = "[RANDINT]"
 RANDOM_STRING_MARKER = "[RANDSTR]"

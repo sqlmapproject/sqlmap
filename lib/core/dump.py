@@ -18,6 +18,7 @@ from lib.core.common import checkFile
 from lib.core.common import clearColors
 from lib.core.common import dataToDumpFile
 from lib.core.common import dataToStdout
+from lib.core.common import decodeIdentificator
 from lib.core.common import filterNone
 from lib.core.common import getSafeExString
 from lib.core.common import isListLike
@@ -782,7 +783,7 @@ class Dump(object):
 
         if conf.dumpFormat == DUMP_FORMAT.SQLITE:
             rtable.endTransaction()
-            logger.info("table '%s.%s' dumped to SQLite database '%s'" % (db, table, replication.dbpath))
+            logger.info("table '%s' dumped to SQLite database '%s'" % (decodeIdentificator("%s.%s" % (db, table)), replication.dbpath))
 
         elif conf.dumpFormat in (DUMP_FORMAT.CSV, DUMP_FORMAT.HTML, DUMP_FORMAT.JSONL):
             if conf.dumpFormat == DUMP_FORMAT.HTML:
@@ -791,7 +792,7 @@ class Dump(object):
             # the file ends with a blank line and a later --start/--stop append injects an empty record
             dumpFP.close()
 
-            msg = "table '%s.%s' dumped to %s file '%s'" % (db, table, conf.dumpFormat, dumpFileName)
+            msg = "table '%s' dumped to %s file '%s'" % (decodeIdentificator("%s.%s" % (db, table)), conf.dumpFormat, dumpFileName)
             if not warnFile:
                 logger.info(msg)
             else:

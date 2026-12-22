@@ -15,6 +15,7 @@ from lib.core.bigarray import BigArray
 from lib.core.common import Backend
 from lib.core.common import calculateDeltaSeconds
 from lib.core.common import dataToStdout
+from lib.core.common import decodeIdentificator
 from lib.core.common import decodeDbmsHexValue
 from lib.core.common import extractRegexResult
 from lib.core.common import firstNotNone
@@ -401,7 +402,7 @@ def errorUse(expression, dump=False):
                     for field in expressionFieldsList:
                         if _oneShotErrorUse("SELECT COUNT(%s) FROM %s" % (field, kb.dumpTable)) == '0':
                             emptyFields.append(field)
-                            debugMsg = "column '%s' of table '%s' will not be " % (field, kb.dumpTable)
+                            debugMsg = "column '%s' of table '%s' will not be " % (decodeIdentificator(field), decodeIdentificator(kb.dumpTable))
                             debugMsg += "dumped as it appears to be empty"
                             logger.debug(debugMsg)
 

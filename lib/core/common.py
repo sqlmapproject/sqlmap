@@ -141,6 +141,9 @@ from lib.core.settings import GOOGLE_ANALYTICS_COOKIE_REGEX
 from lib.core.settings import HASHDB_MILESTONE_VALUE
 from lib.core.settings import HOST_ALIASES
 from lib.core.settings import HTTP_CHUNKED_SPLIT_KEYWORDS
+from lib.core.settings import IDENTIFICATOR_CHAR_MARKER
+from lib.core.settings import IDENTIFICATOR_CHAR_MARKER_REGEX
+from lib.core.settings import IDENTIFICATOR_CHAR_REGEX
 from lib.core.settings import IGNORE_PARAMETERS
 from lib.core.settings import IGNORE_SAVE_OPTIONS
 from lib.core.settings import INFERENCE_UNKNOWN_CHAR
@@ -1991,7 +1994,7 @@ def expandAsteriskForColumns(expression):
             expression = expression.replace('*', columnsStr, 1)
 
             infoMsg = "the query with expanded column name(s) is: "
-            infoMsg += "%s" % expression
+            infoMsg += "%s" % decodeIdentificator(expression)
             logger.info(infoMsg)
 
     return expression
@@ -3728,6 +3731,10 @@ def parseSqliteTableSchema(value, tbl=None):
     True
     >>> tuple(kb.data.cachedColumns[conf.db][conf.tbl].items()) == (('a$b', 'INTEGER'), ('c', 'TEXT'))
     True
+    >>> parseSqliteTableSchema('CREATE TABLE t("Price (USD)" REAL, `foo,bar` INTEGER, "c""d" TEXT)')
+    True
+    >>> [unsafeSQLIdentificatorNaming(_) for _ in kb.data.cachedColumns[conf.db][conf.tbl]] == ['Price (USD)', 'foo,bar', 'c"d']
+    True
     """
 
     retVal = False
@@ -3744,6 +3751,9 @@ def parseSqliteTableSchema(value, tbl=None):
         value = re.sub(r"(?is)('(?:[^']|'')*'|\"[^\"]*\"|`[^`]*`|\[[^\]]*\])|--[^\n]*|/\*.*?\*/", lambda match: match.group(1) or " ", value)
         value = re.sub(r"(?i)\b(DEFAULT\s+)('(?:[^']|'')*'|\"[^\"]*\")", r"\1''", value)
 
+        # Note: quoted names can contain any character (e.g. "Price (USD)")
+        value = re.sub(r"(?s)'(?:[^']|'')*'|(\"(?:[^\"]|\"\")*\"|`(?:[^`]|``)*`|\[[^\]]*\])", lambda match: "%s%s%s" % (match.group(1)[0], encodeIdentificator(match.group(1)[1:-1], None), match.group(1)[-1]) if match.group(1) else match.group(0), value)
+
         previous = None
         while value != previous:
             previous = value
@@ -3751,8 +3761,8 @@ def parseSqliteTableSchema(value, tbl=None):
 
         value = value.strip()
 
-        for match in re.finditer(r"(?:\A|,)\s*(([\"'`]).+?\2|\[.+?\]|[\w$]+)(?:\s+(INT|INTEGER|TINYINT|SMALLINT|MEDIUMINT|BIGINT|UNSIGNED BIG INT|INT2|INT8|INTEGER|CHARACTER|VARCHAR|VARYING CHARACTER|NCHAR|NATIVE CHARACTER|NVARCHAR|TEXT|CLOB|LONGTEXT|BLOB|NONE|REAL|DOUBLE|DOUBLE PRECISION|FLOAT|REAL|NUMERIC|DECIMAL|BOOLEAN|DATE|DATETIME|NUMERIC)\b)?", value, re.I):
-            column = match.group(1).strip(match.group(2) or "[]")
+        for match in re.finditer(r"(?:\A|,)\s*(([\"'`]).+?\2|\[.+?\]|[\w$]+)(?:\s+(INT|INTEGER|TINYINT|SMALLINT|MEDIUMINT|BIGINT|UNSIGNED BIG INT|INT2|INT8|INTEGER|CHARACTER|VARCHAR|VARYING CHARACTER|NCHAR|NATIVE CHARACTER|NVARCHAR|TEXT|CLOB|LONGTEXT|BLOB|NONE|REAL|DOUBLE|DOUBLE PRECISION|FLOAT|REAL|NUMERIC|DECIMAL|BOOLEAN|DATE|DATETIME|NUMERIC)\b)?", value, re.I | re.U):
+            column = decodeIdentificator(match.group(1).strip(match.group(2) or "[]"), match.group(2))
             if re.search(r"(?i)\A(CONSTRAINT|PRIMARY|UNIQUE|CHECK|FOREIGN)\b", match.group(1)):    # Note: quoted names (e.g. [primary]) are columns
                 continue
             retVal = True
@@ -4669,10 +4679,39 @@ def normalizeUnicode(value, charset=string.printable[:string.printable.find(' ')
 
     return retVal
 
+def encodeIdentificator(name, quote):
+    """
+    Replaces special characters inside of SQL identificator name (to be put inside given quotes) with markers
+
+    >>> getText(encodeIdentificator("Price (USD)", '"'))
+    'Price __ORD_28__USD__ORD_29__'
+    >>> getText(decodeIdentificator(encodeIdentificator("Price (USD)", '"'), '"'))
+    'Price (USD)'
+    """
+
+    return re.sub(IDENTIFICATOR_CHAR_REGEX, lambda match: (IDENTIFICATOR_CHAR_MARKER % ord(match.group(0))) * (2 if match.group(0) == quote else 1), name)
+
+def decodeIdentificator(value, quote=None):
+    """
+    Restores special characters replaced with markers by encodeIdentificator()
+    Note: (escaped) quotes stay doubled if argument quote is not provided (i.e. SQL form)
+    """
+
+    retVal = value
+
+    if retVal and IDENTIFICATOR_CHAR_MARKER[:6] in retVal:
+        if quote:
+            _ = IDENTIFICATOR_CHAR_MARKER % ord(quote)
+            retVal = retVal.replace(_ * 2, _)
+
+        retVal = re.sub(IDENTIFICATOR_CHAR_MARKER_REGEX, lambda match: _unichr(int(match.group(1), 16)), retVal)
+
+    return retVal
+
 def foldIdentificatorCase(names):
     """
     Returns user provided (comma separated) SQL identificator name(s) having the same letter case as stored by the back-end DBMS
-    Note: quoted ones are left intact, while names coming from the back-end DBMS itself must not go through this function
+    Note: quoted ones are taken literally, while names coming from the back-end DBMS itself must not go through this function
 
     >>> pushValue(kb.forcedDbms)
     >>> kb.forcedDbms = DBMS.ORACLE
@@ -4686,8 +4725,15 @@ def foldIdentificatorCase(names):
 
     retVal = names
 
-    if names and Backend.getIdentifiedDbms() in UPPER_CASE_DBMSES:
-        retVal = re.sub(r"\"[^\"]*\"|[^\"]+", lambda match: match.group(0) if match.group(0).startswith('"') else match.group(0).upper(), names)
+    if names:
+        def _(match):
+            if match.group(1):
+                quote = ']' if match.group(1)[0] == '[' else match.group(1)[0]
+                return match.group(0) if any((conf.noEscape, conf.unsafeNaming, IDENTIFICATOR_CHAR_MARKER[:6] in match.group(1))) else safeSQLIdentificatorNaming(match.group(1)[1:-1].replace(quote * 2, quote))
+            else:
+                return match.group(0).upper() if Backend.getIdentifiedDbms() in UPPER_CASE_DBMSES else match.group(0)
+
+        retVal = re.sub(r"(?s)(?<![^,.\s])(\"(?:[^\"]|\"\")+\"|`(?:[^`]|``)+`|\[(?:[^\]]|\]\])+\])(?![^,.\s])|[^,.\s]+|[,.\s]+", _, names)
 
     return retVal
 
@@ -4730,9 +4776,9 @@ def safeSQLIdentificatorNaming(name, isTable=False):
                 parts = list(re.search(r"(?s)\A(?:(\[[^\]]*\]|[^.\[\]]+)\.)?(.*)\Z", retVal).groups())
                 for i in xrange(len(parts)):
                     if parts[i]:
-                        parts[i] = re.sub(r"(?s)\A\[(.*)\]\Z", r"\1", parts[i])
+                        parts[i] = decodeIdentificator(re.sub(r"(?s)\A\[(.*)\]\Z", r"\1", parts[i]), ']')
                         if re.search(r"\A\d|[^\w@$]", parts[i], re.U) or parts[i].upper() in kb.keywords:
-                            parts[i] = "[%s]" % parts[i]
+                            parts[i] = "[%s]" % encodeIdentificator(parts[i], ']')
                 retVal = '.'.join(filterNone(parts))
 
         # Note: SQL 92 has restrictions for identifiers starting with underscore (e.g. http://www.frontbase.com/documentation/FBUsers_4.pdf)
@@ -4746,12 +4792,12 @@ def safeSQLIdentificatorNaming(name, isTable=False):
                 retVal = unsafeSQLIdentificatorNaming(retVal)
 
                 if dbms in (DBMS.MYSQL, DBMS.ACCESS, DBMS.CUBRID, DBMS.SQLITE, DBMS.SPANNER, DBMS.CLICKHOUSE):  # Note: in SQLite double-quotes are treated as string if column/identifier is non-existent (e.g. SELECT "foobar" FROM users)
-                    retVal = "`%s`" % retVal
+                    retVal = "`%s`" % encodeIdentificator(retVal, '`')
                 elif dbms in (DBMS.PGSQL, DBMS.DB2, DBMS.HSQLDB, DBMS.H2, DBMS.INFORMIX, DBMS.MONETDB, DBMS.VERTICA, DBMS.MCKOI, DBMS.PRESTO, DBMS.CRATEDB, DBMS.CACHE, DBMS.EXTREMEDB, DBMS.FRONTBASE, DBMS.RAIMA, DBMS.VIRTUOSO, DBMS.SNOWFLAKE, DBMS.FIREBIRD, DBMS.DERBY, DBMS.MAXDB, DBMS.ORACLE, DBMS.ALTIBASE, DBMS.MIMERSQL, DBMS.HANA):
-                    retVal = "\"%s\"" % retVal
+                    retVal = "\"%s\"" % encodeIdentificator(retVal, '"')
                 elif dbms in (DBMS.MSSQL, DBMS.SYBASE):
                     if ambiguous or re.search(r"\A\d|[^\w]", retVal, re.U) or retVal.upper() in kb.keywords:
-                        retVal = "[%s]" % retVal
+                        retVal = "[%s]" % encodeIdentificator(retVal, ']')
 
         if _ and '.' not in re.sub(r"\[[^]]+\]", "", retVal):
             if (conf.db or "").lower() != "information_schema":     # NOTE: https://github.com/sqlmapproject/sqlmap/issues/5192
@@ -4781,14 +4827,12 @@ def unsafeSQLIdentificatorNaming(name):
         dbms = Backend.getIdentifiedDbms()
 
         if dbms in (DBMS.MYSQL, DBMS.ACCESS, DBMS.CUBRID, DBMS.SQLITE, DBMS.SPANNER, DBMS.CLICKHOUSE):
-            retVal = name.replace("`", "")
+            retVal = decodeIdentificator(re.sub(r"(?s)\A`(.*)`\Z", r"\1", name), '`')
         elif dbms in (DBMS.PGSQL, DBMS.DB2, DBMS.HSQLDB, DBMS.H2, DBMS.INFORMIX, DBMS.MONETDB, DBMS.VERTICA, DBMS.MCKOI, DBMS.PRESTO, DBMS.CRATEDB, DBMS.CACHE, DBMS.EXTREMEDB, DBMS.FRONTBASE, DBMS.RAIMA, DBMS.VIRTUOSO, DBMS.SNOWFLAKE, DBMS.FIREBIRD, DBMS.DERBY, DBMS.MAXDB, DBMS.ORACLE, DBMS.ALTIBASE, DBMS.MIMERSQL, DBMS.HANA):
-            retVal = name.replace("\"", "")
+            retVal = decodeIdentificator(re.sub(r"(?s)\A\"(.*)\"\Z", r"\1", name), '"')
         elif dbms in (DBMS.MSSQL, DBMS.SYBASE):
-            retVal = name.replace("[", "").replace("]", "")
-
-        if dbms in (DBMS.MSSQL, DBMS.SYBASE):
-            retVal = re.sub(r"(?i)\A\[?%s\]?\." % DEFAULT_MSSQL_SCHEMA, "", retVal)
+            retVal = re.sub(r"(\A|\.)\[([^\[\]]*)\](?=\.|\Z)", r"\1\2", name)
+            retVal = decodeIdentificator(re.sub(r"(?i)\A%s\." % DEFAULT_MSSQL_SCHEMA, "", retVal), ']')
 
     return retVal
 

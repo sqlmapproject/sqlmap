@@ -182,6 +182,8 @@ class TestSanitize(unittest.TestCase):
         self.assertEqual(api._cleanIdentifier("`tbl`"), "tbl")     # MySQL
         self.assertEqual(api._cleanIdentifier('"tbl"'), "tbl")     # PostgreSQL/Oracle
         self.assertEqual(api._cleanIdentifier("[tbl]"), "tbl")     # MSSQL
+        self.assertEqual(api._cleanIdentifier('"Price __ORD_28__USD__ORD_29__"'), "Price (USD)")
+        self.assertEqual(api._cleanIdentifier('"c__ORD_22____ORD_22__d"'), 'c"d')
         self.assertEqual(api._cleanIdentifier("plain"), "plain")
 
     def test_other_types_pass_through(self):

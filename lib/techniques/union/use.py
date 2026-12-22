@@ -219,11 +219,11 @@ def _oneShotUnionUse(expression, unpack=True, limited=False):
                 warnMsg += safecharencode(trimmed)
                 logger.warning(warnMsg)
 
-            elif re.search(r"ORDER BY [^ ]+\Z", expression):
+            elif re.search(r"ORDER BY (?:\"[^\"]+\"|`[^`]+`|[^ \"`])+\Z", expression):
                 debugMsg = "retrying failed SQL query without the ORDER BY clause"
                 singleTimeDebugMessage(debugMsg)
 
-                expression = re.sub(r"\s*ORDER BY [^ ]+\Z", "", expression)
+                expression = re.sub(r"\s*ORDER BY (?:\"[^\"]+\"|`[^`]+`|[^ \"`])+\Z", "", expression)
                 retVal = _oneShotUnionUse(expression, unpack, limited)
 
             elif kb.nchar and re.search(r" AS N(CHAR|VARCHAR)", agent.nullAndCastField(expression)):

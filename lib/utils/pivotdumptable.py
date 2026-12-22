@@ -10,6 +10,7 @@ import re
 from lib.core.agent import agent
 from lib.core.bigarray import BigArray
 from lib.core.common import Backend
+from lib.core.common import decodeIdentificator
 from lib.core.common import filterNone
 from lib.core.common import getSafeExString
 from lib.core.common import isNoneValue
@@ -60,7 +61,7 @@ def pivotDumpTable(table, colList, count=None, blind=True, alias=None):
         logger.info(infoMsg)
 
         for column in colList:
-            lengths[column] = getConsoleLength(column)
+            lengths[column] = getConsoleLength(decodeIdentificator(column))
             entries[column] = []
 
         return entries, lengths
@@ -95,7 +96,7 @@ def pivotDumpTable(table, colList, count=None, blind=True, alias=None):
     if not validPivotValue:
         for column in colList:
             infoMsg = "fetching number of distinct "
-            infoMsg += "values for column '%s'" % column.replace(("%s." % alias) if alias else "", "")
+            infoMsg += "values for column '%s'" % decodeIdentificator(column.replace(("%s." % alias) if alias else "", ""))
             logger.info(infoMsg)
 
             query = dumpNode.count2 % (column, table)
@@ -106,7 +107,7 @@ def pivotDumpTable(table, colList, count=None, blind=True, alias=None):
                 validColumnList = True
 
                 if value == count:
-                    infoMsg = "using column '%s' as a pivot " % column.replace(("%s." % alias) if alias else "", "")
+                    infoMsg = "using column '%s' as a pivot " % decodeIdentificator(column.replace(("%s." % alias) if alias else "", ""))
                     infoMsg += "for retrieving row data"
                     logger.info(infoMsg)
 

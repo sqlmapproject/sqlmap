@@ -21,6 +21,7 @@ import threading
 import time
 
 from lib.core.common import dataToStdout
+from lib.core.common import decodeIdentificator
 from lib.core.common import getSafeExString
 from lib.core.common import openFile
 from lib.core.common import safeCompareStrings
@@ -53,6 +54,7 @@ from lib.core.log import LOGGER_HANDLER
 from lib.core.optiondict import optDict
 from lib.core.settings import CONSOLE_LOG_ENV
 from lib.core.settings import CONSOLE_LOG_LEVEL
+from lib.core.settings import IDENTIFICATOR_CHAR_MARKER
 from lib.core.settings import IS_WIN
 from lib.core.settings import RESTAPI_DEFAULT_ADAPTER
 from lib.core.settings import RESTAPI_DEFAULT_ADDRESS
@@ -143,6 +145,9 @@ def _cleanIdentifier(name):
     if isinstance(name, six.string_types):
         for ch in ("`", "\"", "[", "]"):
             name = name.replace(ch, "")
+            _ = IDENTIFICATOR_CHAR_MARKER % ord(ch)
+            name = name.replace(_ * 2, _)   # Note: (escaped) quotes are being doubled
+        name = decodeIdentificator(name)
     return name
 
 def _cleanIdentifiersDeep(value):

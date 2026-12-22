@@ -1629,6 +1629,12 @@ class TestCommonParseSqliteSchema(unittest.TestCase):
             self.assertTrue(parseSqliteTableSchema(schema))
             self.assertEqual(tuple(kb.data.cachedColumns[conf.db][conf.tbl].items()), (("a", "INTEGER"), ("b", "TEXT"), ("c", "TEXT")))
 
+    def test_special_characters_in_names(self):
+        from lib.core.common import parseSqliteTableSchema, unsafeSQLIdentificatorNaming
+        set_dbms(DBMS.SQLITE)
+        self.assertTrue(parseSqliteTableSchema("CREATE TABLE t(id INTEGER, \"Price (USD)\" REAL DEFAULT 1, `foo,bar` INTEGER, [x) y] TEXT DEFAULT 'a, \"b', \"c\"\"d\" TEXT)"))
+        self.assertEqual([(unsafeSQLIdentificatorNaming(_), type_) for _, type_ in kb.data.cachedColumns[conf.db][conf.tbl].items()], [("id", "INTEGER"), ("Price (USD)", "REAL"), ("foo,bar", "INTEGER"), ("x) y", "TEXT"), ('c"d', "TEXT")])
+
 
 # =========================================================================== #
 # from tests/test_core_final.py (common.py classes)

@@ -8,10 +8,12 @@ See the file 'LICENSE' for copying permission
 import re
 
 from lib.core.common import Backend
+from lib.core.common import decodeIdentificator
 from lib.core.convert import getBytes
 from lib.core.data import conf
 from lib.core.enums import DBMS
 from lib.core.exception import SqlmapUndefinedMethod
+from lib.core.settings import IDENTIFICATOR_CHAR_MARKER
 
 class Syntax(object):
     """
@@ -31,6 +33,8 @@ class Syntax(object):
             # r"'[^']*'+" split on the inner '' and left the tail bare, corrupting the encoded payload.
             def _(match):
                 item = match.group(0)
+                if IDENTIFICATOR_CHAR_MARKER[:6] in item:  # Note: name used as a literal (e.g. OBJECT_ID('testdb.dbo.[foo,bar]'))
+                    item = "'%s'" % decodeIdentificator(item[1:-1].replace(IDENTIFICATOR_CHAR_MARKER % ord("'"), "''"))
                 prefix = expression[max(0, match.start() - 1):match.start()]
                 value = item[1:-1].replace("''", "'")   # inner content with '' collapsed to the real quote
                 if value:

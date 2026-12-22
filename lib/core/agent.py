@@ -9,6 +9,7 @@ import json
 import re
 
 from lib.core.common import Backend
+from lib.core.common import decodeIdentificator
 from lib.core.common import extractRegexResult
 from lib.core.common import filterNone
 from lib.core.common import getSQLSnippet
@@ -467,6 +468,7 @@ class Agent(object):
 
             payload = payload.replace(SLEEP_TIME_MARKER, str(conf.timeSec))
             payload = payload.replace(SINGLE_QUOTE_MARKER, "'")
+            payload = decodeIdentificator(payload)
 
             for _ in set(re.findall(r"\[RANDNUM(?:\d+)?\]", payload, re.I)):
                 payload = payload.replace(_, _markerSafeRandom(randomInt))
@@ -1231,7 +1233,7 @@ class Agent(object):
                         break
 
         elif Backend.isDbms(DBMS.HSQLDB):
-            match = re.search(r"ORDER BY [^ ]+", limitedQuery)
+            match = re.search(r"ORDER BY (?:\"[^\"]+\"|[^ \"])+", limitedQuery)
             if match:
                 limitedQuery = re.sub(r"\s*%s\s*" % re.escape(match.group(0)), " ", limitedQuery).strip()
                 limitedQuery += " %s" % match.group(0)
@@ -1249,7 +1251,7 @@ class Agent(object):
                     orderBy = " ORDER BY %s" % match.group(1)
 
         elif Backend.isDbms(DBMS.CACHE):
-            match = re.search(r"ORDER BY ([^ ]+)\Z", limitedQuery)
+            match = re.search(r"ORDER BY ((?:\"[^\"]+\"|[^ \"])+)\Z", limitedQuery)
             if match:
                 limitedQuery = re.sub(r"\s*%s\s*" % re.escape(match.group(0)), " ", limitedQuery).strip()
                 orderBy = " %s" % match.group(0)
