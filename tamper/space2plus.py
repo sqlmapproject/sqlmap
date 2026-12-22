@@ -5,6 +5,7 @@ Copyright (c) 2006-2026 sqlmap developers (https://sqlmap.org)
 See the file 'LICENSE' for copying permission
 """
 
+from lib.core.common import splitOriginalValue
 from lib.core.compat import xrange
 from lib.core.enums import PRIORITY
 
@@ -24,6 +25,10 @@ def tamper(payload, **kwargs):
     >>> tamper('SELECT id FROM users')
     'SELECT+id+FROM+users'
     """
+
+    prefix, payload = splitOriginalValue(payload)
+    if prefix:
+        return prefix + tamper(payload, **kwargs)
 
     retVal = payload
 

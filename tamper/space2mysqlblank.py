@@ -9,6 +9,7 @@ import os
 import random
 
 from lib.core.common import singleTimeWarnMessage
+from lib.core.common import splitOriginalValue
 from lib.core.compat import xrange
 from lib.core.enums import DBMS
 from lib.core.enums import PRIORITY
@@ -37,6 +38,10 @@ def tamper(payload, **kwargs):
     >>> tamper('SELECT id FROM users')
     'SELECT%0Aid%0AFROM%0Dusers'
     """
+
+    prefix, payload = splitOriginalValue(payload)
+    if prefix:
+        return prefix + tamper(payload, **kwargs)
 
     # ASCII table:
     #   TAB     09      horizontal TAB

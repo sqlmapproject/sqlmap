@@ -11,6 +11,7 @@ import re
 import string
 
 from lib.core.common import singleTimeWarnMessage
+from lib.core.common import splitOriginalValue
 from lib.core.compat import xrange
 from lib.core.data import kb
 from lib.core.enums import DBMS
@@ -41,6 +42,10 @@ def tamper(payload, **kwargs):
     >>> tamper('1 AND 9227=9227')
     '1%23RcDKhIr%0AAND%23upgPydUzKpMX%0A%23lgbaxYjWJ%0A9227=9227'
     """
+
+    prefix, payload = splitOriginalValue(payload)
+    if prefix:
+        return prefix + tamper(payload, **kwargs)
 
     def process(match):
         word = match.group('word')

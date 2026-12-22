@@ -416,5 +416,25 @@ class TestMultipleUnions(unittest.TestCase):
         self.assertEqual(importlib.import_module("tamper.unionvalues").tamper(payload), payload)
 
 
+class TestSpaceInsideOriginalValue(unittest.TestCase):
+    """Blanks of the original parameter value (e.g. ?name=claw hammer) are a part of the string in the original
+    statement, hence their replacement makes the condition of such statement (and the injection) false"""
+
+    def test_intact(self):
+        import re
+
+        for name in ("space2comment", "space2morecomment", "space2dash", "space2hash", "space2mssqlhash", "space2mysqldash", "space2morehash", "space2mssqlblank", "space2mysqlblank", "space2randomblank", "space2plus"):
+            tamper = importlib.import_module("tamper.%s" % name).tamper
+
+            for payload in ("claw hammer' AND 1=1 AND 'a b'='a b", "claw hammer') AND 1=1 AND ('a b'='a b", "claw hammer%\" OR 1=1 AND \"a b\"=\"a b", "claw hammer';SELECT 'a b'='a b"):
+                result = tamper(payload)
+                self.assertTrue(result.startswith("claw hammer"), "%s: %s" % (name, result))
+                self.assertTrue(re.search(r"a b['\"]=['\"]a b\Z", result), "%s: %s" % (name, result))
+                self.assertEqual(result.count(' '), 3, "%s: %s" % (name, result))
+
+            self.assertEqual(tamper("claw hammer"), "claw hammer", name)
+            self.assertEqual(tamper("1 AND 'a b'='a c'").count(' '), 2, name)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

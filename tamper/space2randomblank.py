@@ -7,6 +7,7 @@ See the file 'LICENSE' for copying permission
 
 import random
 
+from lib.core.common import splitOriginalValue
 from lib.core.compat import xrange
 from lib.core.enums import PRIORITY
 
@@ -32,6 +33,10 @@ def tamper(payload, **kwargs):
     >>> tamper('SELECT id FROM users')
     'SELECT%0Did%0CFROM%0Ausers'
     """
+
+    prefix, payload = splitOriginalValue(payload)
+    if prefix:
+        return prefix + tamper(payload, **kwargs)
 
     # ASCII table:
     #   TAB     09      horizontal TAB

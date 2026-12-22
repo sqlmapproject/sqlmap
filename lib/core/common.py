@@ -5794,6 +5794,26 @@ def isNumber(value):
     else:
         return True
 
+def splitOriginalValue(payload):
+    """
+    Splits original parameter value having a blank character (e.g. 'claw hammer') from the rest of the payload. As it is
+    a part of the string in the original statement, tamper scripts must not replace its characters
+
+    >>> splitOriginalValue("claw hammer' AND 1=1 AND 'a b'='a b") == ('claw hammer', "' AND 1=1 AND 'a b'='a b")
+    True
+    >>> splitOriginalValue('claw hammer') == ('claw hammer', '')
+    True
+    >>> splitOriginalValue("1 AND 'a b'='a b'") == ('', "1 AND 'a b'='a b'")
+    True
+    """
+
+    match = re.search(r"(?i)\A[^'\"]*\s[^'\"]*(?=['\"]\)*(?:\s+[A-Z]{2,}\b|\|\||[;+#]|--|/\*))", payload or "")
+
+    if not match and re.search(r"\w\s+\w", payload or "") and not re.search(r"[^\w\s.,]", payload) and not any(_.upper() in kb.keywords for _ in re.findall(r"\w+", payload)):  # Note: value without any SQL (i.e. page template)
+        match = re.search(r"(?s)\A.*", payload)
+
+    return (match.group(0), payload[match.end():]) if match else ("", payload)
+
 def zeroDepthSearch(expression, value):
     """
     Searches occurrences of value inside expression at 0-depth level
