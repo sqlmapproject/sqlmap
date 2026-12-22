@@ -407,7 +407,8 @@ def _probeError(place, parameter, engine):
         page = _send(place, parameter, payload, errorBody=True)
         if not page:
             continue
-        if _isError(page, engine):
+        # Note: page mentioning the engine in its regular content (e.g. documentation) or reflecting the words from the probe is not an error
+        if _isError(page, engine) and not _isError(_send(place, parameter, original + re.sub(r"\W+", " ", probe), errorBody=True), engine):
             return page
     return None
 
@@ -441,6 +442,8 @@ def _probeFamily(place, parameter, engine, cache):
         return None
 
     text = getUnicode(page)
+    if any(regex.search(getUnicode(_send(place, parameter, _originalValue(place, parameter) or "", errorBody=True) or "")) for _, regex in _FAMILY_DIVZERO if regex.search(text)):
+        return None                          # part of the regular content
     if payload in text:                      # raw reflection -> template did not execute it
         return None
     for family, regex in _FAMILY_DIVZERO:
@@ -471,12 +474,24 @@ def _probeDistinguishing(place, parameter, engine):
     if probe in text:
         return False
 
-    if engine.distinguishingResult:
-        return engine.distinguishingResult in text
+    # Note: same text without the template syntax - it must neither have the expected result (e.g. page that turns everything
+    # into uppercase), nor be the same as the original one (e.g. parameter not being used at all)
+    control = _send(place, parameter, original + re.sub(r"\W+", "", probe))
+    if control is None:
+        return False
 
-    # Empty-result (comment-style) probe: response must stay similar to baseline
-    baseline = _send(place, parameter, original)
-    return _ratio(page, baseline) >= UPPER_RATIO_BOUND
+    if engine.distinguishingResult:
+        return engine.distinguishingResult in text and engine.distinguishingResult not in getUnicode(control)
+
+    # Empty-result (comment-style) probe: response must stay similar to baseline (Note: repeated for different
+    # values as a page changing on its own, or being only slightly dependent on the value, passes it by chance)
+    for suffix in ("", randomStr(4, lowercase=True), randomStr(8, lowercase=True)):
+        baseline = _send(place, parameter, original + suffix)
+        page = _send(place, parameter, original + suffix + probe)
+        control = _send(place, parameter, original + suffix + re.sub(r"\W+", "", probe))
+        if None in (baseline, page, control) or _ratio(page, baseline) < UPPER_RATIO_BOUND or _ratio(control, baseline) >= UPPER_RATIO_BOUND:
+            return False
+    return True
 
 
 def _detectBoolean(place, parameter, engine):
@@ -515,6 +530,15 @@ def _detectBoolean(place, parameter, engine):
             return None
         if engine.trueRendered not in trueText or engine.trueRendered in falseText:
             return None
+
+        # Note: 'true' and 'false' could be just remains of the reflected payload (e.g. page that strips special characters),
+        # hence the same has to be rendered for a comparison, where such words are not used
+        if engine.trueRendered.lower() in engine.booleanTrue.lower():
+            a, b = randomInt(3), randomInt(3)
+            for value, expected in ((a, True), (a + b, False)):
+                payload = re.sub(r"\b(?:%s)\b" % ("[Tt]rue" if expected else "[Ff]alse"), "(%d==%d)" % (value, a), engine.booleanTrue if expected else engine.booleanFalse)
+                if (engine.trueRendered in getUnicode(_send(place, parameter, original + payload) or "")) != expected:
+                    return None
 
     return _boolean(lambda p=truePayload: _send(place, parameter, p),
                     lambda p=falsePayload: _send(place, parameter, p))
@@ -634,7 +658,7 @@ def _fingerprint(place, parameter):
     for suffix in ("{{", "${", "<%=", "#{"):
         page = _send(place, parameter, _originalValue(place, parameter) + suffix, errorBody=True)
         backend = _backendFromError(page) if page else None
-        if backend:
+        if backend and not _backendFromError(_send(place, parameter, _originalValue(place, parameter), errorBody=True)):
             logger.info("%s parameter '%s' triggers a template parser error (%s), but SSTI could not be "
                         "confirmed (no expression evaluation)" % (place, parameter, backend))
             break

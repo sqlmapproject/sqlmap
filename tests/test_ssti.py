@@ -10,12 +10,18 @@ detection, boolean oracle, distinguishing probes, and fingerprinting can be
 exercised without a live target.
 """
 
+import re
 import unittest
 
 from _testutils import bootstrap
 bootstrap()
 
 import lib.techniques.ssti.inject as ssti
+
+
+def _compared(value, words=("True", "False")):
+    """Replaces comparisons (e.g. '(3==3)') with the boolean value they evaluate to"""
+    return re.sub(r"\((\d+)==(\d+)\)", lambda match: words[0] if match.group(1) == match.group(2) else words[1], value)
 
 
 class TestHelpers(unittest.TestCase):
@@ -178,7 +184,7 @@ class TestHttpErrorBodies(unittest.TestCase):
         def getPage(**kwargs):
             raw = ssti.conf.parameters.get("GET", "")
             value = raw.split("=", 1)[1] if "=" in raw else raw
-            if value == "x":
+            if re.match(r"\Ax(%20|\w)*\Z", value):
                 return ("<html>Hello</html>", {}, 200)
             return (error, {}, 500)
         ssti.Request.getPage = staticmethod(getPage)
@@ -228,6 +234,22 @@ class TestDistinguishingProbes(unittest.TestCase):
         ssti._send = mock
         self.assertFalse(ssti._probeDistinguishing("GET", "q", engine))
 
+    def test_comment_probe_on_changing_page(self):
+        """Page that changes on its own passes a single comment-style check by chance."""
+        engine = [e for e in ssti._ENGINE_TABLE if e.name == "Velocity"][0]
+        for offset in range(4):
+            state = {"count": offset}
+
+            def mock(place, parameter, value, errorBody=False):
+                state["count"] += 1
+                return "Banner A is here for you" if state["count"] % 2 else "Promo offer number two"
+
+            ssti._send = mock
+            self.assertFalse(ssti._probeDistinguishing("GET", "q", engine))
+
+        ssti._send = lambda place, parameter, value, errorBody=False: "Hello " + re.sub(r"#\*.*?\*#", "", value)
+        self.assertTrue(ssti._probeDistinguishing("GET", "q", engine))
+
 
 class TestBooleanDetection(unittest.TestCase):
     def setUp(self):
@@ -240,6 +262,7 @@ class TestBooleanDetection(unittest.TestCase):
         engine = ssti._ENGINE_TABLE[0]
 
         def mock(place, parameter, value, errorBody=False):
+            value = _compared(value)
             if "True" in value:
                 return "Hello True"
             elif "False" in value:
@@ -277,6 +300,7 @@ class TestBooleanDetection(unittest.TestCase):
         engine = ssti._ENGINE_TABLE[0]  # Jinja2, trueRendered='True'
 
         def mock(place, parameter, value, errorBody=False):
+            value = _compared(value)
             if "{{ True }}" in value:
                 return "flag=True ok"
             if "{{ False }}" in value:
@@ -292,6 +316,7 @@ class TestBooleanDetection(unittest.TestCase):
         engine = ssti._ENGINE_TABLE[0]  # Jinja2
 
         def mock(place, parameter, value, errorBody=False):
+            value = _compared(value)
             if "{{ True }}" in value:
                 return "jinja2.exceptions.UndefinedError: x"
             if "{{ False }}" in value:
@@ -313,6 +338,7 @@ class TestFingerprint(unittest.TestCase):
         import re
 
         def mock(place, parameter, value, errorBody=False):
+            value = _compared(value)
             m = re.search(r"\{\{ (\d+)\*(\d+)", value)
             if m:
                 return "Hello %d" % (int(m.group(1)) * int(m.group(2)))
@@ -354,6 +380,7 @@ class TestCrossEngineDisambiguation(unittest.TestCase):
                 return "Hello 1"
             if "{{ false }}" in value:
                 return "Hello "
+            value = _compared(value)
             if "{{ True }}" in value:
                 return "Hello 1"  # Jinja2 True payload would not match this
             return "Hello " + value
@@ -390,6 +417,7 @@ class TestBooleanUniqueness(unittest.TestCase):
         import re
 
         def mock(place, parameter, value, errorBody=False):
+            value = _compared(value)
             m = re.search(r"\{\{ (\d+)\*(\d+)", value)
             if m:
                 return "Hello %d" % (int(m.group(1)) * int(m.group(2)))
@@ -680,6 +708,7 @@ class TestEngineMatrix(unittest.TestCase):
         err = errors.get(engine.name)
 
         def server(place, parameter, value, errorBody=False):
+            value = _compared(value, ("True", "False") if "True" in engine.booleanTrue else ("true", "false"))
             # 1) engine-specific distinguishing probe
             if engine.distinguishingProbe and engine.distinguishingProbe in value:
                 if engine.distinguishingResult:
@@ -873,6 +902,32 @@ class TestStruts2Header(unittest.TestCase):
         # so no start/end marker is found -> no fabricated 'output'
         ssti._s2045Send = lambda url, action: "reflected: %s" % action
         self.assertIsNone(ssti._executeStruts2Header("http://target", "id"))
+
+
+class TestNotATemplate(unittest.TestCase):
+    """Pages that do not use any template engine on the parameter"""
+
+    def setUp(self):
+        self._saved = (ssti._send, ssti._originalValue, ssti.logger.info)
+        self.messages = []
+        ssti._originalValue = lambda place, parameter: "abc"
+        ssti.logger.info = self.messages.append
+
+    def tearDown(self):
+        ssti._send, ssti._originalValue, ssti.logger.info = self._saved
+
+    def test_no_claims(self):
+        for name, page in (
+            ("static", lambda value: "<p>Welcome</p>"),
+            ("static (docs)", lambda value: "<p>Differences of Jinja2 TemplateSyntaxError and Twig_Error on division by zero inside of template</p>"),
+            ("stripped to words", lambda value: "<p>Term: %s</p>" % re.sub(r"\W+", " ", value)),
+            ("stripped special characters", lambda value: "<p>Term: %s</p>" % re.sub(r"[<>{}$%#\"']", "", value)),
+            ("shortened", lambda value: "<p>Term: %s</p>" % value[:12]),
+            ("uppercase", lambda value: "<p>Term: %s</p>" % value.upper()),
+        ):
+            ssti._send = lambda place, parameter, value, errorBody=False: page(value)
+            self.assertEqual(ssti._fingerprint("GET", "q"), (None, None), name)
+            self.assertEqual(self.messages, [], name)
 
 
 if __name__ == "__main__":
