@@ -709,5 +709,30 @@ class TestRedirectTraffic(unittest.TestCase):
         self.assertNotIn("content-length", logged[-1].lower())
 
 
+class TestPermanentRedirect(unittest.TestCase):
+    def test_308_is_passed_as_307(self):
+        import io
+        from test_ntlm import _headers
+        from lib.core.enums import REDIRECTION
+        from lib.request.redirecthandler import SmartRedirectHandler
+        from thirdparty.six.moves import urllib as _urllib
+
+        original = _urllib.request.HTTPRedirectHandler.http_error_302
+        old = (kb.choices.redirect, conf.scope, conf.ignoreRedirects)
+        codes = []
+        _urllib.request.HTTPRedirectHandler.http_error_302 = lambda self, req, fp, code, msg, headers: codes.append(code) or fp
+        kb.choices.redirect, conf.scope, conf.ignoreRedirects = REDIRECTION.YES, None, False
+        try:
+            headers = _headers("Location: /landing\r\n\r\n")
+            fp = _urllib.response.addinfourl(io.BytesIO(b""), headers, "http://example.test/", 308)
+            result = SmartRedirectHandler().http_error_308(_urllib.request.Request("http://example.test/"), fp, 308, "Permanent Redirect", headers)
+        finally:
+            _urllib.request.HTTPRedirectHandler.http_error_302 = original
+            kb.choices.redirect, conf.scope, conf.ignoreRedirects = old
+
+        self.assertEqual(codes, [307])      # Note: stock (Python < 3.11) redirect_request() raises HTTPError in case of 308
+        self.assertEqual(result.redcode, 308)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
