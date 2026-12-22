@@ -30,10 +30,12 @@ def tamper(payload, **kwargs):
 
     Notes:
         * Useful to bypass several web application firewalls
+        * Non-breaking space (%A0) is not used because MySQL treats it as a blank only in
+          case of single-byte connection character sets (e.g. latin1)
 
     >>> random.seed(0)
     >>> tamper('SELECT id FROM users')
-    'SELECT%A0id%0CFROM%0Dusers'
+    'SELECT%0Aid%0AFROM%0Dusers'
     """
 
     # ASCII table:
@@ -42,8 +44,7 @@ def tamper(payload, **kwargs):
     #   FF      0C      new page
     #   CR      0D      carriage return
     #   VT      0B      vertical TAB        (MySQL and Microsoft SQL Server only)
-    #           A0      non-breaking space
-    blanks = ('%09', '%0A', '%0C', '%0D', '%0B', '%A0')
+    blanks = ('%09', '%0A', '%0C', '%0D', '%0B')
     retVal = payload
 
     if payload:

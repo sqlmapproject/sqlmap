@@ -8,6 +8,7 @@ See the file 'LICENSE' for copying permission
 import re
 
 from lib.core.enums import PRIORITY
+from lib.core.settings import IGNORE_SPACE_AFFECTED_KEYWORDS
 
 __priority__ = PRIORITY.HIGHEST
 
@@ -30,6 +31,6 @@ def tamper(payload, **kwargs):
 
     if payload:
         payload = re.sub(r"[),.*^/|&]", r" 1.e\g<0>", payload)
-        payload = re.sub(r"(\w+)\(", lambda match: "%s 1.e(" % match.group(1) if not re.search(r"(?i)\A(MID|CAST|FROM|COUNT)\Z", match.group(1)) else match.group(0), payload)     # NOTE: MID and CAST don't work for sure
+        payload = re.sub(r"(\w+)\(", lambda match: "%s 1.e(" % match.group(1) if match.group(1).upper() not in IGNORE_SPACE_AFFECTED_KEYWORDS + ("FROM",) else match.group(0), payload)     # NOTE: (e.g.) MID and CAST don't work for sure
 
     return payload

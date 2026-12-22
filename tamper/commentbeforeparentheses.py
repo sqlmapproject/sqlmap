@@ -7,7 +7,10 @@ See the file 'LICENSE' for copying permission
 
 import re
 
+from lib.core.common import Backend
+from lib.core.enums import DBMS
 from lib.core.enums import PRIORITY
+from lib.core.settings import IGNORE_SPACE_AFFECTED_KEYWORDS
 
 __priority__ = PRIORITY.NORMAL
 
@@ -37,6 +40,8 @@ def tamper(payload, **kwargs):
     retVal = payload
 
     if payload:
-        retVal = re.sub(r"\b(\w+)\(", r"\g<1>/**/(", retVal)
+        # Note: MySQL (by default) doesn't tolerate anything between the name of these functions and the parentheses
+        ignore = IGNORE_SPACE_AFFECTED_KEYWORDS if Backend.getIdentifiedDbms() in (None, DBMS.MYSQL) else ()
+        retVal = re.sub(r"\b(\w+)\(", lambda match: match.group(0) if match.group(1).upper() in ignore else "%s/**/(" % match.group(1), retVal)
 
     return retVal

@@ -67,4 +67,4 @@ def tamper(payload, **kwargs):
     "' UNION ALL SELECT NULL-- -"
     """
 
-    return re.sub(r"\A(?P<num>[+-]?\d+)(?![\w.])", r"{x !0}*\g<num>", payload) if payload else payload
+    return re.sub(r"\A(?P<num>[+-]?\d+)(?![\w.]|%?['\"])", r"{x !0}*\g<num>", payload) if payload else payload

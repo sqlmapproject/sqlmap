@@ -18,6 +18,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _testutils import bootstrap, ROOT
 bootstrap()
 
+from lib.core.common import Backend
+from lib.core.enums import DBMS
 from thirdparty import six
 
 TAMPERS = sorted(os.path.basename(f)[:-3] for f in glob.glob(os.path.join(ROOT, "tamper", "*.py"))
@@ -237,6 +239,66 @@ class TestGreaterThanReplacement(unittest.TestCase):
             for name, expected in (("greatest", "GREATEST(%s,%s+1)=%s" % (operand, value, operand)), ("least", "LEAST(%s,%s)!=%s" % (operand, value, operand)), ("sign", "SIGN((%s)-(%s))=1" % (operand, value))):
                 self.assertEqual(importlib.import_module("tamper.%s" % name).tamper("1 AND SUBSTR(a,1,1)>CHAR(49)"), "1 AND SUBSTR(a,1,1)>CHAR(49)")
                 self.assertEqual(importlib.import_module("tamper.%s" % name).tamper(payload), payload[:start] + expected + rest)
+class TestSpace2MysqlBlankCharset(unittest.TestCase):
+    """%A0 is a syntax error on (default) utf8/utf8mb4 connections, turning random requests false"""
+
+    def test_no_nbsp(self):
+        tamper = importlib.import_module("tamper.space2mysqlblank").tamper
+        self.assertFalse(any("%A0" in tamper("1 AND 1=1") for _ in range(200)))
+class TestCommentBeforeParenthesesMysql(unittest.TestCase):
+    """CAST/**/(..), COUNT/**/(..), MID/**/(..) and alike are syntax errors on MySQL"""
+
+    def tearDown(self):
+        Backend.flushForcedDbms()
+
+    def test_ignore_space(self):
+        tamper = importlib.import_module("tamper.commentbeforeparentheses").tamper
+        payload = "1 AND ORD(MID((SELECT IFNULL(CAST(COUNT(*) AS CHAR),0x20)),1,1))>64"
+
+        Backend.forceDbms(DBMS.MYSQL)
+        self.assertEqual(tamper(payload), "1 AND ORD/**/(MID((SELECT IFNULL/**/(CAST(COUNT(*) AS CHAR),0x20)),1,1))>64")
+        self.assertEqual(tamper("1 UNION SELECT JSON_ARRAYAGG(a) FROM b"), "1 UNION SELECT JSON_ARRAYAGG(a) FROM b")
+
+        Backend.forceDbms(DBMS.PGSQL)
+        self.assertTrue("CAST/**/(COUNT/**/(*)" in tamper(payload))
+class TestBinaryIsNull(unittest.TestCase):
+    """'IS [NOT] binary NULL' is a syntax error"""
+
+    def test_is_null(self):
+        tamper = importlib.import_module("tamper.binary").tamper
+        self.assertEqual(tamper("1 AND (SELECT a FROM b WHERE c IS NOT NULL) IS NULL"), "1 AND (SELECT a FROM b WHERE c IS NOT NULL) IS NULL")
+        self.assertEqual(tamper("1 UNION ALL SELECT NULL"), "1 UNION ALL SELECT binary NULL")
+class TestNumericPrefixQuoted(unittest.TestCase):
+    """Leading number that is inside of a string (i.e. quoted injection) has to stay intact"""
+
+    def test_quoted(self):
+        for name in ("castprefix", "odbcbrace"):
+            tamper = importlib.import_module("tamper.%s" % name).tamper
+
+            for payload in ("1' AND 1=1 AND 'a'='a", "1\") AND 1=1-- -", "1%' AND 1=1 AND 'a%'='a"):
+                self.assertEqual(tamper(payload), payload)
+
+            self.assertNotEqual(tamper("1) AND 1=1"), "1) AND 1=1")
+class TestDigitBeforeUnion(unittest.TestCase):
+    """Only a number can be glued with the UNION (i.e. not an identifier ending with a digit)"""
+
+    def test_identifier(self):
+        for name in ("0eunion", "dunion"):
+            tamper = importlib.import_module("tamper.%s" % name).tamper
+            self.assertEqual(tamper("1' AND a=(SELECT b FROM t1 UNION ALL SELECT 2)"), "1' AND a=(SELECT b FROM t1 UNION ALL SELECT 2)")
+class TestQuote2ltatPipes(unittest.TestCase):
+    """Word boundary after '||' made that alternative (basically) unreachable"""
+
+    def test_pipes(self):
+        self.assertEqual(importlib.import_module("tamper.quote2ltat").tamper("' || 1=1-- -"), "'<@ || 1=1-- -")
+class TestScientificIgnoreSpace(unittest.TestCase):
+    """MySQL requires the parentheses right after the name for all of these functions, not just for MID, CAST and COUNT"""
+
+    def test_functions(self):
+        tamper = importlib.import_module("tamper.scientific").tamper
+
+        for name in ("MID", "CAST", "COUNT", "MAX", "SUBSTRING", "GROUP_CONCAT"):
+            self.assertTrue("%s(" % name in tamper("1 AND ORD(%s(a))" % name), name)
 
 
 if __name__ == "__main__":

@@ -29,4 +29,4 @@ def tamper(payload, **kwargs):
     '1e0UNION ALL SELECT'
     """
 
-    return re.sub(r"(?i)(\d+)\s+(UNION )", r"\g<1>e0\g<2>", payload) if payload else payload
+    return re.sub(r"(?i)\b(\d+)\s+(UNION )", r"\g<1>e0\g<2>", payload) if payload else payload

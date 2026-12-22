@@ -55,4 +55,4 @@ def tamper(payload, **kwargs):
     "' OR 1=1-- -"
     """
 
-    return re.sub(r"\A(?P<num>[+-]?\d+)(?![\w.])", r"cast(\g<num> as decimal)", payload) if payload else payload
+    return re.sub(r"\A(?P<num>[+-]?\d+)(?![\w.]|%?['\"])", r"cast(\g<num> as decimal)", payload) if payload else payload
