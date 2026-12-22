@@ -958,6 +958,9 @@ class TestDatabasesInference(_DbBase):
             for query in seen:
                 self.assertTrue(re.search(r"(?i)\bAND \((columns\.)?\w*name='email'\)", query), "%s: %s" % (dbms, query))
                 self.assertFalse(re.search(r"(?i)\)x WHERE .*email", query), "%s: %s" % (dbms, query))
+            if dbms == "MonetDB":
+                self.assertTrue(seen[-1].endswith(")x WHERE x.y-1=0"), seen[-1])  # query is already limited to a single row
+
     def test_get_columns_inference_types(self):
         for dbms, retrieved, expected in (("Cubrid", "VARCHAR", "VARCHAR"), ("Snowflake", "TEXT", "TEXT"), ("SAP HANA", "NVARCHAR", "NVARCHAR"), ("Altibase", "12", "VARCHAR"), ("Altibase", "-5", "BIGINT")):
             set_dbms(dbms)
@@ -972,6 +975,7 @@ class TestDatabasesInference(_DbBase):
 
             dbmod.inject.getValue = gv
             self.assertEqual([list(_.values()) for db in d.getColumns().values() for _ in db.values()], [[expected]], dbms)
+
     def test_get_columns_inference_mssql_condition(self):
         # -C condition has to be placed before the ORDER BY clause(s)
         set_dbms("Microsoft SQL Server")

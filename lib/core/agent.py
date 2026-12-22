@@ -1218,6 +1218,8 @@ class Agent(object):
         elif Backend.getIdentifiedDbms() in (DBMS.MONETDB,):
             if field is None:  # e.g. partial UNION and (blind) search
                 limitedQuery += " %s" % (limitStr % (1, num))
+                if query.startswith("SELECT DISTINCT("):  # Note: LIMIT is not supported inside scalar subqueries
+                    limitedQuery = "SELECT x.z FROM (%s)x" % limitedQuery.replace(" FROM ", " AS z FROM ", 1)
             elif query.startswith("SELECT ") and field in query:
                 index = (zeroDepthSearch(query, " ORDER BY ") or [len(query)])[-1]
                 query, order = query[:index], query[index:].strip()  # Note: rows have to be numbered in the requested order

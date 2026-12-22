@@ -884,6 +884,8 @@ class Databases(object):
                         query = safeStringFormat(rootQuery.blind.query, (unsafeSQLIdentificatorNaming(tbl), unsafeSQLIdentificatorNaming(conf.db), index))
                         query = query.replace(")x WHERE ", "%s)x WHERE " % condQuery) if ")x WHERE " in query else query + condQuery  # e.g. MonetDB
                         field = None
+                        if Backend.isDbms(DBMS.MONETDB):
+                            return query  # Note: already limited to a single row
                     elif Backend.getIdentifiedDbms() in (DBMS.ORACLE, DBMS.DB2, DBMS.DERBY, DBMS.ALTIBASE):
                         query = rootQuery.blind.query % (unsafeSQLIdentificatorNaming(tbl.upper()), unsafeSQLIdentificatorNaming(conf.db.upper()))
                         query += condQuery
