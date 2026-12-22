@@ -718,6 +718,24 @@ class TestOneShotErrorUse(_ErrorCase):
         self._install_page(self._wrap(""))
         self.assertEqual(eu._oneShotErrorUse("SELECT x"), "")
 
+    def test_plain_value_not_resumed_for_hex(self):
+        # value corrupted by the page charset would be otherwise resumed instead of being re-fetched in its hexadecimal form
+        store = {}
+        hashDBRetrieve, hashDBWrite, hexConvert, binaryFields = eu.hashDBRetrieve, eu.hashDBWrite, conf.get("hexConvert"), conf.get("binaryFields")
+        eu.hashDBRetrieve = lambda key, *args, **kwargs: store.get(key)
+        eu.hashDBWrite = lambda key, value, *args: store.__setitem__(key, value)
+        try:
+            self._install_page(self._wrap("\\xf0"))
+            self.assertEqual(eu._oneShotErrorUse("SELECT name FROM users", "name"), "\\xf0")
+            self._install_page(self._wrap("616263"))
+            self.assertEqual(eu._oneShotErrorUse("SELECT name FROM users", "name"), "\\xf0")
+            conf.hexConvert = True
+            self.assertEqual(eu._oneShotErrorUse("SELECT name FROM users", "name"), "abc")
+            conf.hexConvert, conf.binaryFields = False, ["name"]
+            self.assertEqual(eu._oneShotErrorUse("SELECT name FROM users", "name"), "616263")
+        finally:
+            eu.hashDBRetrieve, eu.hashDBWrite, conf.hexConvert, conf.binaryFields = hashDBRetrieve, hashDBWrite, hexConvert, binaryFields
+
 
 class TestOneShotErrorUseChunking(_ErrorCase):
     """The MySQL multi-chunk reassembly loop: with kb.errorChunkLength set, output >= chunk

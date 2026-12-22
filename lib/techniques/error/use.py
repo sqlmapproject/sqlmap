@@ -68,7 +68,8 @@ def _oneShotErrorUse(expression, field=None, chunkTest=False):
     rotator = 0
     partialValue = None
     threadData = getCurrentThreadData()
-    retVal = hashDBRetrieve(expression, checkConf=True)
+    hashDBKey = "%s%s%s" % (conf.hexConvert or "", field if field and field in (conf.binaryFields or []) else "", expression)  # Note: otherwise, (possibly corrupted) value of a plain retrieval would be resumed
+    retVal = hashDBRetrieve(hashDBKey, checkConf=True)
 
     if retVal and PARTIAL_VALUE_MARKER in retVal:
         partialValue = retVal = retVal.replace(PARTIAL_VALUE_MARKER, "")
@@ -209,7 +210,7 @@ def _oneShotErrorUse(expression, field=None, chunkTest=False):
                     break
         except:
             if retVal is not None:
-                hashDBWrite(expression, "%s%s" % (retVal, PARTIAL_VALUE_MARKER))
+                hashDBWrite(hashDBKey, "%s%s" % (retVal, PARTIAL_VALUE_MARKER))
             raise
 
         retVal = decodeDbmsHexValue(retVal) if conf.hexConvert and not chunkTest else retVal
@@ -224,7 +225,7 @@ def _oneShotErrorUse(expression, field=None, chunkTest=False):
         retVal = _errorReplaceChars(retVal)
 
         if retVal is not None:
-            hashDBWrite(expression, retVal)
+            hashDBWrite(hashDBKey, retVal)
 
     else:
         _ = "(?si)%s(?P<result>.*?)%s" % (kb.chars.start, kb.chars.stop)
