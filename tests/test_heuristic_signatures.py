@@ -139,7 +139,7 @@ CORPUS = (
     ("nosql", "cassandra (live)", "error: line 1:76 mismatched character ' ' expecting '''"),
     ("nosql", "cassandra alt (live)", "error: line 1:60 no viable alternative at input 'OR' (...lab.users WHERE username='' [OR]...)"),
     ("nosql", "elasticsearch (live)", "error: Elasticsearch error: {\"root_cause\":[{\"type\":\"query_shard_exception\",\"reason\":\"Failed to parse query [username:luther]\"}]}"),
-    ("nosql", "elasticsearch query_string (live)", "{\"type\":\"query_shard_exception\",\"reason\":\"Failed to parse query [1'\\\"]\",\"caused_by\":{\"type\":\"parse_exception\",\"reason\":\"Cannot parse '1'\\\"': Lexical error at line 1, column 4.  Encountered: <EOF> (in lexical state 2)\"}}"),
+    ("nosql", "elasticsearch query_string (live)", "{\"type\":\"query_shard_exception\",\"reason\":\"Failed to parse query [1'\\\"]\",\"caused_by\":{\"type\":\"parse_exception\",\"reason\":\"Cannot parse '1'\\\"': Lexical error at line 1, column 4.  Encountered: <EOF> after prefix \\\"\\\\\\\"(,)\\\" (in lexical state 2)\"}}"),
     ("nosql", "redis (live)", "error: ERR Error compiling script (new function): user_script:1: unfinished string near ' '"),
     ("nosql", "solr (live)", "error: Solr error: {\"metadata\":[\"error-class\",\"org.apache.solr.common.SolrException\"]}"),
     ("nosql", "dynamodb (live)", "error: Statement wasn't well formed, can't be processed: SELECT * FROM users WHERE username = 'luther' AND password = '''"),

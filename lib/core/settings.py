@@ -1540,7 +1540,7 @@ HQL_COMMON_ENTITIES = (
 # Each tuple is (engine_name, regex_fragment).
 SPARQL_ERROR_SIGNATURES = (
     # NOTE: "Lexical error at line N, column M" on its own comes from any JavaCC based parser (e.g. Lucene/Elasticsearch, Apache Derby)
-    ("Apache Jena / Fuseki", r"org\.apache\.jena|com\.hp\.hpl\.jena|Parse error:\s*Lexical error at line \d+, column \d+|Lexical error at line \d+, column \d+\.\s+Encountered: [^\n]{1,100}? after prefix|\bQueryParseException\b"),
+    ("Apache Jena / Fuseki", r"org\.apache\.jena|com\.hp\.hpl\.jena|Parse error:\s*Lexical error at line \d+, column \d+|Lexical error at line \d+, column \d+\.\s+Encountered: [^\n]{1,100}? after prefix (?![^\n]{0,500}\(in lexical state)|\bQueryParseException\b"),
     ("Virtuoso", r"Virtuoso \d+ Error|SPARQL (?:compiler|query):|\bSP03\d\b"),
     # NOTE 'MalformedQueryException' is the RDF4J/Sesame API type, which Blazegraph and Stardog raise
     # too - matching on it alone mislabelled them as RDF4J, so only the package name is kept
