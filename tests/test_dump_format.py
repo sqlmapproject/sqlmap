@@ -35,6 +35,7 @@ from lib.core.data import conf, kb
 from lib.core.dump import Dump
 from lib.core.enums import DUMP_FORMAT
 from lib.core.replication import Replication
+from lib.core.settings import METADB_SUFFIX
 
 
 # --- console-rendering tests (no files): capture every Dump._write line --------------------------
@@ -207,6 +208,21 @@ class TestDbTablesCount(_CaptureCase):
         # higher count first (reverse sort)
         self.assertLess(out.index("big"), out.index("small"))
         self.assertIn("100", out)
+
+
+class TestTablesLayout(_CaptureCase):
+    def test_current_database_label(self):
+        db = "Firebird%s" % METADB_SUFFIX
+        self.d.dbTables({db: ["users"]})
+        self.d.dbTablesCount({db: {5: ["users"]}})
+        self.assertEqual(self.text().count("Database: <current>\n"), 2)
+
+    def test_wide_and_unknown_counts(self):
+        self.d.dbTablesCount({"testdb": {1234567890: ["big"], 5: ["small"]}})
+        self.assertEqual(len(set(len(_) for _ in self.lines[1:-1])), 1, self.text())
+
+        self.d.dbTablesCount({"testdb": {None: ["foobar"]}})
+        self.assertIn("| foobar | Unknown |", self.text())
 
 
 class TestUserSettings(_CaptureCase):

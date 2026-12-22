@@ -299,7 +299,7 @@ class Dump(object):
             for db, tables in dbTables.items():
                 tables = sorted(filter(None, tables), key=lambda _: unsafeSQLIdentificatorNaming(getUnicode(_)))     # Note: sorted by (displayed) unescaped names
 
-                self._write("Database: %s" % unsafeSQLIdentificatorNaming(db) if db and METADB_SUFFIX not in db else "<current>")
+                self._write("Database: %s" % (unsafeSQLIdentificatorNaming(db) if db and METADB_SUFFIX not in db else "<current>"))
 
                 if len(tables) == 1:
                     self._write("[1 table]")
@@ -410,12 +410,13 @@ class Dump(object):
             maxlength2 = len("Entries")
 
             for ctables in dbTables.values():
-                for tables in ctables.values():
+                for count, tables in ctables.items():
+                    maxlength2 = max(maxlength2, len(str(count)))
                     for table in tables:
                         maxlength1 = max(maxlength1, getConsoleLength(unsafeSQLIdentificatorNaming(getUnicode(table))))
 
             for db, counts in dbTables.items():
-                self._write("Database: %s" % unsafeSQLIdentificatorNaming(db) if db and METADB_SUFFIX not in db else "<current>")
+                self._write("Database: %s" % (unsafeSQLIdentificatorNaming(db) if db and METADB_SUFFIX not in db else "<current>"))
 
                 lines1 = "-" * (maxlength1 + 2)
                 blank1 = " " * (maxlength1 - len("Table"))
@@ -440,7 +441,7 @@ class Dump(object):
                     for table in tables:
                         blank1 = " " * (maxlength1 - getConsoleLength(table))
                         blank2 = " " * (maxlength2 - len(str(count)))
-                        self._write("| %s%s | %d%s |" % (table, blank1, count, blank2))
+                        self._write("| %s%s | %s%s |" % (table, blank1, count, blank2))
 
                 self._write("+%s+%s+\n" % (lines1, lines2))
         else:
