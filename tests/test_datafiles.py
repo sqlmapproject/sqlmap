@@ -139,6 +139,15 @@ class TestQueriesXmlCoverage(unittest.TestCase):
         for query in (sybase.find("is_dba").get("query2"), sybase.find("roles/inband").get("query")):
             self.assertIn("master..syslogins.suid=master..sysloginroles.suid", query)
 
+    def test_blind_users_count_matches_the_paged_rows(self):
+        tree = ET.parse(os.path.join(ROOT, "data", "xml", "queries.xml"))
+        users = dict((_.get("value"), _.find("users/blind")) for _ in tree.findall(".//dbms"))
+        # sysibm.sysdbauth can have multiple rows (grantors) per grantee
+        self.assertIn("COUNT(DISTINCT(grantee))", users["IBM DB2"].get("count"))
+        self.assertIn("(SELECT DISTINCT(grantee) FROM", users["IBM DB2"].get("query"))
+        for name in ("count", "query"):
+            self.assertIn("WHERE U_IS_ROLE=0", users["Virtuoso"].get(name))
+
 
 class TestErrorsXmlCompile(unittest.TestCase):
     def test_all_error_regexes_compile(self):
