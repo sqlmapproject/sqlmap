@@ -487,6 +487,11 @@ class TestGetColumns(_BaseEnumTest):
         self.assertEqual(kb.data.cachedColumns, {"APP": {'"OrderItem"': {"ID": "NUMBER", '"userName"': "VARCHAR2"}}})
         self.assertIn("TABLE_NAME='OrderItem' AND OWNER='APP'", self.query)
 
+    def test_columns_apostrophe_in_table_name(self):
+        for dbms in ("MySQL", "PostgreSQL", "Oracle", "Firebird"):
+            self._run_direct(dbms, "T1", "o'brien", [["ID", "INT"]])
+            self.assertIn("'o''brien'", self.query, msg=dbms)
+
 
 class TestFirebirdTypes(_BaseEnumTest):
     def test_recent_types(self):
