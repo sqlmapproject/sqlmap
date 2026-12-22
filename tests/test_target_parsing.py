@@ -629,6 +629,27 @@ class TestSetResultsFile(_TargetTestBase):
         self.assertIn("Parameter", header)
 
 
+class TestAutomaticTampers(_TargetTestBase):
+    def test_not_used_for_the_next_target(self):
+        saved = conf.get("tamper"), kb.get("tamperFunctions")
+        stubs = dict((_, getattr(target, _)) for _ in ("_setKnowledgeBaseAttributes", "_restoreMergedOptions", "_setDBMS"))
+        function = lambda payload, **kwargs: payload
+
+        try:
+            for name in stubs:
+                setattr(target, name, lambda *args: None)
+
+            conf.url, conf.data, conf.httpHeaders, conf.multipleTargets = "http://h/?id=1", None, [], True
+            for tamper, expected in ((None, []), ("between", [function])):
+                conf.tamper, kb.tamperFunctions = tamper, [function]
+                initTargetEnv()
+                self.assertEqual(kb.tamperFunctions, expected)
+        finally:
+            conf.tamper, kb.tamperFunctions = saved
+            for name in stubs:
+                setattr(target, name, stubs[name])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
 

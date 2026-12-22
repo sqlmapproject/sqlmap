@@ -815,6 +815,9 @@ def initTargetEnv():
         conf.parameters = {}
         conf.hashDBFile = None
 
+        if not conf.tamper:     # Note: automatically chosen one(s) are valid only for the previous target
+            kb.tamperFunctions = []
+
         _setKnowledgeBaseAttributes(False)
         _restoreMergedOptions()
         _setDBMS()
