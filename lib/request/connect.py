@@ -990,7 +990,7 @@ class Connect(object):
                 return None, None, None
 
             try:
-                page = ex.read(MAX_CONNECTION_TOTAL_SIZE) if not skipRead else None
+                page = ex.read(MAX_CONNECTION_READ_SIZE) if not skipRead else None  # Note: older Python 3 versions (e.g. 3.9) allocate the whole requested size for each response
                 responseHeaders = ex.info()
                 responseHeaders[URI_HTTP_HEADER] = ex.geturl()
                 responseHeaders = patchHeaders(responseHeaders)

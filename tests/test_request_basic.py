@@ -794,7 +794,7 @@ class TestErrorPageSize(unittest.TestCase):
     def test_read_is_capped(self):
         import io
         from test_ntlm import _headers
-        from lib.core.settings import MAX_CONNECTION_TOTAL_SIZE
+        from lib.core.settings import MAX_CONNECTION_READ_SIZE
         from lib.request.connect import Connect
         from thirdparty.six.moves import urllib as _urllib
 
@@ -810,7 +810,7 @@ class TestErrorPageSize(unittest.TestCase):
 
         _urllib.request.urlopen = urlopen
         self.assertEqual(Connect.getPage(url=conf.url)[0], "error")
-        self.assertEqual(sizes, [MAX_CONNECTION_TOTAL_SIZE])
+        self.assertEqual(sizes, [MAX_CONNECTION_READ_SIZE])  # Note: Python 3.0-3.9 allocates (and zeroes) the whole requested size
 
 
 class TestLatinReferences(unittest.TestCase):
