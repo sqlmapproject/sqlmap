@@ -136,5 +136,17 @@ class TestSerialize(unittest.TestCase):
         self.assertEqual(deserializeValue(getBytes(serializeValue([1, (2, 3)]))), [1, (2, 3)])
 
 
+class TestGetUnicodePerformance(unittest.TestCase):
+    def test_long_word(self):
+        """Note: used to be quadratic (i.e. minutes of CPU) for (e.g.) hex encoded content in a single line response"""
+
+        import time
+        from lib.core.convert import getUnicode
+
+        start = time.time()
+        self.assertEqual(getUnicode(b"41" * 15000), u"41" * 15000)
+        self.assertLess(time.time() - start, 0.5)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
