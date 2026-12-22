@@ -156,6 +156,13 @@ class TestQueriesXmlCoverage(unittest.TestCase):
             if query:
                 self.assertIn("' '", query, msg=dbms.get("value"))
 
+    def test_blind_search_column_takes_database_in_both_count_and_query(self):
+        # plugins/generic/search.py formats both queries with the database name
+        tree = ET.parse(os.path.join(ROOT, "data", "xml", "queries.xml"))
+        for node in tree.findall(".//search_column/blind"):
+            if node.get("count2"):
+                self.assertEqual("'%s'" in node.get("query2"), "'%s'" in node.get("count2"), msg=node.get("query2"))
+
 
 class TestErrorsXmlCompile(unittest.TestCase):
     def test_all_error_regexes_compile(self):
