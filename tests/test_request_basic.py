@@ -267,6 +267,21 @@ class TestForgeHeadersCookieMerge(unittest.TestCase):
         finally:
             conf.secondUrl = secondUrl
 
+    def test_oversized_cookie_is_ignored(self):
+        from lib.core.enums import HTTP_HEADER
+        from lib.core.settings import MAX_COOKIE_LENGTH
+        from lib.request.basic import forgeHeaders
+
+        for value, expected in (("x" * (MAX_COOKIE_LENGTH - 3), "x" * (MAX_COOKIE_LENGTH - 3)), ("x" * MAX_COOKIE_LENGTH, "OLD")):
+            conf.cj = self._jar_with_domain_cookie()
+            list(conf.cj)[0].value = value
+            conf.hostname = "example.com"
+            conf.httpHeaders = [(HTTP_HEADER.COOKIE, "sid=OLD")]
+            conf.loadCookies = False
+            conf.cookieDel = None
+            kb.mergeCookies = True
+            self.assertEqual(forgeHeaders().get(HTTP_HEADER.COOKIE), "sid=%s" % expected)
+
 
 class TestInvalidRefresh(unittest.TestCase):
     def test_ignored(self):

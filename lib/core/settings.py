@@ -970,6 +970,9 @@ DEFAULT_GET_POST_DELIMITER = '&'
 # Default delimiter in cookie values
 DEFAULT_COOKIE_DELIMITER = ';'
 
+# Maximum length of a cookie (name and value) set by server (Note: bigger ones are ignored by browsers)
+MAX_COOKIE_LENGTH = 4096
+
 # Unix timestamp used for forcing cookie expiration when provided with --load-cookies
 FORCE_COOKIE_EXPIRATION_TIME = "9999999999"
 

@@ -53,6 +53,7 @@ from lib.core.settings import HEURISTIC_PAGE_SIZE_THRESHOLD
 from lib.core.settings import IDENTYWAF_PARSE_COUNT_LIMIT
 from lib.core.settings import IDENTYWAF_PARSE_PAGE_LIMIT
 from lib.core.settings import MAX_CONNECTION_TOTAL_SIZE
+from lib.core.settings import MAX_COOKIE_LENGTH
 from lib.core.settings import META_CHARSET_REGEX
 from lib.core.settings import PARSE_HEADERS_LIMIT
 from lib.core.settings import SELECT_FROM_TABLE_REGEX
@@ -124,6 +125,10 @@ def forgeHeaders(items=None, base=None):
                 # '.example.com', so a plain endswith() wrongly excludes the apex host itself
                 # ('example.com' does not end with '.example.com'); accept the exact domain too
                 if cookie is None or cookie.domain_specified and not ((conf.hostname or "").endswith(cookie.domain) or (conf.hostname or "") == cookie.domain.lstrip('.')):
+                    continue
+
+                # Note: browsers ignore such cookies too (e.g. "recently viewed" list which collects all the used payloads, until server starts refusing the requests)
+                if len(cookie.name) + len(cookie.value or "") > MAX_COOKIE_LENGTH:
                     continue
 
                 # Note: cookie name has to start right after a delimiter (e.g. server's 'id' must not match inside user's 'x-id=2')
