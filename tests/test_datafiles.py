@@ -196,6 +196,16 @@ class TestXmlWellFormed(unittest.TestCase):
                 if test.findtext("request/payload", "").strip().startswith("OR "):
                     self.assertEqual(test.findtext("risk"), "3", test.findtext("title"))
 
+    def test_payload_titles(self):
+        for path in glob.glob(os.path.join(ROOT, "data", "xml", "payloads", "*.xml")):
+            for test in ET.parse(path).getroot().findall("test"):
+                title = test.findtext("title")
+                if "- comment)" in title:
+                    self.assertTrue(test.find("request/comment") is not None, title)
+                match = re.search(r" >= ([\d.]+)", title)
+                if match and test.find("details/dbms_version") is not None:
+                    self.assertTrue(match.group(1) in test.findtext("details/dbms_version"), title)
+
 
 class TestSourceAsciiSafety(unittest.TestCase):
     # sqlmap source files carry NO coding header, so any non-ASCII byte breaks py2 parsing.
