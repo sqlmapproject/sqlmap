@@ -19,6 +19,7 @@ import inspect
 import io
 import json
 import keyword
+import linecache
 import locale
 import logging
 import ntpath
@@ -2862,7 +2863,10 @@ def getPartRun(alias=True):
     commonPartsDict = optDict["Enumeration"]
 
     try:
-        stack = [item[4][0] if isinstance(item[4], list) else '' for item in inspect.stack()]
+        stack, frame = [], sys._getframe()
+        while frame:  # Note: inspect.stack() is order of magnitude slower (being run for each retrieved value)
+            stack.append(linecache.getline(frame.f_code.co_filename, frame.f_lineno))
+            frame = frame.f_back
 
         # Goes backwards through the stack to find the conf.dbmsHandler method
         # calling this function
