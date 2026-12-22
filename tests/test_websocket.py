@@ -21,22 +21,12 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _testutils import bootstrap
-from lib.request.websocket import (
-    WebSocket,
-    WebSocketConnectionClosedException,
-    WebSocketException,
-    WebSocketTimeoutException,
-    _GUID,
-    OPCODE_TEXT,
-    OPCODE_CONTINUATION,
-    OPCODE_PING,
-    OPCODE_CLOSE,
-)
 bootstrap()
 
 from lib.request.websocket import (
     WebSocket,
     WebSocketConnectionClosedException,
+    WebSocketException,
     WebSocketTimeoutException,
     _GUID,
     OPCODE_TEXT,

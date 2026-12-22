@@ -32,11 +32,8 @@ bootstrap()
 from lib.core.data import conf, kb, queries
 from lib.core.common import getCurrentThreadData, getTechnique, setTechnique
 from lib.core.enums import DBMS, PAYLOAD
-from lib.core.common import getCurrentThreadData
-from lib.core.enums import CHARSET_TYPE
 from lib.core.enums import ADJUST_TIME_DELAY
-from lib.core.enums import DBMS
-from lib.core.enums import PAYLOAD
+from lib.core.enums import CHARSET_TYPE
 from lib.core.settings import PAYLOAD_DELIMITER
 from lib.request.connect import Connect
 import lib.techniques.blind.inference as inf
