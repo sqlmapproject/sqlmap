@@ -19,7 +19,7 @@ from lib.core.enums import OS
 from thirdparty import six
 
 # sqlmap version (<major>.<minor>.<month>.<monthly commit>)
-VERSION = "1.10.12.414"
+VERSION = "1.10.12.416"
 TYPE = "dev" if VERSION.count('.') > 2 and VERSION.split('.')[-1] != '0' else "stable"
 TYPE_COLORS = {"dev": 33, "stable": 90, "pip": 34}
 VERSION_STRING = "sqlmap/%s#%s" % ('.'.join(VERSION.split('.')[:-1]) if VERSION.count('.') > 2 and VERSION.split('.')[-1] == '0' else VERSION, TYPE)
@@ -1533,7 +1533,8 @@ HQL_COMMON_ENTITIES = (
 # "Encountered" that several engines share) so they stay exclusive from the other non-SQL engines.
 # Each tuple is (engine_name, regex_fragment).
 SPARQL_ERROR_SIGNATURES = (
-    ("Apache Jena / Fuseki", r"org\.apache\.jena|com\.hp\.hpl\.jena|Lexical error at line \d+, column \d+|\bQueryParseException\b"),
+    # NOTE: "Lexical error at line N, column M" on its own comes from any JavaCC based parser (e.g. Lucene/Elasticsearch, Apache Derby)
+    ("Apache Jena / Fuseki", r"org\.apache\.jena|com\.hp\.hpl\.jena|Parse error:\s*Lexical error at line \d+, column \d+|Lexical error at line \d+, column \d+\.\s+Encountered: [^\n]{1,100}? after prefix|\bQueryParseException\b"),
     ("Virtuoso", r"Virtuoso \d+ Error|SPARQL (?:compiler|query):|\bSP03\d\b"),
     # NOTE 'MalformedQueryException' is the RDF4J/Sesame API type, which Blazegraph and Stardog raise
     # too - matching on it alone mislabelled them as RDF4J, so only the package name is kept

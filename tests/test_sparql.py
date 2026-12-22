@@ -119,7 +119,7 @@ class TestHelpers(unittest.TestCase):
         self.assertFalse(sparql._isError("<html><body><ul><li>luther</li></ul></body></html>"))
 
     def test_backend_from_error(self):
-        self.assertEqual(sparql._backendFromError("Lexical error at line 1, column 8."), "Apache Jena / Fuseki")
+        self.assertEqual(sparql._backendFromError("Lexical error at line 1, column 8.  Encountered: '\\'' (39), after prefix \"x\""), "Apache Jena / Fuseki")
         self.assertEqual(sparql._backendFromError("org.eclipse.rdf4j.query.parser.ParseException"), "RDF4J / GraphDB")
         self.assertIsNone(sparql._backendFromError("plain results page"))
 
