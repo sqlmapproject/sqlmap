@@ -298,6 +298,19 @@ class TestMssqlJsonAggFalsyValues(unittest.TestCase):
         fields = self._dump('[{"a":0,"b":"","c":"ok","d":null}]')
         self.assertEqual(fields, ["0", "", "ok", "NULL"])   # only JSON null -> NULL
 
+    def test_unnamed_columns_aliased(self):
+        # FOR JSON refuses unnamed columns (i.e. "Column expressions and data sources without names or aliases cannot be formatted as JSON text")
+        seen = []
+        initTechnique, uu.initTechnique = uu.initTechnique, lambda *args: None
+        _oneShotUnionUse, uu._oneShotUnionUse = uu._oneShotUnionUse, lambda expression, *args, **kwargs: seen.append(expression) or "%s1%s" % (kb.chars.start, kb.chars.stop)
+        try:
+            for fields, expected in (("s.name+'.'+o.name", "s.name+'.'+o.name AS sqlmap_c0"), ("name,CONVERT(INT,id)", "name,CONVERT(INT,id) AS sqlmap_c1"), ("o.[a b],TYPE_NAME(x) AS type_name", "o.[a b],TYPE_NAME(x) AS type_name"), ("*", "*")):
+                del seen[:]
+                uu.unionUse("SELECT %s FROM users" % fields)
+                self.assertTrue("(SELECT %s FROM users FOR JSON AUTO" % expected in seen[0], seen[0])
+        finally:
+            uu.initTechnique, uu._oneShotUnionUse = initTechnique, _oneShotUnionUse
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
