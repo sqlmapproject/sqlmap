@@ -85,10 +85,17 @@ class Web(object):
             cmd = conf.osCmd
 
         cmdUrl = "%s?cmd=%s" % (self.webBackdoorUrl, _urllib.parse.quote(getBytes(cmd, unsafe=False), safe=""))
-        page, _, _ = Request.getPage(url=cmdUrl, direct=True, silent=True, timeout=BACKDOOR_RUN_CMD_TIMEOUT)
+
+        disableHtmlDecoding = kb.disableHtmlDecoding
+        kb.disableHtmlDecoding = True  # Note: command output is being printed as is
+
+        try:
+            page, _, _ = Request.getPage(url=cmdUrl, direct=True, silent=True, timeout=BACKDOOR_RUN_CMD_TIMEOUT)
+        finally:
+            kb.disableHtmlDecoding = disableHtmlDecoding
 
         if page is not None:
-            output = re.search(r"<pre>(.+?)</pre>", page, re.I | re.S)
+            output = re.search(r"<pre>(.+)</pre>", page, re.I | re.S)
 
             if output:
                 output = output.group(1)

@@ -677,6 +677,34 @@ class TestWebBackdoor(unittest.TestCase):
 
         self.assertEqual(urls, ["http://127.0.0.1/tmpb.php?cmd=cd%20%2Ftmp%20%26%26%20echo%20%27a%2Bb%27%20%23%2541%5Cx41"])
 
+    def test_output_not_html_url_decoded(self):
+        # Regression: command output is taken verbatim. The page fetch must run with
+        # kb.disableHtmlDecoding so a literal '&amp;'/'%41' in the output is not turned
+        # into '&'/'A', and the <pre> capture must be greedy so output that itself
+        # contains '</pre>' is not truncated.
+        import lib.takeover.web as wmod
+        from lib.core.data import kb
+
+        seen = {}
+        handler = wmod.Web()
+        handler.webBackdoorUrl = "http://127.0.0.1/tmpb.php"
+        original = wmod.Request.getPage
+        saved = kb.get("disableHtmlDecoding")
+
+        def fake(**kwargs):
+            seen["disable"] = kb.disableHtmlDecoding
+            return ("<pre>a</pre>b &amp; %41</pre>", None, None)
+        wmod.Request.getPage = staticmethod(fake)
+
+        try:
+            out = handler.webBackdoorRunCmd("echo x")
+        finally:
+            wmod.Request.getPage = original
+            kb.disableHtmlDecoding = saved
+
+        self.assertTrue(seen["disable"])                   # decoding disabled during fetch
+        self.assertEqual(out, "a</pre>b &amp; %41")        # greedy + verbatim
+
 
 class TestWebInit(_GenericBase):
     def test_asp_backdoor_file_path(self):
