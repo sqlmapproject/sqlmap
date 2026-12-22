@@ -3688,6 +3688,10 @@ def parseSqliteTableSchema(value, tbl=None):
     True
     >>> tuple(kb.data.cachedColumns[conf.db][conf.tbl].items()) == (('id', 'INTEGER'), ('body', 'TEXT'), ('kind', 'TEXT'), ('size', 'INT'))
     True
+    >>> parseSqliteTableSchema("CREATE TABLE t(a$b INTEGER, c TEXT)")
+    True
+    >>> tuple(kb.data.cachedColumns[conf.db][conf.tbl].items()) == (('a$b', 'INTEGER'), ('c', 'TEXT'))
+    True
     """
 
     retVal = False
