@@ -2052,6 +2052,23 @@ class TestValueParallelVerification(unittest.TestCase):
         self.assertEqual((self.requests, self.verified), ([], []))
 
 
+class TestInferenceProxy(unittest.TestCase):
+    def test_none_string_is_a_value(self):
+        saved = save_attrs(inject, "_goInference", "initTechnique", "getTechniqueData")
+        savedAgent = save_attrs(agent, "prefixQuery", "suffixQuery", "payload")
+        try:
+            inject.initTechnique = lambda *args: None
+            inject.getTechniqueData = lambda *args: AttribDict({"vector": "x"})
+            agent.prefixQuery = agent.suffixQuery = lambda value, *args, **kwargs: value
+            agent.payload = lambda *args, **kwargs: "x"
+            for value, expected in (("None", "None"), ("", None), (None, None), ("0", "0")):
+                inject._goInference = lambda *args, **kwargs: value
+                self.assertEqual(inject._goInferenceProxy("SELECT name FROM users LIMIT 0,1"), expected)
+        finally:
+            restore_attrs(saved)
+            restore_attrs(savedAgent)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
 
