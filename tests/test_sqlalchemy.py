@@ -64,6 +64,9 @@ class TestSQLAlchemySqlitePath(unittest.TestCase):
         self.assertEqual(_sa.engine.url.make_url(sa.address).database, os.path.abspath(dbfile))
         # and end-to-end it must read from that file
         self.assertEqual(sa.select("SELECT x FROM t"), [("secret",)])
+        # ':name' inside of a query is not a bind parameter
+        for value in (":b", "a :b", "::text", "\\:b", "\\\\:b:c", "12:30 %s 5%", "\\"):
+            self.assertEqual(sa.select("SELECT '%s' FROM t WHERE x!=':b'" % value), [(value,)])
 
 
 if __name__ == "__main__":

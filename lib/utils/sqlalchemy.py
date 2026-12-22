@@ -168,7 +168,7 @@ class SQLAlchemy(GenericConnector):
 
         # Reference: https://stackoverflow.com/a/69491015
         if hasattr(_sqlalchemy, "text"):
-            query = _sqlalchemy.text(query)
+            query = _sqlalchemy.text(query.replace(':', "\\:"))  # Note: otherwise, ':name' (e.g. inside a string literal) is treated as a bind parameter
 
         try:
             self.cursor = self.connector.execute(query)
