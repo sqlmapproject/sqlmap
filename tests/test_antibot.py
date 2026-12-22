@@ -79,7 +79,17 @@ class TestRecognition(unittest.TestCase):
                  # invalid hex randomData for the raw sha256 worker
                  '<script id="anubis_challenge" type="application/json">{"rules":{"algorithm":"sha256","difficulty":1},"challenge":{"id":"x","randomData":"zz"}}</script>',
                  # impossible difficulty (negative shift in the proof-of-work target)
-                 '<script id="anubis_challenge" type="application/json">{"rules":{"algorithm":"sha256","difficulty":300},"challenge":{"id":"x","randomData":"ab"}}</script>')
+                 '<script id="anubis_challenge" type="application/json">{"rules":{"algorithm":"sha256","difficulty":300},"challenge":{"id":"x","randomData":"ab"}}</script>',
+                 # infeasible difficulty (would never end)
+                 '<script id="anubis_challenge" type="application/json">{"rules":{"algorithm":"fast","difficulty":64},"challenge":{"id":"x","randomData":"ab"}}</script>',
+                 # infinite difficulty
+                 '<script id="anubis_challenge" type="application/json">{"rules":{"algorithm":"fast","difficulty":Infinity},"challenge":"x"}</script>',
+                 # too deep nesting
+                 '<script id="anubis_challenge" type="application/json">%s</script>' % ("[" * 100000),
+                 # invalid URLs and unexpected types
+                 '<script id="anubis_challenge" type="application/json">{"rules":{"algorithm":"fast","difficulty":1},"challenge":"x"}</script><script id="anubis_base_prefix">"http://[::1"</script>',
+                 '<script id="anubis_challenge" type="application/json">{"rules":{"algorithm":"preact"},"challenge":"x"}</script><script id="preact_info">[1]</script>',
+                 '<script id="anubis_challenge" type="application/json">{"rules":{"algorithm":"preact"},"challenge":"x"}</script><script id="preact_info">{"redir":"http://[::1","challenge":"x"}</script>')
         for page in pages:
             self.assertFalse(antibot.solveAnubis(page, "http://127.0.0.1:1/"), page)
 

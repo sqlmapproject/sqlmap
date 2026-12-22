@@ -382,5 +382,72 @@ class TestEvalCodeMultipart(unittest.TestCase):
             self.assertIn('name="b"\r\n\r\n2.0\r\n', self._sent("b = 2.0", POST=body % 1)["post"], headers)
 
 
+class TestRateLimitHeaders(unittest.TestCase):
+    """Malformed (server controlled) rate-limit headers must not raise."""
+
+    def test_retry_after(self):
+        from lib.request.connect import Connect
+
+        self.assertEqual(Connect._parseRetryAfter({"Retry-After": "7"}), 7.0)
+        self.assertEqual(Connect._parseRetryAfter({"Retry-After": "Thu, 01 Jan 1970 00:00:01 GMT"}), 0.0)
+        for value in (u"\xb2", "Mon, 01 Jan 99999 00:00:00 GMT", "foobar", ""):
+            self.assertIsNone(Connect._parseRetryAfter({"Retry-After": value}), repr(value))
+
+    def test_rate_limit_reset(self):
+        from lib.request.connect import Connect
+
+        self.assertEqual(Connect._parseRateLimitReset({"RateLimit-Reset": "7"}), 7.0)
+        for value in (u"\xb2", "-1", "foobar", ""):
+            self.assertIsNone(Connect._parseRateLimitReset({"X-RateLimit-Reset": value}), repr(value))
+
+
+class TestCsrfTokenParsing(unittest.TestCase):
+    """Odd (server controlled) anti-CSRF token carriers must not raise."""
+
+    KEYS = ("parameters", "paramDict", "csrfToken", "csrfUrl", "cj", "url", "httpHeaders")
+
+    def setUp(self):
+        self._saved = dict((_, conf.get(_)) for _ in self.KEYS)
+        conf.parameters = {"GET": "csrf=1"}
+        conf.paramDict = {"GET": {"csrf": "1"}}
+        conf.csrfToken = "csrf"
+        conf.csrfUrl = conf.cj = None
+        conf.url = "http://127.0.0.1/"
+        conf.httpHeaders = []
+
+    def tearDown(self):
+        for key, value in self._saved.items():
+            conf[key] = value
+
+    def _sent(self, page):
+        from lib.request.connect import Connect
+
+        requests = []
+
+        def getPage(**kwargs):
+            requests.append(kwargs)
+            return page, {}, 200
+
+        original = Connect.__dict__["getPage"]
+        Connect.getPage = staticmethod(getPage)
+        try:
+            Connect.queryPage(content=True, noteResponseTime=False)
+        finally:
+            Connect.getPage = original
+
+        return requests[-1]["get"]
+
+    def test_from_char_code(self):
+        self.assertEqual(self._sent(u'<input name="csrf" value="String.fromCharCode(65, 66)">'), "csrf=AB")
+        self.assertEqual(self._sent(u'<input name="csrf" value="String.fromCharCode(65,66,)">'), "csrf=AB")
+        self.assertEqual(self._sent(u'<input name="csrf" value="String.fromCharCode(%d)">' % ((1 << 32) + 65)), "csrf=A")
+
+    def test_valueless_cookie(self):
+        from lib.core.datatype import AttribDict
+
+        conf.cj = [AttribDict({"name": "csrf", "value": None})]
+        self.assertEqual(self._sent(u"foobar"), "csrf=")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

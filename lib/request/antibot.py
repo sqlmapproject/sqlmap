@@ -63,6 +63,9 @@ def anubisProofOfWork(randomData, bits, raw=False):
     (42, '00ebbd2e622cc5a6c39c48707ddfd0bd679515e63fd28cbb0426e68448af0714')
     """
 
+    if bits > 32:       # Note: infeasible (genuine ones are way below), would never end
+        raise ValueError("infeasible difficulty")
+
     data = decodeHex(randomData) if raw else getBytes(randomData)
     fmt = "<I" if raw and ord(data[-1:]) >= 128 else ">I"
     prefix = hashlib.sha256(data)
@@ -118,7 +121,7 @@ def solveAnubis(page, url):
         algorithm, difficulty = rules.get("algorithm"), int(rules.get("difficulty") or 0)
         prefix = _jsonScript(page, "anubis_base_prefix") or ""
         info = _jsonScript(page, "preact_info")
-    except (TypeError, ValueError, KeyError, AttributeError):
+    except (TypeError, ValueError, KeyError, AttributeError, OverflowError, RuntimeError):   # Note: e.g. infinite 'difficulty' (OverflowError) or too deep nesting (RuntimeError)
         return False
 
     # Note: older versions (pre-v1.20) were using a plain string challenge (without an id)
@@ -132,19 +135,19 @@ def solveAnubis(page, url):
         try:
             nonce, digest = anubisProofOfWork(randomData, difficulty if algorithm == "sha256" else 4 * difficulty, raw=algorithm == "sha256")  # Note: hexadecimal digits vs bits
             params = [("id", id_), ("response", digest), ("nonce", nonce), ("redir", conf.url or url), ("elapsedTime", int(1000 * (time.time() - start)))]
-            target = "%s/.within.website/x/cmd/anubis/api/pass-challenge?%s" % (prefix, "&".join("%s=%s" % (key, urlencode(getUnicode(value), safe="", convall=True)) for key, value in params if value is not None))
+            target = _urllib.parse.urljoin(url, "%s/.within.website/x/cmd/anubis/api/pass-challenge?%s" % (prefix, "&".join("%s=%s" % (key, urlencode(getUnicode(value), safe="", convall=True)) for key, value in params if value is not None)))
         except Exception as ex:
             # malformed challenge data (e.g. invalid hex randomData or an impossible difficulty) must not
             # abort the request/scan - it simply is not a solvable Anubis challenge
             singleTimeWarnMessage("target sent a malformed Anubis challenge ('%s')" % getUnicode(ex))
             return False
-    elif algorithm == "preact" and info and info.get("redir") and info.get("challenge"):
+    elif algorithm == "preact" and isinstance(info, dict) and info.get("redir") and info.get("challenge"):
         infoMsg = "target is protected by Anubis bot-protection. sqlmap is going to solve its (preact) challenge"
         singleTimeLogMessage(infoMsg)
 
         try:
             time.sleep(int(info.get("difficulty") or 0) * 0.08 + 0.1)  # Note: server rejects responses that are faster than 'difficulty' * 80ms
-            target = "%s&result=%s" % (info["redir"], hashlib.sha256(getBytes(info["challenge"])).hexdigest())
+            target = _urllib.parse.urljoin(url, "%s&result=%s" % (info["redir"], hashlib.sha256(getBytes(info["challenge"])).hexdigest()))
         except Exception as ex:
             singleTimeWarnMessage("target sent a malformed Anubis challenge ('%s')" % getUnicode(ex))
             return False
@@ -161,7 +164,7 @@ def solveAnubis(page, url):
         kb.choices.redirect = REDIRECTION.NO  # Note: clearance cookie comes with the (otherwise unneeded) redirect back
 
         try:
-            code = Request.getPage(url=_urllib.parse.urljoin(url, target), direct=True, silent=True, raise404=False, challenged=True)[2]  # Note: 'direct' as otherwise target's own (GET/POST) parameters would be appended
+            code = Request.getPage(url=target, direct=True, silent=True, raise404=False, challenged=True)[2]  # Note: 'direct' as otherwise target's own (GET/POST) parameters would be appended
         finally:
             kb.choices.redirect = popValue()
 

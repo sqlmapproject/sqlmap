@@ -248,11 +248,14 @@ class Connect(object):
         value = (responseHeaders.get(HTTP_HEADER.RETRY_AFTER) if responseHeaders else None) or ""
         value = value.strip()
 
-        if value.isdigit():
-            return float(value)
+        try:
+            if value.isdigit():
+                return float(value)
 
-        parsed = email.utils.parsedate(value)
-        return max(0.0, calendar.timegm(parsed) - time.time()) if parsed else None
+            parsed = email.utils.parsedate(value)
+            return max(0.0, calendar.timegm(parsed) - time.time()) if parsed else None
+        except (ValueError, OverflowError):     # Note: e.g. superscript digit(s) or an out-of-range year
+            return None
 
     @staticmethod
     def _parseRateLimitReset(responseHeaders):
@@ -264,10 +267,14 @@ class Connect(object):
         value = ((responseHeaders.get("RateLimit-Reset") or responseHeaders.get("X-RateLimit-Reset")) if responseHeaders else None) or ""
         value = value.strip()
 
-        if not value.isdigit():
+        try:
+            value = float(value) if value.isdigit() else None
+        except ValueError:      # Note: e.g. superscript digit(s)
+            value = None
+
+        if value is None:
             return None
 
-        value = float(value)
         return max(0.0, value - time.time()) if value > 10 ** 9 else value
 
     @staticmethod
@@ -1560,18 +1567,18 @@ class Connect(object):
 
                     match = re.search(r"String\.fromCharCode\(([\d+, ]+)\)", token.value)
                     if match:
-                        token.value = "".join(_unichr(int(_)) for _ in match.group(1).replace(' ', "").split(','))
+                        token.value = "".join(_unichr(int(_) & 0xffff) for _ in re.findall(r"\d+", match.group(1)))  # Note: same as in JavaScript (UTF-16 code units)
 
                 if not token:
                     if conf.csrfUrl and conf.csrfToken and conf.csrfUrl != conf.url and code == _http_client.OK:
                         if headers and PLAIN_TEXT_CONTENT_TYPE in headers.get(HTTP_HEADER.CONTENT_TYPE, ""):
                             token.name = conf.csrfToken
-                            token.value = page
+                            token.value = page or ""
 
                     if not token and conf.cj and any(re.search(conf.csrfToken, _.name, re.I) for _ in conf.cj):
                         for _ in conf.cj:
                             if re.search(conf.csrfToken, _.name, re.I):
-                                token.name, token.value = _.name, _.value
+                                token.name, token.value = _.name, _.value or ""  # Note: 'Set-Cookie: foo' (i.e. without '=') has a value of None
                                 if not any(re.search(conf.csrfToken, ' '.join(_), re.I) for _ in (conf.paramDict.get(PLACE.GET, {}), conf.paramDict.get(PLACE.POST, {}))):
                                     if post:
                                         post = "%s%s%s=%s" % (post, conf.paramDel or DEFAULT_GET_POST_DELIMITER, token.name, token.value)
