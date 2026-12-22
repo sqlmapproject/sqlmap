@@ -14,7 +14,7 @@ file. Test logic is unchanged from those sources.
 Everything runs in isolation (no network, no DBMS, no persistent filesystem
 mutation of the project). Any function that reads/writes global conf/kb/Backend
 state has that state saved and restored around the call so test ordering stays
-irrelevant. Temp files go to the session scratchpad and are removed.
+irrelevant. Temp files go to the temporary directory and are removed.
 
 stdlib unittest only (no pytest / no pip); works on Python 2.7 and 3.x.
 """
@@ -134,7 +134,7 @@ atexit.register(lambda: shutil.rmtree(SCRATCH, ignore_errors=True))
 
 
 def _write_temp(content, suffix):
-    """Write `content` (str) to a scratchpad temp file, return its path."""
+    """Write `content` (str) to a temporary file, return its path."""
     if not os.path.isdir(SCRATCH):
         os.makedirs(SCRATCH)
     handle, path = tempfile.mkstemp(suffix=suffix, dir=SCRATCH)
