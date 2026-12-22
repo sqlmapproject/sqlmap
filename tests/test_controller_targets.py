@@ -21,6 +21,7 @@ import lib.controller.controller as controller
 import lib.core.option as option
 from lib.core.data import conf
 from lib.core.data import kb
+from lib.core.enums import HASHDB_KEYS
 from lib.core.enums import PLACE
 from thirdparty.six.moves.urllib.parse import urlsplit
 
@@ -108,6 +109,32 @@ class TestMultipleTargets(unittest.TestCase):
                 self.assertTrue(re.search(regex, controller._randomFillBlankFields(value)), value)
         finally:
             conf.batch = batch
+
+    def test_blocked_payloads_are_mentioned(self):
+        messages = []
+        savedConf, savedKb = dict((_, conf.get(_)) for _ in ("tamper", "randomAgent")), dict((_, kb.get(_)) for _ in ("httpErrorCodes", "identifiedWafs", "wafBypass"))
+        savedRetrieve, savedError = controller.hashDBRetrieve, controller.logger.error
+
+        try:
+            conf.tamper = conf.randomAgent = None
+            kb.identifiedWafs = set()
+            kb.httpErrorCodes = {403: 11, 500: 3}
+            controller.logger.error = lambda message, *args: messages.append(message)
+
+            for detected in (True, False):
+                kb.wafBypass = detected
+                controller.hashDBRetrieve = lambda key, *args: detected if key == HASHDB_KEYS.CHECK_WAF_RESULT else None
+                self._run("http://t:81/?id=1")
+
+            self.assertEqual(len(messages), 2)
+            self.assertIn("blocked responses: 11", messages[0])
+            self.assertNotIn("--random-agent", messages[0])
+            self.assertIn("If you suspect", messages[1])
+            self.assertIn("--random-agent", messages[1])
+        finally:
+            controller.hashDBRetrieve, controller.logger.error = savedRetrieve, savedError
+            conf.update(savedConf)
+            kb.update(savedKb)
 
 
 if __name__ == "__main__":

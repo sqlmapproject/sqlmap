@@ -79,6 +79,7 @@ from lib.core.settings import IGNORE_PARAMETERS
 from lib.core.settings import LOW_TEXT_PERCENT
 from lib.core.settings import REFERER_ALIASES
 from lib.core.settings import USER_AGENT_ALIASES
+from lib.core.settings import WAF_BLOCK_HTTP_CODES
 from lib.core.settings import WAF_BYPASS_MAX_TRIALS
 from lib.core.target import initTargetEnv
 from lib.core.target import setupTargetEnv
@@ -877,12 +878,16 @@ def start():
                         if kb.identifiedWafs:
                             errMsg += " As a WAF/IPS ('%s') was identified during the run, " % ", ".join(kb.identifiedWafs)
                             errMsg += "you are strongly advised to retry with option '--tamper' (e.g. '--tamper=space2comment')"
+                        elif hashDBRetrieve(HASHDB_KEYS.CHECK_WAF_RESULT, True):
+                            errMsg += " As heuristics detected that the target is protected by some kind of WAF/IPS "
+                            errMsg += "(blocked responses: %d), payloads could have been blocked. " % sum(kb.httpErrorCodes.get(_, 0) for _ in WAF_BLOCK_HTTP_CODES)
+                            errMsg += "You are strongly advised to retry with option '--tamper' (e.g. '--tamper=space2comment')"
                         else:
                             errMsg += " If you suspect that there is some kind of protection mechanism "
                             errMsg += "involved (e.g. WAF) maybe you could try to use "
                             errMsg += "option '--tamper' (e.g. '--tamper=space2comment')"
 
-                        if not conf.randomAgent:
+                        if not conf.randomAgent and not kb.wafBypass:
                             errMsg += " and/or switch '--random-agent'"
 
                     raise SqlmapNotVulnerableException(errMsg.rstrip('.'))
