@@ -53,6 +53,11 @@ class TestOptimizedErrorRegexes(unittest.TestCase):
             kb.cache.parsedDbms.clear()
             self.assertEqual(htmlParser(content), expected)
 
+    def test_sqlite_error_codes(self):
+        for page in ("[SQLITE_ERROR] SQL error or missing database (near \"foo\": syntax error)", "<title>Error: SQLITE_ERROR: near &quot;&#39;%&#39;&quot;: syntax error</title>"):  # JDBC, node-sqlite3
+            kb.cache.parsedDbms.clear()
+            self.assertEqual(htmlParser(page), DBMS.SQLITE)
+
 class TestHtmlParserForks(unittest.TestCase):
     def setUp(self):
         kb.forkNote = None
