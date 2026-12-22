@@ -211,6 +211,29 @@ class TestHeuristicCheckSqlInjection(_ChecksTestBase):
         self.assertEqual(result, HEURISTIC_TEST.NEGATIVE)
         self.assertEqual(kb.heuristicTest, HEURISTIC_TEST.NEGATIVE)
 
+    def test_file_inclusion_message(self):
+        messages = []
+        checks.agent.payload = lambda *args, **kwargs: kwargs.get("newValue")
+        self.addCleanup(setattr, checks, "logger", checks.logger)
+
+        class _Logger(object):
+            def __getattr__(self, _):
+                return messages.append
+
+        checks.logger = _Logger()
+
+        for page, expected in (("fopen(%s): failed to open stream: No such file or directory", True), ("fopen(foobar): failed to open stream\n%s", False), ("%s", False), ("no such file", False)):
+            for case in (lambda _: _, lambda _: _.upper()):
+                del messages[:]
+
+                def _fn(value, *args, **kwargs):
+                    content = "x" * 1000 + "\n" + case(page % value if "%s" in page else page)
+                    return (content, None, 200) if kwargs.get("content") else True
+
+                self._patchQueryPage(_fn)
+                checks.heuristicCheckSqlInjection(PLACE.GET, "id")
+                self.assertEqual(any("(FI)" in _ for _ in messages), expected, page)
+
     def test_records_page_and_resets_mode(self):
         self._patchQueryPage(self._detectingContentQuery("nothing special here"))
         checks.heuristicCheckSqlInjection(PLACE.GET, "id")

@@ -1289,7 +1289,7 @@ def heuristicCheckSqlInjection(place, parameter):
             logger.debug("skipping heuristic check because of a regex engine failure ('%s')" % getSafeExString(ex))
 
     try:
-        for match in re.finditer(FI_ERROR_REGEX, page or ""):
+        for match in re.finditer(FI_ERROR_REGEX, page if randStr1.lower() in (page or "").lower() else ""):  # Note: regular expression is slow on large pages
             if randStr1.lower() in match.group(0).lower():
                 infoMsg = "heuristic (FI) test shows that %sparameter '%s' might be vulnerable to file inclusion (FI) attacks" % ("%s " % paramType if paramType != parameter else "", parameter)
                 logger.info(infoMsg)
