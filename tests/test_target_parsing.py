@@ -331,6 +331,18 @@ class TestSetRequestParams(_TargetTestBase):
         _setRequestParams()
         self.assertIn(PLACE.USER_AGENT, conf.paramDict)
 
+    def test_no_uri_injections_with_test_parameter(self):
+        # Note: URL itself used to be offered (and tested) although some other parameter was explicitly asked for
+        for testParameter in (["uid"], None):
+            self._fresh()
+            conf.batch = True
+            conf.url = "http://h/page"
+            conf.cookie = "sess=abc; uid=5"
+            conf.testParameter = testParameter
+            _setRequestParams()
+            self.assertEqual(PLACE.URI in conf.paramDict, testParameter is None)
+            self.assertIn("uid", conf.paramDict[PLACE.COOKIE])
+
     def test_referer_header_is_testable(self):
         self._fresh()
         conf.httpHeaders = [(HTTP_HEADER.REFERER, "http://ref/")]
