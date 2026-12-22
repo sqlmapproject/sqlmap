@@ -239,6 +239,9 @@ def _oneShotUnionUse(expression, unpack=True, limited=False):
 
                 kb.nchar = False
                 retVal = _oneShotUnionUse(expression, unpack, limited)
+
+                if retVal is None:  # Note: not the culprit (e.g. empty table), while otherwise all non-ASCII characters would be lost from here on
+                    kb.nchar = True
     else:
         vector = kb.injection.data[PAYLOAD.TECHNIQUE.UNION].vector
         kb.unionDuplicates = vector[7]

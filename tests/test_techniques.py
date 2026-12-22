@@ -229,6 +229,18 @@ class TestOneShotUnionUse(_UnionCase):
         self._install_page('%s[{"a":12345678901234567890.1200,"b":1.500000000000000e+000,"c":true}]%s' % (kb.chars.start, kb.chars.stop))
         self.assertEqual(uu._oneShotUnionUse("SELECT a,b,c FROM t"), _wrap(kb.chars.start, kb.chars.delimiter.join(("12345678901234567890.1200", "1.5", "1"))))
 
+    def test_nchar_not_turned_off_by_empty_result(self):
+        # e.g. empty table - otherwise, all non-ASCII characters of the following tables would be retrieved as '?'
+        nchar = kb.get("nchar")
+        set_dbms("Microsoft SQL Server")
+        try:
+            kb.nchar = True
+            self._install_page("<html>nothing useful here</html>")
+            self.assertIsNone(uu._oneShotUnionUse("SELECT a"))
+            self.assertTrue(kb.nchar)
+        finally:
+            kb.nchar = nchar
+
 
 class TestJsonAggExtraction(_UnionCase):
     """kb.jsonAggMode path: the page carries a JSON array between the markers (MySQL branch)."""
