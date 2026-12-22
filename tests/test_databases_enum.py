@@ -1024,9 +1024,9 @@ class TestDatabasesInference(_DbBase):
 
     def test_get_columns_inference_dump_mode_collist(self):
         # dumpMode with an explicit conf.col list: in the inference branch the
-        # columns are taken straight from colList (no count/type queries at all)
-        # and stored with value None. Asserting no getValue ran proves the
-        # dump-mode shortcut, not a network round-trip.
+        # columns are taken straight from colList (no count/name queries at all),
+        # with only a single-bit binary probe per column (otherwise, binary
+        # values would be dumped as NULL in case of '-C')
         set_dbms("MySQL")
         self._inference()
         d = self._fresh()
@@ -1035,16 +1035,32 @@ class TestDatabasesInference(_DbBase):
         conf.col = "id,name"
 
         def boom(*a, **k):
-            raise AssertionError("dumpMode+colList must not query in inference branch")
+            if "THEN '1' ELSE '0' END" not in a[0]:
+                raise AssertionError("only the binary probe is allowed for dumpMode+colList in inference branch")
+            return "1" if "'name'" in a[0] else "0"
 
         dbmod.inject.getValue = boom
-        result = d.getColumns(dumpMode=True)
+        result = d.getColumns(onlyColNames=True, dumpMode=True)
         cols = result["testdb"]["users"]
         # "name" is a reserved word -> safeSQLIdentificatorNaming backtick-quotes it;
         # both columns must be present (count, since exact key varies by quoting).
         self.assertEqual(len(cols), 2)
         self.assertIn("id", cols)
         self.assertIsNone(cols.get("id"))
+        self.assertEqual([_ for _ in cols.values() if _], ["binary"])
+
+    def test_get_columns_inband_dump_mode_collist_types(self):
+        # types are needed for a proper dumping of (e.g.) binary columns
+        for dbms, retrieved in (("MySQL", [["ID", "int"], ["photo", "blob"]]), ("SQLite", "CREATE TABLE users(ID int, photo blob, other TEXT)")):
+            for value, expected in ((retrieved, ["int", "blob"]), (None, [None, None])):
+                set_dbms(dbms)
+                conf.direct = True
+                d = self._fresh()
+                conf.db, conf.tbl, conf.col = "testdb", "users", "id,photo"
+                dbmod.inject.getValue = lambda *a, **k: value
+                cols = d.getColumns(onlyColNames=True, dumpMode=True)["testdb"]["users"]
+                self.assertEqual([cols["id"], cols["photo"]], expected, msg=dbms)
+                self.assertEqual(len(cols), 2)
 
     def test_get_columns_inference_mysql_binary_probe(self):
         # BIT and spatial values are being lost (i.e. NULL) if not recognized as binary, same as in case of BLOB

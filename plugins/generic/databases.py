@@ -30,6 +30,7 @@ from lib.core.common import singleTimeLogMessage
 from lib.core.common import singleTimeWarnMessage
 from lib.core.common import unArrayizeValue
 from lib.core.common import unsafeSQLIdentificatorNaming
+from lib.core.convert import getUnicode
 from lib.core.data import conf
 from lib.core.data import kb
 from lib.core.data import logger
@@ -662,7 +663,17 @@ class Databases(object):
                     query += condQuery
 
                 if dumpMode and colList:
-                    values = [(_,) for _ in colList]
+                    # Note: types are needed for a proper dumping (e.g. of the binary columns)
+                    types = {}
+                    values = inject.getValue(query, blind=False, time=False)
+                    if Backend.isDbms(DBMS.SQLITE):
+                        if parseSqliteTableSchema(unArrayizeValue(values), tbl):
+                            types = dict((unsafeSQLIdentificatorNaming(_).lower(), type_) for _, type_ in kb.data.cachedColumns[conf.db][safeSQLIdentificatorNaming(tbl, True)].items())
+                    else:
+                        for columnData in ([values] if isListLike(values) and values and not isListLike(values[0]) else arrayizeValue(values)):
+                            if isListLike(columnData) and len(columnData) > 1 and not isNoneValue(columnData):
+                                types[getUnicode(unArrayizeValue(columnData[0])).lower()] = unArrayizeValue(columnData[1])
+                    values = [filterNone((_, types.get(unsafeSQLIdentificatorNaming(_).lower()))) for _ in colList]
                 else:
                     infoMsg += "for table '%s' " % unsafeSQLIdentificatorNaming(tbl)
                     if METADB_SUFFIX not in conf.db:
@@ -693,7 +704,7 @@ class Databases(object):
                     if dumpMode and colList:
                         if conf.db not in kb.data.cachedColumns:
                             kb.data.cachedColumns[conf.db] = {}
-                        kb.data.cachedColumns[conf.db][safeSQLIdentificatorNaming(tbl, True)] = dict((_, None) for _ in colList)
+                        kb.data.cachedColumns[conf.db][safeSQLIdentificatorNaming(tbl, True)] = dict((_, types.get(unsafeSQLIdentificatorNaming(_).lower())) for _ in colList)
                     else:
                         parseSqliteTableSchema(unArrayizeValue(values), tbl)
 
@@ -812,8 +823,6 @@ class Databases(object):
 
                 if dumpMode and colList:
                     count = 0
-                    for value in colList:
-                        columns[safeSQLIdentificatorNaming(value)] = None
                 else:
                     infoMsg += "for table '%s' " % unsafeSQLIdentificatorNaming(tbl)
                     if METADB_SUFFIX not in conf.db:
@@ -885,15 +894,15 @@ class Databases(object):
 
                     return agent.limitQuery(index, query, field, field)
 
-                indexList = list(getLimitRange(count))
+                indexList = list(getLimitRange(count)) if not (dumpMode and colList) else colList
 
                 # Value-parallel column-NAME enumeration: the same axis/mechanism as getTables (one name per
                 # worker, decoded sequentially - no length probe, predictive inference applies, names stream
                 # live, and under '--eta' a single whole-job bar/ETA is drawn). Eligibility is shared via
                 # valueParallelEligible(); serial fallback only when also fetching per-column comments (those
                 # need an extra per-column query).
-                columnNames = None
-                if not conf.getComments and inject.valueParallelEligible():
+                columnNames = [unsafeSQLIdentificatorNaming(_) for _ in colList] if dumpMode and colList else None
+                if columnNames is None and not conf.getComments and inject.valueParallelEligible():
                     columnNames = inject._threadedInferenceValues(columnNameQuery, indexList, context="Columns")
 
                 for position, index in enumerate(indexList):
