@@ -6067,6 +6067,21 @@ def parseRequestFile(reqFile, checkParams=True):
                     if kb.customInjectionMark in re.sub(PROBLEMATIC_CUSTOM_INJECTION_PATTERNS, "", value or ""):
                         params = True
 
+            # Note: chunk sizes are not part of the (parameter) data itself
+            if data and any(_[0].upper() == HTTP_HEADER.TRANSFER_ENCODING.upper() and "chunked" in _[1].lower() for _ in headers):
+                decoded, remaining = b"", getBytes(data)
+                match = re.search(br"\A([0-9A-Fa-f]+)[^\n]*\n", remaining)
+
+                while match and int(match.group(1), 16):
+                    remaining = remaining[match.end():]
+                    decoded += remaining[:int(match.group(1), 16)]
+                    remaining = remaining[int(match.group(1), 16):]
+                    match = re.search(br"\A\r?\n([0-9A-Fa-f]+)[^\n]*(\n|\Z)", remaining)
+
+                if match:
+                    data = getUnicode(decoded)
+                    headers = [_ for _ in headers if _[0].upper() != HTTP_HEADER.TRANSFER_ENCODING.upper()]
+
             data = data.rstrip("\r\n") if data else data
 
             if getPostReq and (params or cookie or not checkParams):

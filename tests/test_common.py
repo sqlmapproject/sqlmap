@@ -547,6 +547,16 @@ class TestParseRequestFileBurp(unittest.TestCase):
         self.assertEqual(cookie, "PHPSESSID=abc")
         self.assertIn(("Host", "www.target.com"), headers)
 
+    def test_chunked_body(self):
+        for newline in ("\r\n", "\n"):
+            path = _write_temp(newline.join(("POST /vuln.php HTTP/1.1", "Host: www.target.com", "Transfer-Encoding: chunked", "", "5;x=y", "id=1&", "3", "z=2", "0", "", "")), ".txt")
+            try:
+                _, _, data, _, headers = list(parseRequestFile(path))[0]
+            finally:
+                os.unlink(path)
+
+            self.assertEqual((data, headers), ("id=1&z=2", (("Host", "www.target.com"),)))
+
     def test_burp_xml_history_base64_request(self):
         req = "GET /vuln.php?id=1 HTTP/1.1\r\nHost: www.target.com\r\nCookie: SID=xyz\r\n\r\n"
         b64 = base64.b64encode(req.encode()).decode()
