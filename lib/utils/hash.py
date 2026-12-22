@@ -869,6 +869,20 @@ def _finalize(retVal, results, processes, attack_info=None):
     if _multiprocessing:
         gc.enable()
 
+    items = []
+    retries = 0
+
+    # Note: has to be done before terminating, as process(es) can't finish until all of their results are read
+    while retVal:
+        alive = any(_.is_alive() for _ in processes)
+
+        try:
+            items.append(retVal.get(timeout=0.1) if alive else retVal.get(block=False))
+        except _queue.Empty:
+            retries += 1
+            if not alive or retries > 10:
+                break
+
     # NOTE: https://github.com/sqlmapproject/sqlmap/issues/4367
     # NOTE: https://dzone.com/articles/python-101-creating-multiple-processes
     for process in processes:
@@ -884,8 +898,8 @@ def _finalize(retVal, results, processes, attack_info=None):
         if conf.hashDB:
             conf.hashDB.beginTransaction()
 
-        while not retVal.empty():
-            user, hash_, word = item = retVal.get(block=False)
+        for item in items:
+            user, hash_, word = item
             results.append(item)
             removals.add((user, hash_))
             hashDBWrite(hash_, word)

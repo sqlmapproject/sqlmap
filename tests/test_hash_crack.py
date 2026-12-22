@@ -40,6 +40,11 @@ PW = "testpass"
 MD5_HASH = hashlib.md5(PW.encode("utf-8")).hexdigest()
 
 
+def _produce(queue, count):
+    for i in range(count):
+        queue.put(("user%d" % i, "hash%d" % i, "x" * 50))
+
+
 class _CrackBase(unittest.TestCase):
     """Sets up a tiny wordlist and non-interactive, no-DB, single-process state."""
 
@@ -215,6 +220,19 @@ class TestCrackHashFile(_CrackBase):
         self.assertTrue(key.startswith(DUMMY_USER_PREFIX),
                         msg="bare line was not assigned a dummy user: %r" % key)
         self.assertEqual(value, [MD5_HASH])
+
+
+class TestFinalize(_CrackBase):
+    def test_larger_number_of_results(self):
+        # results not fitting into the pipe used to be lost because of (too early) termination of processes
+        import multiprocessing
+        context = multiprocessing.get_context("fork") if "fork" in getattr(multiprocessing, "get_all_start_methods", lambda: ())() else multiprocessing
+        queue = context.Queue()
+        process = context.Process(target=_produce, args=(queue, 5000))
+        process.start()
+        results = []
+        H._finalize(queue, results, [process])
+        self.assertEqual(len(results), 5000)
 
 
 class TestAttackCachedUsersPasswords(_CrackBase):
