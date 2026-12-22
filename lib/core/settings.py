@@ -802,7 +802,7 @@ UNSAFE_DUMP_FILEPATH_REPLACEMENT = '_'
 MAX_DUMP_FILEPATH_NAME_LENGTH = 200
 
 # Options that need to be restored in multiple targets run mode
-RESTORE_MERGED_OPTIONS = ("col", "db", "dbms", "os", "dnsDomain", "forceDbms", "privEsc", "tbl", "regexp", "string", "textOnly", "threads", "timeSec", "tmpPath", "uChar", "user")
+RESTORE_MERGED_OPTIONS = ("code", "col", "db", "dbms", "os", "dnsDomain", "forceDbms", "lengths", "notString", "privEsc", "tbl", "regexp", "string", "textOnly", "threads", "timeSec", "titles", "tmpPath", "uChar", "user")
 
 # Parameters to be ignored in detection phase (upper case)
 IGNORE_PARAMETERS = ("__VIEWSTATE", "__VIEWSTATEENCRYPTED", "__VIEWSTATEGENERATOR", "__EVENTARGUMENT", "__EVENTTARGET", "__EVENTVALIDATION", "__SCROLLPOSITIONX", "__SCROLLPOSITIONY", "__PREVIOUSPAGE", "ASPSESSIONID", "ASP.NET_SESSIONID", "JSESSIONID", "PHPSESSID", "SESSID", "CFID", "CFTOKEN")

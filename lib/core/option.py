@@ -131,6 +131,7 @@ from lib.core.settings import NULL
 from lib.core.settings import PARAMETER_SPLITTING_REGEX
 from lib.core.settings import PRECONNECT_CANDIDATE_TIMEOUT
 from lib.core.settings import PROXY_ENVIRONMENT_VARIABLES
+from lib.core.settings import RESTORE_MERGED_OPTIONS
 from lib.core.settings import SOCKET_PRE_CONNECT_QUEUE_SIZE
 from lib.core.settings import NONSQL_TECHNIQUES
 from lib.core.settings import SQLMAP_ENVIRONMENT_PREFIX
@@ -2203,6 +2204,9 @@ def _cleanupOptions():
 
     threadData = getCurrentThreadData()
     threadData.reset()
+
+    # Note: those are restored prior to each (next) target, hence, cleaned up values have to be used
+    mergedOptions.update((_, conf.get(_)) for _ in RESTORE_MERGED_OPTIONS)
 
 def _cleanupEnvironment():
     """

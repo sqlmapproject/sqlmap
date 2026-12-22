@@ -688,6 +688,21 @@ class TestCleanupOptions(_BackendGuard):
             option._cleanupOptions()
             self.assertTrue(conf.disablePrecon)
 
+    def test_restored_for_next_target(self):
+        from lib.core.data import mergedOptions
+        from lib.core.settings import RESTORE_MERGED_OPTIONS
+        from lib.core.target import _restoreMergedOptions
+        with _preserve(conf, *(set(self._KEYS) | set(RESTORE_MERGED_OPTIONS))), _preserve(kb, "explicitSettings", "randomPool", "dbmsFilter", "adjustTimeDelay"), _preserve(mergedOptions, *RESTORE_MERGED_OPTIONS):
+            kb.explicitSettings = set()
+            kb.randomPool = {}
+            self._base()
+            conf.code = conf.string = None
+            conf.notString = "not\\tfound"
+            option._cleanupOptions()
+            conf.code, conf.string, conf.notString = 200, "luther", "error"     # e.g. automatically chosen for the previous target
+            _restoreMergedOptions()
+            self.assertEqual((conf.code, conf.string, conf.notString), (None, None, "not\tfound"))
+
 
 class TestBasicOptionValidation(_BackendGuard):
     """_basicOptionValidation reads a wide swathe of conf; set up a benign baseline
