@@ -546,6 +546,20 @@ class TestSybaseEnum(_EnumBaseB):
         self.assertIn("testdb", tables)
         self.assertEqual(sorted(tables["testdb"]), ["logs", "users"])
 
+    def test_get_tables_exclude_sysdbs(self):
+        conf.db = "master,sybpcidb,testdb"
+        conf.excludeSysDbs = True
+        self._pivot({"name": ["users"]})
+        self.assertEqual(self.handler.getTables(), {"testdb": ["users"]})
+
+    def test_get_columns_uses_tables_of_the_current_database(self):
+        # tables of all databases are already known (e.g. --tables --columns)
+        kb.data.cachedTables = {"master": ["dbo.spt_values"], "testdb": ["dbo.users"]}
+        conf.db = "testdb"
+        conf.tbl = None
+        self._pivot({"name": ["id"], "usertype": ["7"]})
+        self.assertEqual(self.handler.getColumns(), {"testdb": {"dbo.users": {"id": "int"}}})
+
     def test_get_columns(self):
         conf.db = "testdb"
         conf.tbl = "users"

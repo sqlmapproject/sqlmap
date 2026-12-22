@@ -136,6 +136,11 @@ class Enumeration(GenericEnumeration):
 
         dbs = [_ for _ in dbs if _]
 
+        if conf.excludeSysDbs:
+            infoMsg = "skipping system database%s '%s'" % ("s" if len(self.excludeDbsList) > 1 else "", ", ".join(self.excludeDbsList))
+            logger.info(infoMsg)
+            dbs = [_ for _ in dbs if unsafeSQLIdentificatorNaming(_) not in self.excludeDbsList]
+
         infoMsg = "fetching tables for database"
         infoMsg += "%s: '%s'" % ("s" if len(dbs) > 1 else "", ", ".join(db if isinstance(db, six.string_types) else db[0] for db in sorted(dbs)))
         logger.info(infoMsg)
@@ -202,10 +207,12 @@ class Enumeration(GenericEnumeration):
             self.getTables()
 
             if len(kb.data.cachedTables) > 0:
-                tblList = list(six.itervalues(kb.data.cachedTables))
+                tblList = kb.data.cachedTables.get(conf.db) or list(six.itervalues(kb.data.cachedTables))
 
                 if tblList and isListLike(tblList[0]):
                     tblList = tblList[0]
+
+                tblList = list(tblList)
             else:
                 errMsg = "unable to retrieve the tables "
                 errMsg += "in database '%s'" % unsafeSQLIdentificatorNaming(conf.db)
