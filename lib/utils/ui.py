@@ -25,6 +25,7 @@ from lib.core.common import getSafeExString
 from lib.core.common import openFile
 from lib.core.common import parseRequestFile
 from lib.core.common import saveConfig
+from lib.core.compat import xrange
 from lib.core.convert import dejsonize
 from lib.core.convert import encodeBase64
 from lib.core.convert import encodeHex
@@ -93,7 +94,7 @@ FINGERPRINT_REGEXES = (
 )
 
 # Outcome of the switch '--proof' inside of the console output
-PROOF_REGEX = r"(?s)\Asqlmap (?:could NOT prove|proved) exploitation of [^\n]+:\n---\n(.+)\n---\Z"
+PROOF_REGEX = r"(?s)\A(sqlmap (?:could NOT prove|proved) exploitation of [^\n]+):\n---\n(.+)\n---\Z"
 
 # Regular expressions used for extraction of the outcome per tested parameter (Note: place is missing for e.g. User-Agent)
 AUDIT_REGEXES = (
@@ -115,7 +116,7 @@ ADVISORY = {
     "references": ("https://cwe.mitre.org/data/definitions/89.html", "https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html"),
 }
 
-REPORT_STYLE = "body{font:15px/1.55 system-ui,'Segoe UI',Roboto,sans-serif;color:#1d2126;max-width:900px;margin:40px auto;padding:0 24px}h1{font-size:26px;margin:0}h2{font-size:18px;margin:32px 0 8px}h3{font-size:15px;margin:20px 0 6px}code,pre{font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}pre{white-space:pre-wrap;background:#f3f3f0;padding:12px;border-radius:6px}table{border-collapse:collapse;width:100%}th,td{text-align:left;vertical-align:top;padding:6px 10px;border-bottom:1px solid #dcdad3}th{color:#666c75;font-weight:600}.muted{color:#666c75}@media print{body{margin:0}h3,tr{break-inside:avoid}}"
+REPORT_STYLE = "body{font:15px/1.55 system-ui,'Segoe UI',Roboto,sans-serif;color:#1d2126;max-width:900px;margin:40px auto;padding:0 24px}h1{font-size:26px;margin:0}h2{font-size:18px;margin:32px 0 8px}h3{font-size:15px;margin:20px 0 6px}h4{font-size:15px;margin:20px 0 6px}h5{font-size:14px;margin:18px 0 6px}h6{font-size:13px;margin:12px 0 6px;color:#666c75}code,pre{font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}pre{white-space:pre-wrap;background:#f3f3f0;padding:12px;border-radius:6px}table{border-collapse:collapse;width:100%}th,td{text-align:left;vertical-align:top;padding:6px 10px;border-bottom:1px solid #dcdad3}th{color:#666c75;font-weight:600}.muted{color:#666c75}@media print{body{margin:0}h3,h4,h5,h6,tr{break-inside:avoid}}"
 
 AUDIT_LABELS = {"injectable": "injectable", "clean": "not injectable", "skipped": "skipped", "incomplete": "not finished", "untested": "not tested"}
 
@@ -1073,7 +1074,7 @@ def buildModel(jobs):
             for _ in job.log(limit=100000):
                 match = re.search(PROOF_REGEX, _["message"]) if _["level"] == CONSOLE_LOG_LEVEL else None
                 if match:
-                    model["proof"] = {"text": match.group(1), "proven": "NOT PROVEN - " not in match.group(1)}
+                    model["proof"] = {"text": "# %s\n\n%s" % match.groups(), "proven": re.search(r"(?m)^\*\*NOT PROVEN\*\*", match.group(2)) is None}
 
         if not model["info"].get("DBMS") or job.kind == "scan":
             text = "\n".join(_["message"] for _ in job.log(limit=100000) if _["level"] in (CONSOLE_LOG_LEVEL, "INFO"))
@@ -1136,6 +1137,56 @@ def getAudit(job, target):
 
     return retVal
 
+def renderMarkdown(text):
+    """
+    Returns HTML form of a Markdown document made by the switch '--proof' (Note: same subset as in markdown() of gui.js)
+
+    >>> renderMarkdown("### a\\n\\n- **b** `<c>`") == "<h5>a</h5><ul><li><b>b</b> <code>&lt;c&gt;</code></li></ul>"
+    True
+    """
+
+    def _inline(value):
+        parts = re.split(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)", value)     # Note: text, ticks, code, text...
+        retVal = ""
+        for i in xrange(0, len(parts), 3):
+            retVal += re.sub(r"\*\*(.+?)\*\*", r"<b>\g<1></b>", getUnicode(htmlEscape(parts[i])))
+            if i + 2 < len(parts):
+                retVal += "<code>%s</code>" % getUnicode(htmlEscape(parts[i + 2].strip()))
+        return retVal
+
+    out = []
+    lines = getUnicode(text).split("\n")
+
+    while lines:
+        line = lines.pop(0)
+        fence = re.search(r"\A(`{3,})\w*\Z", line)
+        heading = re.search(r"\A(#{1,4}) (.+)", line)
+
+        if fence:
+            block = []
+            while lines and lines[0] != fence.group(1):
+                block.append(lines.pop(0))
+            lines[:1] = []
+            out.append("<pre>%s</pre>" % getUnicode(htmlEscape("\n".join(block))))
+        elif heading:
+            level = len(heading.group(1)) + 2
+            out.append("<h%d>%s</h%d>" % (level, _inline(heading.group(2)), level) if level > 3 else "")
+        elif line.startswith("- "):
+            block = [line]
+            while lines and lines[0].startswith("- "):
+                block.append(lines.pop(0))
+            out.append("<ul>%s</ul>" % "".join("<li>%s</li>" % _inline(_[2:]) for _ in block))
+        elif line.startswith("| "):
+            block = [line]
+            while lines and lines[0].startswith("| "):
+                block.append(lines.pop(0))
+            rows = [[_.strip().replace("\\|", "|") for _ in re.split(r"(?<!\\)\|", row)[1:-1]] for row in block]
+            out.append("<table>%s</table>" % "".join("<tr>%s</tr>" % "".join("<%s>%s</%s>" % (tag, _inline(_), tag) for _ in row) for tag, row in [("th", rows[0])] + [("td", _) for _ in rows[2:]]))
+        elif line:
+            out.append("<p>%s</p>" % _inline(line))
+
+    return "".join(out)
+
 def createReport(workspace):
     """
     Returns (standalone) HTML report
@@ -1186,7 +1237,7 @@ def createReport(workspace):
             out.append("</table>")
 
     if model["proof"]:
-        _add("<h2>Proof of exploitation</h2><pre>%s</pre>", model["proof"]["text"])
+        out.append("<h2>Proof of exploitation</h2>%s" % renderMarkdown(model["proof"]["text"]))
 
     if found:
         out.append("<h2>How to fix it</h2><ul>")

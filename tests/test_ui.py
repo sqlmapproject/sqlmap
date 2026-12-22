@@ -226,9 +226,9 @@ class TestModel(unittest.TestCase):
         self.assertEqual(model["listed"], [])
 
     def test_proof(self):
-        for header, verdict, proven in (("proved exploitation of the following injection point(s)", "PROVEN - x", True), ("could NOT prove exploitation of the reported injection point(s)", "NOT PROVEN - x", False)):
-            model, _ = ui.buildModel([_Job("proof", [], [(CONSOLE_LOG_LEVEL, "sqlmap %s:\n---\nVerdict: %s\n---" % (header, verdict))])])
-            self.assertEqual(model["proof"], {"text": "Verdict: %s" % verdict, "proven": proven})
+        for header, verdict, proven in (("proved exploitation of the following injection point(s)", "**PROVEN** - x", True), ("could NOT prove exploitation of the reported injection point(s)", "**NOT PROVEN** - x", False)):
+            model, _ = ui.buildModel([_Job("proof", [], [(CONSOLE_LOG_LEVEL, "sqlmap %s:\n---\n## Parameter `id` (GET)\n\n%s\n---" % (header, verdict))])])
+            self.assertEqual(model["proof"], {"text": "# sqlmap %s\n\n## Parameter `id` (GET)\n\n%s" % (header, verdict), "proven": proven})
 
 
 class TestWorkspace(unittest.TestCase):
@@ -257,6 +257,8 @@ class TestWorkspace(unittest.TestCase):
         report = ui.createReport(workspace)
         self.assertNotIn("<script", report)
         self.assertGreater(report.count("&lt;script&gt;"), 8)
+        for template in ("## %s", "- %s", "**%s**", "`%s`", "| %s |\n| --- |\n| %s |", "```http\n%s\n```", "```http\n%s", "`%s", "| %s"):
+            self.assertNotIn("<script", ui.renderMarkdown(template.replace("%s", evil)))
 
 
 class TestTerminalText(unittest.TestCase):

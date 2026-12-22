@@ -6,6 +6,7 @@ See the file 'LICENSE' for copying permission
 """
 
 import os
+import re
 import time
 
 from lib.core.common import Backend
@@ -51,8 +52,6 @@ _MAX_QUOTED_LENGTH = 1024
 # not injection.conf); they must be re-pointed at the injection being proven or the oracle returns None
 _COMPARISON_ATTRS = ("string", "notString", "regexp", "code", "textOnly", "titles")
 
-_LABEL_WIDTH = 10
-
 # getValue() gates, so each experiment runs through ONE named technique and the evidence can be attributed
 # to it. Without this the report would credit whatever technique getValue() happened to pick as fastest.
 _GATES = {
@@ -71,18 +70,45 @@ _INBAND = (PAYLOAD.TECHNIQUE.UNION, PAYLOAD.TECHNIQUE.ERROR, PAYLOAD.TECHNIQUE.Q
 _ORDER = (PAYLOAD.TECHNIQUE.UNION, PAYLOAD.TECHNIQUE.ERROR, PAYLOAD.TECHNIQUE.QUERY, PAYLOAD.TECHNIQUE.BOOLEAN, PAYLOAD.TECHNIQUE.TIME, PAYLOAD.TECHNIQUE.STACKED)
 
 
-def _field(label, value):
+def _code(value):
     """
-    Renders one 'Label:   value' line (value column aligned), with any extra list items as continuation
-    lines indented under the value.
+    Renders a Markdown code span. Note: anything originating from the target has to go through here (or
+    through _fence()), so it can't be interpreted as a part of the document
+
+    >>> _code("a|b") == "`a|b`"
+    True
+    >>> _code("a`b") == "``a`b``"
+    True
     """
 
-    lines = list(value) if isinstance(value, (list, tuple)) else [value]
-    indent = " " * (_LABEL_WIDTH + 2)
-    retVal = "%s:%s%s" % (label, " " * (_LABEL_WIDTH - len(label) + 1), lines[0] if lines else "")
-    for extra in lines[1:]:
-        retVal += "\n%s%s" % (indent, extra)
-    return retVal
+    value = " ".join(getUnicode(value).split()) or " "
+    ticks = "`" * (max([0] + [len(_) for _ in re.findall(r"`+", value)]) + 1)
+    padding = " " if value[0] == '`' or value[-1] == '`' else ""
+
+    return "%s%s%s%s%s" % (ticks, padding, value, padding, ticks)
+
+
+def _fence(lines, language="http"):
+    """
+    Renders a Markdown code block
+    """
+
+    value = "\n".join(lines)
+    ticks = "`" * max(3, max([0] + [len(_) for _ in re.findall(r"`+", value)]) + 1)
+
+    return "%s%s\n%s\n%s" % (ticks, language, value, ticks)
+
+
+def _table(header, rows):
+    """
+    Renders a Markdown table, with columns being aligned as it has to be readable inside of the console too
+    """
+
+    rows = [[getUnicode(_).replace("|", "\\|") for _ in row] for row in [header] + rows]
+    widths = [max(3, max(len(row[i]) for row in rows)) for i in range(len(header))]
+    rows.insert(1, ["-" * _ for _ in widths])
+
+    return "\n".join("| %s |" % " | ".join(cell.ljust(width) for cell, width in zip(row, widths)) for row in rows)
 
 
 def _activateInjection(injection):
@@ -137,19 +163,17 @@ def _exchange():
     return lines, threadData.lastCode, len(threadData.lastPage or ""), threadData.lastQueryDuration
 
 
+# header of columns made by _facts()
+_FACTS = ["HTTP", "Length", "Time"]
+
+
 def _facts(exchange):
     """
-    Renders facts about the response (e.g. '  [HTTP 200, length 402, 0.045s]')
+    Returns table cells with facts about the response (i.e. HTTP code, length and time)
     """
 
     _, code, length, duration = exchange
-    facts = []
-    if code is not None:
-        facts.append("HTTP %s" % code)
-    facts.append("length %d" % length)
-    if duration:
-        facts.append("%.3fs" % duration)
-    return "  [%s]" % ", ".join(facts)
+    return ["-" if code is None else code, length, "%.3fs" % duration if duration else "-"]
 
 
 def _techniques(injection):
@@ -158,19 +182,6 @@ def _techniques(injection):
 
 def _name(stype):
     return PAYLOAD.SQLINJECTION.get(stype) or "unknown"
-
-
-def _outcome(ok, detail, exchange, rejected=None):
-    """
-    One evidence row: 'PASS <detail>  [HTTP 200, length 402, 0.045s]' plus the request beneath it (along with
-    the FALSE counterpart in case of an inferential technique).
-    """
-
-    retVal = ["%-4s %s%s" % ("PASS" if ok else "FAIL", detail, _facts(exchange))]
-    retVal.extend("     %s" % _ for _ in exchange[0])
-    if rejected:
-        retVal.append("     %s%s" % (rejected[0], _facts(rejected[1])))
-    return retVal
 
 
 def _challenge(injection, a, b):
@@ -185,6 +196,8 @@ def _challenge(injection, a, b):
 
     Running it per technique is the point of the report: on a filtered target it shows exactly which
     channels the protection closed and which one still carries data.
+
+    Returns list of (technique, outcome, table rows, request lines) values.
     """
 
     from lib.request import inject
@@ -200,17 +213,18 @@ def _challenge(injection, a, b):
                 value = inject.getValue("%d*%d" % (a, b), expected=EXPECTED.INT, charsetType=CHARSET_TYPE.DIGITS, resumeValue=False, suppressOutput=True, **gate)
                 exchange = _exchange()
                 ok = value is not None and ("%s" % value).strip() == str(expected)
-                detail = "returned %s" % value if value is not None else "no value returned"
+                detail = "returned %s" % _code(value) if value is not None else "no value returned"
             else:
                 hit = inject.getValue("%d*%d=%d" % (a, b, expected), expected=EXPECTED.BOOL, charsetType=CHARSET_TYPE.BINARY, resumeValue=False, suppressOutput=True, expectingNone=True, **gate)
                 exchange = _exchange()      # quote the TRUE probe: on a time-based point that is where the delay shows
                 miss = inject.getValue("%d*%d=%d" % (a, b, expected + 1), expected=EXPECTED.BOOL, charsetType=CHARSET_TYPE.BINARY, resumeValue=False, suppressOutput=True, expectingNone=True, **gate)
                 ok = bool(hit) and miss is False
-                detail = "%s %d" % ("confirmed" if hit else "did not confirm", expected)
-                rejected = ("%s %d" % ("rejected" if miss is False else "did not reject", expected + 1), _exchange())
-            retVal.append((stype, ok, _outcome(ok, detail, exchange, rejected)))
+                detail = "%s `%d`" % ("confirmed" if hit else "did not confirm", expected)
+                rejected = ["", "", "%s `%d`" % ("rejected" if miss is False else "did not reject", expected + 1)] + _facts(_exchange())
+            rows = [[_name(stype), "PASS" if ok else "FAIL", detail] + _facts(exchange)]
+            retVal.append((stype, ok, rows + ([rejected] if rejected else []), exchange[0]))
         except Exception as ex:
-            retVal.append((stype, False, ["FAIL %s" % getSafeExString(ex)]))
+            retVal.append((stype, False, [[_name(stype), "FAIL", _code(getSafeExString(ex)), "-", "-", "-"]], []))
 
     return retVal
 
@@ -260,11 +274,13 @@ def _datum(passing):
         if not value:
             continue
         exchange = _exchange()
-        head = "%s = %s   [%s]" % (label, repr(getUnicode(value)).lstrip('u'), _name(stype))
+        retVal = ["### Data read from the back-end"]
         if stype in _INBAND:
-            return [_field("Read-back", [head + _facts(exchange)] + ["  %s" % _ for _ in exchange[0]])]
-        # inferred one bit at a time: a single request would not represent the exchange
-        return [_field("Read-back", [head, "  recovered bit by bit over %d requests" % (kb.requestCounter - started)])]
+            retVal.append(_table(["Data", "Value", "Technique"] + _FACTS, [[label, _code(value), _name(stype)] + _facts(exchange)]))
+            retVal.append(_fence(exchange[0]))
+        else:   # inferred one bit at a time: a single request would not represent the exchange
+            retVal.append(_table(["Data", "Value", "Technique", "Requests"], [[label, _code(value), _name(stype), kb.requestCounter - started]]))
+        return retVal
 
     return []
 
@@ -272,7 +288,7 @@ def _datum(passing):
 def _booleanControl(injection):
     """
     The TRUE/FALSE differential, quoted with the artifact that separates them AND with the response facts
-    behind it, so the reader can see what the oracle actually looked at. Returns (lines, holds, blocked).
+    behind it, so the reader can see what the oracle actually looked at. Returns (blocks, holds, blocked).
     """
 
     from lib.request.inject import getValue
@@ -293,21 +309,22 @@ def _booleanControl(injection):
         falses += result is False
 
     holds = trues == falses == PROVE_REPETITIONS
-    retVal = ["TRUE  (%d=%d):  %d/%d%s" % (n, n, trues, PROVE_REPETITIONS, _facts(trueExchange)),
-              "FALSE (%d=%d):  %d/%d%s" % (n, n + 1, falses, PROVE_REPETITIONS, _facts(falseExchange))]
+    retVal = [_table(["Condition", "Expected", "Answered so"] + _FACTS, [
+        ["`%d=%d`" % (n, n), "TRUE", "%d/%d" % (trues, PROVE_REPETITIONS)] + _facts(trueExchange),
+        ["`%d=%d`" % (n, n + 1), "FALSE", "%d/%d" % (falses, PROVE_REPETITIONS)] + _facts(falseExchange)])]
 
     if not holds:
-        retVal.append("answers do not reliably follow the condition, hence this technique is not counted as a proof")
+        retVal.append("Answers do not reliably follow the condition, hence this technique is not counted as a proof.")
     elif injection.conf.string:
-        retVal.append("separated by: the response contains %s only when TRUE" % repr(injection.conf.string).lstrip('u'))
+        retVal.append("Separated by: the response contains %s only when TRUE." % _code(injection.conf.string))
     elif injection.conf.notString:
-        retVal.append("separated by: the response contains %s only when FALSE" % repr(injection.conf.notString).lstrip('u'))
+        retVal.append("Separated by: the response contains %s only when FALSE." % _code(injection.conf.notString))
     elif injection.conf.code:
-        retVal.append("separated by: the HTTP status code")
+        retVal.append("Separated by: the HTTP status code.")
     elif injection.conf.titles:
-        retVal.append("separated by: the page title")
+        retVal.append("Separated by: the page title.")
     else:
-        retVal.append("separated by: similarity to the original response")
+        retVal.append("Separated by: similarity to the original response.")
 
     # a TRUE condition answered by a 4xx/5xx could be a block instead of a database answer - the caller needs to know
     return retVal, holds, (bool(injection.conf.code) and (trueExchange[1] or 0) >= 400)
@@ -318,7 +335,7 @@ def _timeControl(injection, stype):
     Shows that the response time is under control of the injected SQL: by sweeping the injected delay
     (0 / T / 2T seconds), or by repeating TRUE and FALSE conditions if there is no delay to be set (i.e.
     heavy queries). A slow application or a congested network can't follow either on command. Returns
-    (lines, holds).
+    (blocks, holds).
     """
 
     from lib.core.agent import agent
@@ -336,7 +353,8 @@ def _timeControl(injection, stype):
         except Exception:
             pass
 
-    retVal = ["unmodified request:  %s" % ("   ".join("%.2fs" % _ for _ in benign) or "no response")]
+    header = ["Request", "Response time"]
+    rows = [["unmodified", ", ".join("%.2fs" % _ for _ in benign) or "no response"]]
     n = randomInt()
 
     if not (vector and SLEEP_TIME_MARKER in vector) or isHeavyQueryBased(stype):
@@ -348,9 +366,8 @@ def _timeControl(injection, stype):
                 durations[expected].append(getCurrentThreadData().lastQueryDuration)
                 holds &= result is expected
         for expected in (True, False):
-            retVal.append("%-20s %s" % ("%s condition:" % str(expected).upper(), "   ".join("%.2fs" % _ for _ in durations[expected])))
-        retVal.append("only a TRUE condition delays the response" if holds else "the delay does not follow the condition, hence this technique is not counted as a proof")
-        return retVal, holds
+            rows.append(["%s condition" % str(expected).upper(), ", ".join("%.2fs" % _ for _ in durations[expected])])
+        return [_table(header, rows), "Only a TRUE condition delays the response." if holds else "The delay does not follow the condition, hence this technique is not counted as a proof."], holds
 
     base = conf.timeSec or 5
     measurements = []
@@ -367,15 +384,14 @@ def _timeControl(injection, stype):
         finally:
             conf.timeSec = popValue()
 
-    retVal.append("injected delay:      %s" % "   ".join("%ds -> %s" % (k, "%.2fs" % d if d is not None else "no response") for k, d in measurements))
+    rows.extend(["injected delay of %ds" % k, "%.2fs" % d if d is not None else "no response"] for k, d in measurements)
 
     # Note: only lower limits are absolute, as a delay can be multiplied (e.g. being evaluated for each of the rows)
     d0, dT, d2T = (_[1] for _ in measurements)
     normal = max(benign) if benign else 0
     holds = None not in (d0, dT, d2T) and d0 < normal + base * 0.5 and dT >= base * 0.9 and d2T >= 2 * base * 0.9 and d2T - dT >= base * 0.5
-    retVal.append("the response time follows the injected delay" if holds else "the response time does not follow the injected delay, hence this technique is not counted as a proof")
 
-    return retVal, holds
+    return [_table(header, rows), "The response time follows the injected delay." if holds else "The response time does not follow the injected delay, hence this technique is not counted as a proof."], holds
 
 
 # response codes a protection returns when it drops a request, rather than the application answering
@@ -391,14 +407,14 @@ def _evasion():
 
     retVal = []
     if kb.identifiedWafs:
-        retVal.append("protection identified: %s" % ", ".join(sorted(kb.identifiedWafs)))
+        retVal.append("protection identified: %s" % _code(", ".join(sorted(kb.identifiedWafs))))
     elif kb.wafBypass is not None:
         retVal.append("protection detected in front of the application (not fingerprinted)")
     if kb.wafBypass:
         retVal.append("automatic bypass applied: non-scanner User-Agent and browser-like headers")
     names = ", ".join(sorted(_.__name__.rsplit('.', 1)[-1] for _ in (kb.tamperFunctions or [])))
     if names or conf.tamper:
-        retVal.append("tamper scripts in effect: %s" % (names or conf.tamper))
+        retVal.append("tamper scripts in effect: %s" % _code(names or conf.tamper))
     blocked = ", ".join("%d x%d" % (code, count) for code, count in sorted((kb.httpErrorCodes or {}).items()) if code in _BLOCKED_CODES)
     if blocked:
         retVal.append("responses refused by the protection during the run: %s" % blocked)
@@ -411,7 +427,7 @@ def _evasion():
 
 def _proveInjection(injection):
     """
-    Runs every experiment for one injection point and renders its block. Returns (fields, proven).
+    Runs every experiment for one injection point and renders its part of the document. Returns (blocks, proven).
     """
 
     saved = _activateInjection(injection)
@@ -422,72 +438,72 @@ def _proveInjection(injection):
         rows = _challenge(injection, a, b)
         blocked = None
         controls = []
-        failed = [stype for stype, ok, _ in rows if not ok]
+        failed = [stype for stype, ok, _, _ in rows if not ok]
 
         if PAYLOAD.TECHNIQUE.BOOLEAN in injection.data:
-            lines, holds, blocked = _booleanControl(injection)
-            controls.append(("boolean differential", lines))
+            blocks, holds, blocked = _booleanControl(injection)
+            controls.append(("boolean differential", blocks))
             if not holds and PAYLOAD.TECHNIQUE.BOOLEAN not in failed:
                 failed.append(PAYLOAD.TECHNIQUE.BOOLEAN)
 
         for stype in (PAYLOAD.TECHNIQUE.TIME, PAYLOAD.TECHNIQUE.STACKED):
             if stype in injection.data:
-                lines, holds = _timeControl(injection, stype)
-                controls.append(("timing (%s)" % _name(stype), lines))
+                blocks, holds = _timeControl(injection, stype)
+                controls.append(("timing (%s)" % _name(stype), blocks))
                 if not holds and stype not in failed:
                     failed.append(stype)
 
-        passing = [stype for stype, _, _ in rows if stype not in failed]
+        passing = [stype for stype, _, _, _ in rows if stype not in failed]
 
         readback = _datum(passing)
     finally:
         _restoreInjection(saved)
 
     paramType = conf.method if conf.method not in (None, HTTPMETHOD.GET, HTTPMETHOD.POST) else injection.place
-    fields = [_field("Parameter", "%s (%s)" % (injection.parameter, paramType)),
-              _field("Techniques", ", ".join(_name(_) for _ in _techniques(injection)) or "none")]
+    proven = bool(passing)
+    details = []
 
-    challenge = ["the back-end must compute %d*%d (numbers drawn at random after the scan started)" % (a, b)]
+    if proven:
+        verdict = "**PROVEN** - the back-end executed injected SQL and %s" % ("returned the result" if any(_ in _INBAND for _ in passing) else "its outcome could be told from the responses")
+        details.append("Confirmed by: %s" % ", ".join(_name(_) for _ in passing))
+        if failed:
+            details.append("Not confirmed by: %s" % ", ".join(_name(_) for _ in _techniques(injection) if _ in failed))
+    else:
+        verdict = "**NOT PROVEN** - none of the techniques could be confirmed"
+        if blocked:
+            details.append("A TRUE condition results in an HTTP error, which could be a block instead of a database answer")
+        if kb.identifiedWafs or kb.droppingRequests or blocked:
+            details.append("A protection could be interfering, so this can still be a real injection. Re-test without the protection, or with `--tamper`")
+        else:
+            details.append("This can be a false positive, an unstable target or an injection too limited for this check. Verify it manually before reporting it")
+
+    details.append("%d requests spent on this proof" % (kb.requestCounter - started))
+
+    challenge = ["The back-end must compute `%d*%d` (numbers drawn at random after the scan started)." % (a, b)]
     if any(_ in _INBAND for _ in injection.data):
-        challenge.append("- in-band: response has to contain the result (%d), which is not a part of the request" % (a * b))
+        challenge.append("- in-band: response has to contain the result (`%d`), which is not a part of the request" % (a * b))
     if any(_ not in _INBAND for _ in injection.data):
-        challenge.append("- blind: %d has to be confirmed as the result, and %d rejected" % (a * b, a * b + 1))
-    for stype, _ok, lines in rows:
-        challenge.append("%s:" % _name(stype))
-        challenge.extend("  %s" % _ for _ in lines)
-    fields.append(_field("Challenge", challenge))
+        challenge.append("- blind: `%d` has to be confirmed as the result, and `%d` rejected" % (a * b, a * b + 1))
 
-    fields.extend(readback)
+    retVal = ["## Parameter %s (%s)" % (_code(injection.parameter), paramType), verdict, "\n".join("- %s" % _ for _ in details)]
+    retVal.extend(["### Challenge", "\n\n".join((challenge[0], "\n".join(challenge[1:])))])
+    retVal.append(_table(["Technique", "Result", "Answer"] + _FACTS, [row for _, _, values, _ in rows for row in values]))
 
-    for label, lines in controls:
-        fields.append(_field("Control", [label] + ["  %s" % _ for _ in lines]))
+    for stype, _, _, request in rows:
+        if request:
+            retVal.extend(["#### Request (%s)" % _name(stype), _fence(request)])
+
+    retVal.extend(readback)
+
+    for label, blocks in controls:
+        retVal.append("### Control: %s" % label)
+        retVal.extend(blocks)
 
     evasion = _evasion()
     if evasion:
-        fields.append(_field("Evasion", evasion))
+        retVal.extend(["### Protection", "\n".join("- %s" % _ for _ in evasion)])
 
-    proven = bool(passing)
-    if proven:
-        inband = [_ for _ in passing if _ in _INBAND]
-        verdict = ["PROVEN - the back-end executed injected SQL and %s" % ("returned the result" if inband else "its outcome could be told from the responses"),
-                   "confirmed by: %s" % ", ".join(_name(_) for _ in passing)]
-        if failed:
-            verdict.append("not confirmed by: %s" % ", ".join(_name(_) for _ in _techniques(injection) if _ in failed))
-    else:
-        verdict = ["NOT PROVEN - none of the techniques could be confirmed"]
-        if blocked:
-            verdict.append("a TRUE condition results in an HTTP error, which could be a block instead of a database answer")
-        if kb.identifiedWafs or kb.droppingRequests or blocked:
-            verdict.append("a protection could be interfering, so this can still be a real injection")
-            verdict.append("=> re-test without the protection, or with '--tamper'")
-        else:
-            verdict.append("this can be a false positive, an unstable target or an injection too limited for this check")
-            verdict.append("=> verify it manually before reporting it")
-
-    verdict.append("%d requests spent on this proof" % (kb.requestCounter - started))
-    fields.append(_field("Verdict", verdict))
-
-    return fields, proven
+    return retVal, proven
 
 
 def proveExploitation():
@@ -495,8 +511,8 @@ def proveExploitation():
     Renders a verifiable demonstration of exploitation for every confirmed injection point (switch
     '--proof'). It does not restate what detection reported: each claim is an experiment with a control,
     an unpredictable expected value, and the request line, HTTP status, response size and timing that
-    produced it - and every claim is attributed to the technique that produced it. Written to stdout and
-    to '<output>/proof.txt'.
+    produced it - and every claim is attributed to the technique that produced it. Written (as Markdown) to
+    stdout and to '<output>/proof.md'.
     """
 
     injections = [_ for _ in (kb.injections or []) if getattr(_, "place", None)]
@@ -507,20 +523,21 @@ def proveExploitation():
     if conf.parameters.get(PLACE.GET) and "?" not in target:        # spell out the full GET target, not just the path
         target += "?%s" % conf.parameters[PLACE.GET]
 
-    fields = [_field("Target", target)]
+    summary = ["- Target: %s" % _code(target)]
     if conf.parameters.get(PLACE.POST):
-        fields.append(_field("Data", conf.parameters[PLACE.POST]))
+        summary.append("- Data: %s" % _code(conf.parameters[PLACE.POST]))
     if Backend.getIdentifiedDbms():
-        fields.append(_field("Back-end", Backend.getIdentifiedDbms()))
-    fields.append(_field("Verified", "%s UTC (%s)" % (time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime()), VERSION_STRING)))
-    fields.append(_field("Note", "requests below are URL-decoded for readability"))
+        summary.append("- Back-end: %s" % Backend.getIdentifiedDbms())
+    summary.append("- Verified: %s UTC (%s)" % (time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime()), VERSION_STRING))
+    summary.append("- Note: requests below are URL-decoded for readability")
+
+    blocks = ["\n".join(summary)]
 
     proven = 0
     for injection in injections:
-        block, ok = _proveInjection(injection)
+        parts, ok = _proveInjection(injection)
         proven += int(ok)
-        fields.append("")
-        fields.extend(block)
+        blocks.extend(parts)
 
     if proven == len(injections):
         header = "sqlmap proved exploitation of the following injection point(s)"
@@ -529,13 +546,13 @@ def proveExploitation():
     else:
         header = "sqlmap could NOT prove exploitation of the reported injection point(s)"
 
-    data = "\n".join(fields)
+    data = "\n\n".join(blocks)
     conf.dumper.string(header, data)
 
     try:
-        path = os.path.join(conf.outputPath or ".", "proof.txt")
+        path = os.path.join(conf.outputPath or ".", "proof.md")
         with openFile(path, "w+") as f:
-            f.write("%s:\n---\n%s\n---\n" % (header, data))
+            f.write("# %s\n\n%s\n" % (header, data))
         logger.info("outcome of the exploitation proof written to '%s'" % path)
     except Exception:
         pass

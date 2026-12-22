@@ -17,6 +17,7 @@ from _testutils import bootstrap
 bootstrap()
 
 from lib.core.common import getCurrentThreadData
+from lib.core.convert import htmlEscape
 from lib.core.data import kb
 from lib.core.datatype import AttribDict
 from lib.core.datatype import InjectionDict
@@ -24,6 +25,7 @@ from lib.core.enums import PAYLOAD
 from lib.core.enums import PLACE
 from lib.request import inject
 from lib.utils import prove
+from lib.utils.ui import renderMarkdown
 
 
 class TestProve(unittest.TestCase):
@@ -76,6 +78,15 @@ class TestProve(unittest.TestCase):
             kb.injection.place, kb.injection.parameter = place, parameter
             self.threadData.lastRequestMsg = "HTTP request [#1]:\r\n%s" % message
             self.assertEqual(prove._exchange()[0], expected)
+
+    def test_markdown_keeps_target_data_inert(self):
+        self.assertEqual(prove._code("a``b|\n# c"), "```a``b| # c```")
+        self.assertEqual(prove._fence(["```", "x"]), "````http\n```\nx\n````")
+        for value in ("a|b", "a`b", "`", "**x**", "<b>x</b>", "x`|`y"):
+            html = renderMarkdown(prove._table(["Value", "Other"], [[prove._code(value), "z"]]))
+            self.assertIn("<td><code>%s</code></td><td>z</td>" % htmlEscape(value), html)
+            html = renderMarkdown(prove._fence(["```", value, "# x"]))
+            self.assertEqual(html, "<pre>```\n%s\n# x</pre>" % htmlEscape(value))
 
 
 if __name__ == "__main__":

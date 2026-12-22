@@ -152,7 +152,18 @@ table.grid { border-collapse: separate; border-spacing: 0; font: 12.5px var(--mo
 .entry { border: 1px solid var(--line); border-radius: 8px; background: var(--panel); overflow: hidden; }
 .entry > header { padding: 7px 14px; background: var(--raised); border-bottom: 1px solid var(--line); display: flex; gap: 10px; align-items: center; }
 .entry pre { margin: 0; padding: 10px 14px; overflow: auto; max-height: 420px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.entry pre.full { max-height: none; }
+.doc { padding: 16px; display: grid; gap: 12px; }
+.doc > * { min-width: 0; margin: 0; }
+.doc h2 { font-size: 17px; margin-top: 8px; padding-top: 16px; border-top: 1px solid var(--line); }
+.doc h3 { font-size: 14.5px; margin-top: 10px; }
+.doc h4 { font-size: 12.5px; font-weight: 600; color: var(--muted); margin-bottom: -6px; }
+.doc ul { padding-left: 20px; }
+.doc li > code, .doc p > code, .doc h2 > code { overflow-wrap: anywhere; }
+.doc pre { max-height: none; background: var(--raised); border: 1px solid var(--line); border-radius: 6px; color: var(--accent); }
+.doc .scroll { overflow-x: auto; }
+.doc table { border-collapse: collapse; font-size: 13px; }
+.doc th, .doc td { text-align: left; padding: 5px 18px 5px 0; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.doc th { color: var(--muted); font-weight: 500; }
 #lists pre { max-height: 220px; }
 .log { display: grid; grid-template-columns: 270px 1fr; height: 100%; }
 .runs { border-right: 1px solid var(--line); overflow: auto; background: var(--panel); padding: 6px 0; }

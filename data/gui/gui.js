@@ -29,6 +29,43 @@ function h(tag, props, ...children) {
   return el;
 }
 
+// Renders Markdown made by the switch '--proof' (NOTE: same subset as in renderMarkdown() of ui.py)
+function markdown(text) {
+  const out = [], lines = text.split("\n");
+  const inline = value => {
+    const parts = value.split(/(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)/), retVal = [];     // text, ticks, code, text...
+    parts.forEach((part, i) => {
+      if (i % 3 === 0) part.split(/\*\*(.+?)\*\*/).forEach((_, j) => _ && retVal.push(j % 2 ? h("b", { class: { PROVEN: "clean", "NOT PROVEN": "injectable" }[_] }, _) : _));
+      else if (i % 3 === 2) retVal.push(h("code", {}, part.trim()));
+    });
+    return retVal;
+  };
+  const take = prefix => { const retVal = []; while (lines.length && lines[0].startsWith(prefix)) retVal.push(lines.shift()); return retVal; };
+
+  while (lines.length) {
+    const fence = /^(`{3,})\w*$/.exec(lines[0]), heading = /^(#{1,4}) (.+)/.exec(lines[0]);
+    if (fence) {
+      const block = [];
+      lines.shift();
+      while (lines.length && lines[0] !== fence[1]) block.push(lines.shift());
+      lines.shift();
+      out.push(h("pre", {}, block.join("\n")));
+    } else if (heading) {
+      lines.shift();
+      if (heading[1].length > 1) out.push(h("h" + heading[1].length, {}, inline(heading[2])));     // title is already in the header
+    } else if (lines[0].startsWith("- ")) out.push(h("ul", {}, take("- ").map(_ => h("li", {}, inline(_.slice(2))))));
+    else if (lines[0].startsWith("| ")) {
+      const rows = take("| ").map(_ => _.split(/(?<!\\)\|/).slice(1, -1).map(cell => cell.trim().replaceAll("\\|", "|")));
+      const row = (tag, cells) => h("tr", {}, cells.map(_ => h(tag, { class: { PASS: "clean", FAIL: "injectable" }[_] }, inline(_))));
+      out.push(h("div", { class: "scroll" }, h("table", {}, row("th", rows[0]), rows.slice(2).map(_ => row("td", _)))));
+    } else {
+      const line = lines.shift();
+      if (line) out.push(h("p", {}, inline(line)));
+    }
+  }
+  return out;
+}
+
 // Redraws the element only when something changed (i.e. keeps the scroll position, selection and focus)
 function paint(el, key, draw) {
   key = JSON.stringify(key);
@@ -320,7 +357,7 @@ function updateFindings() {
     const failure = !model.proof && !proving && jobs.some(_ => _.kind === "proof" && _.status !== "stopped") && (model.warnings.find(_ => jobs.some(job => job.id === _.id && job.kind === "proof")) || { message: "No proof was produced. See the log for details." });
     if (model.proof) out.push(h("div", { class: "entry" }, h("header", {}, h("span", { class: "badge " + (model.proof.proven ? "good" : "bad") }, model.proof.proven ? "proven" : "not proven"), h("b", { class: "grow" }, "Proof of exploitation"),
       jobs.some(_ => _.kind === "proof") && h("button", { class: "plain small", title: "Raw requests and responses, ready to be replayed elsewhere", onclick: guard(async () => save("sqlmap-" + slug(title) + "-http.txt", (await api(S.view + "/traffic")).content, "text/plain")) }, "Save HTTP traffic"),
-      h("button", { class: "plain small", onclick: () => copy(model.proof.text, "Proof") }, "Copy")), h("pre", { class: "full" }, model.proof.text)));
+      h("button", { class: "plain small", title: "Ready to be pasted into a report or a ticket", onclick: () => copy(model.proof.text + "\n", "Proof") }, "Copy as Markdown")), h("div", { class: "doc" }, markdown(model.proof.text))));
     else if (failure) out.push(h("div", { class: "note" }, h("p", {}, failure.message)));
 
     if (found.length && !busy) out.push(h("details", { class: "note" }, h("summary", {}, "What this means and how to fix it"), h("p", {}, S.advisory.impact, info.IS_DBA ? " " + S.advisory.admin : ""), h("ul", {}, S.advisory.fix.map(_ => h("li", {}, _))),
