@@ -148,6 +148,16 @@ class TestQueriesXmlCoverage(unittest.TestCase):
         for name in ("count", "query"):
             self.assertIn("WHERE U_IS_ROLE=0", users["Virtuoso"].get(name))
 
+    def test_inband_queries_do_not_end_with_dummy_table(self):
+        # multiple-row query ending with a FROM_DUMMY_TABLE entry is treated as a single-row one (i.e. no rows retrieved)
+        from lib.core.dicts import FROM_DUMMY_TABLE
+        tree = ET.parse(os.path.join(ROOT, "data", "xml", "queries.xml"))
+        for dbms in tree.iter("dbms"):
+            dummy = FROM_DUMMY_TABLE.get(dbms.get("value"))
+            for node in dbms.iter("inband") if dummy else ():
+                for name, query in node.items():
+                    self.assertFalse(query.upper().endswith(dummy.upper()), "%s: %s='%s'" % (dbms.get("value"), name, query))
+
     def test_isnull_uses_the_null_marker(self):
         # single space is the NULL marker, while an empty string is being dumped as '<blank>' (DUMP_REPLACEMENTS)
         tree = ET.parse(os.path.join(ROOT, "data", "xml", "queries.xml"))

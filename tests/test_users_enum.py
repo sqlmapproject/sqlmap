@@ -188,7 +188,7 @@ class TestUsersEnum(unittest.TestCase):
         seen = []
         umod.inject.getValue = lambda query, *args, **kwargs: seen.append(query) or [["SA", "d41d8cd98f00b204e9800998ecf8427e"]]
         users.getPasswordHashes()
-        self.assertTrue(seen[0].endswith("SYSTEM_USERS WHERE (user_name = 'SA')"), seen[0])
+        self.assertTrue(seen[0].endswith("SYSTEM_USERS WHERE user_name IS NOT NULL AND (user_name = 'SA')"), seen[0])
 
     def test_get_password_hashes_mysql(self):
         # filterPairValues keeps length-2 rows -> {user: [hash]}

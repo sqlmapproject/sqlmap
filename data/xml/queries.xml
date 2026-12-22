@@ -773,7 +773,7 @@
         <passwords>
             <!-- Passwords only shown in later versions &gt;=2.0  -->
             <blind query="SELECT LIMIT %d 1 p FROM (SELECT DISTINCT(password_digest) AS p FROM INFORMATION_SCHEMA.SYSTEM_USERS WHERE user_name='%s') AS x ORDER BY p" count="SELECT COUNT(DISTINCT(password_digest)) FROM INFORMATION_SCHEMA.SYSTEM_USERS WHERE user_name='%s'"/>
-            <inband query="SELECT user_name,password_digest FROM INFORMATION_SCHEMA.SYSTEM_USERS" condition="user_name"/>
+            <inband query="SELECT user_name,password_digest FROM INFORMATION_SCHEMA.SYSTEM_USERS WHERE user_name IS NOT NULL" condition="user_name"/>
         </passwords>
         <privileges>
             <!-- SQL standard privilege views (HSQLDB &gt;=2.0; older releases used SYSTEM_PRIVILEGES) -->
