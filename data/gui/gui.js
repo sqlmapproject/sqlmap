@@ -145,6 +145,7 @@ function showUnder() {
   else if (p.url && !/\*/.test(p.url + (p.options.data || "")) && !p.options.data && !p.options.requestFile)
     out.push(h("div", { class: "row small" }, h("span", { class: "muted" }, "No parameters in here. Want sqlmap to look for some?"),
       [["forms", true, "In forms on the page"], ["crawlDepth", 2, "By crawling the site"], ["mineParams", true, "Hidden ones"]].map(([dest, value, label]) => h("label", { class: "check" }, h("input", { type: "checkbox", checked: !!S.manual[dest], onchange: e => setOption(dest, e.target.checked && value) }), label))));
+  if (p.local.length) out.push(h("div", { class: "small CRITICAL" }, "Careful: " + p.local.join(", ") + " runs code on your own computer. Continue only if you trust the source of this."));
   if (p.ignored.length) out.push(h("div", { class: "small muted" }, "Left out, as it needs a terminal: " + p.ignored.join(", ")));
   return h("div", { class: "stack" }, out);
 }

@@ -52,6 +52,30 @@ SECURITY_HEADERS = {
     "Cache-Control": "no-store",
 }
 
+def isOwnConnection(client, server):
+    """
+    Checks that the (local) connection was made by the same user. Otherwise, any other local user could take the
+    token out of the list of processes and use it before the browser does
+    """
+
+    if IS_WIN or sys.platform == "darwin":                                 # Note: not visible to other users there
+        return True
+
+    retVal = False
+
+    try:
+        with open("/proc/net/tcp") as f:
+            for line in f.readlines()[1:]:
+                parts = line.split()
+                if [int(_.split(':')[1], 16) for _ in parts[1:3]] == [int(client), int(server)]:
+                    if int(parts[7]) != os.getuid():
+                        return False
+                    retVal = True
+    except (IOError, OSError, IndexError, TypeError, ValueError):
+        return False
+
+    return retVal
+
 class Tokens(object):
     """
     Access tokens. The one opened in a browser is usable only once as (contrary to the one printed to the
@@ -63,10 +87,10 @@ class Tokens(object):
         self.single = encodeHex(os.urandom(16), binary=False)
         self.session = encodeHex(os.urandom(16), binary=False)
 
-    def login(self, value):
+    def login(self, value, owned=True):
         value = getBytes(value if isinstance(value, six.string_types) else "")
 
-        if self.single and safeCompareStrings(getBytes(self.single), value):
+        if owned and self.single and safeCompareStrings(getBytes(self.single), value):
             self.single = None
             return self.session
         elif safeCompareStrings(getBytes(self.reusable), value) or safeCompareStrings(getBytes(self.session), value):
@@ -126,9 +150,9 @@ def createApp(engine, tokens):
 
     @_api("/api/login")
     def login(body):
-        token = tokens.login(body.get("token"))
+        token = tokens.login(body.get("token"), isOwnConnection(request.environ.get("REMOTE_PORT"), request.environ.get("SERVER_PORT")))
         if not token:
-            raise UIException("this link has already been used. Please open the one printed in the terminal")
+            raise UIException("this link can't be used (anymore). Please open the one printed in the terminal")
         return {"token": token}
 
     @_api("/api/init")
@@ -221,6 +245,11 @@ def createServer(app, port=GUI_DEFAULT_PORT):
             pass
 
     class _Handler(WSGIRequestHandler):
+        def get_environ(self):
+            retVal = WSGIRequestHandler.get_environ(self)
+            retVal["REMOTE_PORT"] = str(self.client_address[1])
+            return retVal
+
         def address_string(self):
             return self.client_address[0]
 

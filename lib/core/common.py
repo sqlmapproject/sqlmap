@@ -3847,7 +3847,8 @@ def saveConfig(conf, filename):
                     value = ""
 
             if isinstance(value, six.string_types):
-                value = value.replace("\n", "\n ")
+                # Note: value must not be able to introduce new options/sections (all of these are treated as line boundaries while reading)
+                value = re.sub(u"\r\n|[\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029]", "\n ", getUnicode(value))
 
             config.set(family, option, value)
 

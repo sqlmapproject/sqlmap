@@ -151,6 +151,16 @@ class TestParseTarget(unittest.TestCase):
         self.assertEqual(result["options"], {"url": "http://www.target.com/?id=1", "level": 3, "getDbs": True, "headers": "X-Foo: bar"})
         self.assertEqual(result["ignored"], ["osShell"])
 
+    def test_url_is_never_a_command(self):
+        # Note: URLs can originate from the target (e.g. crawled ones)
+        for text in ("http://t/sqlmap --eval=print(1)", "http://t/?id=1 python sqlmap.py --eval=print(1)"):
+            self.assertEqual(ui.parseTarget(text)["options"], {"url": text})
+        self.assertRaises(ui.UIException, ui.parseTarget, "http://t/\n[Target]\nurl = http://t/\n[Request]\nevalCode = 1")
+
+    def test_local_code(self):
+        self.assertEqual(ui.parseTarget("sqlmap.py -u http://t/?id=1 --eval=id=2 --tamper=/tmp/foo.py")["local"], ["--eval", "--tamper"])
+        self.assertEqual(ui.parseTarget("sqlmap.py -u http://t/?id=1 --tamper=between")["local"], [])
+
     def test_invalid(self):
         for text in ("", "foobar", "sqlmap -u", "sqlmap --no-such-option", "curl 'http://www.target.com"):
             self.assertRaises(ui.UIException, ui.parseTarget, text)
@@ -309,6 +319,13 @@ class TestServer(unittest.TestCase):
         token = json.loads(content)["token"]
         self.assertEqual(self._request("/api/parse", body, token)[0], 200)
         self.assertEqual(self._request("/api/parse", {"text": "foobar"}, token)[0], 400)
+
+    def test_foreign_connection(self):
+        self.assertIsNone(self.tokens.login(self.tokens.single, False))
+        self.assertIsNotNone(self.tokens.single)                            # Note: must not be spent by others
+        if sys.platform.startswith("linux"):
+            self.assertFalse(gui.isOwnConnection("1", self.server.server_port))
+            self.assertFalse(gui.isOwnConnection(None, None))
 
     def test_foreign_host(self):
         self.assertEqual(self._request("/", host="www.attacker.com")[0], 403)

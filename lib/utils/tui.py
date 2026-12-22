@@ -474,6 +474,9 @@ class Tui(object):
                 if self.parsed:
                     kind = {"url": "URL", "curl": "cURL command", "request": "HTTP request", "command": "sqlmap command", "config": "configuration", "direct": "direct connection", "list": "%d targets" % self.parsed["count"]}[self.parsed["kind"]]
                     self.put(y, 17, "%s: %s" % (kind, "%s %s" % (self.parsed["method"], self.parsed["url"]) if self.parsed["url"] else "ok"), "good", width - 19)
+                    if self.parsed["local"]:                               # Note: could have been pasted from an untrusted source
+                        y += 1
+                        self.put(y, 17, "Careful: %s runs code on your own computer" % ", ".join(self.parsed["local"]), "bad", width - 19)
                 else:
                     self.put(y, 17, self.error or "paste a URL, HTTP request, cURL or sqlmap command", "muted", width - 19)
                 y += 2

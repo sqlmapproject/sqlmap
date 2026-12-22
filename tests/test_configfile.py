@@ -17,6 +17,7 @@ is declared under Target, and two options outlived the switches they configured.
 import os
 import re
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -135,6 +136,31 @@ class TestConfigFileRoundTrip(unittest.TestCase):
             conf.clear()
             conf.update(saved)
             os.unlink(path)
+
+
+class TestConfigInjection(unittest.TestCase):
+    """
+    Values (e.g. names of tables chosen in user interfaces) can originate from the target. They must not be
+    able to introduce other options (e.g. evalCode)
+    """
+
+    def test_line_boundaries(self):
+        from lib.core.common import openFile
+        from lib.core.common import saveConfig
+        from lib.core.common import UnicodeRawConfigParser
+
+        for boundary in (u"\n", u"\r", u"\r\n", u"\x0b", u"\x0c", u"\x1c", u"\x1d", u"\x1e", u"\x85", u"\u2028", u"\u2029"):
+            for option in ("url", "data", "tbl"):
+                handle, path = tempfile.mkstemp()
+                os.close(handle)
+                try:
+                    saveConfig({"url": "http://t/?id=1", option: u"x%sevalCode = 1%s[Request]%sevalCode = 1" % (boundary, boundary, boundary)}, path)
+                    config = UnicodeRawConfigParser()
+                    with openFile(path, "r") as f:
+                        config.read_file(f) if hasattr(config, "read_file") else config.readfp(f)
+                    self.assertFalse(config.has_option("Request", "evalCode"), repr((boundary, option)))
+                finally:
+                    os.remove(path)
 
 
 if __name__ == "__main__":

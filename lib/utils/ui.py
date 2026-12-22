@@ -63,6 +63,9 @@ UNSUPPORTED_DESTS = ("help", "advancedHelp", "showVersion", "sqlShell", "osShell
 # Options producing more than one target (i.e. nothing to browse until one of them is picked)
 MULTI_TARGET_DESTS = ("logFile", "bulkFile", "googleDork", "openApiFile", "crawlDepth", "forms")
 
+# Options running code on the user's own computer (Note: worth a warning when being part of something that was pasted)
+LOCAL_CODE_OPTIONS = (("evalCode", "--eval"), ("alert", "--alert"), ("preprocess", "--preprocess"), ("postprocess", "--postprocess"), ("authRefresh", "--auth-refresh"))
+
 # Families of options describing WHAT to retrieve (contrary to HOW to reach and inject the target)
 ACTION_FAMILIES = ("Enumeration", "Brute", "User-defined function", "File system", "Takeover", "Windows")
 
@@ -101,7 +104,7 @@ AUDIT_REGEXES = (
 
 # Explanation of the finding (used both in the interface and report)
 ADVISORY = {
-    "impact": "The value of this parameter becomes a part of an SQL statement. Anybody who can send such a request can read everything that the application's database account can, and depending on its privileges also change data, read files or run commands on the server.",
+    "impact": "The value of this parameter becomes a part of an SQL statement. Anybody who can send such a request may be able to read everything that the application's database account can, and depending on its privileges also to change data, read files or run commands on the server.",
     "admin": "The account in use is a database administrator, so this is not limited to the data of this application.",
     "fix": (
         "Use parameterized queries (prepared statements) everywhere a value reaches the database. Filtering or escaping the input by hand is not a replacement.",
@@ -506,6 +509,21 @@ def _parseCommand(text):
 
     return dict((_, options[_]) for _ in options if _ in known and options[_] not in (None, False, "") and options[_] != defaults.get(_))
 
+def getLocalCode(options):
+    """
+    Returns names of the used options that run code on the user's own computer
+
+    >>> getLocalCode({"url": "http://www.target.com/?id=1", "tamper": "space2comment", "evalCode": "id=1"})
+    ['--eval']
+    """
+
+    retVal = [flag for dest, flag in LOCAL_CODE_OPTIONS if options.get(dest)]
+
+    if re.search(r"[/\\]|\.py\b", options.get("tamper") or ""):            # Note: other than those shipped with sqlmap
+        retVal.append("--tamper")
+
+    return retVal
+
 def getParameters(url, data=None):
     """
     Returns list of (place, name) pairs for parameters found in given URL and (form) data
@@ -544,17 +562,20 @@ def parseTarget(text, directory=None):
     lines = [_.strip() for _ in text.splitlines() if _.strip()]
     url = data = None
     ignored = []
+    isUrl = re.search(r"\A(https?|wss?)://\S", text, re.I) is not None
 
     if not text:
         raise UIException("nothing to parse")
     elif re.search(r"\A(\$\s+)?curl(\.exe)?\s", text):
         kind, options = "curl", _parseCurl(re.sub(r"\A\$\s+", "", text))
+    elif isUrl and len(lines) == 1:                                        # Note: has to precede the others as it can come from the target itself (e.g. crawled 'http://.../sqlmap --eval=...')
+        kind, options = "url", {"url": text}
     elif re.search(r"\A[A-Z]+ \S.* HTTP/[\d.]+\s*$", lines[0]):
         kind = "request"
         options, url, data = _parseRequest(text, directory)
-    elif re.search(r"(?m)^\[Target\]\s*$", text):
+    elif not isUrl and re.search(r"(?m)^\[Target\]\s*$", text):
         kind, options = "config", _parseConfig(text)
-    elif re.search(r"\A-{1,2}\w|\A(\$\s+)?\S*(python[\d.]*(\.exe)?\s+(-\w\s+)*\S*)?sqlmap(\.py)?\s+-", text):
+    elif not isUrl and re.search(r"\A-{1,2}\w|\A(\$\s+)?\S*(python[\d.]*(\.exe)?\s+(-\w\s+)*\S*)?sqlmap(\.py)?\s+-", text):
         kind, options = "command", _parseCommand(text)
     elif len(lines) > 1 and all(re.search(r"\A(https?|wss?)://\S+\Z", _, re.I) for _ in lines):
         kind = "list"
@@ -565,8 +586,8 @@ def parseTarget(text, directory=None):
         options = {"bulkFile": filename}
     elif len(lines) == 1 and "://" in text and text.split("://")[0].lower() in SUPPORTED_DBMS:
         kind, options = "direct", {"direct": text}
-    elif len(lines) == 1 and (re.search(r"\A(https?|wss?)://\S", text, re.I) or re.search(r"\A[\w.-]+(:\d+)?(/\S*|\?\S*)?\Z", text) and ('.' in text or text.startswith("localhost"))):
-        kind, options = "url", {"url": text if "://" in text else "http://%s" % text}
+    elif len(lines) == 1 and re.search(r"\A[\w.-]+(:\d+)?(/\S*|\?\S*)?\Z", text) and ('.' in text or text.startswith("localhost")):
+        kind, options = "url", {"url": "http://%s" % text}
     else:
         raise UIException("not recognized as a URL, HTTP request, cURL or sqlmap command")
 
@@ -587,6 +608,7 @@ def parseTarget(text, directory=None):
         "parameters": [{"place": place, "name": name} for place, name in getParameters(url, data)],
         "count": len(lines) if kind == "list" else 1,
         "ignored": ignored,
+        "local": getLocalCode(options),
     }
 
 def getHistory(limit=30):
@@ -1134,7 +1156,7 @@ def createReport(workspace):
         out.append("</table>")
 
     _add('<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8"><title>SQL injection report: %s</title>', workspace.title)
-    out.append("<style>%s</style></head><body>" % REPORT_STYLE)
+    out.append("<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\"><style>%s</style></head><body>" % REPORT_STYLE)
     _add("<h1>SQL injection report</h1><p><code>%s</code></p>", workspace.title)
     _add('<p class="muted">Scanned on %s with sqlmap %s</p>', time.strftime("%Y-%m-%d %H:%M", time.localtime(scan.started or time.time())), VERSION_STRING.split('/')[-1])
 
