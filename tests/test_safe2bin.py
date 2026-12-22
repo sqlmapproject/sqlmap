@@ -12,6 +12,7 @@ applied to dumped data and to values written through the replication writer,
 so the escape<->unescape round-trip must be exact.
 """
 
+import logging
 import os
 import random
 import sys
@@ -26,9 +27,37 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _testutils import bootstrap
 bootstrap()
 
-from lib.utils.safe2bin import safecharencode, safechardecode
+from lib.core import common
+from lib.core.log import FORMATTER
+from lib.utils.safe2bin import safecharencode, safechardecode, safeterminalencode
 
 RND = random.Random(99)
+
+
+class TestTerminalEscapes(unittest.TestCase):
+    """Target-controlled text (e.g. 'Location' header) must not be able to control the user's terminal"""
+
+    def test_encode(self):
+        self.assertEqual(safeterminalencode(u"\x1b]52;c;Zm9v\x07\x1b[2J\x9b31m"), u"\\x1b]52;c;Zm9v\\x07\\x1b[2J\\x9b31m")
+        self.assertEqual(safeterminalencode(u"\r\x1b[1;31mfoo\x1b[0m\t\u4e2d\n"), u"\r\x1b[1;31mfoo\x1b[0m\t\u4e2d\n")
+        self.assertEqual(safeterminalencode(None), None)
+
+    def test_logger(self):
+        record = logging.LogRecord("foo", logging.INFO, "", 1, "bar '%s'", ("\x1b[2J",), None)
+        self.assertTrue(FORMATTER.format(record).endswith("bar '\\x1b[2J'"))
+
+    def test_stdout(self):
+        class _Stream(list):
+            write = list.append
+            flush = lambda self: None
+
+        _, sys.stdout = sys.stdout, _Stream()
+        try:
+            common.dataToStdout("foo\x1b[2J\n", forceOutput=True)
+            output = "".join(sys.stdout)
+        finally:
+            sys.stdout = _
+        self.assertEqual(output, "foo\\x1b[2J\n")
 
 
 class TestKnownEscapes(unittest.TestCase):

@@ -198,6 +198,7 @@ from lib.core.settings import ZIP_HEADER
 from lib.core.settings import WEBSCARAB_SPLITTER
 from lib.core.threads import getCurrentThreadData
 from lib.utils.safe2bin import safecharencode
+from lib.utils.safe2bin import safeterminalencode
 from thirdparty import six
 from thirdparty.colorama.initialise import init as coloramainit
 from thirdparty.magic import magic
@@ -1053,6 +1054,7 @@ def dataToStdout(data, forceOutput=False, bold=False, contentType=None, status=C
                 if conf.get("api"):
                     sys.stdout.write(stdoutEncode(clearColors(data)), status, contentType)
                 else:
+                    data = safeterminalencode(data)
                     sys.stdout.write(stdoutEncode(setColor(data, bold=bold) if coloring else clearColors(data)))
             except IOError:
                 pass
