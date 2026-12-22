@@ -37,9 +37,9 @@ def tamper(payload, **kwargs):
         quote, doublequote, firstspace = False, False, False
 
         for i in xrange(len(payload)):
-            if firstspace and payload[i] == '\'' and (i == 0 or payload[i - 1] != '\\'):
+            if firstspace and payload[i] == '\'' and not doublequote and (i == 0 or payload[i - 1] != '\\'):
                 quote = not quote
-            elif firstspace and payload[i] == '"' and (i == 0 or payload[i - 1] != '\\'):
+            elif firstspace and payload[i] in "\"`[]" and not quote and (i == 0 or payload[i - 1] != '\\'):
                 doublequote = not doublequote
 
             if not quote and not doublequote:

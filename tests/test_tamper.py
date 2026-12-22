@@ -369,5 +369,18 @@ class TestSpace2CommentLineComment(unittest.TestCase):
             self.assertEqual(tamper("1' ORDER BY 1-- wXyZ"), "1' ORDER BY 1-- wXyZ".replace(' ', blank))
 
 
+class TestSpaceInsideIdentifier(unittest.TestCase):
+    """Space inside of a quoted identifier (e.g. `order items`) is a part of its name"""
+
+    def test_intact(self):
+        for name in ("space2comment", "space2morecomment", "space2dash", "space2hash", "space2mssqlhash", "space2mysqldash", "space2morehash", "space2mssqlblank", "space2mysqlblank", "space2randomblank", "space2plus"):
+            tamper = importlib.import_module("tamper.%s" % name).tamper
+
+            for identifier in ("`foo bar`", "[foo bar]", "\"foo bar\"", "[foo's bar]", "'[foo bar'"):
+                result = tamper("1 AND (SELECT id FROM %s WHERE 1=1)=1" % identifier)
+                self.assertTrue(identifier in result, "%s: %s" % (name, result))
+                self.assertEqual(result.count(' '), 1, "%s: %s" % (name, result))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

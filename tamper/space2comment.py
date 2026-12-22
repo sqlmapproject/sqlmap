@@ -47,10 +47,10 @@ def tamper(payload, **kwargs):
                     retVal += "/**/"
                     continue
 
-            elif payload[i] == '\'' and (i == 0 or payload[i - 1] != '\\'):
+            elif payload[i] == '\'' and not doublequote and (i == 0 or payload[i - 1] != '\\'):
                 quote = not quote
 
-            elif payload[i] == '"' and (i == 0 or payload[i - 1] != '\\'):
+            elif payload[i] in "\"`[]" and not quote and (i == 0 or payload[i - 1] != '\\'):
                 doublequote = not doublequote
 
             elif payload[i] == " " and not doublequote and not quote:
