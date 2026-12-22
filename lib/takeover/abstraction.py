@@ -139,6 +139,11 @@ class Abstraction(Web, UDF, XP_cmdshell):
                 infoMsg += "operating system command execution"
                 logger.info(infoMsg)
 
+            elif Backend.isDbms(DBMS.H2):
+                infoMsg = "going to use a Java function alias for "
+                infoMsg += "operating system command execution"
+                logger.info(infoMsg)
+
             else:
                 errMsg = "feature not yet implemented for the back-end DBMS"
                 raise SqlmapUnsupportedFeatureException(errMsg)

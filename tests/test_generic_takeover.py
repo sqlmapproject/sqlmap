@@ -602,6 +602,29 @@ class TestTakeover(_GenericBase):
         # declined => no delRegKey call recorded
         self.assertEqual([c for c in t.regCalls if c[0] == "del"], [])
 
+    def test_h2_shell_and_alias_removal(self):
+        import lib.takeover.abstraction as amod
+        from plugins.dbms.h2.takeover import Takeover
+
+        set_dbms("H2")
+        statements = []
+        commands = ["id", "exit"]
+        saved = (amod._input, amod.autoCompletion, cmod.inject.goStacked, amod.Abstraction.runCmd)
+        amod._input = lambda prompt: commands.pop(0)
+        amod.autoCompletion = lambda *args, **kwargs: None
+        cmod.inject.goStacked = lambda query, silent=False: statements.append(query)
+        amod.Abstraction.runCmd = lambda self, cmd: statements.append(cmd)
+        kb.h2ExecAlias = None
+
+        try:
+            Takeover().osShell()
+        finally:
+            amod._input, amod.autoCompletion, cmod.inject.goStacked, amod.Abstraction.runCmd = saved
+
+        self.assertEqual(statements[1], "id")
+        alias = statements[0].split(" AS ")[0].split()[-1]
+        self.assertEqual(statements[2:], ["DROP ALIAS IF EXISTS %s" % alias])
+
     def test_osbof_wrong_dbms_raises(self):
         from lib.core.exception import SqlmapUnsupportedDBMSException
         set_dbms("MySQL")
