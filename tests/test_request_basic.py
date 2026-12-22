@@ -998,5 +998,24 @@ class TestBareAmpersand(unittest.TestCase):
         self.assertLess(time.time() - start, 1)
 
 
+class TestEncodingDetectionCost(unittest.TestCase):
+    def test_same_non_ascii_content(self):
+        # payload being reflected in a page having non-ASCII bytes must not cause a (slow) detection for each response
+        import lib.request.basic as basic
+
+        saved, calls = basic.detect, []
+        basic.detect = lambda page: calls.append(page) or saved(page)
+        try:
+            page = u"<p>\u043f\u0440\u0438\u0432\u0435\u0442 \u043c\u0438\u0440 detection cost</p>".encode("utf8")
+            for payload in (b"1 AND 1=1", b"1 AND 1=2", b"1 AND 2=2"):
+                self.assertEqual(basic.getHeuristicCharEncoding(page + payload), "utf-8")
+            self.assertEqual(len(calls), 1)
+
+            self.assertEqual(basic.getHeuristicCharEncoding(page + b"\xc3\xa9"), "utf-8")
+            self.assertEqual(len(calls), 2)
+        finally:
+            basic.detect = saved
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

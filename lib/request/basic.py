@@ -296,10 +296,14 @@ def getHeuristicCharEncoding(page):
     'windows-1251'
     """
 
-    key = (len(page), hash(page))
+    page = page[:HEURISTIC_PAGE_SIZE_THRESHOLD]
+
+    # Note: detection is slow in case of non-ASCII bytes (e.g. decoded &nbsp;), while those are regularly the same in all (e.g. payload reflecting) responses
+    key = b"".join(re.findall(b"[\x80-\xff]+", page)) or page
+    key = (len(key), hash(key))
     retVal = kb.cache.encoding.get(key)
     if retVal is None:
-        retVal = detect(page[:HEURISTIC_PAGE_SIZE_THRESHOLD])["encoding"]
+        retVal = detect(page)["encoding"]
         kb.cache.encoding[key] = retVal
 
     if retVal and retVal.lower().replace('-', "") == UNICODE_ENCODING.lower().replace('-', ""):
