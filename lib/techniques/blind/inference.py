@@ -649,7 +649,8 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
     threadData = getCurrentThreadData()
     threadData.lowCardHit = False  # set when this value is confirmed by the (self-verifying) low-card guess
     timeBasedCompare = (getTechnique() in (PAYLOAD.TECHNIQUE.TIME, PAYLOAD.TECHNIQUE.STACKED))
-    rangeLimited = bool(conf.firstChar or conf.lastChar or firstChar or lastChar)
+    confFirstChar, confLastChar = (conf.firstChar, conf.lastChar) if dump or not any((conf.dumpTable, conf.dumpAll, conf.search)) else (None, None)  # Note: truncated names (e.g. of columns) are useless for the dump itself
+    rangeLimited = bool(confFirstChar or confLastChar or firstChar or lastChar)
     retVal = hashDBRetrieve(expression, checkConf=True) if resume and not rangeLimited else None  # Note: stored (complete) value doesn't correspond to a --first/--last range
 
     if retVal:
@@ -712,8 +713,8 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
             firstChar = len(partialValue)
         elif re.search(r"(?i)(\b|CHAR_)(LENGTH|LEN|COUNT)\(", expression):
             firstChar = 0
-        elif conf.firstChar is not None and (isinstance(conf.firstChar, int) or (hasattr(conf.firstChar, "isdigit") and conf.firstChar.isdigit())):
-            firstChar = (int(conf.firstChar) - 1) * digits + len(prefix)
+        elif confFirstChar is not None and (isinstance(confFirstChar, int) or (hasattr(confFirstChar, "isdigit") and confFirstChar.isdigit())):
+            firstChar = (int(confFirstChar) - 1) * digits + len(prefix)
         elif hasattr(firstChar, "isdigit") and firstChar.isdigit() or isinstance(firstChar, int):
             firstChar = (int(firstChar) - 1) * (digits if conf.hexConvert else 1) + len(prefix)
         else:
@@ -721,8 +722,8 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
 
         if re.search(r"(?i)(\b|CHAR_)(LENGTH|LEN|COUNT)\(", expression):
             lastChar = 0
-        elif conf.lastChar is not None and (isinstance(conf.lastChar, int) or (hasattr(conf.lastChar, "isdigit") and conf.lastChar.isdigit())):
-            lastChar = int(conf.lastChar) * digits + len(prefix)
+        elif confLastChar is not None and (isinstance(confLastChar, int) or (hasattr(confLastChar, "isdigit") and confLastChar.isdigit())):
+            lastChar = int(confLastChar) * digits + len(prefix)
         elif hasattr(lastChar, "isdigit") and lastChar.isdigit() or isinstance(lastChar, int):
             lastChar = int(lastChar) * (digits if conf.hexConvert else 1) + len(prefix)
         else:
@@ -818,7 +819,7 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
         # character. A miss costs one probe (and DUMP_LZ_MAX_MISSES of them in a row switch it off for
         # the column, e.g. where hex representations never match); correctness is unchanged
         if (dump and not timeBasedCompare and columnKey is not None and not partialValue and not hexEncoded
-                and charsetType is None and not conf.firstChar and not conf.lastChar and not firstChar and not lastChar
+                and charsetType is None and not confFirstChar and not confLastChar and not firstChar and not lastChar
                 and (conf.threads or 1) == 1 and not conf.direct and not kb.multiThreadMode
                 and kb.get("partRun") not in NAME_PREDICTION_CONTEXTS and not conf.get("multiBit")
                 and not kb.data.processChar and getTechniqueData() is not None and Backend.getIdentifiedDbms()):

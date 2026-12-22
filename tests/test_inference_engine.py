@@ -515,6 +515,16 @@ class TestHexWindow(_EngineCase):
                 conf.hexConvert, conf.firstChar, conf.lastChar = True, first, last
                 self.assertEqual(self._extract(secret)[0], expected)
 
+    def test_names_are_not_truncated_when_dumping(self):
+        saved = conf.dumpTable
+        try:
+            conf.lastChar = 2
+            for dumpTable, expected in ((True, "surname"), (None, "su")):
+                conf.dumpTable = dumpTable
+                self.assertEqual(self._extract("surname")[0], expected)
+        finally:
+            conf.dumpTable = saved
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
