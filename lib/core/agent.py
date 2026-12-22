@@ -592,7 +592,8 @@ class Agent(object):
                 else:
                     nulledCastedField = rootQuery.isnull.query % nulledCastedField
 
-                if hexConvert and not hexRaw:
+                # Note: in case of '--hex' everything is being decoded afterwards (thus, raw bytes would be mangled and NULL turned into an empty string)
+                if hexConvert and (not hexRaw or conf.hexConvert):
                     nulledCastedField = self.hexConvertField(nulledCastedField)
 
         if suffix:

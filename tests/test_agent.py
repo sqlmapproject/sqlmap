@@ -742,6 +742,20 @@ class TestNullAndCastFieldNoCast(DbmsStateMixin, unittest.TestCase):
         conf.noCast = True
         self.assertEqual(agent.nullAndCastField("colname"), "colname")
 
+    def test_binary_field_with_hex_switch(self):
+        # value is being decoded once in case of --hex, thus raw bytes have to be sent as hexadecimal text
+        hexConvert, binaryFields, binaryField = conf.get("hexConvert"), conf.get("binaryFields"), kb.get("binaryField")
+        set_dbms(DBMS.MYSQL)
+        conf.noCast = False
+        try:
+            conf.hexConvert, conf.binaryFields = False, ["img"]
+            self.assertEqual(agent.nullAndCastField("img"), "IFNULL(HEX(img),' ')")
+            conf.hexConvert = True
+            self.assertEqual(agent.nullAndCastField("img"), "HEX(IFNULL(HEX(img),' '))")
+            self.assertEqual(agent.nullAndCastField("id").count("HEX("), 1)
+        finally:
+            conf.hexConvert, conf.binaryFields, kb.binaryField = hexConvert, binaryFields, binaryField
+
     def test_cast_present_when_nocast_off(self):
         set_dbms(DBMS.MYSQL)
         conf.noCast = False
