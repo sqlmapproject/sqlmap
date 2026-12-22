@@ -107,6 +107,8 @@ class SQLAlchemy(GenericConnector):
                     engine = _sqlalchemy.create_engine(self.address, connect_args={"check_same_thread": False})
                 elif self.dialect == "oracle":
                     engine = _sqlalchemy.create_engine(self.address)
+                elif self.dialect == "postgresql":
+                    engine = _sqlalchemy.create_engine(self.address, connect_args={"connect_timeout": int(conf.timeout)})
                 else:
                     engine = _sqlalchemy.create_engine(self.address, connect_args={})
 

@@ -14,6 +14,7 @@ except:
     pass
 
 from lib.core.common import getSafeExString
+from lib.core.data import conf
 from lib.core.data import logger
 from lib.core.exception import SqlmapConnectionException
 from plugins.generic.connector import Connector as GenericConnector
@@ -33,7 +34,7 @@ class Connector(GenericConnector):
         self.initConnection()
 
         try:
-            self.connector = psycopg2.connect(host=self.hostname, user=self.user, password=self.password, database=self.db, port=self.port)
+            self.connector = psycopg2.connect(host=self.hostname, user=self.user, password=self.password, database=self.db, port=self.port, connect_timeout=int(conf.timeout))
         except (psycopg2.OperationalError, UnicodeDecodeError) as ex:
             raise SqlmapConnectionException(getSafeExString(ex))
 

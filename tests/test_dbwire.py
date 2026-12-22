@@ -922,7 +922,11 @@ class TestNativeConnectorsRemoteErrors(unittest.TestCase):
         # errors which are not derived from DB-API's one (e.g. pymysql without 'cryptography', localized message of a server in psycopg2)
         import importlib
 
+        from lib.core.data import conf
         from lib.core.exception import SqlmapConnectionException
+
+        self.addCleanup(setattr, conf, "timeout", conf.timeout)
+        conf.timeout = 7.0
 
         for name, driver, error in (("mysql", "pymysql", RuntimeError("'cryptography' package is required")), ("cratedb", "psycopg2", UnicodeDecodeError("utf8", b"\xe9", 0, 1, "foobar")), ("postgresql", "psycopg2", UnicodeDecodeError("utf8", b"\xe9", 0, 1, "foobar"))):
             module = importlib.import_module("plugins.dbms.%s.connector" % name)
@@ -932,6 +936,7 @@ class TestNativeConnectorsRemoteErrors(unittest.TestCase):
 
                 @staticmethod
                 def connect(**kwargs):
+                    self.assertEqual(kwargs.get("connect_timeout"), 7)     # Note: driver would otherwise wait forever for a silent service
                     raise error
 
             missing = object()
