@@ -151,6 +151,18 @@ class TestParseTarget(unittest.TestCase):
         self.assertEqual(result["options"], {"url": "http://www.target.com/?id=1", "level": 3, "getDbs": True, "headers": "X-Foo: bar"})
         self.assertEqual(result["ignored"], ["osShell"])
 
+    def test_verbosity(self):
+        parser = argparse.ArgumentParser()
+        parser.add_argument("-v", dest="verbose", type=int)
+        parser.add_argument_group("Target").add_argument("-u", "--url", dest="url")
+        parser.add_argument_group("General").add_argument("--flush-session", dest="flushSession", action="store_true")
+        options = ui.parseTarget("sqlmap -u http://t/ -v 3")["options"]
+        self.assertIn(" -v 3", ui.buildCommand(ui.getOptionGroups(parser), options))
+
+    def test_config_defaults(self):
+        # Note: '--save' stores all options (i.e. including those not being a part of the user interface)
+        self.assertEqual(ui.parseTarget("[Target]\nurl = http://t/\n[Request]\nthreads = 0\n[Optimization]\nthreads = 1\n[Injection]\nskipStatic = False\n[General]\nverbose = 1\n[Hidden]\njitter = 0\n[Detection]\nlevel = 3")["options"], {"url": "http://t/", "level": "3"})
+
     def test_url_is_never_a_command(self):
         # Note: URLs can originate from the target (e.g. crawled ones)
         for text in ("http://t/sqlmap --eval=print(1)", "http://t/?id=1 python sqlmap.py --eval=print(1)"):

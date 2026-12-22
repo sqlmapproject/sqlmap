@@ -140,7 +140,7 @@ def _parserGroups(parser):
     return groups or []
 
 def _groupOptions(group):
-    for attr in ("option_list", "_group_actions"):
+    for attr in ("option_list", "_group_actions", "_actions"):
         if hasattr(group, attr):
             return getattr(group, attr)
     return []
@@ -204,7 +204,10 @@ def getOptionGroups(parser):
     for group in _parserGroups(parser):
         options = []
 
-        for option in _groupOptions(group):
+        # Note: option '-v' is not a part of any group (while being a regular part of e.g. pasted commands and configuration files)
+        verbose = [_ for _ in _groupOptions(parser) if _optDest(_) == "verbose"] if _groupTitle(group) == "General" else []
+
+        for option in _groupOptions(group) + verbose:
             dest = _optDest(option)
             if dest in known and dest not in UNSUPPORTED_DESTS:
                 options.append({
@@ -468,7 +471,9 @@ def _parseConfig(text):
     for section in config.sections():
         for dest, value in config.items(section):
             if value and dest in optDict.get(section, {}):
-                retVal[dest] = (value.lower() in ("1", "true", "yes", "on")) if "boolean" in optDict[section][dest] else value
+                value = (value.lower() in ("1", "true", "yes", "on")) if "boolean" in optDict[section][dest] else value
+                if value and value != getUnicode(defaults.get(dest)) and not (value == "0" and dest not in defaults):  # Note: skipping default values (e.g. as in case of '--save')
+                    retVal[dest] = value
 
     return retVal
 
