@@ -180,6 +180,16 @@ class TestArrayHelpers(unittest.TestCase):
             self.assertEqual(C.unArrayizeValue(C.arrayizeValue(v)), v)
 
 
+class TestBrokenPipe(unittest.TestCase):
+    def test_help(self):
+        process = subprocess.Popen([sys.executable, "-B", "sqlmap.py", "-hh"], cwd=C.paths.SQLMAP_ROOT_PATH, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        process.stdout.close()      # e.g. '| head'
+        error = process.stderr.read()
+        process.stderr.close()
+        process.wait()
+        self.assertEqual(error, b"")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
 

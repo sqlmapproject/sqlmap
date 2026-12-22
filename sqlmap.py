@@ -716,6 +716,12 @@ if __name__ == "__main__":
     except:
         traceback.print_exc()
     finally:
+        # Reference: https://docs.python.org/3/library/signal.html#note-on-sigpipe
+        try:
+            sys.stdout.flush()
+        except (IOError, OSError, ValueError):
+            os.dup2(os.open(os.devnull, os.O_WRONLY), 1)
+
         # Reference: https://stackoverflow.com/questions/1635080/terminate-a-multi-thread-python-program
         if threading.active_count() > 1:
             os._exit(getattr(os, "_exitcode", 0))
