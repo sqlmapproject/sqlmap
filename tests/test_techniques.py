@@ -854,7 +854,7 @@ class TestLdapPureHelpers(unittest.TestCase):
         # compound probe closes its own (&...) and opens a suffix-eater
         compound = b.presence("uid", constraint=("ou", "people"))
         self.assertIn("(ou=people)", compound)
-        self.assertIn("(objectClass=", compound)
+        self.assertTrue(re.search(r"\(cn=\w+\*\Z", compound))
 
     def test_probe_builder_default_breakout(self):
         b = ldap._ProbeBuilder(None)
@@ -885,6 +885,13 @@ class _LdapOracleCase(unittest.TestCase):
         directory = self.DIRECTORY
 
         def fake_send(place, parameter, value):
+            match = re.search(r"\(&(.+)\)\(cn=[^()]*\Z", value)     # closed (compound) filter, where the last assertion only consumes the original suffix
+            if match:
+                for negated, attr, pat in re.findall(r"\((!\()?(\w+)=([^()]*)\)", match.group(1)):
+                    matches = attr in directory and (directory[attr].startswith(pat.rstrip("*")) if pat.endswith("*") else directory[attr] == pat)
+                    if matches == bool(negated):
+                        return "FALSE-PAGE-baseline-content"
+                return "TRUE-CONTENT-stable-match"
             assertions = re.findall(r"\((\w+)=([^()]*)", value)
             if not assertions:
                 return "FALSE-PAGE-baseline-content"

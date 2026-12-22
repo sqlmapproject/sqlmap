@@ -47,6 +47,11 @@ def _mockOracle(value):
                 return re.sub(r"\\([0-9a-fA-F]{2})",
                               lambda m: chr(int(m.group(1), 16)), s)
 
+            # Exact match: SENTINEL)(&(attr=_ldapLiteral(value)))(eater
+            match = re.search(r"\(&\(\w+=([^()*]*)\)\)", probe)
+            if match:
+                return value == _ldapDecode(match.group(1))
+
             # Probe format: SENTINEL)(attr=_ldapLiteral(prefix_char)*
             idx = probe.rfind(")(")
             if idx < 0:
@@ -554,6 +559,91 @@ class TestTransport(unittest.TestCase):
         # Note: JSON and XML bodies are not URL decoded by the application
         builder = ldap._ProbeBuilder(")")
         self.assertIn(")(&(uid=a b)(cn=R&D+=%*))", builder.prefix("cn", "R&D+=%", constraint=("uid", "a b")))
+
+
+class TestFilterContexts(unittest.TestCase):
+    """Whole path (i.e. detection, oracle and extraction) over a small LDAP filter evaluator"""
+
+    ENTRIES = (
+        {"uid": "eve", "cn": u"Eve", "objectclass": "person"},
+        {"uid": "mm", "cn": u"M\xfcller", "objectclass": "person"},
+        {"uid": "jsmith", "cn": u"John Smith", "objectclass": "person"},
+    )
+
+    def setUp(self):
+        from lib.core.data import conf
+        from lib.core.enums import PLACE
+        self.conf, self.place = conf, PLACE.GET
+        self._saved = (ldap._send, conf.parameters, conf.paramDict, conf.testParameter, conf.get("dumper"))
+
+    def tearDown(self):
+        ldap._send, self.conf.parameters, self.conf.paramDict, self.conf.testParameter, self.conf.dumper = self._saved
+
+    def _parse(self, value, i=0):
+        if value[i:i + 1] != "(":
+            raise ValueError(value)
+        if value[i + 1] in "&|!":
+            operator, i, parts = value[i + 1], i + 2, []
+            while value[i:i + 1] == "(":
+                part, i = self._parse(value, i)
+                parts.append(part)
+            if value[i:i + 1] != ")":
+                raise ValueError(value)
+            return {"&": lambda _: all(part(_) for part in parts), "|": lambda _: any(part(_) for part in parts), "!": lambda _: not parts[0](_)}[operator], i + 1
+        match = re.compile(r"\((\w+)=([^()]*)\)").match(value, i)
+        if not match:
+            raise ValueError(value)
+        name = match.group(1).lower()
+        regex = ".*".join(re.escape(re.sub(r"\\([0-9a-f]{2})", lambda _: chr(int(_.group(1), 16)), part)) for part in match.group(2).split("*"))
+        return lambda _: name in _ and re.match(r"(?i)(?:%s)\Z" % regex, _[name]) is not None, match.end()
+
+    def _run(self, template, original):
+        self.conf.parameters, self.conf.paramDict, self.conf.testParameter = {self.place: "q=%s" % original}, {self.place: {"q": original}}, None
+
+        def send(place, parameter, value):
+            value = template.replace("INPUT", value)
+            try:
+                match, end = self._parse(value)
+                if end != len(value):
+                    return None
+            except (ValueError, IndexError):
+                return None
+            return "<p>Welcome back, dear customer</p>" if any(match(_) for _ in self.ENTRIES) else "<div>nothing here</div>"
+
+        output = []
+
+        class Dumper(object):
+            def singleString(self, value, *args, **kwargs):
+                output.append(value)
+
+        self.conf.dumper = Dumper()
+        ldap._send = send
+        ldap.ldapScan()
+        return "\n".join(output)
+
+    def test_or_filter(self):
+        for original in ("Eve", "xx"):      # matching and non-matching original value
+            output = self._run("(|(cn=INPUT)(uid=INPUT))", original)
+            for value in ("eve", "mm", "jsmith", "john smith"):
+                self.assertIn("| %s " % value, output)
+
+    def test_and_filter(self):
+        output = self._run("(&(cn=INPUT)(objectClass=person))", "Eve")
+        self.assertIn("| eve ", output)
+        self.assertNotIn("jsmith", output)
+
+    def test_truncated_value_is_marked(self):
+        self.assertIn("| m? ", self._run("(|(cn=INPUT)(uid=INPUT))", "xx"))
+
+    def test_inconclusive_probe_is_not_fatal(self):
+        class Oracle(object):
+            def extract(self, payload):
+                raise ldap.InconclusiveError()
+
+        builder = ldap._ProbeBuilder(")")
+        self.assertIsNone(ldap._fingerprintByAttribute(Oracle(), builder))
+        self.assertIsNone(ldap._probeRootDSE(Oracle(), builder))
+        self.assertFalse(ldap._dumpMultiValues(Oracle(), builder, "GET", "q"))
 
 
 if __name__ == "__main__":
