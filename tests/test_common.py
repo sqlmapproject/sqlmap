@@ -1548,6 +1548,18 @@ class TestCommonParseSqliteSchema(unittest.TestCase):
         cols = kb.data.cachedColumns[conf.db][conf.tbl]
         self.assertEqual(tuple(cols.items()), (("supplier_id", "INTEGER"), ("name", "TEXT")))
 
+    def test_phantom_columns(self):
+        # neither comments, default values nor (nested) expressions hold columns
+        from lib.core.common import parseSqliteTableSchema
+        for schema in (
+            "CREATE TABLE t(a INTEGER, -- 0=new, 1=done (user's)\n b TEXT /* foo, bar) */, c TEXT)",
+            "CREATE TABLE t(a INTEGER, b TEXT DEFAULT 'x, y', c TEXT DEFAULT 'it''s, z')",
+            "CREATE TABLE t(a INTEGER, b TEXT CHECK (b IN (upper('u'), 'v')), c TEXT)",
+        ):
+            kb.data.cachedColumns = {}
+            self.assertTrue(parseSqliteTableSchema(schema))
+            self.assertEqual(tuple(kb.data.cachedColumns[conf.db][conf.tbl].items()), (("a", "INTEGER"), ("b", "TEXT"), ("c", "TEXT")))
+
 
 # =========================================================================== #
 # from tests/test_core_final.py (common.py classes)

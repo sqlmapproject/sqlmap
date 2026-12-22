@@ -3711,7 +3711,7 @@ def parseSqliteTableSchema(value, tbl=None):
 
         value = value.strip()
 
-        for match in re.finditer(r"(?:\A|,)\s*(([\"'`]).+?\2|\[.+?\]|\w+)(?:\s+(INT|INTEGER|TINYINT|SMALLINT|MEDIUMINT|BIGINT|UNSIGNED BIG INT|INT2|INT8|INTEGER|CHARACTER|VARCHAR|VARYING CHARACTER|NCHAR|NATIVE CHARACTER|NVARCHAR|TEXT|CLOB|LONGTEXT|BLOB|NONE|REAL|DOUBLE|DOUBLE PRECISION|FLOAT|REAL|NUMERIC|DECIMAL|BOOLEAN|DATE|DATETIME|NUMERIC)\b)?", value, re.I):
+        for match in re.finditer(r"(?:\A|,)\s*(([\"'`]).+?\2|\[.+?\]|[\w$]+)(?:\s+(INT|INTEGER|TINYINT|SMALLINT|MEDIUMINT|BIGINT|UNSIGNED BIG INT|INT2|INT8|INTEGER|CHARACTER|VARCHAR|VARYING CHARACTER|NCHAR|NATIVE CHARACTER|NVARCHAR|TEXT|CLOB|LONGTEXT|BLOB|NONE|REAL|DOUBLE|DOUBLE PRECISION|FLOAT|REAL|NUMERIC|DECIMAL|BOOLEAN|DATE|DATETIME|NUMERIC)\b)?", value, re.I):
             column = match.group(1).strip(match.group(2) or "[]")
             if re.search(r"(?i)\A(CONSTRAINT|PRIMARY|UNIQUE|CHECK|FOREIGN)\b", match.group(1)):    # Note: quoted names (e.g. [primary]) are columns
                 continue
