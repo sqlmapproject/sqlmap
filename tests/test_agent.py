@@ -552,6 +552,11 @@ class TestWhereQuery(DbmsStateMixin, unittest.TestCase):
         set_dbms(DBMS.MYSQL)
         conf.dumpWhere = "id>10"
         conf.tbl = None
+        conf.dumpWhere = "id>1 ORDER BY id"
+        for paging in ("", " LIMIT 1,1", " OFFSET 1 LIMIT 1", " LIMIT 1 OFFSET 1", " OFFSET 1 ROWS FETCH FIRST 1 ROWS ONLY", " ROWS 2 TO 2"):
+            self.assertEqual(agent.whereQuery("SELECT a FROM t ORDER BY a%s" % paging), "SELECT a FROM t WHERE id>1 ORDER BY id%s" % paging)
+        conf.dumpWhere = "id>10"
+
         out = agent.whereQuery("SELECT a FROM t ORDER BY a")
         # the genuine trailing ORDER BY is kept after the spliced WHERE
         self.assertIn("WHERE id>10", out, msg=out)

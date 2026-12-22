@@ -1458,7 +1458,9 @@ class Agent(object):
                 prefix += " WHERE %s" % condition
 
             query = prefix
-            if suffix and not all(re.search(r"ORDER BY", _, re.I) is not None for _ in (query, suffix)):
+            if suffix:
+                if all(re.search(r"ORDER BY", _, re.I) is not None for _ in (query, suffix)):
+                    suffix = extractRegexResult(r"(?i)(?P<result>\s+(LIMIT|OFFSET|ROWS)\s+\d.*)", suffix) or ""  # Note: user's own ordering is used, while the paging has to stay
                 query += suffix
 
         return query
