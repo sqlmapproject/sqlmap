@@ -118,6 +118,14 @@ class TestForgeUserQuery(unittest.TestCase):
         set_dbms(DBMS.FIREBIRD)
         self.assertEqual(forgeUserQuery("SELECT DISTINCT a AS b FROM c"), "SELECT DISTINCT a AS b FROM c")
 
+    def test_min_max_of_other_dbmses(self):
+        # Note: engine would use MAX(CAST(id AS ...)) otherwise
+        for dbms in (DBMS.CRATEDB, DBMS.CLICKHOUSE, DBMS.SYBASE, DBMS.FIREBIRD):
+            set_dbms(dbms)
+            self.assertEqual(forgeUserQuery("SELECT MAX(id) FROM emp WHERE a=(b)"), "(SELECT MAX(id) FROM emp WHERE a=(b))")
+            for query in ("SELECT MAX(id) FROM emp GROUP BY dept", "SELECT MAX(id),MIN(id) FROM emp", "SELECT MAX(id) FROM emp UNION SELECT 1"):
+                self.assertEqual(forgeUserQuery(query), query)
+
     def test_mssql(self):
         set_dbms(DBMS.MSSQL)
         for query, expected in (

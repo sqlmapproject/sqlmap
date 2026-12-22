@@ -252,6 +252,13 @@ def forgeUserQuery(query, stable=True):
         query = query[1:-1].strip()
 
     if dbms not in (DBMS.MYSQL, DBMS.PGSQL, DBMS.MSSQL, DBMS.ORACLE, DBMS.SQLITE) or not re.search(r"(?i)\A\(*\s*(?:SELECT|WITH)\b", query):
+        outer = maskNested(query)
+        match = re.search(r"(?i)\ASELECT\s+((?:MIN|MAX)\(_*\))\s+FROM\b", outer)
+
+        # Note: otherwise, engine casts the argument of MIN()/MAX() to string (e.g. '9' being bigger than '21')
+        if match and _isSingleRow(query[match.start(1):match.end(1)], outer):
+            return "(%s)" % query
+
         return query
 
     # Note: strings are being escaped (e.g. CHR(...)||CHR(...)), while typed literals can't be used that way
