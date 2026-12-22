@@ -129,6 +129,7 @@ class TestForgeUserQuery(unittest.TestCase):
             ("SELECT a AS b,c FROM d ORDER BY b DESC", "SELECT b,c FROM (SELECT TOP 2147483647 a AS b,c FROM d ORDER BY b DESC,2) x ORDER BY (SELECT NULL)"),
             ("SELECT a FROM b UNION SELECT c FROM d ORDER BY 1", "SELECT a FROM (SELECT TOP 2147483647 a FROM (SELECT a FROM b UNION SELECT c FROM d) x ORDER BY 1) x ORDER BY (SELECT NULL)"),
             ("WITH t(a) AS (SELECT id FROM emp),u AS (SELECT a FROM t) SELECT COUNT(*) FROM u", "(SELECT COUNT(*) FROM (SELECT a FROM (SELECT id FROM emp) t(a)) u)"),
+            ("WITH a AS (SELECT id AS b,x AS a FROM c) SELECT b, a FROM d, a", "SELECT b,a FROM (SELECT TOP 2147483647 b,a FROM d, (SELECT id AS b,x AS a FROM c) a ORDER BY 1,2) x ORDER BY (SELECT NULL)"),
         ):
             self.assertEqual(forgeUserQuery(query), expected)
 

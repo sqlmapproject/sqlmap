@@ -196,10 +196,15 @@ def _inlineTables(query):
 
     tables = []
 
+    def isTable(prefix):    # e.g. ',a' inside of a 'SELECT b,a FROM a' is a column
+        while re.search(r"\([^()]*\)", prefix):
+            prefix = re.sub(r"\([^()]*\)", "", prefix)
+        return [_.upper() for _ in re.findall(r"(?i)\b(?:SELECT|FROM|WHERE|BY|HAVING)\b", prefix)][-1:] == ["FROM"]
+
     def inline(value):
         for name, columns, body in reversed(tables):
-            regex = r"(?i)('(?:''|[^'])*')|(\b(?:FROM|JOIN)\s+|,\s*)%s(?![\w.(])(\s+(?:AS\s+)?(?!(?:ON|WHERE|JOIN|INNER|LEFT|RIGHT|FULL|CROSS|GROUP|ORDER|HAVING|UNION|EXCEPT|INTERSECT|OPTION)\b)\w+)?(?=\s|\)|,|\Z)" % re.escape(name)
-            value = re.sub(regex, lambda _: _.group(1) or "%s(%s)%s%s" % (_.group(2), body, _.group(3) or " %s" % name, columns), value)
+            regex = r"(?i)('(?:''|[^'])*')|(\b(?:FROM|JOIN)\s+|,\s*)%s(?![\w.(])(\s+(?:AS\s+)?(?!(?:FROM|ON|WHERE|JOIN|INNER|LEFT|RIGHT|FULL|CROSS|GROUP|ORDER|HAVING|UNION|EXCEPT|INTERSECT|OPTION)\b)\w+)?(?=\s|\)|,|\Z)" % re.escape(name)
+            value = re.sub(regex, lambda _: _.group(1) or (_.group(0) if _.group(2).startswith(',') and not isTable(value[:_.start()]) else "%s(%s)%s%s" % (_.group(2), body, _.group(3) or " %s" % name, columns)), value)
         return value
 
     for definition in splitFields(query[len("WITH "):match.start()]):
