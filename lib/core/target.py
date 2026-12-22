@@ -550,6 +550,16 @@ def _resumeHashDBValues():
                     kb.injections.append(injection)
                     kb.vulnHosts.add(conf.hostname)
 
+    if kb.injections and not conf.tamper:
+        from lib.utils.wafbypass import loadTamper
+
+        names = hashDBRetrieve(HASHDB_KEYS.KB_TAMPER_FUNCTIONS, True)
+        if names:
+            infoMsg = "resuming automatically chosen tamper script%s '%s'" % ('s' if len(names) > 1 else "", ','.join(names))
+            logger.info(infoMsg)
+
+            kb.tamperFunctions = [_ for _ in (loadTamper(name) for name in names) if _ is not None]
+
     _resumeDBMS()
     _resumeOS()
 

@@ -307,6 +307,9 @@ def _saveToHashDB():
     _ = hashDBRetrieve(HASHDB_KEYS.KB_ABS_FILE_PATHS, True)
     hashDBWrite(HASHDB_KEYS.KB_ABS_FILE_PATHS, kb.absFilePaths | (_ if isinstance(_, set) else set()), True)
 
+    if not conf.tamper:     # Note: injection(s) can depend on automatically chosen tamper script(s) (e.g. WAF/IPS bypass)
+        hashDBWrite(HASHDB_KEYS.KB_TAMPER_FUNCTIONS, [_.__name__ for _ in kb.tamperFunctions or []], True)
+
     if not hashDBRetrieve(HASHDB_KEYS.KB_CHARS):
         hashDBWrite(HASHDB_KEYS.KB_CHARS, kb.chars, True)
 

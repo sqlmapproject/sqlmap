@@ -475,6 +475,37 @@ class TestResumeHashDBValues(_TargetTestBase):
         _resumeHashDBValues()
         self.assertIs(kb.xpCmdshellAvailable, True)
 
+    def test_automatic_tampers(self):
+        # injection found through an automatically chosen tamper script is not usable without it
+        import lib.controller.controller as controller
+        from lib.core.datatype import InjectionDict
+        from lib.utils.wafbypass import loadTamper
+
+        savedConf, savedKb = conf.get("tamper"), dict((_, kb.get(_)) for _ in ("tamperFunctions", "injections", "absFilePaths"))
+        injection = InjectionDict()
+        injection.place, injection.parameter = PLACE.GET, "id"
+
+        try:
+            kb.absFilePaths = set()
+            for tamper, expected in ((None, ["between"]), ("between", [])):
+                self._base()
+                conf.paramDict = {PLACE.GET: {"id": "1"}}
+                conf.tamper = tamper
+                kb.injections = [injection]
+                kb.tamperFunctions = [loadTamper("between")]
+                controller._saveToHashDB()
+                conf.hashDB.flush()
+
+                conf.tamper = None
+                kb.injections, kb.tamperFunctions = [], []
+                _resumeHashDBValues()
+                self.assertTrue(kb.injections)
+                self.assertEqual([_.__name__ for _ in kb.tamperFunctions], expected)
+        finally:
+            conf.tamper = savedConf
+            for key, value in savedKb.items():
+                kb[key] = value
+
 
 class TestSetHashDB(_TargetTestBase):
     def test_derives_session_file_under_output_path(self):
