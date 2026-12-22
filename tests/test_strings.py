@@ -7,8 +7,10 @@ See the file 'LICENSE' for copying permission
 String / path / escape helpers.
 """
 
+import binascii
 import os
 import random
+import re
 import sys
 import unittest
 
@@ -101,11 +103,21 @@ class TestMiscStrings(unittest.TestCase):
 
     def test_decodeIntToUnicode_code_points(self):
         try:
-            for dbms in ("PostgreSQL", "CrateDB", "ClickHouse", "MimerSQL", "SAP HANA", "Raima Database Manager"):
+            for dbms in ("PostgreSQL", "CrateDB", "ClickHouse", "MimerSQL", "SAP HANA", "Raima Database Manager", "Firebird"):
                 set_dbms(dbms)
                 self.assertEqual(decodeIntToUnicode(0x20AC), u"\u20ac")
         finally:
             reset_dbms()
+
+    def test_firebird_multibyte_inference(self):
+        # ASCII_VAL() raises an error in case of a multibyte character, hence code point is being calculated from its (octet) bytes
+        from lib.core.data import queries
+        query = queries["Firebird"].inference.query
+        for char in (u"\u0161", u"\u65e5", u"\U0001f600"):
+            octets = bytearray(char.encode("utf-8"))
+            formula = re.search(r" WHEN %d THEN (.+?) (?:WHEN|ELSE) " % len(octets), query).group(1)
+            value = eval(re.sub(r"ASCII_VAL\(SUBSTRING\(o FROM (\d) FOR 1\)\)", lambda match: str(octets[int(match.group(1)) - 1]), formula))
+            self.assertEqual(value, int(binascii.hexlify(char.encode("utf-32-be")), 16))
 
     def test_clickhouse_character_functions(self):
         # Note: ClickHouse's substring() and length() work with bytes, while characters are being inferred

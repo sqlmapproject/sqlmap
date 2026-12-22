@@ -484,7 +484,8 @@
         <substring query="SUBSTRING((%s) FROM %d FOR %d)"/>
         <concatenate query="%s||%s"/>
         <case query="SELECT IIF(%s,1,0)"/>
-        <inference query="ASCII_VAL(SUBSTRING((%s) FROM %d FOR 1))>%d" dbms_version="&gt;=2.1" query2="SUBSTRING((%s) FROM %d FOR 1)>'%c'"/>
+        <!-- Note: ASCII_VAL() raises an error in case of a multibyte character -->
+        <inference query="(SELECT CASE OCTET_LENGTH(o) WHEN 2 THEN ASCII_VAL(SUBSTRING(o FROM 1 FOR 1))*64+ASCII_VAL(SUBSTRING(o FROM 2 FOR 1))-12416 WHEN 3 THEN ASCII_VAL(SUBSTRING(o FROM 1 FOR 1))*4096+ASCII_VAL(SUBSTRING(o FROM 2 FOR 1))*64+ASCII_VAL(SUBSTRING(o FROM 3 FOR 1))-925824 WHEN 4 THEN ASCII_VAL(SUBSTRING(o FROM 1 FOR 1))*262144+ASCII_VAL(SUBSTRING(o FROM 2 FOR 1))*4096+ASCII_VAL(SUBSTRING(o FROM 3 FOR 1))*64+ASCII_VAL(SUBSTRING(o FROM 4 FOR 1))-63447168 ELSE ASCII_VAL(o) END FROM (SELECT CAST(SUBSTRING((%s) FROM %d FOR 1) AS VARCHAR(4) CHARACTER SET OCTETS) AS o FROM RDB$DATABASE) x)>%d" dbms_version="&gt;=2.1" query2="SUBSTRING((%s) FROM %d FOR 1)>'%c'"/>
         <bitmap query="MOD(FLOOR(ASCII_VAL(SUBSTRING((%s) FROM CAST(1+FLOOR((%s-%s)/%s) AS INT) FOR 1)) / POWER(2, MOD((%s-%s),%s))), 2)=1" dbms_version="&gt;=2.1"/>
         <bitchar query="MOD(FLOOR(ASCII_VAL(SUBSTRING((%s) FROM %s FOR 1)) / POWER(2,%s)),2)=1" dbms_version="&gt;=2.1"/>
         <bitcol query="MOD(FLOOR(%s / POWER(2,%s)),2)=1"/>
