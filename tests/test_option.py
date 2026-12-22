@@ -1861,5 +1861,33 @@ class TestHttp2Chunked(_BackendGuard):
             self.assertRaises(SqlmapSyntaxException, option._basicOptionValidation)
 
 
+class TestCreateHomeDirectories(unittest.TestCase):
+    def test_unknown_home(self):
+        # neither HOME nor user account is known (i.e. expanduser('~') returns '~')
+        from lib.core.data import paths
+
+        savedPaths, savedPurge, savedLevel, savedCwd = dict(paths), conf.get("purge"), logger.level, os.getcwd()
+        savedMkdtemp, directory = option.tempfile.mkdtemp, tempfile.mkdtemp()
+        try:
+            logger.setLevel(logging.CRITICAL)
+            os.chdir(directory)
+            option.tempfile.mkdtemp = lambda prefix="": savedMkdtemp(prefix=prefix, dir=directory)
+            conf.purge = None
+            paths.SQLMAP_OUTPUT_PATH, paths.SQLMAP_HISTORY_PATH = "~/.local/share/sqlmap/output", "~/.local/share/sqlmap/history"
+            paths.SQL_SHELL_HISTORY = "~/.local/share/sqlmap/history/sql.hst"
+            option._createHomeDirectories()
+            self.assertFalse(os.path.exists("~"))
+            self.assertTrue(paths.SQLMAP_OUTPUT_PATH.startswith(directory))
+            self.assertEqual(paths.SQL_SHELL_HISTORY, os.path.join(paths.SQLMAP_HISTORY_PATH, "sql.hst"))
+        finally:
+            os.chdir(savedCwd)
+            option.tempfile.mkdtemp = savedMkdtemp
+            shutil.rmtree(directory)
+            conf.purge = savedPurge
+            logger.setLevel(savedLevel)
+            paths.clear()
+            paths.update(savedPaths)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -1827,6 +1827,9 @@ def _createHomeDirectories():
     for context in ("output", "history"):
         directory = paths["SQLMAP_%s_PATH" % getUnicode(context).upper()]   # NOTE: https://github.com/sqlmapproject/sqlmap/issues/4363
         try:
+            if directory.startswith("~/"):  # Note: neither HOME nor user account is known (e.g. 'docker run --user 1234')
+                raise OSError("unknown home directory")
+
             if not os.path.isdir(directory):
                 os.makedirs(directory)
 
@@ -1845,6 +1848,11 @@ def _createHomeDirectories():
             logger.warning(warnMsg)
 
             paths["SQLMAP_%s_PATH" % context.upper()] = tempDir
+
+            if context == "history":
+                for _ in paths:
+                    if _.endswith("_HISTORY"):
+                        paths[_] = os.path.join(tempDir, os.path.basename(paths[_]))
 
 def _pympTempLeakPatch(tempDir):  # Cross-referenced function
     raise NotImplementedError
