@@ -1288,9 +1288,9 @@ class Connect(object):
                 requestMsg = re.sub(r"(\n[A-Z]+ ).+?( HTTP/\d)", r"\g<1>%s\g<2>" % getUnicode(_).replace("\\", "\\\\"), requestMsg, count=1)
 
                 if kb.resendPostOnRedirect is False:
-                    requestMsg = re.sub(r"(\[#\d+\]:\n)POST ", r"\g<1>GET ", requestMsg)
-                    requestMsg = re.sub(r"(?i)Content-length: \d+\n", "", requestMsg)
-                    requestMsg = re.sub(r"(?s)\n\n.+", "\n", requestMsg)
+                    requestMsg = re.sub(r"(\[#\d+\]:\r?\n)POST ", r"\g<1>GET ", requestMsg)
+                    requestMsg = re.sub(r"(?i)Content-length: \d+(\r?\n|\Z)", "", requestMsg)
+                    requestMsg = re.sub(r"(?s)\r?\n\r?\n.+", "\r\n", requestMsg)
 
                 responseMsg += "[#%d] (%s %s):\r\n" % (threadData.lastRequestUID, conn.code, status)
             elif "\n" not in responseMsg:

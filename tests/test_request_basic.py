@@ -679,5 +679,35 @@ class TestEvalJson(unittest.TestCase):
             self.assertEqual(json.loads(self.sent[-1]["post"]), expected, "%s -> %s" % (code, self.sent[-1]["post"]))
 
 
+class TestRedirectTraffic(unittest.TestCase):
+    def setUp(self):
+        import test_authrefresh
+        self.env = test_authrefresh.TestAuthRefresh("setUp")
+        self.env.setUp()
+        conf.authRefresh = None
+
+    def tearDown(self):
+        self.env.tearDown()
+
+    def test_post_redirected_as_get(self):
+        import lib.request.connect as connect
+
+        logged = []
+        original = connect.logHTTPTraffic
+        connect.logHTTPTraffic = lambda request, *args: logged.append(request)
+        self.env.server.token = "expired"
+        self.env.server.redirect = "/landing"
+        kb.resendPostOnRedirect = False
+        try:
+            connect.Connect.getPage(url=conf.url.replace("/test", "/redirect"), post="id=1")
+        finally:
+            connect.logHTTPTraffic = original
+
+        self.assertEqual(self.env.server.requests[-1][:2], ("/landing", b""))
+        self.assertIn("GET /landing HTTP/1.1\r\n", logged[-1])
+        self.assertNotIn("id=1", logged[-1])
+        self.assertNotIn("content-length", logged[-1].lower())
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
