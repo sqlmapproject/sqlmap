@@ -135,6 +135,11 @@ class TestNestedOrderBy(unittest.TestCase):
                 self.assertIn('FROM t %s a,b)' % inner, captured[-1])
                 self.assertIn("'ORDER BY literal'", captured[-1])
                 self.assertFalse(captured[-1].rstrip().endswith('%s a' % outer))
+            set_dbms('H2')
+            for clause in ("LENGTH(b)", "a DESC NULLS LAST, b", '"b"'):
+                with self.assertRaises(RuntimeError):
+                    uu.unionUse("SELECT a,b FROM t ORDER BY %s" % clause)
+                self.assertTrue(captured[-1].rstrip().endswith(" FROM t"))
         finally:
             uu.initTechnique = original_init
             uu._oneShotUnionUse = original_use
