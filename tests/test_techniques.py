@@ -1836,6 +1836,14 @@ class TestResumeFromHashDB(_InferenceCase):
         self.assertEqual(value, "ABCDE")
         self.assertGreater(count, 0)     # it did real work for "CDE"
 
+    def test_session_can_be_skipped(self):
+        hashDBWrite("SELECT cached", "STALE")
+        self._install_oracle("fresh")
+        self._reset_thread()
+        count, value = inf.bisection(TEMPLATE, "SELECT cached", length=5, resume=False)
+        self.assertEqual(value, "fresh")
+        self.assertGreater(count, 0)
+
 
 class TestQueryOutputLength(_InferenceCase):
     def test_length_retrieved(self):
@@ -1996,6 +2004,52 @@ class TestDistinctExpressionWrap(_InferenceCase):
 
         outer, inner = re.match(r"SELECT (\w+) FROM \((.+)\) AS \w+\Z", seen[-1]).groups()
         self.assertIn("DISTINCT(%s) AS %s FROM" % (field, outer), inner)
+
+
+class TestValueParallelVerification(unittest.TestCase):
+    """A value which fails its verification has to be extracted anew, not read back from the session where
+    it has just been stored (and a value resumed from the session needs no verification at all)."""
+
+    def setUp(self):
+        self._saved = save_attrs(inject, "bisection", "initTechnique", "getTechniqueData", "isTechniqueAvailable", "_verifyInferredValue")
+        self._savedAgent = save_attrs(agent, "prefixQuery", "suffixQuery", "payload")
+        self._savedConf = dict((_, conf.get(_)) for _ in ("threads", "eta", "verbose", "hashDB"))
+        inject.initTechnique = lambda *args: None
+        inject.getTechniqueData = lambda *args: AttribDict({"vector": "x"})
+        inject.isTechniqueAvailable = lambda *args: True
+        agent.prefixQuery = agent.suffixQuery = lambda value, *args, **kwargs: value
+        agent.payload = lambda *args, **kwargs: "x"
+        conf.threads, conf.eta, conf.verbose, conf.hashDB = 1, False, 0, None
+        self.session, self.requests, self.verified = {}, [], []
+
+        def bisection(payload, expression, resume=True, **kwargs):
+            getCurrentThreadData().lowCardHit = False
+            if resume and expression in self.session:
+                return 0, self.session[expression]
+            self.requests.append(expression)
+            self.session[expression] = getCurrentThreadData().rawValue = "c`t" if len(self.requests) == 1 else "cat"
+            return 7, self.session[expression]
+
+        def verify(expression, value):
+            self.verified.append(value)
+            return value == "cat"
+
+        inject.bisection, inject._verifyInferredValue = bisection, verify
+
+    def tearDown(self):
+        restore_attrs(self._saved)
+        restore_attrs(self._savedAgent)
+        for key in self._savedConf:
+            conf[key] = self._savedConf[key]
+
+    def test_corrupted_value_is_extracted_anew(self):
+        self.assertEqual(inject._threadedInferenceValues(lambda index: "q%d" % index, [0]), ["cat"])
+        self.assertEqual(len(self.requests), 2)
+
+    def test_resumed_value_is_not_verified(self):
+        self.session["q0"] = "resumed"
+        self.assertEqual(inject._threadedInferenceValues(lambda index: "q%d" % index, [0]), ["resumed"])
+        self.assertEqual((self.requests, self.verified), ([], []))
 
 
 if __name__ == "__main__":

@@ -415,6 +415,12 @@ def _verifyInferredValue(expression, value):
     try:
         result = bool(Request.queryPage(agent.payload(newValue=query), timeBasedCompare=timeBasedCompare, raise404=False))
         incrementCounter(getTechnique())
+
+        # rejected (e.g. 414 or 403 because of a long literal), so it says nothing about the value
+        code = getCurrentThreadData().lastCode
+        if not result and (code or 0) >= 400 and code not in (getTechniqueData().falseCode, getTechniqueData().trueCode):
+            return True
+
         return result
     except Exception:
         return True
@@ -505,21 +511,23 @@ def _threadedInferenceValues(exprBuilder, indices, context=None, charsetType=Non
 
             expression = exprBuilder(indices[slot])
             try:
-                _, value = bisection(payload, expression, length=None, charsetType=charsetType, dump=dump)
+                count, value = bisection(payload, expression, length=None, charsetType=charsetType, dump=dump)
                 # Self-verify each value: sustained concurrent boolean load on a flaky/WAF'd target can flip
                 # a bisection bit (raw retrieval has no per-char validation), so confirm the whole value and
                 # re-extract on mismatch. ASCII values use ONE fast equality probe; a value carrying non-ASCII
                 # (which a quoted literal may not round-trip, AND which is itself a common corruption symptom)
                 # is instead confirmed by an INDEPENDENT re-extraction having to agree - a random flip will not
                 # reproduce the same bytes twice. Bounded to a few tries; correctness over a marginal request.
+                # Note: a value resumed from the session (i.e. no requests used) is not verified again, while the
+                # re-extraction has to skip the session as the value in question has just been stored there
                 tries = 0
-                while not isNoneValue(value) and not threadData.lowCardHit and tries < 3:
-                    verdict = _verifyInferredValue(expression, value)
+                while count and not isNoneValue(value) and not threadData.lowCardHit and tries < 3:
+                    verdict = _verifyInferredValue(expression, threadData.rawValue)
                     if verdict is True:
                         break
                     tries += 1
-                    _, other = bisection(payload, expression, length=None, charsetType=charsetType, dump=dump)
-                    if verdict is None and other == value:   # two independent extractions agree -> trust it
+                    _, other = bisection(payload, expression, length=None, charsetType=charsetType, dump=dump, resume=False)
+                    if other == value:                       # two independent extractions agree -> trust it
                         break
                     value = other                            # equality said wrong, or the two disagree -> adopt fresh, recheck
             except Exception as ex:

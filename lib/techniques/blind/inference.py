@@ -615,7 +615,7 @@ def recordDumpValue(columnKey, value):
                 table["".join(history[-DUMP_MATCH_ORDER:])] = len(history)
             history.append(char)
 
-def bisection(payload, expression, length=None, charsetType=None, firstChar=None, lastChar=None, dump=False):
+def bisection(payload, expression, length=None, charsetType=None, firstChar=None, lastChar=None, dump=False, resume=True):
     """
     Bisection algorithm that can be used to perform blind SQL injection
     on an affected host
@@ -644,7 +644,7 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
     threadData.lowCardHit = False  # set when this value is confirmed by the (self-verifying) low-card guess
     timeBasedCompare = (getTechnique() in (PAYLOAD.TECHNIQUE.TIME, PAYLOAD.TECHNIQUE.STACKED))
     rangeLimited = bool(conf.firstChar or conf.lastChar or firstChar or lastChar)
-    retVal = hashDBRetrieve(expression, checkConf=True) if not rangeLimited else None  # Note: stored (complete) value doesn't correspond to a --first/--last range
+    retVal = hashDBRetrieve(expression, checkConf=True) if resume and not rangeLimited else None  # Note: stored (complete) value doesn't correspond to a --first/--last range
 
     if retVal:
         if conf.repair and INFERENCE_UNKNOWN_CHAR in retVal:
@@ -1715,6 +1715,7 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
         retrievedLength = len(finalValue or "")
 
         if finalValue is not None:
+            threadData.rawValue = finalValue  # as retrieved (i.e. comparable with the used expression)
             finalValue = decodeDbmsHexValue(finalValue) if conf.hexConvert else finalValue
             if not rangeLimited:  # Note: --first/--last give a range-limited (non-complete) output; caching it unmarked would let a later resume serve the truncated value as the full one
                 hashDBWrite(expression, finalValue)
