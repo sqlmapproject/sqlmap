@@ -1425,34 +1425,16 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
                     errMsg = "option '--charset' is not supported on '%s'" % Backend.getIdentifiedDbms()
                     raise SqlmapUnsupportedFeatureException(errMsg)
 
-                candidates = list(originalTbl)
-                bit = 0
+                # Note: same operator as for the ordinary bisection as (e.g.) Oracle doesn't have the bitwise one ('&')
+                candidates = sorted(originalTbl)
                 while len(candidates) > 1:
-                    bits = {}
-                    maxCandidate = max(candidates)
-                    maxBits = maxCandidate.bit_length() if maxCandidate > 0 else 1
+                    position = len(candidates) >> 1
 
-                    for candidate in candidates:
-                        for bit in xrange(maxBits):
-                            bits.setdefault(bit, 0)
-                            if candidate & (1 << bit):
-                                bits[bit] += 1
-                            else:
-                                bits[bit] -= 1
-
-                    choice = sorted(bits.items(), key=lambda _: abs(_[1]))[0][0]
-                    mask = 1 << choice
-
-                    forgedPayload = safeStringFormat(replaceInferenceOperator(payload, "&%d%s" % (mask, INFERENCE_GREATER_CHAR)), (expressionUnescaped, idx, 0))
+                    forgedPayload = safeStringFormat(payload, (expressionUnescaped, idx, candidates[position - 1]))
                     result = Request.queryPage(forgedPayload, timeBasedCompare=timeBasedCompare, raise404=False)
                     incrementCounter(getTechnique())
 
-                    if result:
-                        candidates = [_ for _ in candidates if _ & mask > 0]
-                    else:
-                        candidates = [_ for _ in candidates if _ & mask == 0]
-
-                    bit += 1
+                    candidates = candidates[position:] if result else candidates[:position]
 
                 if candidates:
                     forgedPayload = safeStringFormat(replaceInferenceOperator(payload, INFERENCE_EQUALS_CHAR), (expressionUnescaped, idx, candidates[0]))
@@ -1657,7 +1639,7 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
                 else:
                     # Time-based dump: once a column's character set has proven closed (unchanged for
                     # DUMP_CHARSET_STABLE_ROWS consecutive rows), search only those
-                    # observed ordinals via the bit-search (continuousOrder=False), whose final '=' equality
+                    # observed ordinals via the gapped search (continuousOrder=False), whose final '=' equality
                     # self-validates the character (no separate validateChar). A narrow-charset column (hex,
                     # digits, dates, decimals) collapses from ~log2(full charset)+1 toward ~log2(set)+1
                     # delayed requests/char. A character outside the observed set makes that '=' fail and is
@@ -1669,7 +1651,7 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
                         with kb.locks.prediction:
                             observed = set(kb.dumpCharset.get(columnKey) or ())   # snapshot (value-parallel safe)
                         if observed and len(observed) <= 64:
-                            # include the 0 end-of-string sentinel so end is detected in-band (the bit-search
+                            # include the 0 end-of-string sentinel so end is detected in-band (the gapped search
                             # returns None on 0), avoiding a full-charset escalation at the end of every value
                             restrictedTbl = sorted(observed | set((0,)))
 

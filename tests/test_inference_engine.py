@@ -431,6 +431,15 @@ class TestValueMatchCondition(_EngineCase):
         self.assertNotIn("BINARY", inf.valueMatchCondition("SELECT 1", "A"))
 
 
+class TestCustomCharset(_EngineCase):
+    def test_no_bitwise_operator(self):
+        # e.g. Oracle doesn't have the operator '&' (Note: _PARSE doesn't recognize it either)
+        conf.charset = "0123456789abcdef"
+        value, count = self._extract("deadbeef0042")
+        self.assertEqual(value, "deadbeef0042")
+        self.assertLessEqual(count, len(value) * 6)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
 
