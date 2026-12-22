@@ -64,6 +64,8 @@ class TestPivotDumpTable(unittest.TestCase):
             self.assertEqual(list(P.pivotDumpTable("t", ["key"])[0]["key"]), ["1", "2", "3"])
             kb.dumpTable = "t"
             self.assertEqual(list(P.pivotDumpTable("t", ["key"])[0]["key"]), ["2"])
+            conf.limitStart, conf.limitStop = 3, 2  # reversed
+            self.assertEqual(list(P.pivotDumpTable("t", ["key"])[0]["key"]), ["2", "3"])
         finally:
             kb.dumpTable = saved
 

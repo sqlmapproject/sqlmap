@@ -480,6 +480,16 @@ class TestLimitConditionUserLimit(DbmsStateMixin, unittest.TestCase):
             self.assertEqual((startLimit, stopLimit), (0, 3), msg=dbms)
             self.assertIsNone(re.search(r"(?i)\bLIMIT\b", expression), msg="%s not stripped: %s" % (dbms, expression))
 
+    def test_dump_range(self):
+        set_dbms(DBMS.MYSQL)
+        saved = conf.limitStart, conf.limitStop
+        try:
+            for start, stop, expected in ((3, 5, (2, 5)), (5, 3, (2, 5)), (4, 4, (3, 4)), (3, None, (2, None)), (None, 3, (0, 3))):
+                conf.limitStart, conf.limitStop = start, stop
+                self.assertEqual(agent.limitCondition("SELECT name FROM t", dump=True)[3:], expected)
+        finally:
+            conf.limitStart, conf.limitStop = saved
+
 
 class TestWhereQuery(DbmsStateMixin, unittest.TestCase):
     """whereQuery only acts when conf.dumpWhere is set."""

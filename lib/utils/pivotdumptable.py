@@ -156,6 +156,10 @@ def pivotDumpTable(table, colList, count=None, blind=True, alias=None):
         query = agent.whereQuery(query)
         return unArrayizeValue(inject.getValue(query, blind=blind, time=blind, union=not blind, error=not blind))
 
+    limitStart, limitStop = conf.limitStart, conf.limitStop
+    if limitStart and limitStop and limitStart > limitStop:  # Note: reversed range (cf. getLimitRange())
+        limitStart, limitStop = limitStop, limitStart
+
     try:
         for i in xrange(count):
             if breakRetrieval:
@@ -179,13 +183,13 @@ def pivotDumpTable(table, colList, count=None, blind=True, alias=None):
 
                     pivotValue = safechardecode(value)
 
-                if kb.dumpTable and (conf.limitStart or conf.limitStop):  # Note: not used in case of enumeration of (e.g.) column names
-                    if conf.limitStart and (i + 1) < conf.limitStart:
-                        warnMsg = "skipping first %d pivot " % conf.limitStart
+                if kb.dumpTable and (limitStart or limitStop):  # Note: not used in case of enumeration of (e.g.) column names
+                    if limitStart and (i + 1) < limitStart:
+                        warnMsg = "skipping first %d pivot " % (limitStart - 1)
                         warnMsg += "point values"
                         singleTimeWarnMessage(warnMsg)
                         break
-                    elif conf.limitStop and (i + 1) > conf.limitStop:
+                    elif limitStop and (i + 1) > limitStop:
                         breakRetrieval = True
                         break
 

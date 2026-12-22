@@ -1156,10 +1156,13 @@ class Agent(object):
                     if offsetFetch:
                         expression = expression[:offsetFetch.start()]
             elif dump:
-                if conf.limitStart:
-                    startLimit = conf.limitStart - 1
-                if conf.limitStop:
-                    stopLimit = conf.limitStop
+                if conf.limitStart and conf.limitStop and conf.limitStart > conf.limitStop:  # Note: reversed range (cf. getLimitRange())
+                    startLimit, stopLimit = conf.limitStop - 1, conf.limitStart
+                else:
+                    if conf.limitStart:
+                        startLimit = conf.limitStart - 1
+                    if conf.limitStop:
+                        stopLimit = conf.limitStop
 
         return expression, limitCond, topLimit, startLimit, stopLimit
 
