@@ -1116,7 +1116,7 @@
         <title>CUBRID OR time-based blind (SLEEP)</title>
         <stype>5</stype>
         <level>1</level>
-        <risk>1</risk>
+        <risk>3</risk>
         <clause>1,2,3,9</clause>
         <where>1</where>
         <vector>OR [RANDNUM]=(SELECT IF(([INFERENCE]),SLEEP([SLEEPTIME]),[RANDNUM]) FROM db_root)</vector>

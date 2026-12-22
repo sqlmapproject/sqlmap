@@ -189,6 +189,13 @@ class TestXmlWellFormed(unittest.TestCase):
                 for value in (test.findtext("vector"), test.findtext("request/payload")):
                     self.assertFalse("(SELECT [RANDNUM]=" in value, value)
 
+    def test_or_payloads_risk(self):
+        # Note: OR payloads can affect all rows (e.g. inside of an UPDATE statement)
+        for path in glob.glob(os.path.join(ROOT, "data", "xml", "payloads", "*.xml")):
+            for test in ET.parse(path).getroot().findall("test"):
+                if test.findtext("request/payload", "").strip().startswith("OR "):
+                    self.assertEqual(test.findtext("risk"), "3", test.findtext("title"))
+
 
 class TestSourceAsciiSafety(unittest.TestCase):
     # sqlmap source files carry NO coding header, so any non-ASCII byte breaks py2 parsing.
