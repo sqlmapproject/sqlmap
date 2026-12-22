@@ -308,5 +308,37 @@ class TestStoreHashesToFile(_CrackBase):
         self.assertEqual(self._hash_tempfiles(), before)
 
 
+class TestMultiprocessing(_CrackBase):
+    """Same as above, but with (many) worker processes"""
+
+    def setUp(self):
+        super(TestMultiprocessing, self).setUp()
+        import multiprocessing
+        self._cpus = [(_, _.cpu_count) for _ in (os, multiprocessing) if hasattr(_, "cpu_count")]
+        for module, _ in self._cpus:
+            module.cpu_count = lambda: 8
+        conf.disableMulti = False
+
+    def tearDown(self):
+        for module, original in self._cpus:
+            module.cpu_count = original
+        H._multiprocessing = None
+        super(TestMultiprocessing, self).tearDown()
+
+    def _crack(self, count):
+        words = ["word%d" % _ for _ in range(count)]
+        path = os.path.join(SCRATCH, "words%d.txt" % count)
+        with open(path, "w") as f:
+            f.write("\n".join(words))
+        kb.wordlists = [path]
+        results = H.dictionaryAttack(dict(("user%d" % i, [hashlib.md5(word.encode("utf-8")).hexdigest()]) for i, word in enumerate(words)))
+        return len(set(_[2] for _ in results))
+
+    def test_whole_wordlist_is_tried(self):
+        # words used to be skipped as soon as the first of processes finished its part of a (small) wordlist
+        for _ in range(3):
+            self.assertEqual(self._crack(200), 200)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

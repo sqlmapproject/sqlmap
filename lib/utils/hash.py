@@ -1129,7 +1129,7 @@ def hashRecognition(value):
 
     return retVal
 
-def _bruteProcessVariantA(attack_info, hash_regex, suffix, retVal, proc_id, proc_count, wordlists, custom_wordlist, api):
+def _bruteProcessVariantA(attack_info, hash_regex, suffix, retVal, proc_id, proc_count, wordlists, custom_wordlist, api, proc_total=0):
     if IS_WIN:
         coloramainit()
 
@@ -1137,7 +1137,7 @@ def _bruteProcessVariantA(attack_info, hash_regex, suffix, retVal, proc_id, proc
     rotator = 0
     hashes = set(item[0][1] for item in attack_info)
 
-    wordlist = Wordlist(wordlists, proc_id, getattr(proc_count, "value", 0), custom_wordlist)
+    wordlist = Wordlist(wordlists, proc_id, proc_total, custom_wordlist)  # Note: not using (live) proc_count.value as faster processes could have already decremented it
 
     try:
         for word in wordlist:
@@ -1208,14 +1208,14 @@ def _bruteProcessVariantA(attack_info, hash_regex, suffix, retVal, proc_id, proc
             with proc_count.get_lock():
                 proc_count.value -= 1
 
-def _bruteProcessVariantB(user, hash_, kwargs, hash_regex, suffix, retVal, found, proc_id, proc_count, wordlists, custom_wordlist, api):
+def _bruteProcessVariantB(user, hash_, kwargs, hash_regex, suffix, retVal, found, proc_id, proc_count, wordlists, custom_wordlist, api, proc_total=0):
     if IS_WIN:
         coloramainit()
 
     count = 0
     rotator = 0
 
-    wordlist = Wordlist(wordlists, proc_id, getattr(proc_count, "value", 0), custom_wordlist)
+    wordlist = Wordlist(wordlists, proc_id, proc_total, custom_wordlist)  # Note: not using (live) proc_count.value as faster processes could have already decremented it
 
     try:
         for word in wordlist:
@@ -1288,7 +1288,7 @@ def _bruteProcessVariantB(user, hash_, kwargs, hash_regex, suffix, retVal, found
             with proc_count.get_lock():
                 proc_count.value -= 1
 
-def _bruteProcessVariantSalted(attack_info, hash_regex, suffix, retVal, proc_id, proc_count, wordlists, custom_wordlist, api, deadline):
+def _bruteProcessVariantSalted(attack_info, hash_regex, suffix, retVal, proc_id, proc_count, wordlists, custom_wordlist, api, deadline, proc_total=0):
     # Candidate-major crack for the very slow, per-hash-salted algorithms (bcrypt): the OUTER loop is the
     # candidate word (partitioned across processes) and the INNER loop is every still-unsolved hash, each
     # verified with its own salt. Trying the most common passwords against ALL hashes first means a weak
@@ -1302,7 +1302,7 @@ def _bruteProcessVariantSalted(attack_info, hash_regex, suffix, retVal, proc_id,
     rotator = 0
     remaining = attack_info[:]   # per-process (post-fork) copy; shrinks as this process solves hashes
 
-    wordlist = Wordlist(wordlists, proc_id, getattr(proc_count, "value", 0), custom_wordlist)
+    wordlist = Wordlist(wordlists, proc_id, proc_total, custom_wordlist)  # Note: not using (live) proc_count.value as faster processes could have already decremented it
 
     try:
         for word in wordlist:
@@ -1620,7 +1620,7 @@ def dictionaryAttack(attack_dict):
                         count = _multiprocessing.Value('i', _multiprocessing.cpu_count())
 
                         for i in xrange(_multiprocessing.cpu_count()):
-                            process = _multiprocessing.Process(target=_bruteProcessVariantA, args=(attack_info, hash_regex, suffix, retVal, i, count, kb.wordlists, custom_wordlist, conf.api))
+                            process = _multiprocessing.Process(target=_bruteProcessVariantA, args=(attack_info, hash_regex, suffix, retVal, i, count, kb.wordlists, custom_wordlist, conf.api, _multiprocessing.cpu_count()))
                             processes.append(process)
 
                         for process in processes:
@@ -1684,7 +1684,7 @@ def dictionaryAttack(attack_dict):
                         count = _multiprocessing.Value('i', _multiprocessing.cpu_count())
 
                         for i in xrange(_multiprocessing.cpu_count()):
-                            process = _multiprocessing.Process(target=_bruteProcessVariantSalted, args=(attack_info, hash_regex, suffix, retVal, i, count, [], bcryptWordlist, conf.api, deadline))
+                            process = _multiprocessing.Process(target=_bruteProcessVariantSalted, args=(attack_info, hash_regex, suffix, retVal, i, count, [], bcryptWordlist, conf.api, deadline, _multiprocessing.cpu_count()))
                             processes.append(process)
 
                         for process in processes:
@@ -1762,7 +1762,7 @@ def dictionaryAttack(attack_dict):
                             count = _multiprocessing.Value('i', _multiprocessing.cpu_count())
 
                             for i in xrange(_multiprocessing.cpu_count()):
-                                process = _multiprocessing.Process(target=_bruteProcessVariantB, args=(user, hash_, kwargs, hash_regex, suffix, retVal, found_, i, count, kb.wordlists, custom_wordlist, conf.api))
+                                process = _multiprocessing.Process(target=_bruteProcessVariantB, args=(user, hash_, kwargs, hash_regex, suffix, retVal, found_, i, count, kb.wordlists, custom_wordlist, conf.api, _multiprocessing.cpu_count()))
                                 processes.append(process)
 
                             for process in processes:
