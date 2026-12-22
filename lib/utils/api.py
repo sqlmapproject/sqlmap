@@ -868,7 +868,7 @@ def scan_log_limited(taskid, start, end):
         logger.warning("[%s] Invalid task ID provided to scan_log_limited()" % taskid)
         return jsonize({"success": False, "message": "Invalid task ID"})
 
-    if not start.isdigit() or not end.isdigit() or int(end) < int(start):
+    if not all(re.search(r"\A[0-9]{1,18}\Z", _) for _ in (start, end)) or int(end) < int(start):  # Note: up to the range of SQLite's INTEGER
         logger.warning("[%s] Invalid start or end value provided to scan_log_limited()" % taskid)
         return jsonize({"success": False, "message": "Invalid start or end value, must be digits"})
 

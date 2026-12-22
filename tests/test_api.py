@@ -581,6 +581,13 @@ class TestScanQueryRoutes(_ApiServerCase):
         self.assertFalse(parsed["success"])
         self.assertIn("must be digits", parsed["message"])
 
+    def test_log_limited_out_of_range(self):
+        taskid = self._new_task()
+        for value in ("9" * 30, "\xc2\xb2"):
+            code, parsed, _ = _wsgi_call("GET", "/scan/%s/log/1/%s" % (str(taskid), value))
+            self.assertEqual(code, 200)
+            self.assertFalse(parsed["success"])
+
     def test_log_limited_invalid_task(self):
         code, parsed, _ = _wsgi_call("GET", "/scan/nope/log/1/2")
         self.assertFalse(parsed["success"])
