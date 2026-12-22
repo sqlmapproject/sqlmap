@@ -521,6 +521,11 @@ class _Enumeration(object):
             row.append(res.value)
         return row, True
 
+    @staticmethod
+    def _hasLength(value, declared):
+        # a length fn counts either code points or UTF-16 code units (e.g. 2 for an emoji on SQL Server)
+        return declared in (len(value.encode("utf-32-le", "replace")) // 4, len(value.encode("utf-16-le", "replace")) // 2)
+
     def _splitRow(self, data, ncols):
         # returns (row, valid); a malformed token count/marker/length means invalid, never
         # a silently padded/truncated plausible row.
@@ -554,7 +559,7 @@ class _Enumeration(object):
                 if not lenpart.isdigit():
                     return None, False
                 v = "" if hexpart == "" else self._decodeHexToken(hexpart, enc)
-                if v is None or len(v) != int(lenpart):   # INDEPENDENT length witness: decoded != source
+                if v is None or not self._hasLength(v, int(lenpart)):   # INDEPENDENT length witness: decoded != source
                     return None, False
                 vals.append(v)
             return vals, True
@@ -911,7 +916,7 @@ class _Enumeration(object):
                     continue
                 declared, body = int(lenpart), hexpart
             v = self._decodeHexToken(body, encoding)
-            if v is not None and (declared is None or len(v) == declared):   # independent length witness
+            if v is not None and (declared is None or self._hasLength(v, declared)):   # independent length witness
                 if v not in seen:                          # dedupe (non-unique columns repeat)
                     seen.add(v)
                     names.append(v)

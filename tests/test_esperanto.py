@@ -224,6 +224,16 @@ class TestEsperanto(unittest.TestCase):
         self.assertEqual(esp._splitRow("V3:414243;", 1), (["ABC"], True))  # terminated -> valid
         self.assertEqual(esp._splitRow("V4:414243;", 1), (None, False))    # declared 4 != decoded 3
 
+    def test_framing_length_of_non_bmp(self):
+        # U+1F600 + 'x' is 3 characters long for LEN() on SQL Server (UTF-16 code units), while 2 for the others
+        esp = Esperanto(lambda c: False)
+        esp._rowLenFramed = True
+        esp.dialect.charset = "utf-16-le"
+        value = b"\x3d\xd8\x00\xde\x78\x00".decode("utf-16-le")
+        self.assertEqual(esp._splitRow("V3:3DD800DE7800;", 1), ([value], True))
+        self.assertEqual(esp._splitRow("V2:3DD800DE7800;", 1), ([value], True))
+        self.assertEqual(esp._splitRow("V4:3DD800DE7800;", 1), (None, False))
+
     def test_host_native_integrity_parity(self):
         # hostExtract must mirror the native EXACT/AMBIGUOUS verdict: in a mode with no byte-exact
         # witness (ordinal), both must be WHOLE_BUT_AMBIGUOUS, not native-ambiguous/host-exact.
