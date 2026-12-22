@@ -21,7 +21,7 @@ if [ -f $FULLPATH ]
 then
     LINE=$(grep -o ${FULLPATH} -e 'VERSION = "[0-9.]*"')
     declare -a LINE
-    NEW_TAG=$(python -c "import re, sys, time; version = re.search('\"([0-9.]*)\"', sys.argv[1]).group(1); _ = version.split('.'); print '.'.join(_[:-1]) if len(_) == 4 and _[-1] == '0' else ''" "$LINE")
+    NEW_TAG=$(python -c "import re, sys, time; version = re.search('\"([0-9.]*)\"', sys.argv[1]).group(1); _ = version.split('.'); print '.'.join(_[:3]) if len(_) < 4 or _[-1] == '0' else ''" "$LINE")
     if [ -n "$NEW_TAG" ]
     then
         #git commit -am "Automatic monthly tagging"

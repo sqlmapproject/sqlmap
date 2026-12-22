@@ -174,7 +174,7 @@ class TestSettingsIntegrity(unittest.TestCase):
     def test_milestone_and_version(self):
         from lib.core.settings import HASHDB_MILESTONE_VALUE, VERSION
         self.assertTrue(HASHDB_MILESTONE_VALUE)
-        self.assertTrue(re.match(r"^\d+\.\d+\.\d+", VERSION), msg="unexpected VERSION %r" % VERSION)
+        self.assertTrue(re.match(r"^\d+\.\d+(\.\d+)*$", VERSION), msg="unexpected VERSION %r" % VERSION)
 
 
 if __name__ == "__main__":
