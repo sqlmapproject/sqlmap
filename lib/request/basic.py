@@ -401,10 +401,13 @@ def decodePage(page, contentEncoding, contentType, percentDecode=True):
     # can't do for all responses because we need to support binary files too
     if isinstance(page, six.binary_type) and "text/" in contentType:
         if not kb.disableHtmlDecoding:
+            # Note: single byte >= 128 is not a valid UTF-8 character, thus such references have to wait for the (Unicode) phase after the decoding
+            limit = 128 if re.sub(r"[_-]", "", (kb.pageEncoding or "").lower()) in ("utf8", "utf8sig") else 256
+
             # e.g. &#x9;&#195;&#235;&#224;&#226;&#224;
             if b"&#" in page:
-                page = re.sub(b"(?i)&#x([0-9a-f]{1,2});", lambda _: decodeHex(_.group(1) if len(_.group(1)) == 2 else b"0%s" % _.group(1)), page)
-                page = re.sub(b"&#(\\d{1,3});", lambda _: six.int2byte(int(_.group(1))) if int(_.group(1)) < 256 else _.group(0), page)
+                page = re.sub(b"(?i)&#x([0-9a-f]{1,2});", lambda _: six.int2byte(int(_.group(1), 16)) if int(_.group(1), 16) < limit else _.group(0), page)
+                page = re.sub(b"&#(\\d{1,3});", lambda _: six.int2byte(int(_.group(1))) if int(_.group(1)) < limit else _.group(0), page)
 
             # e.g. %20%28%29
             if percentDecode:
@@ -413,7 +416,7 @@ def decodePage(page, contentEncoding, contentType, percentDecode=True):
 
             # e.g. &amp;
             if b"&" in page:
-                page = re.sub(b"&([^;]+);", lambda _: six.int2byte(HTML_ENTITIES[getText(_.group(1))]) if HTML_ENTITIES.get(getText(_.group(1)), 256) < 256 else _.group(0), page)
+                page = re.sub(b"&([^;]+);", lambda _: six.int2byte(HTML_ENTITIES[getText(_.group(1))]) if HTML_ENTITIES.get(getText(_.group(1)), 256) < limit else _.group(0), page)
 
             kb.pageEncoding = kb.pageEncoding or checkCharEncoding(getHeuristicCharEncoding(page))
 
@@ -450,7 +453,7 @@ def decodePage(page, contentEncoding, contentType, percentDecode=True):
 
             # e.g. &zeta;
             if "&" in page:
-                page = re.sub(r"&([^;]+);", lambda _: _unichr(HTML_ENTITIES[_.group(1)]) if HTML_ENTITIES.get(_.group(1), 0) > 255 else _.group(0), page)
+                page = re.sub(r"&([^;]+);", lambda _: _unichr(HTML_ENTITIES[_.group(1)]) if HTML_ENTITIES.get(_.group(1), 0) > 127 else _.group(0), page)
         else:
             page = getUnicode(page, kb.pageEncoding)
 

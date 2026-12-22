@@ -798,5 +798,21 @@ class TestErrorPageSize(unittest.TestCase):
         self.assertEqual(sizes, [MAX_CONNECTION_TOTAL_SIZE])
 
 
+class TestLatinReferences(unittest.TestCase):
+    def test_references(self):
+        from lib.request.basic import decodePage
+
+        old, pageEncoding = conf.encoding, kb.pageEncoding
+        conf.encoding = None
+        try:
+            for reference in (b"&eacute;", b"&#233;", b"&#xe9;", b"&#XE9;", b"\xc3\xa9"):
+                self.assertEqual(decodePage(b"<p>caf" + reference + b"&amp;&#x4A;</p>", None, "text/html; charset=utf-8"), u"<p>caf\xe9&J</p>")
+            self.assertEqual(decodePage(b"<p>a&nbsp;b</p>", None, "text/html; charset=utf-8"), u"<p>a\xa0b</p>")
+            self.assertEqual(decodePage(b"<p>caf&eacute;&#233;</p>", None, "text/html; charset=iso-8859-1"), u"<p>caf\xe9\xe9</p>")
+            self.assertEqual(decodePage(b"<p>&#195;&#235;&#224;&#226;&#224;</p>", None, "text/html; charset=windows-1251"), u"<p>\u0413\u043b\u0430\u0432\u0430</p>")
+        finally:
+            conf.encoding, kb.pageEncoding = old, pageEncoding
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
