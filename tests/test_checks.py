@@ -565,10 +565,11 @@ class TestCheckWaf(_ChecksTestBase):
         saved = dict((_, conf.get(_)) for _ in ("agent", "randomAgent", "mobile", "hostname"))
         blocked = lambda: "sqlmap" in dict(conf.httpHeaders)[HTTP_HEADER.USER_AGENT]
         headers = [(HTTP_HEADER.USER_AGENT, "sqlmap/2.0")]
+        threadData = getCurrentThreadData()
+        savedLast = threadData.lastPage, threadData.lastCode
 
         def _queryPage(*args, **kwargs):
             page, code = ("blocked", 403) if blocked() else ("page", 200)
-            threadData = getCurrentThreadData()
             threadData.lastPage, threadData.lastCode = page, code
             return (page, None, code) if kwargs.get("content") else (True, 1.0, code)
 
@@ -590,6 +591,7 @@ class TestCheckWaf(_ChecksTestBase):
             self.assertTrue(blocked())
         finally:
             conf.update(saved)
+            threadData.lastPage, threadData.lastCode = savedLast
 
 
 class TestCheckFalsePositives(_ChecksTestBase):
