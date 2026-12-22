@@ -47,6 +47,12 @@ class TestDetectionPatterns(unittest.TestCase):
         self.assertTrue(re.search(S.IP_ADDRESS_REGEX, "connect to 192.168.0.1 now"))
         self.assertFalse(re.search(S.IP_ADDRESS_REGEX, "999.999.999.999"))
 
+    def test_page_regexes_word_boundaries(self):
+        for content, expected in (("Your IP was blocked", True), ("ip banned", True), ("zip blocked", False), ("ips blocked", False)):
+            self.assertEqual(re.search(S.BLOCKED_IP_REGEX, content) is not None, expected, content)
+        for content, expected in (("Max number of connections", True), ("climax of connections", False)):
+            self.assertEqual(re.search(S.MAX_CONNECTIONS_REGEX, content, re.I) is not None, expected, content)
+
     def test_permission_denied(self):
         self.assertEqual(extractRegexResult(S.PERMISSION_DENIED_REGEX, "access denied for user 'x'"),
                          "access denied")
