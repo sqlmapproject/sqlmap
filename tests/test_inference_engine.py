@@ -509,6 +509,16 @@ class TestMssqlSupplementaryCharacters(_EngineCase):
             kb.dbms = savedDbms
 
 
+class TestHexWindow(_EngineCase):
+    def test_first_and_last_in_characters(self):
+        # options '--first' and '--last' are about the characters, not their hexadecimal digits
+        for dbms, secret in (("MySQL", "5465737431"), ("Microsoft SQL Server", "0x54006500730074003100")):
+            for first, last, expected in ((2, 3, "es"), (None, 2, "Te"), (4, None, "t1"), (1, 1, "T")):
+                set_dbms(dbms)
+                conf.hexConvert, conf.firstChar, conf.lastChar = True, first, last
+                self.assertEqual(self._extract(secret)[0], expected)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
 

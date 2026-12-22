@@ -700,27 +700,31 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
         if derivedPartRun is not None:
             kb.partRun = derivedPartRun
 
+        # Note: in case of (--file-read) file content and switch '--hex' hexadecimal digits are being retrieved
+        digits, prefix = 1, ""
+        if kb.fileReadMode:
+            digits = 2
+        elif conf.hexConvert:
+            digits = 4 if Backend.getIdentifiedDbms() in (DBMS.MSSQL, DBMS.HSQLDB, DBMS.H2) else 2     # UTF-16 (cf. decodeDbmsHexValue())
+            prefix = "0x" if Backend.isDbms(DBMS.MSSQL) else ""
+
         if partialValue:
             firstChar = len(partialValue)
         elif re.search(r"(?i)(\b|CHAR_)(LENGTH|LEN|COUNT)\(", expression):
             firstChar = 0
         elif conf.firstChar is not None and (isinstance(conf.firstChar, int) or (hasattr(conf.firstChar, "isdigit") and conf.firstChar.isdigit())):
-            firstChar = int(conf.firstChar) - 1
-            if kb.fileReadMode:
-                firstChar <<= 1
+            firstChar = (int(conf.firstChar) - 1) * digits + len(prefix)
         elif hasattr(firstChar, "isdigit") and firstChar.isdigit() or isinstance(firstChar, int):
-            firstChar = int(firstChar) - 1
+            firstChar = (int(firstChar) - 1) * (digits if conf.hexConvert else 1) + len(prefix)
         else:
             firstChar = 0
 
         if re.search(r"(?i)(\b|CHAR_)(LENGTH|LEN|COUNT)\(", expression):
             lastChar = 0
         elif conf.lastChar is not None and (isinstance(conf.lastChar, int) or (hasattr(conf.lastChar, "isdigit") and conf.lastChar.isdigit())):
-            lastChar = int(conf.lastChar)
-            if kb.fileReadMode:  # Note: file content is retrieved hex-encoded (2 chars per byte), mirroring the firstChar handling above
-                lastChar <<= 1
+            lastChar = int(conf.lastChar) * digits + len(prefix)
         elif hasattr(lastChar, "isdigit") and lastChar.isdigit() or isinstance(lastChar, int):
-            lastChar = int(lastChar)
+            lastChar = int(lastChar) * (digits if conf.hexConvert else 1) + len(prefix)
         else:
             lastChar = 0
 
@@ -1705,7 +1709,7 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
         if finalValue is not None:
             threadData.rawValue = finalValue  # as retrieved (i.e. comparable with the used expression)
             finalValue = joinSurrogates(finalValue)
-            finalValue = decodeDbmsHexValue(finalValue) if conf.hexConvert else finalValue
+            finalValue = decodeDbmsHexValue("%s%s" % (prefix if rangeLimited and firstChar else "", finalValue)) if conf.hexConvert else finalValue
             if not rangeLimited:  # Note: --first/--last give a range-limited (non-complete) output; caching it unmarked would let a later resume serve the truncated value as the full one
                 hashDBWrite(expression, finalValue)
 
