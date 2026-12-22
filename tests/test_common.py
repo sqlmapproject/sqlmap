@@ -1939,6 +1939,11 @@ class TestChunkSplitNonAscii(unittest.TestCase):
             self.assertEqual(data[size:size + 2], b"\r\n")
             data = data[size + 2:]
         self.assertEqual(getUnicode(result), value)
+class TestAsciifyUrlIPv6(unittest.TestCase):
+    def test_brackets_kept(self):
+        from lib.core.common import asciifyUrl
+
+        self.assertEqual(asciifyUrl(u"http://[::1]:8080/caf\u00e9?id=1"), "http://[::1]:8080/caf%C3%A9?id=1")
 
 
 if __name__ == "__main__":

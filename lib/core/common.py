@@ -4928,6 +4928,8 @@ def asciifyUrl(url, forceQuote=False):
 
     >>> asciifyUrl(u'http://www.\\u0161u\\u0107uraj.com')
     'http://www.xn--uuraj-gxa24d.com'
+    >>> asciifyUrl(u'http://[::1]:8080/caf\\u00e9')
+    'http://[::1]:8080/caf%C3%A9'
     >>> asciifyUrl(u'http://www.example.com/caf\\u00e9%20bar')
     'http://www.example.com/caf%C3%A9%20bar'
     """
@@ -4971,6 +4973,8 @@ def asciifyUrl(url, forceQuote=False):
 
     # put everything back together
     netloc = getText(hostname)
+    if ':' in netloc:  # Note: IPv6
+        netloc = "[%s]" % netloc
     if username or password:
         netloc = '@' + netloc
         if password:
