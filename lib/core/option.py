@@ -2950,6 +2950,10 @@ def _basicOptionValidation():
         errMsg = "HTTP/2 support is currently incompatible with SOCKS/Tor proxies"
         raise SqlmapSyntaxException(errMsg)
 
+    if conf.http2 and conf.chunked:
+        errMsg = "switch '--http2' is incompatible with switch '--chunked'"  # Note: HTTP/2 has no chunked transfer encoding (i.e. chunks would become part of the body)
+        raise SqlmapSyntaxException(errMsg)
+
     # Note: native HTTP/2 client bypasses urllib's (challenge-response) authentication handlers (only Basic is sent preemptively)
     if conf.http2 and ((conf.authType or "").lower() not in ("", AUTH_TYPE.BASIC, AUTH_TYPE.BEARER) or conf.authFile):
         errMsg = "HTTP/2 support is currently incompatible with HTTP authentication type '%s'" % (conf.authType or AUTH_TYPE.PKI)

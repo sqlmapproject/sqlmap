@@ -1801,5 +1801,17 @@ class TestChunkedContentLength(unittest.TestCase):
                     delattr(connection, name)
 
 
+class TestHttp2Chunked(_BackendGuard):
+    def test_combination_raises(self):
+        self._KEYS = TestBasicOptionValidation._KEYS
+        with _preserve(conf, "http2", "chunked", "data", *self._KEYS):
+            TestBasicOptionValidation.__dict__["_base"](self)
+            conf.data = "id=1"
+            conf.http2, conf.chunked = False, True
+            option._basicOptionValidation()  # must not raise
+            conf.http2 = True
+            self.assertRaises(SqlmapSyntaxException, option._basicOptionValidation)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
