@@ -1006,6 +1006,31 @@ class TestGetTransport(unittest.TestCase):
         self.assertEqual(sent, ["q%5B%24ne%5D=a%20b&name=John%20Smith"])
 
 
+class TestNoSqlRegexpEscaping(unittest.TestCase):
+    """Values holding regexp/literal metacharacters (or non-ASCII characters) have to survive the extraction"""
+
+    def test_unreadable_character_does_not_spoil_the_rest(self):
+        secret = u"M\xfcller\nO'Brien?1/0"
+
+        def fetch(value):
+            return MATCH if re.search(value, secret) else NOMATCH
+
+        value = ni._extract(MATCH, fetch, lambda n: "(?s)^.{%d,}$" % n, lambda known, klass: "^%s%s" % (ni._javaEscape(known), klass), falseModel=NOMATCH)
+        self.assertEqual(value, "M?ller?O'Brien?1/0")
+
+    def test_lucene(self):
+        # an unescaped '@' means "any string" and an unescaped '/' ends the regexp (even inside of a class)
+        self.assertEqual(ni._lucene("a@b~c#d<e>&"), "a\\@b\\~c\\#d\\<e\\>\\&")
+        self.assertEqual(ni._klass(ord('/'), ord('0')), "[\\/-0]")
+
+    def test_java_nested_class(self):
+        # java.util.regex: "[P-[]" -> "Unclosed character class"
+        self.assertEqual(ni._klass(ord('P'), ord('[')), "[P-\\[]")
+
+    def test_quote_does_not_end_the_literal(self):
+        self.assertEqual(ni._quoted(ni._javaEscape("O'B") + ni._klass(ord('&'), ord("'"))), "O\\\\x27B[&-\\\\x27]")
+
+
 if __name__ == "__main__":
     unittest.main()
 
