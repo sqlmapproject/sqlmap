@@ -449,5 +449,12 @@ class TestModsecurityVersionedQuoted(unittest.TestCase):
                 self.assertEqual(re.sub(r"!\d{5}", "!", tamper(payload)), expected)
 
 
+class TestSleep2GetLock(unittest.TestCase):
+    def test_other_functions(self):
+        tamper = importlib.import_module("tamper.sleep2getlock").tamper
+        self.assertTrue(tamper("1 AND SLEEP(5)").startswith("1 AND GET_LOCK('"))
+        self.assertEqual(tamper("1 AND PG_SLEEP(5)"), "1 AND PG_SLEEP(5)")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

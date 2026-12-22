@@ -18,6 +18,10 @@ def tamper(payload, **kwargs):
     """
     Inserts random inline comments within SQL keywords (e.g. SELECT -> S/**/E/**/LECT)
 
+    Notes:
+        * Keyword split by comments is not valid in any (modern) DBMS. Hence, usable only if
+          the target (or its protection) removes the comments prior to running the query
+
     >>> import random
     >>> random.seed(0)
     >>> tamper('INSERT')

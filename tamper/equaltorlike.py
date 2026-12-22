@@ -24,6 +24,10 @@ def tamper(payload, **kwargs):
     Notes:
         * Useful to bypass weak and bespoke web application firewalls that
           filter the equal character ('=')
+        * RLIKE matches on any part of the value (e.g. 'items' RLIKE 'item'). Hence, results can be
+          wrong for similar names
+        * MySQL >= 8.0 does not support hexadecimal (binary) literals in regular expressions. Hence,
+          usage of switch '--no-escape' could be required
 
     >>> tamper('SELECT * FROM users WHERE id=1')
     'SELECT * FROM users WHERE id RLIKE 1'

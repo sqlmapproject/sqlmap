@@ -5,6 +5,8 @@ Copyright (c) 2006-2026 sqlmap developers (https://sqlmap.org)
 See the file 'LICENSE' for copying permission
 """
 
+import re
+
 from lib.core.data import kb
 from lib.core.enums import PRIORITY
 
@@ -27,6 +29,10 @@ def tamper(payload, **kwargs):
         * Useful to bypass very weak and bespoke web application firewalls
           that filter the SLEEP() and BENCHMARK() functions
 
+        * GET_LOCK() waits only while the same lock is held by another session. Hence, there is a delay
+          only if the target uses persistent (or pooled) connections and the lock was already taken by
+          some of the previous requests (served through a different one)
+
         * Reference: https://zhuanlan.zhihu.com/p/35245598
 
     >>> tamper('SLEEP(5)') == "GET_LOCK('%s',5)" % kb.aliasName
@@ -34,6 +40,6 @@ def tamper(payload, **kwargs):
     """
 
     if payload:
-        payload = payload.replace("SLEEP(", "GET_LOCK('%s'," % kb.aliasName)
+        payload = re.sub(r"\bSLEEP\(", "GET_LOCK('%s'," % kb.aliasName, payload)
 
     return payload

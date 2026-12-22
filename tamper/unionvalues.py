@@ -38,6 +38,8 @@ def tamper(payload, **kwargs):
         * MySQL requires the row constructor to be spelled 'VALUES ROW(...)' and rejects this form
           (see tamper script 'unionvaluesrow'), while Oracle and Microsoft SQL Server have no
           standalone VALUES query at all
+        * PostgreSQL treats NULL inside of the table value constructor as text. Hence, there it is
+          usable only if all other columns of the original query are textual
         * A table value constructor takes no FROM clause, hence payloads carrying one (e.g. those
           produced by --union-from) are deliberately left untouched
 
