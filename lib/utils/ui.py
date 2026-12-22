@@ -84,7 +84,10 @@ SKIP_HEADERS = tuple(_.upper() for _ in (HTTP_HEADER.HOST, HTTP_HEADER.CONTENT_L
 OVERVIEW_OPTIONS = {"getBanner": True, "getCurrentUser": True, "getCurrentDb": True, "isDba": True, "getDbs": True}
 
 # cURL options with the value which are safe to be ignored
-CURL_IGNORED_VALUES = ("-o", "--output", "-m", "--max-time", "--connect-timeout", "-w", "--write-out", "--retry", "--resolve", "--cacert", "--capath", "--ciphers", "--max-redirs", "-c", "--cookie-jar", "-D", "--dump-header", "--limit-rate", "--tls-max", "--interface")
+CURL_IGNORED_VALUES = ("-o", "--output", "-m", "--max-time", "--connect-timeout", "-w", "--write-out", "--retry", "--resolve", "--cacert", "--capath", "--ciphers", "--max-redirs", "-c", "--cookie-jar", "-D", "--dump-header", "--limit-rate", "--tls-max", "--interface", "-E", "--cert", "--cert-type", "--key", "--key-type", "--pass", "--pinnedpubkey", "--noproxy", "-r", "--range", "--retry-delay", "--retry-max-time", "-y", "--speed-time", "-Y", "--speed-limit", "-C", "--continue-at", "--connect-to", "--dns-servers", "--doh-url", "-z", "--time-cond", "--keepalive-time", "--stderr", "--trace", "--trace-ascii", "--proto", "--proto-default", "--proto-redir", "--tls13-ciphers", "--curves", "--local-port", "--unix-socket", "--output-dir")
+
+# Short cURL options without the value (i.e. those that can be glued together with some other, e.g. '-sXPOST')
+CURL_SHORT_SWITCHES = "#0123456789BGILMNORSZafgijklnpqsv"
 
 # Regular expressions used for extraction of the back-end details from the console output
 FINGERPRINT_REGEXES = (
@@ -340,12 +343,16 @@ def _parseCurl(text):
     i = 0
 
     while i < len(arguments):
+        match = re.search(r"\A-([%s]+)([A-Za-z].*)" % CURL_SHORT_SWITCHES, arguments[i])
+        if match:                                                          # Note: glued switches (e.g. -sXPOST)
+            arguments[i:i + 1] = ["-%s" % _ for _ in match.group(1)] + ["-%s" % match.group(2)]
+
         name, value = arguments[i], None
 
         if re.search(r"\A-[XHdbAeuxF].", name):                             # Note: glued value (e.g. -XPOST)
             name, value = name[:2], name[2:]
 
-        if name in ("-X", "--request", "-H", "--header", "-d", "--data", "--data-raw", "--data-binary", "--data-ascii", "--data-urlencode", "--json", "-b", "--cookie", "-A", "--user-agent", "-e", "--referer", "-u", "--user", "-x", "--proxy", "--url", "-F", "--form") + CURL_IGNORED_VALUES and value is None:
+        if name in ("-X", "--request", "-H", "--header", "-d", "--data", "--data-raw", "--data-binary", "--data-ascii", "--data-urlencode", "--json", "-b", "--cookie", "-A", "--user-agent", "-e", "--referer", "-u", "--user", "-x", "--proxy", "-U", "--proxy-user", "--url", "-F", "--form", "-T", "--upload-file") + CURL_IGNORED_VALUES and value is None:
             i += 1
             if i >= len(arguments):
                 raise UIException("cURL option '%s' is missing a value" % name)
@@ -356,6 +363,8 @@ def _parseCurl(text):
         elif name in ("-H", "--header"):
             if ':' in value:
                 headers.append([_.strip() for _ in value.split(':', 1)])
+        elif name in ("-T", "--upload-file"):
+            raise UIException("cURL command takes the body from a file. Please paste the raw HTTP request instead")
         elif name in ("-F", "--form"):
             raise UIException("cURL's multipart form data is not supported. Please paste the raw HTTP request instead")
         elif name.startswith("--data") or name in ("-d", "--json"):
@@ -376,11 +385,15 @@ def _parseCurl(text):
             headers.append([HTTP_HEADER.AUTHORIZATION, "Basic %s" % encodeBase64(value, binary=False)])
         elif name in ("-x", "--proxy"):
             retVal["proxy"] = value if "://" in value else "http://%s" % value
+        elif name in ("-U", "--proxy-user"):
+            retVal["proxyCred"] = value
         elif name in ("-G", "--get"):
             asQuery = True
         elif name in ("-I", "--head"):
             method = HTTPMETHOD.HEAD
         elif name == "--url" or not name.startswith('-'):
+            if retVal.get("url"):                                          # Note: e.g. value of an unknown option must not be used as a target
+                raise UIException("cURL command contains more than one URL ('%s' and '%s')" % (retVal["url"], value or name))
             retVal["url"] = value if name == "--url" else name
 
         i += 1

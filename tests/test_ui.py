@@ -140,6 +140,14 @@ class TestParseTarget(unittest.TestCase):
         result = ui.parseTarget("curl 'https://www.target.com/api' \\\n  -XPUT -H 'Cookie: a=1' -b 'b=2' --data-raw $'{\"a\":\"it\\'s \\u0021\"}' --compressed -o /dev/null")
         self.assertEqual(result["options"], {"url": "https://www.target.com/api", "method": "PUT", "cookie": "a=1; b=2", "data": '{"a":"it\'s !"}'})
 
+    def test_curl_values_are_never_a_target(self):
+        for text in ("-sX PUT", "-skXPUT", "-X PUT --key k.pem -E c.pem", "-X PUT --noproxy '*' --retry-delay 5"):
+            for text in ("curl http://t/?id=1 %s" % text, "curl %s http://t/?id=1" % text):
+                self.assertEqual(ui.parseTarget(text)["options"], {"url": "http://t/?id=1", "method": "PUT"})
+        self.assertEqual(ui.parseTarget("curl -sSL http://t/ -x p:1 -U a:b")["options"], {"url": "http://t/", "proxy": "http://p:1", "proxyCred": "a:b"})
+        self.assertRaises(ui.UIException, ui.parseTarget, "curl http://t/?id=1 --no-such-option foo")
+        self.assertRaises(ui.UIException, ui.parseTarget, "curl http://t/?id=1 -T foo")
+
     def test_curl_windows(self):
         self.assertEqual(ui.parseTarget('curl ^"http://www.target.com/^" ^\n --data-raw ^"a=1^&b=2^"')["options"], {"url": "http://www.target.com/", "data": "a=1&b=2"})
 
