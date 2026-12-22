@@ -456,5 +456,13 @@ class TestSleep2GetLock(unittest.TestCase):
         self.assertEqual(tamper("1 AND PG_SLEEP(5)"), "1 AND PG_SLEEP(5)")
 
 
+class TestPlusToConcatParentheses(unittest.TestCase):
+    def test_end_in_other_expression(self):
+        # e.g. (blind) enumeration of tables on Microsoft SQL Server
+        payload = "(SELECT a FROM b ORDER BY c+CHAR(46)+d)=(CHAR(100)+CHAR(98))"
+        self.assertEqual(importlib.import_module("tamper.plus2concat").tamper(payload), "(SELECT a FROM b ORDER BY c+CHAR(46)+d)=(CONCAT(CHAR(100),CHAR(98)))")
+        self.assertEqual(importlib.import_module("tamper.plus2fnconcat").tamper(payload), "(SELECT a FROM b ORDER BY c+CHAR(46)+d)=({fn CONCAT(CHAR(100),CHAR(98))})")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

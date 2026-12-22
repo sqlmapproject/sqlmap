@@ -9,6 +9,7 @@ import os
 import re
 
 from lib.core.common import singleTimeWarnMessage
+from lib.core.common import maskNested
 from lib.core.common import zeroDepthSearch
 from lib.core.compat import xrange
 from lib.core.enums import DBMS
@@ -54,7 +55,7 @@ def tamper(payload, **kwargs):
             # Note: longest concatenation that is a complete expression (e.g. payload can have multiple of those)
             for end in reversed([_.end() for _ in re.finditer(r"(?<=\+)(?:'[^']+'|CHAR\(\d+\))", retVal) if _.start() >= match.end()]):
                 part = retVal[match.start():end]
-                if part.count('(') == part.count(')') and not any(zeroDepthSearch(part, _) for _ in (' ', ',', ')')):
+                if not re.search(r"[(), ]", re.sub(r"\(_*\)", "", maskNested(part))):
                     break
             else:
                 pos = match.end()
