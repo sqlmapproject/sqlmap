@@ -96,6 +96,22 @@ class TestByteTextConversion(unittest.TestCase):
         self.assertEqual(getOrds(b"AB"), [65, 66])
 
 
+class TestTimeLimit(unittest.TestCase):
+    def test_limit(self):
+        import time
+        from lib.core.data import conf, kb
+
+        saved = conf.get("timeLimit"), kb.get("startTime"), kb.get("timeLimitReached")
+        try:
+            kb.startTime = time.time() - 10
+            for conf.timeLimit in (None, 0, -1, 100):   # Note: invalid (negative) one has to reach the validation of options
+                self.assertEqual(getUnicode("foo"), u"foo")
+            conf.timeLimit = 5
+            self.assertRaises(SystemExit, getUnicode, "foo")
+        finally:
+            conf.timeLimit, kb.startTime, kb.timeLimitReached = saved
+
+
 class TestJson(unittest.TestCase):
     def test_roundtrip(self):
         for obj in [{"a": 1, "b": [1, 2, 3]}, [1, "x", None], {"nested": {"k": "v"}}, "str", 123]:

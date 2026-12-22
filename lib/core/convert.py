@@ -557,7 +557,7 @@ def getUnicode(value, encoding=None, noneToNull=False):
     """
 
     # Best position for --time-limit mechanism
-    if conf.get("timeLimit") and kb.get("startTime") and (time.time() - kb.startTime > conf.timeLimit):
+    if (conf.get("timeLimit") or 0) > 0 and kb.get("startTime") and (time.time() - kb.startTime > conf.timeLimit):
         kb.timeLimitReached = True
         raise SystemExit
 
