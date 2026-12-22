@@ -87,6 +87,16 @@ class TestMultipleTargets(unittest.TestCase):
             conf.logFile = saved
             os.remove(path)
 
+    def test_prompt_shows_the_used_method(self):
+        saved, messages = controller.readInput, []
+        controller.readInput = lambda message, *args, **kwargs: messages.append(message) or 'N'
+        try:
+            for method, data, expected in ((None, None, "GET"), (None, "id=1", "POST"), ("PUT", "id=1", "PUT")):
+                self._run(("http://t:81/?id=1", method, data, None, None), scope=None)
+                self.assertIn("\n%s http://t:81/?id=1" % expected, messages[-1])
+        finally:
+            controller.readInput = saved
+
     def test_same_target_once(self):
         self.assertEqual(self._run("http://t:81/?id=1", "http://t:81/?id=2"), ["http://t:81/?id=1"])
 

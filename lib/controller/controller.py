@@ -461,7 +461,7 @@ def start():
                 if conf.forms and conf.method:
                     message = "[%d/%s] Form:\n%s %s" % (targetCount, len(kb.targets) if isListLike(kb.targets) else '?', conf.method, targetUrl)
                 else:
-                    message = "[%d/%s] URL:\n%s %s" % (targetCount, len(kb.targets) if isListLike(kb.targets) else '?', HTTPMETHOD.GET, targetUrl)
+                    message = "[%d/%s] URL:\n%s %s" % (targetCount, len(kb.targets) if isListLike(kb.targets) else '?', conf.method or (HTTPMETHOD.POST if conf.data is not None else HTTPMETHOD.GET), targetUrl)
 
                 if conf.cookie:
                     message += "\nCookie: %s" % conf.cookie
