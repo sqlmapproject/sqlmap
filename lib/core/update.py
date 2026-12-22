@@ -77,7 +77,13 @@ def update():
             directory = os.path.abspath(paths.SQLMAP_ROOT_PATH)
 
             try:
-                open(os.path.join(directory, "sqlmap.py"), "w+b")
+                open(os.path.join(directory, "sqlmap.py"), "r+b").close()
+
+                # Note: has to be done before clearing of the current content (e.g. network being down)
+                archive = _urllib.request.urlretrieve(ZIPBALL_PAGE)[0]
+                with zipfile.ZipFile(archive) as f:
+                    if f.testzip():
+                        raise zipfile.BadZipfile("corrupted archive")
             except Exception as ex:
                 errMsg = "unable to update content of directory '%s' ('%s')" % (directory, getSafeExString(ex))
                 logger.error(errMsg)
@@ -98,8 +104,6 @@ def update():
                     logger.error(errMsg)
                 else:
                     try:
-                        archive = _urllib.request.urlretrieve(ZIPBALL_PAGE)[0]
-
                         with zipfile.ZipFile(archive) as f:
                             for info in f.infolist():
                                 info.filename = re.sub(r"\Asqlmap[^/]+", "", info.filename)
