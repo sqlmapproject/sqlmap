@@ -13,6 +13,7 @@ from collections import namedtuple
 from lib.core.common import beep
 from lib.core.common import randomStr
 from lib.core.common import removeReflectiveValues
+from lib.core.common import urldecode
 from lib.core.common import urlencode
 from lib.core.compat import RecursionError
 from lib.core.convert import getUnicode
@@ -42,6 +43,7 @@ from lib.core.settings import LDAP_MAX_RECORDS
 from lib.core.settings import UPPER_RATIO_BOUND
 from lib.request.connect import Connect as Request
 from lib.utils.xrange import xrange
+from thirdparty.six.moves.urllib.parse import quote as _quote
 
 
 SENTINEL = randomStr(length=10, lowercase=True)
@@ -138,7 +140,7 @@ def _originalValue(place, parameter):
     for segment in _confParameters(place).split(_delim(place)):
         name, _, value = segment.partition('=')
         if name.strip() == parameter:
-            return value
+            return urldecode(value, convall=True)       # Note: encoded (back) in _send()
     return conf.paramDict.get(place, {}).get(parameter) or ""
 
 
@@ -178,7 +180,7 @@ def _send(place, parameter, value):
                 return None
             kwargs["post"] = payload
         else:
-            payload = _replaceSegment(place, parameter, value)
+            payload = _replaceSegment(place, parameter, _quote(value, safe=""))
             if place == PLACE.GET:
                 # Note: GET parameters are kept decoded (e.g. 'cn=John Smith'), while a raw space makes the request line invalid
                 kwargs["get"] = urlencode(payload, safe="%%&=-_%s" % (conf.paramDel or ""), limit=True)
@@ -345,25 +347,8 @@ def _fingerprintByError(backend):
     return backend
 
 
-def _transportEncode(value):
-    """
-    Encode only transport-sensitive characters because _send() disables sqlmap's
-    regular URL encoding. LDAP filter syntax should remain raw; assertion values
-    should be passed through _ldapLiteral() first.
-    """
-
-    value = getUnicode(value)
-    value = value.replace("%", "%25")
-    value = value.replace("#", "%23")
-    value = value.replace("&", "%26")
-    value = value.replace("+", "%2B")
-    value = value.replace("=", "%3D")
-    value = value.replace(" ", "%20")
-    return value
-
-
 def _ldapLiteral(value):
-    """Escape an LDAP assertion value, then protect URL transport bytes."""
+    """Escape an LDAP assertion value (Note: transport encoding is done in _send())."""
 
     value = getUnicode(value)
     value = value.replace("\\", "\\5c")
@@ -371,7 +356,7 @@ def _ldapLiteral(value):
     value = value.replace("(", "\\28")
     value = value.replace(")", "\\29")
     value = value.replace("\x00", "\\00")
-    return _transportEncode(value)
+    return value
 
 
 class _ProbeBuilder(object):
@@ -427,9 +412,7 @@ class _ProbeBuilder(object):
         for eAttr, eValue in exclusions or ():
             clauses.append("(!(%s=%s))" % (eAttr, _ldapLiteral(eValue)))
 
-        # Raw '&' would split GET parameters because skipUrlEncode=True. Use %26
-        # so the HTTP layer decodes it into LDAP '&' inside the parameter value.
-        compound = "(%%26%s%s)" % ("".join(clauses), assertion)
+        compound = "(&%s%s)" % ("".join(clauses), assertion)
 
         # Dummy suffix eater: the original app template can safely append its tail.
         return self.raw("%s(objectClass=%s*" % (compound, SENTINEL))

@@ -799,9 +799,6 @@ class TestLdapPureHelpers(unittest.TestCase):
     def test_ldap_literal_backslash(self):
         self.assertEqual(ldap._ldapLiteral("a\\b"), "a\\5cb")
 
-    def test_transport_encode(self):
-        self.assertEqual(ldap._transportEncode("a b&c=d"), "a%20b%26c%3Dd")
-
     def test_is_password_param(self):
         self.assertTrue(ldap._isPasswordParam("password"))
         self.assertTrue(ldap._isPasswordParam("userPwd"))

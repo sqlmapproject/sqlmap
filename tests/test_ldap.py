@@ -38,23 +38,10 @@ SENTINEL = ldap.SENTINEL
 
 def _mockOracle(value):
     """Build a mock extract oracle that knows the full target value. Probes
-    use _ProbeBuilder.prefix() which encodes via _ldapLiteral and
-    _transportEncode; reverse both so the plain prefix can be compared."""
+    use _ProbeBuilder.prefix() which encodes via _ldapLiteral; reverse it
+    so the plain prefix can be compared."""
     class Oracle(object):
         def extract(self, probe):
-            # Decode %xx transport escapes (done by _transportEncode).
-            # Order matters: %25 (literal '%') must be decoded before other
-            # %xx sequences whose '%' came from the *encoding* pass.
-            def _transportDecode(s):
-                s = s.replace("%25", "\x00")   # placeholder for literal %
-                s = s.replace("%23", "#")
-                s = s.replace("%26", "&")
-                s = s.replace("%2B", "+")
-                s = s.replace("%3D", "=")
-                s = s.replace("%20", " ")
-                s = s.replace("\x00", "%")     # restore literal %
-                return s
-
             # Decode LDAP \xx hex escapes (done by _ldapLiteral).
             def _ldapDecode(s):
                 return re.sub(r"\\([0-9a-fA-F]{2})",
@@ -69,7 +56,7 @@ def _mockOracle(value):
                 return False
             inner = rest[:-1]  # strip trailing *
             attr, val = inner.split("=", 1)
-            prefix = _transportDecode(_ldapDecode(val))
+            prefix = _ldapDecode(val)
             return value.startswith(prefix)
     return Oracle()
 
@@ -555,11 +542,18 @@ class TestGetTransport(unittest.TestCase):
             conf.paramDict = {PLACE.GET: {"q": "x", "name": "John Smith"}}
             conf.verbose = 1
             engine.Request.getPage = staticmethod(lambda **kwargs: sent.append(kwargs["get"]) or ("ok", None, 200))
-            engine._send(PLACE.GET, "q", "x*)(cn=a%26b")
+            engine._send(PLACE.GET, "q", "x*)(cn=a&b")
         finally:
             conf.parameters, conf.paramDict, conf.verbose, engine.Request.getPage = saved
 
-        self.assertEqual(sent, ["q=x%2A%29%28cn=a%26b&name=John%20Smith"])
+        self.assertEqual(sent, ["q=x%2A%29%28cn%3Da%26b&name=John%20Smith"])
+
+
+class TestTransport(unittest.TestCase):
+    def test_builder_is_not_transport_encoded(self):
+        # Note: JSON and XML bodies are not URL decoded by the application
+        builder = ldap._ProbeBuilder(")")
+        self.assertIn(")(&(uid=a b)(cn=R&D+=%*))", builder.prefix("cn", "R&D+=%", constraint=("uid", "a b")))
 
 
 if __name__ == "__main__":
