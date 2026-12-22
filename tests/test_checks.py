@@ -698,5 +698,30 @@ class TestChooseMatchString(unittest.TestCase):
         self.assertEqual(checks.chooseMatchString(["5", "a.b"]), "a.b")
 
 
+class TestCheckFilteredChars(_ChecksTestBase):
+    def test_removed_character(self):
+        # e.g. MySQL: "...AND 43214320" (character '>' removed) is True as well as "...AND 4321>4320"
+        import re
+        from lib.core.enums import PAYLOAD
+
+        injection = InjectionDict()
+        injection.data = {PAYLOAD.TECHNIQUE.BOOLEAN: AttribDict(), PAYLOAD.TECHNIQUE.TIME: AttribDict()}
+        conf.tamper = None
+
+        for removed, expected in ((True, ["between"]), (False, [])):
+            def _check(expression, *args, **kwargs):
+                for function in kb.tamperFunctions:
+                    expression = function(payload="1 AND %s" % expression)[len("1 AND "):]
+                if removed:
+                    expression = expression.replace('>', "")
+                match = re.search(r"\A(\d+)>(\d+)\Z", expression)
+                return int(match.group(1)) > int(match.group(2)) if match else True
+
+            kb.tamperFunctions = []
+            checks.checkBooleanExpression = _check
+            checks.checkFilteredChars(injection)
+            self.assertEqual([_.__name__ for _ in kb.tamperFunctions], expected)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

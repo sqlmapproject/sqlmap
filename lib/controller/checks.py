@@ -1172,7 +1172,8 @@ def checkFilteredChars(injection):
 
     # inference techniques depend on character '>'
     if not any(_ in injection.data for _ in (PAYLOAD.TECHNIQUE.ERROR, PAYLOAD.TECHNIQUE.UNION, PAYLOAD.TECHNIQUE.QUERY)):
-        if not checkBooleanExpression("%d>%d" % (randInt + 1, randInt)):
+        # Note: if the character is just removed, what remains (e.g. 43214320) is a valid (always True) expression on some DBMSes
+        if not checkBooleanExpression("%d>%d" % (randInt + 1, randInt)) or checkBooleanExpression("%d>%d" % (randInt, randInt + 1)):
             # '>' is filtered - blind inference (bisection and the count/length integer retrievals
             # all rely on '>') would silently retrieve nothing. Cascade through the '>'-free
             # comparison rewrites and adopt the first that RE-VERIFIES working, so the run adapts in
