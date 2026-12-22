@@ -114,6 +114,13 @@ class TestStringEscaping(unittest.TestCase):
                          "SELECT REPLACE(name,0x2c,0x3b) FROM users WHERE name IN (0x61,0x62)")
 
 
+class TestClickHouseEscaping(unittest.TestCase):
+    def test_non_ascii_as_utf8_bytes(self):
+        from plugins.dbms.clickhouse.syntax import Syntax
+        set_dbms(DBMS.CLICKHOUSE)
+        self.assertEqual(Syntax.escape(u"SELECT 'a\u0107'"), "SELECT char(97)||char(196)||char(135)")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
 
