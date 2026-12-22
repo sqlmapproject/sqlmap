@@ -418,7 +418,7 @@ def decodePage(page, contentEncoding, contentType, percentDecode=True):
 
             # e.g. &amp;
             if b"&" in page:
-                page = re.sub(b"&([^;]+);", lambda _: six.int2byte(HTML_ENTITIES[getText(_.group(1))]) if HTML_ENTITIES.get(getText(_.group(1)), 256) < limit else _.group(0), page)
+                page = re.sub(b"&(\\w+);", lambda _: six.int2byte(HTML_ENTITIES[getText(_.group(1))]) if HTML_ENTITIES.get(getText(_.group(1)), 256) < limit else _.group(0), page)
 
             kb.pageEncoding = kb.pageEncoding or checkCharEncoding(getHeuristicCharEncoding(page))
 
@@ -455,7 +455,7 @@ def decodePage(page, contentEncoding, contentType, percentDecode=True):
 
             # e.g. &zeta;
             if "&" in page:
-                page = re.sub(r"&([^;]+);", lambda _: _unichr(HTML_ENTITIES[_.group(1)]) if HTML_ENTITIES.get(_.group(1), 0) > 127 else _.group(0), page)
+                page = re.sub(r"&(\w+);", lambda _: _unichr(HTML_ENTITIES[_.group(1)]) if HTML_ENTITIES.get(_.group(1), 0) > 127 else _.group(0), page)
         else:
             page = getUnicode(page, kb.pageEncoding)
 

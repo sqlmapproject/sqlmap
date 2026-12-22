@@ -896,5 +896,27 @@ class TestChunkedBody(unittest.TestCase):
         self.assertEqual(data, getBytes(value))
 
 
+class TestBareAmpersand(unittest.TestCase):
+    def _decode(self, page):
+        from lib.request.basic import decodePage
+
+        old, conf.encoding = conf.encoding, None
+        try:
+            return decodePage(page, None, "text/html; charset=utf-8")
+        finally:
+            conf.encoding = old
+
+    def test_following_reference_is_decoded(self):
+        self.assertEqual(self._decode(b"AT&T &lt;b&gt; &zeta;"), u"AT&T <b> \u03b6")
+        self.assertEqual(self._decode(b"<a href='/?a=1&b=2'>x</a> &lt; &zeta;"), u"<a href='/?a=1&b=2'>x</a> < \u03b6")
+
+    def test_performance(self):
+        import time
+
+        start = time.time()
+        self._decode(b"<a href='/?a=1&b=2'>x</a>\n" * 10000)       # Note: used to be quadratic (i.e. without a single ';')
+        self.assertLess(time.time() - start, 1)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
