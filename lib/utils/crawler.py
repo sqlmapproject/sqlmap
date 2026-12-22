@@ -461,9 +461,8 @@ def crawl(target, post=None, cookie=None):
             runThreads(numThreads, crawlThread, threadChoice=(i > 0))
             clearConsoleLine(True)
 
-            if threadData.shared.deeper:
-                threadData.shared.unprocessed = set(threadData.shared.deeper)
-            else:
+            threadData.shared.unprocessed = set(threadData.shared.deeper) - visited
+            if not threadData.shared.unprocessed:
                 break
 
     except KeyboardInterrupt:

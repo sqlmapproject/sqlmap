@@ -124,6 +124,14 @@ class TestCrawlLinks(unittest.TestCase):
         self.assertEqual(len(requested), len(set(requested)))
         self.assertEqual(checked.count("http://www.target.com/menu1.php?id=1"), 1)
 
+    def test_depth_without_new_links(self):
+        messages = []
+        self.addCleanup(setattr, crawler.logger, "info", crawler.logger.info)
+        crawler.logger.info = lambda message: messages.append(message)
+        conf.crawlDepth, conf.batch = 100, True
+        crawl("http://www.target.com/")
+        self.assertEqual(len([_ for _ in messages if "with depth" in _]), 2)
+
     def test_invalid_links(self):
         pages = {
             "http://www.target.com/": u"""<base href="http://["><a href="http://[bad/x">a</a><a href="/link.php?id=1">b</a><script src="/app.js"></script>""",
