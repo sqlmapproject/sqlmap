@@ -1,0 +1,82 @@
+#!/usr/bin/env python
+
+"""
+Copyright (c) 2006-2026 sqlmap developers (https://sqlmap.org)
+See the file 'LICENSE' for copying permission
+
+Controls used by the switch '--proof' (lib/utils/prove.py): a claim must be backed by requests that were
+really sent, and must not be made if the control fails.
+"""
+
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _testutils import bootstrap
+bootstrap()
+
+from lib.core.common import getCurrentThreadData
+from lib.core.data import kb
+from lib.core.datatype import AttribDict
+from lib.core.datatype import InjectionDict
+from lib.core.enums import PAYLOAD
+from lib.core.enums import PLACE
+from lib.request import inject
+from lib.utils import prove
+
+
+class TestProve(unittest.TestCase):
+    def setUp(self):
+        self.getValue, self.injection = inject.getValue, kb.injection
+        self.threadData = getCurrentThreadData()
+        self.lastRequestMsg = self.threadData.lastRequestMsg
+        kb.injection = InjectionDict()
+        kb.injection.place, kb.injection.parameter = PLACE.GET, "id"
+        kb.injection.conf.update(dict((_, None) for _ in ("string", "notString", "code", "titles")))
+        kb.injection.data[PAYLOAD.TECHNIQUE.BOOLEAN] = AttribDict()
+
+    def tearDown(self):
+        inject.getValue, kb.injection = self.getValue, self.injection
+        self.threadData.lastRequestMsg = self.lastRequestMsg
+
+    def _oracle(self, answers):
+        calls = []
+
+        def _(expression, **kwargs):
+            calls.append(kwargs)
+            left, right = expression.split("=")
+            return answers.pop(0) if answers else left == right
+
+        inject.getValue = _
+        return calls
+
+    def test_boolean_control(self):
+        calls = self._oracle([])
+        lines, holds, _ = prove._booleanControl(kb.injection)
+        self.assertTrue(holds)
+        self.assertIn("5/5", lines[0])
+        self.assertEqual(len(calls), 2 * prove.PROVE_REPETITIONS)
+        self.assertTrue(all(_["resumeValue"] is False for _ in calls))      # Note: otherwise answers would come from the session
+
+    def test_unstable_boolean_control(self):
+        for answers in ([True, True], [False], [True, None]):
+            self._oracle(answers)
+            lines, holds, _ = prove._booleanControl(kb.injection)
+            self.assertFalse(holds)
+            self.assertIn("not counted as a proof", lines[-1])
+
+    def test_exchange_quotes_payload(self):
+        for place, parameter, message, expected in (
+            (PLACE.GET, "id", "GET /?id=1%20AND%201=1 HTTP/1.1\r\nHost: t", ["GET /?id=1 AND 1=1 HTTP/1.1"]),
+            (PLACE.POST, "id", "POST / HTTP/1.1\r\nHost: t\r\n\r\nid=1%20AND%201=1", ["POST / HTTP/1.1", "id=1 AND 1=1"]),
+            (PLACE.COOKIE, "id", "GET / HTTP/1.1\r\nHost: t\r\nCookie: id=1%20AND%201=1", ["GET / HTTP/1.1", "Cookie: id=1 AND 1=1"]),
+            (PLACE.CUSTOM_HEADER, "X-Id #1*", "GET / HTTP/1.1\r\nHost: t\r\nX-Id: 1 AND 1=1", ["GET / HTTP/1.1", "X-Id: 1 AND 1=1"]),
+        ):
+            kb.injection.place, kb.injection.parameter = place, parameter
+            self.threadData.lastRequestMsg = "HTTP request [#1]:\r\n%s" % message
+            self.assertEqual(prove._exchange()[0], expected)
+
+
+if __name__ == "__main__":
+    unittest.main()

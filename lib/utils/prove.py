@@ -9,13 +9,12 @@ import os
 import time
 
 from lib.core.common import Backend
-from lib.core.common import average
 from lib.core.common import getCurrentThreadData
 from lib.core.common import getSafeExString
 from lib.core.common import getUnicode
+from lib.core.common import isHeavyQueryBased
 from lib.core.common import openFile
 from lib.core.common import randomInt
-from lib.core.common import stdev
 from lib.core.common import unArrayizeValue
 from lib.core.common import urldecode
 from lib.core.data import conf
@@ -24,18 +23,29 @@ from lib.core.data import logger
 from lib.core.data import queries
 from lib.core.enums import CHARSET_TYPE
 from lib.core.enums import EXPECTED
+from lib.core.enums import HTTP_HEADER
 from lib.core.enums import HTTPMETHOD
 from lib.core.enums import PAYLOAD
 from lib.core.enums import PLACE
 from lib.core.settings import INFERENCE_MARKER
 from lib.core.settings import SLEEP_TIME_MARKER
+from lib.core.settings import VERSION_STRING
 
 # how many times the differential control is repeated, to show it is stable rather than a coincidence
 PROVE_REPETITIONS = 5
 
+# same as above, for techniques where each TRUE answer costs seconds
+TIME_REPETITIONS = 3
+
 # characters of a datum read through an INFERENTIAL technique (one request per bit), so a time-based point
 # does not spend minutes reading a banner it has already proven it can read
 INFERENTIAL_DATUM_CHARS = 12
+
+# request header carrying the payload, for the places where it is a part of neither the request line nor the body
+_PLACE_HEADERS = {PLACE.COOKIE: HTTP_HEADER.COOKIE, PLACE.USER_AGENT: HTTP_HEADER.USER_AGENT, PLACE.REFERER: HTTP_HEADER.REFERER, PLACE.HOST: HTTP_HEADER.HOST}
+
+# maximum length of a quoted request part (e.g. a body with a file upload)
+_MAX_QUOTED_LENGTH = 1024
 
 # comparison knobs that decide true/false at request time (lib/request/comparison.py reads these globals,
 # not injection.conf); they must be re-pointed at the injection being proven or the oracle returns None
@@ -100,14 +110,46 @@ def _restoreInjection(saved):
 
 def _exchange():
     """
-    The wire facts of the request that was just sent: (request line, HTTP code, response bytes, seconds).
-    An evidence line without them is an assertion; with them the reader can check the work.
+    The wire facts of the request that was just sent: (request lines, HTTP code, response length, seconds).
+    An evidence line without them is an assertion; with them the reader can check the work. Besides the
+    request line, the part of the request that holds the payload is quoted too (e.g. body or a header).
     """
 
     threadData = getCurrentThreadData()
-    parts = (threadData.lastRequestMsg or "").replace("\r\n", "\n").split("\n")
-    line = urldecode(parts[1].strip(), convall=True) if len(parts) > 1 else ""
-    return line, threadData.lastCode, len(threadData.lastPage or ""), threadData.lastQueryDuration
+    head, _, body = (threadData.lastRequestMsg or "").replace("\r\n", "\n").partition("\n\n")
+    parts = head.split("\n")
+    lines = parts[1:2]
+
+    place = kb.injection.place
+    if place == PLACE.CUSTOM_HEADER:
+        name = (kb.injection.parameter or "").split(' ')[0].rstrip('*')
+    else:
+        name = _PLACE_HEADERS.get(place)
+
+    if name:
+        lines.extend(_ for _ in parts[2:] if _.lower().startswith("%s:" % name.lower()))
+    elif body.strip():
+        lines.append(body.strip())
+
+    lines = [urldecode(_.strip(), convall=True).replace("\n", " ") for _ in lines]
+    lines = [_ if len(_) <= _MAX_QUOTED_LENGTH else "%s... (%d characters)" % (_[:_MAX_QUOTED_LENGTH], len(_)) for _ in lines]
+
+    return lines, threadData.lastCode, len(threadData.lastPage or ""), threadData.lastQueryDuration
+
+
+def _facts(exchange):
+    """
+    Renders facts about the response (e.g. '  [HTTP 200, length 402, 0.045s]')
+    """
+
+    _, code, length, duration = exchange
+    facts = []
+    if code is not None:
+        facts.append("HTTP %s" % code)
+    facts.append("length %d" % length)
+    if duration:
+        facts.append("%.3fs" % duration)
+    return "  [%s]" % ", ".join(facts)
 
 
 def _techniques(injection):
@@ -118,20 +160,16 @@ def _name(stype):
     return PAYLOAD.SQLINJECTION.get(stype) or "unknown"
 
 
-def _outcome(ok, detail, exchange):
-    """One evidence row: 'PASS  <detail>  HTTP 200, 402 bytes, 0.045s' plus the request line beneath it."""
+def _outcome(ok, detail, exchange, rejected=None):
+    """
+    One evidence row: 'PASS <detail>  [HTTP 200, length 402, 0.045s]' plus the request beneath it (along with
+    the FALSE counterpart in case of an inferential technique).
+    """
 
-    line, code, length, duration = exchange
-    facts = []
-    if code is not None:
-        facts.append("HTTP %s" % code)
-    if length:
-        facts.append("%d bytes" % length)
-    if duration:
-        facts.append("%.3fs" % duration)
-    retVal = ["%-4s %s%s" % ("PASS" if ok else "FAIL", detail, ("  [%s]" % ", ".join(facts)) if facts else "")]
-    if line:
-        retVal.append("     %s" % line)
+    retVal = ["%-4s %s%s" % ("PASS" if ok else "FAIL", detail, _facts(exchange))]
+    retVal.extend("     %s" % _ for _ in exchange[0])
+    if rejected:
+        retVal.append("     %s%s" % (rejected[0], _facts(rejected[1])))
     return retVal
 
 
@@ -139,11 +177,11 @@ def _challenge(injection, a, b):
     """
     The decisive experiment, run once through EVERY confirmed technique.
 
-    The back-end is asked for a*b, where both operands were drawn at random after the scan started. That
-    product exists in no page, cache, log or reflection, and no amount of pattern matching in front of the
-    application can produce it - only something that evaluates SQL can. An in-band technique must return
-    the product itself; an inferential one must answer TRUE to 'a*b=product' AND FALSE to 'a*b=product+1',
-    which costs two requests instead of reading the digits back one bit at a time.
+    The back-end is asked for a*b, where both operands were drawn at random after the scan started. An
+    in-band technique must return the product itself, which is not a part of the request (i.e. a page that
+    merely reflects or caches things can't contain it). An inferential one must answer TRUE to 'a*b=product'
+    AND FALSE to 'a*b=product+1', which costs two requests instead of reading the digits back one bit at a
+    time. Note: as a single pair of answers could be a coincidence, it counts only along with a repeated control.
 
     Running it per technique is the point of the report: on a filtered target it shows exactly which
     channels the protection closed and which one still carries data.
@@ -156,6 +194,7 @@ def _challenge(injection, a, b):
 
     for stype in _techniques(injection):
         gate = _GATES[stype]
+        rejected = None
         try:
             if stype in _INBAND:
                 value = inject.getValue("%d*%d" % (a, b), expected=EXPECTED.INT, charsetType=CHARSET_TYPE.DIGITS, resumeValue=False, suppressOutput=True, **gate)
@@ -167,8 +206,9 @@ def _challenge(injection, a, b):
                 exchange = _exchange()      # quote the TRUE probe: on a time-based point that is where the delay shows
                 miss = inject.getValue("%d*%d=%d" % (a, b, expected + 1), expected=EXPECTED.BOOL, charsetType=CHARSET_TYPE.BINARY, resumeValue=False, suppressOutput=True, expectingNone=True, **gate)
                 ok = bool(hit) and miss is False
-                detail = "confirmed %d, rejected %d" % (expected, expected + 1) if ok else "inconclusive (%s/%s)" % (hit, miss)
-            retVal.append((stype, ok, _outcome(ok, detail, exchange)))
+                detail = "%s %d" % ("confirmed" if hit else "did not confirm", expected)
+                rejected = ("%s %d" % ("rejected" if miss is False else "did not reject", expected + 1), _exchange())
+            retVal.append((stype, ok, _outcome(ok, detail, exchange, rejected)))
         except Exception as ex:
             retVal.append((stype, False, ["FAIL %s" % getSafeExString(ex)]))
 
@@ -219,12 +259,11 @@ def _datum(passing):
             value = None
         if not value:
             continue
-        line, code, length, duration = _exchange()
+        exchange = _exchange()
         head = "%s = %s   [%s]" % (label, repr(getUnicode(value)).lstrip('u'), _name(stype))
         if stype in _INBAND:
-            head += "  [HTTP %s, %d bytes, %.3fs]" % (code, length, duration or 0.0)
-            return [_field("Read-back", [head, "  %s" % line] if line else [head])]
-        # inferred one bit at a time: a single request line would not represent the exchange
+            return [_field("Read-back", [head + _facts(exchange)] + ["  %s" % _ for _ in exchange[0]])]
+        # inferred one bit at a time: a single request would not represent the exchange
         return [_field("Read-back", [head, "  recovered bit by bit over %d requests" % (kb.requestCounter - started)])]
 
     return []
@@ -233,30 +272,33 @@ def _datum(passing):
 def _booleanControl(injection):
     """
     The TRUE/FALSE differential, quoted with the artifact that separates them AND with the response facts
-    behind it, so the reader can see what the oracle actually looked at.
+    behind it, so the reader can see what the oracle actually looked at. Returns (lines, holds, blocked).
     """
 
     from lib.request.inject import getValue
 
     def _ask(expression):
-        result = getValue(expression, expected=EXPECTED.BOOL, charsetType=CHARSET_TYPE.BINARY, suppressOutput=True, expectingNone=True, union=False, error=False, time=False)
-        _line, code, length, _duration = _exchange()
-        return result, code, length
+        # Note: without resumeValue=False repeated answers would come from the session file instead of the target
+        result = getValue(expression, expected=EXPECTED.BOOL, charsetType=CHARSET_TYPE.BINARY, suppressOutput=True, expectingNone=True, resumeValue=False, **_GATES[PAYLOAD.TECHNIQUE.BOOLEAN])
+        return result, _exchange()
 
     n = randomInt()
     trues = falses = 0
-    trueCode = falseCode = trueLength = falseLength = None
+    trueExchange = falseExchange = None
 
     for _ in range(PROVE_REPETITIONS):
-        result, trueCode, trueLength = _ask("%d=%d" % (n, n))
+        result, trueExchange = _ask("%d=%d" % (n, n))
         trues += bool(result)
-        result, falseCode, falseLength = _ask("%d=%d" % (n, n + 1))
+        result, falseExchange = _ask("%d=%d" % (n, n + 1))
         falses += result is False
 
-    retVal = ["TRUE  (%d=%d):  %d/%d  [HTTP %s, %s bytes]" % (n, n, trues, PROVE_REPETITIONS, trueCode, trueLength),
-              "FALSE (%d=%d):  %d/%d  [HTTP %s, %s bytes]" % (n, n + 1, falses, PROVE_REPETITIONS, falseCode, falseLength)]
+    holds = trues == falses == PROVE_REPETITIONS
+    retVal = ["TRUE  (%d=%d):  %d/%d%s" % (n, n, trues, PROVE_REPETITIONS, _facts(trueExchange)),
+              "FALSE (%d=%d):  %d/%d%s" % (n, n + 1, falses, PROVE_REPETITIONS, _facts(falseExchange))]
 
-    if injection.conf.string:
+    if not holds:
+        retVal.append("answers do not reliably follow the condition, hence this technique is not counted as a proof")
+    elif injection.conf.string:
         retVal.append("separated by: the response contains %s only when TRUE" % repr(injection.conf.string).lstrip('u'))
     elif injection.conf.notString:
         retVal.append("separated by: the response contains %s only when FALSE" % repr(injection.conf.notString).lstrip('u'))
@@ -265,21 +307,24 @@ def _booleanControl(injection):
     elif injection.conf.titles:
         retVal.append("separated by: the page title")
     else:
-        retVal.append("separated by: response content similarity")
+        retVal.append("separated by: similarity to the original response")
 
-    # a TRUE condition answered by a 4xx is a block, not a database answer - the caller needs to know
-    return retVal, (bool(injection.conf.code) and (trueCode or 0) >= 400)
+    # a TRUE condition answered by a 4xx/5xx could be a block instead of a database answer - the caller needs to know
+    return retVal, holds, (bool(injection.conf.code) and (trueExchange[1] or 0) >= 400)
 
 
 def _timeControl(injection, stype):
     """
-    Sweeps the injected delay (0 / T / 2T seconds) and shows the response time follows it. The 0s case is
-    the control: a slow application or a congested network cannot switch itself off on command.
+    Shows that the response time is under control of the injected SQL: by sweeping the injected delay
+    (0 / T / 2T seconds), or by repeating TRUE and FALSE conditions if there is no delay to be set (i.e.
+    heavy queries). A slow application or a congested network can't follow either on command. Returns
+    (lines, holds).
     """
 
     from lib.core.agent import agent
     from lib.core.common import popValue, pushValue
     from lib.request.connect import Connect as Request
+    from lib.request.inject import getValue
 
     vector = (injection.data.get(stype) or {}).get("vector")
 
@@ -290,14 +335,23 @@ def _timeControl(injection, stype):
             benign.append(getCurrentThreadData().lastQueryDuration)
         except Exception:
             pass
-    baseAvg = average(benign) if benign else 0.0
-    baseStd = stdev(benign) if len(benign) >= 2 else 0.0
 
-    if not (vector and SLEEP_TIME_MARKER in vector):
-        # a heavy-query delay carries no parameterizable seconds, so there is nothing to sweep
-        return ["a TRUE condition delays the response well beyond the normal ~%.3fs (jitter ~%.3fs)" % (baseAvg, baseStd)]
-
+    retVal = ["unmodified request:  %s" % ("   ".join("%.2fs" % _ for _ in benign) or "no response")]
     n = randomInt()
+
+    if not (vector and SLEEP_TIME_MARKER in vector) or isHeavyQueryBased(stype):
+        durations = {True: [], False: []}
+        holds = True
+        for _ in range(TIME_REPETITIONS):
+            for expected in (True, False):
+                result = getValue("%d=%d" % (n, n if expected else n + 1), expected=EXPECTED.BOOL, charsetType=CHARSET_TYPE.BINARY, suppressOutput=True, expectingNone=True, resumeValue=False, **_GATES[stype])
+                durations[expected].append(getCurrentThreadData().lastQueryDuration)
+                holds &= result is expected
+        for expected in (True, False):
+            retVal.append("%-20s %s" % ("%s condition:" % str(expected).upper(), "   ".join("%.2fs" % _ for _ in durations[expected])))
+        retVal.append("only a TRUE condition delays the response" if holds else "the delay does not follow the condition, hence this technique is not counted as a proof")
+        return retVal, holds
+
     base = conf.timeSec or 5
     measurements = []
 
@@ -313,18 +367,15 @@ def _timeControl(injection, stype):
         finally:
             conf.timeSec = popValue()
 
-    if any(d is None for _, d in measurements):
-        return ["a TRUE condition delays the response well beyond the normal ~%.3fs (jitter ~%.3fs)" % (baseAvg, baseStd)]
+    retVal.append("injected delay:      %s" % "   ".join("%ds -> %s" % (k, "%.2fs" % d if d is not None else "no response") for k, d in measurements))
 
-    d0, dT, d2T = (measurements[0][1], measurements[1][1], measurements[2][1])
-    retVal = ["unmodified request:  %.3fs (jitter ~%.3fs)" % (baseAvg, baseStd),
-              "injected delay:      %s" % "   ".join("%ds -> %.2fs" % (k, d) for k, d in measurements)]
+    # Note: only lower limits are absolute, as a delay can be multiplied (e.g. being evaluated for each of the rows)
+    d0, dT, d2T = (_[1] for _ in measurements)
+    normal = max(benign) if benign else 0
+    holds = None not in (d0, dT, d2T) and d0 < normal + base * 0.5 and dT >= base * 0.9 and d2T >= 2 * base * 0.9 and d2T - dT >= base * 0.5
+    retVal.append("the response time follows the injected delay" if holds else "the response time does not follow the injected delay, hence this technique is not counted as a proof")
 
-    # only claim 1:1 scaling when the measurements really track the injected seconds. A heavy-query delay
-    # also rides [SLEEPTIME] but does not scale linearly, so it must not be rendered as a controlled delay.
-    if d0 < max(0.5, base * 0.5) and abs(dT - base) <= base * 0.5 and abs(d2T - 2 * base) <= base * 0.6 and d2T > dT:
-        retVal.append("the delay follows the injected value ~1:1, and 0s returns at normal speed")
-    return retVal
+    return retVal, holds
 
 
 # response codes a protection returns when it drops a request, rather than the application answering
@@ -369,20 +420,24 @@ def _proveInjection(injection):
     try:
         a, b = randomInt(4), randomInt(4)   # 4-digit operands: the product stays inside a 32-bit INT on every DBMS, yet is unguessable
         rows = _challenge(injection, a, b)
-        passing = [stype for stype, ok, _ in rows if ok]
-
         blocked = None
-        control = []
-        stype = passing[0] if passing else (_techniques(injection) or [None])[0]
+        controls = []
+        failed = [stype for stype, ok, _ in rows if not ok]
 
         if PAYLOAD.TECHNIQUE.BOOLEAN in injection.data:
-            control, blocked = _booleanControl(injection)
-            controlLabel = "boolean differential"
-        elif PAYLOAD.TECHNIQUE.TIME in injection.data or PAYLOAD.TECHNIQUE.STACKED in injection.data:
-            control = _timeControl(injection, PAYLOAD.TECHNIQUE.TIME if PAYLOAD.TECHNIQUE.TIME in injection.data else PAYLOAD.TECHNIQUE.STACKED)
-            controlLabel = "timing control"
-        else:
-            controlLabel = None
+            lines, holds, blocked = _booleanControl(injection)
+            controls.append(("boolean differential", lines))
+            if not holds and PAYLOAD.TECHNIQUE.BOOLEAN not in failed:
+                failed.append(PAYLOAD.TECHNIQUE.BOOLEAN)
+
+        for stype in (PAYLOAD.TECHNIQUE.TIME, PAYLOAD.TECHNIQUE.STACKED):
+            if stype in injection.data:
+                lines, holds = _timeControl(injection, stype)
+                controls.append(("timing (%s)" % _name(stype), lines))
+                if not holds and stype not in failed:
+                    failed.append(stype)
+
+        passing = [stype for stype, _, _ in rows if stype not in failed]
 
         readback = _datum(passing)
     finally:
@@ -392,8 +447,11 @@ def _proveInjection(injection):
     fields = [_field("Parameter", "%s (%s)" % (injection.parameter, paramType)),
               _field("Techniques", ", ".join(_name(_) for _ in _techniques(injection)) or "none")]
 
-    challenge = ["the back-end must compute %d*%d = %d, drawn at random after the scan started" % (a, b, a * b),
-                 "(the product is in no page, cache or reflection - only something that evaluates SQL can return it)"]
+    challenge = ["the back-end must compute %d*%d (numbers drawn at random after the scan started)" % (a, b)]
+    if any(_ in _INBAND for _ in injection.data):
+        challenge.append("- in-band: response has to contain the result (%d), which is not a part of the request" % (a * b))
+    if any(_ not in _INBAND for _ in injection.data):
+        challenge.append("- blind: %d has to be confirmed as the result, and %d rejected" % (a * b, a * b + 1))
     for stype, _ok, lines in rows:
         challenge.append("%s:" % _name(stype))
         challenge.extend("  %s" % _ for _ in lines)
@@ -401,8 +459,8 @@ def _proveInjection(injection):
 
     fields.extend(readback)
 
-    if control:
-        fields.append(_field("Control", ["%s" % controlLabel] + ["  %s" % _ for _ in control]))
+    for label, lines in controls:
+        fields.append(_field("Control", [label] + ["  %s" % _ for _ in lines]))
 
     evasion = _evasion()
     if evasion:
@@ -410,22 +468,21 @@ def _proveInjection(injection):
 
     proven = bool(passing)
     if proven:
-        through = " through the protection in front of the application" if (kb.identifiedWafs or kb.wafBypass) else ""
-        verdict = ["PROVEN - the back-end executed injected SQL and returned the result%s" % through,
-                   "channels that carry data: %s" % ", ".join(_name(_) for _ in passing)]
-        failed = [_name(stype) for stype, ok, _ in rows if not ok]
+        inband = [_ for _ in passing if _ in _INBAND]
+        verdict = ["PROVEN - the back-end executed injected SQL and %s" % ("returned the result" if inband else "its outcome could be told from the responses"),
+                   "confirmed by: %s" % ", ".join(_name(_) for _ in passing)]
         if failed:
-            verdict.append("channels that did NOT answer: %s" % ", ".join(failed))
+            verdict.append("not confirmed by: %s" % ", ".join(_name(_) for _ in _techniques(injection) if _ in failed))
     else:
-        verdict = ["NOT PROVEN - no technique returned the computed value"]
+        verdict = ["NOT PROVEN - none of the techniques could be confirmed"]
         if blocked:
-            verdict.append("a TRUE condition answers with an HTTP error - that is a block, not a database answer")
+            verdict.append("a TRUE condition results in an HTTP error, which could be a block instead of a database answer")
         if kb.identifiedWafs or kb.droppingRequests or blocked:
-            verdict.append("a protection is interfering, so this may be a real injection whose data channel is blocked")
-            verdict.append("=> re-test without the protection, or with '--tamper', then prove again")
+            verdict.append("a protection could be interfering, so this can still be a real injection")
+            verdict.append("=> re-test without the protection, or with '--tamper'")
         else:
-            verdict.append("the reported injection point reproduces a differential but cannot execute SQL")
-            verdict.append("=> treat it as a FALSE POSITIVE unless a side effect proves otherwise (e.g. '--os-shell')")
+            verdict.append("this can be a false positive, an unstable target or an injection too limited for this check")
+            verdict.append("=> verify it manually before reporting it")
 
     verdict.append("%d requests spent on this proof" % (kb.requestCounter - started))
     fields.append(_field("Verdict", verdict))
@@ -455,7 +512,8 @@ def proveExploitation():
         fields.append(_field("Data", conf.parameters[PLACE.POST]))
     if Backend.getIdentifiedDbms():
         fields.append(_field("Back-end", Backend.getIdentifiedDbms()))
-    fields.append(_field("Verified", time.strftime("%Y-%m-%d %H:%M:%S")))
+    fields.append(_field("Verified", "%s UTC (%s)" % (time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime()), VERSION_STRING)))
+    fields.append(_field("Note", "requests below are URL-decoded for readability"))
 
     proven = 0
     for injection in injections:
@@ -478,6 +536,6 @@ def proveExploitation():
         path = os.path.join(conf.outputPath or ".", "proof.txt")
         with openFile(path, "w+") as f:
             f.write("%s:\n---\n%s\n---\n" % (header, data))
-        logger.info("proof of exploitation written to '%s'" % path)
+        logger.info("outcome of the exploitation proof written to '%s'" % path)
     except Exception:
         pass
