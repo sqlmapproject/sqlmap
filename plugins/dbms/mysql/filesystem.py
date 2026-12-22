@@ -107,7 +107,7 @@ class Filesystem(GenericFilesystem):
 
         pushValue(kb.forceWhere)
         kb.forceWhere = PAYLOAD.WHERE.NEGATIVE
-        sqlQuery = "%s INTO DUMPFILE '%s'" % (fcEncodedStr, remoteFile)
+        sqlQuery = "CAST(%s AS BINARY) INTO DUMPFILE '%s'" % (fcEncodedStr, remoteFile)  # Note: prevents conversion to (character) type of the UNION column and truncation of larger (>64KB) files on MariaDB
         unionUse(sqlQuery, unpack=False)
         kb.forceWhere = popValue()
 

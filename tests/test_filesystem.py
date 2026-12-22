@@ -924,6 +924,56 @@ class TestPostgreSQLStackedRead(_FsBase):
         self.assertEqual(fs.stackedReadFile("/etc/hostname"), "udf")
 
 
+class TestMySQLUnionWriteFile(_FsBase):
+    # Regression: the hex payload fed to 'INTO DUMPFILE' must be wrapped in
+    # CAST(... AS BINARY). Without it MariaDB converts it to the (character)
+    # type of the UNION column, corrupting binary bytes and truncating files
+    # larger than ~64 KB.
+    def test_dumpfile_payload_cast_as_binary(self):
+        import plugins.dbms.mysql.filesystem as mod
+
+        set_dbms("MySQL")
+        _origInjection = kb.get("injection")
+        self.addCleanup(lambda: kb.__setitem__("injection", _origInjection))
+        kb.injection = type("I", (), {"place": "GET"})()
+
+        fs = mod.Filesystem()
+        self.patch(fs, "fileEncode", lambda localFile, enc, single: ["0x4142"])
+        seen = {}
+        self.patch(mod, "unionUse", lambda sql, **k: seen.setdefault("sql", sql))
+        self.patch(fs, "askCheckWrittenFile", lambda l, r, forceCheck=False: True)
+
+        fs.unionWriteFile("local", "/tmp/out.bin", "binary")
+
+        self.assertIn("CAST(0x4142 AS BINARY) INTO DUMPFILE '/tmp/out.bin'", seen["sql"])
+
+
+class TestPostgreSQLCopyExec(_FsBase):
+    # Regression: COPY ... FROM PROGRAM output is read back with an aggregate so
+    # it works through blind techniques too (a plain multi-row SELECT raised a
+    # cardinality-violation subquery error and returned nothing).
+    def test_output_read_with_string_agg(self):
+        import plugins.dbms.postgresql.takeover as mod
+
+        set_dbms("PostgreSQL")
+        conf.direct = True
+        tk = mod.Takeover()
+        tk.cmdTblName = "sqlmapoutput"
+        tk.tblField = "data"
+
+        seen = {}
+        self.patch(mod.inject, "goStacked", lambda q, *a, **k: None)
+
+        def getValue(q, *a, **k):
+            seen["q"] = q
+            return "a\nb"
+        self.patch(mod.inject, "getValue", getValue)
+        out = tk.copyExecCmd("echo x")
+
+        self.assertIn("STRING_AGG(data,CHR(10))", seen["q"])
+        self.assertEqual(out, "a\nb")
+
+
 if __name__ == "__main__":
     unittest.main()
 
