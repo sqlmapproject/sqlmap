@@ -249,6 +249,22 @@ class TestJsonAggExtraction(_UnionCase):
         self.assertIn("bob", retVal)
         self.assertEqual(retVal.count(kb.chars.start), 2)
 
+    def test_trimmed_entries_warning(self):
+        entry = "<td>%sfoo%s</td>" % (kb.chars.start, kb.chars.stop)
+        messages = []
+        _, uu.singleTimeWarnMessage = uu.singleTimeWarnMessage, messages.append
+        kb.jsonAggMode = False
+        try:
+            self._install_page(2 * entry)
+            self.assertIn("foo", uu._oneShotUnionUse("SELECT name FROM users", False))
+            self.assertEqual(messages, [])
+
+            self._install_page("%s<td>%sbar</td>%s" % (entry, kb.chars.start, entry))
+            self.assertIn("foo", uu._oneShotUnionUse("SELECT name FROM users", False))
+            self.assertEqual(len(messages), 1)
+        finally:
+            uu.singleTimeWarnMessage = _
+
     def test_truncated_aggregate_sets_flag(self):
         # leading marker present but no trailing marker -> single-shot considered truncated
         page = "%sincomplete-json-array-no-stop" % kb.chars.start

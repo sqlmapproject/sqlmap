@@ -201,6 +201,13 @@ def _oneShotUnionUse(expression, unpack=True, limited=False):
 
             retVal = _("(?P<result>%s.*%s)" % (kb.chars.start, kb.chars.stop))
 
+            # Note: entries without the trailing marker are being skipped by parseUnionPage()
+            if retVal and (page or "").count(kb.chars.start) > (page or "").count(kb.chars.stop):
+                warnMsg = "some of the entries are (most probably) going to be missing, because "
+                warnMsg += "the server trimmed them. You are advised to try to "
+                warnMsg += "retrieve less columns at once (e.g. with option '-C')"
+                singleTimeWarnMessage(warnMsg)
+
         if retVal is not None:
             retVal = getUnicode(retVal, kb.pageEncoding)
 
