@@ -96,6 +96,7 @@ CORPUS = (
     ("ssti", "Handlebars", "Error: Parse error on line 1:\n{{#x}}\n-----^\nExpecting 'ID'"),
 
     ("hql", "Hibernate 5", "org.hibernate.hql.internal.ast.QuerySyntaxException: unexpected token: ' near line 1, column 42"),
+    ("hql", "Hibernate 5 (message only)", "unexpected token: where near line 1, column 28 [from where]"),
     ("hql", "Hibernate 6", "org.hibernate.query.SemanticException: line 1:25 no viable alternative at input 'from User where name='"),
     ("hql", "EclipseLink", "Exception [EclipseLink-8025] : Problem compiling [SELECT u FROM User u WHERE u.name=']"),
     ("hql", "JPA", "jakarta.persistence.PersistenceException: org.hibernate.QueryException: unexpected char"),
@@ -166,6 +167,8 @@ CORPUS = (
     (NOBODY, "Oracle", "ORA-00933: SQL command not properly ended"),
     (NOBODY, "PostgreSQL", "ERROR:  unterminated quoted string at or near \"'\""),
     (NOBODY, "SQLite", "sqlite3.OperationalError: unrecognized token: \"'\""),
+    (NOBODY, "HSQLDB (live)", "java.sql.SQLSyntaxErrorException: unexpected token: )"),
+    (NOBODY, "HSQLDB multiline (live)", "java.sql.SQLSyntaxErrorException: unexpected token : ( required: ) : line: 2"),
     (NOBODY, "Trino", "io.trino.sql.parser.ParsingException: line 1:15: mismatched input 'FROM'. Expecting: '(', <query>"),
 
     # ordinary pages and unrelated tool output
