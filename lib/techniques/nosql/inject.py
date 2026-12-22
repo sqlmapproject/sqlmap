@@ -15,6 +15,7 @@ from collections import OrderedDict
 from lib.core.common import beep
 from lib.core.common import randomStr
 from lib.core.common import removeReflectiveValues
+from lib.core.common import urlencode
 from lib.core.compat import RecursionError
 from lib.core.convert import getUnicode
 from lib.utils.nonsql import userDecision
@@ -359,7 +360,11 @@ def _send(place, parameter, segment=None, jsonValue=_UNSET):
             payload = kwargs["cookie"] = _replaceSegment(place, parameter, segment)
         else:
             payload = _replaceSegment(place, parameter, segment)
-            kwargs["post" if place in (PLACE.POST, PLACE.CUSTOM_POST) else "get"] = payload
+            if place == PLACE.GET:
+                # Note: GET parameters are kept decoded (e.g. sibling 'name=John Smith'), while a raw space makes the request line invalid
+                kwargs["get"] = urlencode(payload, safe="%%&=-_%s" % (conf.paramDel or ""), limit=True)
+            else:
+                kwargs["post"] = payload
 
         logger.log(CUSTOM_LOGGING.PAYLOAD, _urllib.parse.unquote(payload))     # readable, surfaced at -v 3 like a regular sqlmap payload
         page, _, _lastCode = Request.getPage(**kwargs)

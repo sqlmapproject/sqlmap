@@ -984,6 +984,28 @@ class TestNoSqlNoneSafety(unittest.TestCase):
         self.assertIsNone(ni._detectError("GET", "q"))
 
 
+class TestGetTransport(unittest.TestCase):
+    def test_get_is_encoded(self):
+        # GET parameters are kept decoded, so a sibling (or original) value with a space used to end up raw inside
+        # the request line - every probe failed on the client side and the parameter was reported as not injectable
+        from lib.core.data import conf
+        from lib.core.enums import PLACE
+        import lib.techniques.nosql.inject as engine
+
+        sent = []
+        saved = (conf.parameters, conf.paramDict, conf.verbose, engine.Request.getPage)
+        try:
+            conf.parameters = {PLACE.GET: "q=x&name=John Smith"}
+            conf.paramDict = {PLACE.GET: {"q": "x", "name": "John Smith"}}
+            conf.verbose = 1
+            engine.Request.getPage = staticmethod(lambda **kwargs: sent.append(kwargs["get"]) or ("ok", None, 200))
+            engine._send(PLACE.GET, "q", "q[$ne]=a%20b")
+        finally:
+            conf.parameters, conf.paramDict, conf.verbose, engine.Request.getPage = saved
+
+        self.assertEqual(sent, ["q%5B%24ne%5D=a%20b&name=John%20Smith"])
+
+
 if __name__ == "__main__":
     unittest.main()
 

@@ -429,6 +429,12 @@ class TestSlot(unittest.TestCase):
 
 
 class TestBoundaries(unittest.TestCase):
+    def setUp(self):
+        self._originalSend = ldap._send
+
+    def tearDown(self):
+        ldap._send = self._originalSend
+
     def test_breakout_prefixes_defined(self):
         """Verify the breakout prefix list is non-empty and ordered."""
         self.assertGreaterEqual(len(ldap.LDAP_BREAKOUT_PREFIXES), 4)
@@ -532,6 +538,28 @@ class TestNestedFilterParsing(unittest.TestCase):
         self.assertIn("mail", clause)
         # the two equality values are parameterized in order
         self.assertEqual(params, ["a", "b"])
+
+
+class TestGetTransport(unittest.TestCase):
+    def test_get_is_encoded(self):
+        # GET parameters are kept decoded, so a sibling (or original) value with a space used to end up raw inside
+        # the request line - every probe failed on the client side and the parameter was reported as not injectable
+        from lib.core.data import conf
+        from lib.core.enums import PLACE
+        import lib.techniques.ldap.inject as engine
+
+        sent = []
+        saved = (conf.parameters, conf.paramDict, conf.verbose, engine.Request.getPage)
+        try:
+            conf.parameters = {PLACE.GET: "q=x&name=John Smith"}
+            conf.paramDict = {PLACE.GET: {"q": "x", "name": "John Smith"}}
+            conf.verbose = 1
+            engine.Request.getPage = staticmethod(lambda **kwargs: sent.append(kwargs["get"]) or ("ok", None, 200))
+            engine._send(PLACE.GET, "q", "x*)(cn=a%26b")
+        finally:
+            conf.parameters, conf.paramDict, conf.verbose, engine.Request.getPage = saved
+
+        self.assertEqual(sent, ["q=x%2A%29%28cn=a%26b&name=John%20Smith"])
 
 
 if __name__ == "__main__":

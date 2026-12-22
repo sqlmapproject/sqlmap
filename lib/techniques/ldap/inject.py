@@ -13,6 +13,7 @@ from collections import namedtuple
 from lib.core.common import beep
 from lib.core.common import randomStr
 from lib.core.common import removeReflectiveValues
+from lib.core.common import urlencode
 from lib.core.compat import RecursionError
 from lib.core.convert import getUnicode
 from lib.core.data import conf
@@ -177,7 +178,11 @@ def _send(place, parameter, value):
             kwargs["post"] = payload
         else:
             payload = _replaceSegment(place, parameter, value)
-            kwargs["post" if place == PLACE.POST else "get"] = payload
+            if place == PLACE.GET:
+                # Note: GET parameters are kept decoded (e.g. 'cn=John Smith'), while a raw space makes the request line invalid
+                kwargs["get"] = urlencode(payload, safe="%%&=-_%s" % (conf.paramDel or ""), limit=True)
+            else:
+                kwargs["post"] = payload
 
         if conf.verbose >= 3:
             logger.log(CUSTOM_LOGGING.PAYLOAD, payload)
