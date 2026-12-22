@@ -27,6 +27,7 @@ from _testutils import bootstrap, set_dbms, reset_dbms
 bootstrap()
 
 from lib.core.common import Backend
+from lib.core.common import safeSQLIdentificatorNaming
 from lib.core.data import conf, kb
 from lib.core.enums import EXPECTED, PAYLOAD
 
@@ -462,6 +463,22 @@ class TestEntriesDumpTable(_GenericBase):
             conf.db, conf.tbl, conf.col = "APP", '"OrderItem"', None
             self._entries(db="APP", tbl='"OrderItem"', cols=("ID", '"userName"')).dumpTable()
             self.assertTrue(queries and all('"OrderItem"' in _ and '"userName"' in _ for _ in queries), msg="%s: %s" % (dbms, queries))
+
+    def test_binary_fields_quoted(self):
+        # user provided names have to match the (safe) ones used while dumping
+        saved = conf.get("binaryFields")
+        try:
+            for dbms, provided, column in (("Oracle", "photo", "PHOTO"), ("Oracle", '"userPhoto"', '"userPhoto"'), ("PostgreSQL", "userPhoto", '"userPhoto"'), ("MySQL", "order", "`order`"), ("MySQL", "photo", "photo")):
+                set_dbms(dbms)
+                conf.binaryFields = [provided]
+                found = []
+                emod.inject.getValue = lambda *a, **k: found.append(list(conf.binaryFields)) or [["1", "foo"]]
+                conf.db, conf.tbl, conf.col = '"T1"', '"T2"', None
+                self._entries(db=safeSQLIdentificatorNaming(conf.db), tbl=safeSQLIdentificatorNaming(conf.tbl, True), cols=("ID", column)).dumpTable()
+                self.assertTrue(found and all(_ == [column] for _ in found), msg="%s: %s" % (column, found))
+                self.assertEqual(conf.binaryFields, [provided])
+        finally:
+            conf.binaryFields = saved
 
     def test_dump_found_chosen_letter_case(self):
         set_dbms("Oracle")

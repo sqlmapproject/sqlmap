@@ -126,7 +126,8 @@ class Entries(object):
         for tbl in tblList:
             tblList[tblList.index(tbl)] = safeSQLIdentificatorNaming(tbl, True)
 
-        binaryFields = conf.binaryFields  # user-provided '--binary-fields' (auto-detected ones are added per-table)
+        originalBinaryFields = conf.binaryFields
+        binaryFields = [safeSQLIdentificatorNaming(foldIdentificatorCase(_)) for _ in originalBinaryFields or []]  # user-provided '--binary-fields' (auto-detected ones are added per-table)
 
         for tbl in tblList:
             if kb.dumpKeyboardInterrupt:
@@ -190,7 +191,7 @@ class Entries(object):
                 # cast, and its hex path needs text input, so auto-hexing would double-encode.)
                 # MySQL BIT/spatial store raw bytes the NCHAR text-cast NULLs (unlike MSSQL/PostgreSQL 'bit', which render fine), so hex them too
                 autoBinary = [] if Backend.isDbms(DBMS.PGSQL) else [column for column in colList if columns.get(column) and (re.search(BINARY_FIELDS_TYPE_REGEX, getUnicode(columns[column])) or (Backend.isDbms(DBMS.MYSQL) and re.search(MYSQL_BINARY_CAST_TYPE_REGEX, getUnicode(columns[column]))))]
-                conf.binaryFields = (list(binaryFields) if binaryFields else []) + [_ for _ in autoBinary if not (binaryFields and _ in binaryFields)]
+                conf.binaryFields = binaryFields + [_ for _ in autoBinary if _ not in binaryFields]
                 if autoBinary:
                     debugMsg = "auto-treating binary column(s) '%s' as binary fields" % ', '.join(unsafeSQLIdentificatorNaming(_) for _ in autoBinary)
                     logger.debug(debugMsg)
@@ -622,7 +623,7 @@ class Entries(object):
 
             finally:
                 kb.dumpTable = None
-                conf.binaryFields = binaryFields  # restore user-provided value (drop this table's auto-detected ones)
+                conf.binaryFields = originalBinaryFields  # restore user-provided value (drop this table's auto-detected ones)
 
     def dumpAll(self):
         if conf.db is not None and conf.tbl is None:

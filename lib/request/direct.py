@@ -72,7 +72,7 @@ def direct(query, content=True, resume=True):
         if conf.binaryFields:
             for field in conf.binaryFields:
                 field = field.strip()
-                query = re.sub(r"(?<!\.)(?<!FROM )\b%s\b(?!\.)" % re.escape(field), agent.hexConvertField(field), query)  # Note: table (or database) could have the same name
+                query = re.sub(r"(?<![\w.])(?<!FROM )%s(?![\w.])" % re.escape(field), agent.hexConvertField(field), query)  # Note: table (or database) could have the same name
 
     logger.log(CUSTOM_LOGGING.PAYLOAD, query)
 
