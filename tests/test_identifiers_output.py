@@ -42,6 +42,13 @@ class TestIdentifierQuoting(unittest.TestCase):
                 self.assertEqual(safeSQLIdentificatorNaming(ident), ident, msg="%s %r" % (dbms, ident))
                 self.assertEqual(unsafeSQLIdentificatorNaming(safeSQLIdentificatorNaming(ident)), ident)
 
+    def test_mssql_default_schema(self):
+        # table name containing (sub)string 'dbo' still has to be prefixed with the default schema
+        set_dbms(DBMS.MSSQL)
+        for name, expected in (("users", "dbo.users"), ("handbook", "dbo.handbook"), ("dbo_log", "dbo.dbo_log"), ("dbo.users", "dbo.users"), ("[dbo].users", "dbo.users"), ("sales.handbook", "sales.handbook"), ("order details", "dbo.[order details]"), ("dbo.order details", "dbo.[order details]")):
+            self.assertEqual(safeSQLIdentificatorNaming(name, True), expected)
+            self.assertEqual(safeSQLIdentificatorNaming(expected, True), expected)
+
     def test_oracle_uppercases_on_unsafe(self):
         # documented dialect quirk: Oracle unsafe-naming upper-cases identifiers
         set_dbms(DBMS.ORACLE)

@@ -31,6 +31,7 @@ from lib.core.enums import EXPECTED
 from lib.core.enums import PAYLOAD
 from lib.core.exception import SqlmapNoneDataException
 from lib.core.settings import CURRENT_DB
+from lib.core.settings import CURRENT_USER
 from lib.request import inject
 from plugins.generic.enumeration import Enumeration as GenericEnumeration
 from thirdparty import six
@@ -45,8 +46,11 @@ class Enumeration(GenericEnumeration):
         users = []
         areAdmins = set()
 
+        if conf.user == CURRENT_USER:
+            conf.user = self.getCurrentUser()
+
         if conf.user:
-            users = [conf.user]
+            users = conf.user.split(',')
         elif not len(kb.data.cachedUsers):
             users = self.getUsers()
         else:

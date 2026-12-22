@@ -4664,7 +4664,7 @@ def safeSQLIdentificatorNaming(name, isTable=False):
                         if re.search(r"\A\d|[^\w]", retVal, re.U) or retVal.upper() in kb.keywords:
                             retVal = "[%s]" % retVal
 
-        if _ and DEFAULT_MSSQL_SCHEMA not in retVal and '.' not in re.sub(r"\[[^]]+\]", "", retVal):
+        if _ and '.' not in re.sub(r"\[[^]]+\]", "", retVal):
             if (conf.db or "").lower() != "information_schema":     # NOTE: https://github.com/sqlmapproject/sqlmap/issues/5192
                 retVal = "%s.%s" % (DEFAULT_MSSQL_SCHEMA, retVal)
 

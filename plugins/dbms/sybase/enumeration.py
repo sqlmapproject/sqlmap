@@ -26,6 +26,7 @@ from lib.core.exception import SqlmapMissingMandatoryOptionException
 from lib.core.exception import SqlmapNoneDataException
 from lib.core.exception import SqlmapUserQuitException
 from lib.core.settings import CURRENT_DB
+from lib.core.settings import CURRENT_USER
 from lib.utils.brute import columnExists
 from lib.utils.pivotdumptable import pivotDumpTable
 from plugins.generic.enumeration import Enumeration as GenericEnumeration
@@ -64,8 +65,11 @@ class Enumeration(GenericEnumeration):
         users = []
         areAdmins = set()
 
+        if conf.user == CURRENT_USER:
+            conf.user = self.getCurrentUser()
+
         if conf.user:
-            users = [conf.user]
+            users = conf.user.split(',')
         elif not len(kb.data.cachedUsers):
             users = self.getUsers()
         else:

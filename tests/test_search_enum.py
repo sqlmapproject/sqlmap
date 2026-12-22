@@ -463,6 +463,27 @@ class _SearchBase(unittest.TestCase):
 
 
 class TestSearchInference(_SearchBase):
+    def test_search_db_inference_mssql_order(self):
+        # rows have to be ordered by the value itself (i.e. not by '1'), as the same clause is being used in retrieval of its length
+        saved, seen = kb.dbmsVersion, []
+
+        def getValue(query, *args, **kwargs):
+            if kwargs.get("expected") == EXPECTED.INT:
+                return "2"
+            seen.append(query)
+            return "db%d" % len(seen)
+
+        try:
+            set_dbms("Microsoft SQL Server")
+            kb.dbmsVersion = ["2022"]
+            conf.db = "db"
+            smod.inject.getValue = getValue
+            _TestSearchInf().searchDb()
+            self.assertEqual(conf.dumper.listed[-1][1], ["db1", "db2"])
+            self.assertTrue(all(" ORDER BY name OFFSET " in _ for _ in seen), seen)
+        finally:
+            kb.dbmsVersion = saved
+
     def test_search_db_inference(self):
         # Blind searchDb: count of matching dbs, then one db name per index.
         s = _TestSearchInf()

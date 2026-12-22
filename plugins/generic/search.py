@@ -132,7 +132,7 @@ class Search(object):
                         query = rootQuery.blind.query
 
                     query = query % (dbQuery + exclDbsQuery)
-                    query = agent.limitQuery(index, query, dbCond)
+                    query = agent.limitQuery(index, query, dbCond, dbCond)
 
                     value = unArrayizeValue(inject.getValue(query, union=False, error=False))
                     if not isNoneValue(value):  # guard (mirrors searchTable) so a failed retrieval can't push a None/garbage name

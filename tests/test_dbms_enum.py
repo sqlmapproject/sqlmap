@@ -663,6 +663,16 @@ class TestMSSQLServerExtraEnum(_EnumBaseB):
         self.assertIn("sa", privs)
         self.assertEqual(admins, set())
 
+    def test_get_privileges_users(self):
+        inject.checkBooleanExpression = lambda query, *a, **k: "'sa'" in query
+        conf.user = "sa,guest"
+        self.assertEqual(self.handler.getPrivileges(), ({"sa": None, "guest": None}, set(["sa"])))
+
+        _fresh_cached()
+        conf.user = "CU"
+        self.handler.getCurrentUser = lambda: "sa"
+        self.assertEqual(self.handler.getPrivileges(), ({"sa": None}, set(["sa"])))
+
     def test_search_table(self):
         conf.db = "testdb"
         conf.tbl = "users"
