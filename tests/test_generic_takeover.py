@@ -696,8 +696,10 @@ class TestWebBackdoor(unittest.TestCase):
             return ("<pre>a</pre>b &amp; %41</pre>", None, None)
         wmod.Request.getPage = staticmethod(fake)
 
+        kb.disableHtmlDecoding = False
         try:
             out = handler.webBackdoorRunCmd("echo x")
+            self.assertFalse(kb.disableHtmlDecoding)   # must not stay turned off for the regular pages
         finally:
             wmod.Request.getPage = original
             kb.disableHtmlDecoding = saved

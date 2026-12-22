@@ -203,7 +203,7 @@ class TestUsersEnum(unittest.TestCase):
     def test_get_password_hashes_old_mysql(self):
         # Note: before MySQL 5.7 hashes are inside of the column 'password' (while 'authentication_string' is blank or NULL)
         old = [["root", "*ABC123"], ["nopass", ""]]
-        umod.inject.getValue = lambda query, *a, **k: old if "authentication_string" not in query else [["root", ""], ["nopass", None]]
+        umod.inject.getValue = lambda query, *a, **k: old if "authentication_string" not in query else [["root", " "], ["nopass", None]]
         kb.data.cachedUsersPasswords = {}
         self.assertEqual(Users().getPasswordHashes()["root"], ["*ABC123"])
 

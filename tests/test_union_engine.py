@@ -132,13 +132,14 @@ class TestOrderByColumnCount(unittest.TestCase):
         try:
             conf.string, kb.futileUnion, kb.originalCode = None, True, 200
             kb.pageTemplate = "<html>%s</html>" % " ".join("lorem%d ipsum" % _ for _ in range(500))
-            for highPage, highCode, pageStable, expected in (
-                (kb.pageTemplate, 500, True, 3),
-                (kb.pageTemplate.replace("</html>", "<b>oops</b></html>"), 200, True, 3),
-                (kb.pageTemplate.replace("</html>", "<b>oops</b></html>"), 200, False, None),
-                (kb.pageTemplate, 200, True, None),
+            for highPage, highCode, pageStable, expected, originalCode in (
+                (kb.pageTemplate, 500, True, 3, 200),
+                (kb.pageTemplate.replace("</html>", "<b>oops</b></html>"), 200, True, 3, 200),
+                (kb.pageTemplate.replace("</html>", "<b>oops</b></html>"), 200, False, None, 200),
+                (kb.pageTemplate, 200, True, None, 200),
+                (kb.pageTemplate, 500, True, None, 500),
             ):
-                kb.pageStable, kb.matchRatio = pageStable, None
+                kb.pageStable, kb.matchRatio, kb.originalCode = pageStable, None, originalCode
                 self.assertEqual(self._usable(highPage, highCode), expected)
         finally:
             kb.pageStable, kb.originalCode, kb.matchRatio = saved

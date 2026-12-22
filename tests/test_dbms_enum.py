@@ -681,6 +681,13 @@ class TestMaxDBEnum(_EnumBaseB):
         self.assertIn("USERS", tbls)
         self.assertEqual(tbls["USERS"]["ID"], "INTEGER(4)")
 
+    def test_get_columns_uses_tables_of_the_current_database(self):
+        # tables of all databases are already known (e.g. --tables --columns)
+        kb.data.cachedTables = {"SALES": ["ITEMS"], "TESTDB": ["USERS"]}
+        conf.db, conf.tbl = "TESTDB", None
+        self._pivot({"columnname": ["ID"], "datatype": ["INTEGER"], "len": ["4"]})
+        self.assertEqual(self.handler.getColumns(), {"TESTDB": {"USERS": {"ID": "INTEGER(4)"}}})
+
     def test_get_privileges_empty(self):
         self.assertEqual(self.handler.getPrivileges(), {})
 

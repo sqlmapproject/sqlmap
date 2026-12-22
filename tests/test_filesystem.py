@@ -599,8 +599,9 @@ class TestUDF(_FsBase):
         conf.direct = False
         u = self._udf()
         self.patch(self.module.inject, "goStacked", lambda q, *a, **k: None)
-        self.patch(self.module.inject, "getValue", lambda q, *a, **k: "")
-        self.assertIsNone(u.udfEvalCmd("id", udfName="sys_eval"))
+        for value in ("", " ", "NULL", None):
+            self.patch(self.module.inject, "getValue", lambda q, *a, **k: value)
+            self.assertIsNone(u.udfEvalCmd("id", udfName="sys_eval"))
 
     def test_udfEvalCmd_pgsql_plain_select(self):
         # non-MySQL (e.g. PostgreSQL) keeps the plain text SELECT path
@@ -977,6 +978,9 @@ class TestPostgreSQLCopyExec(_FsBase):
 
         self.assertIn("STRING_AGG(data,CHR(10))", seen["q"])
         self.assertEqual(out, "a\nb")
+
+        self.patch(mod.inject, "getValue", lambda q, *a, **k: " ")  # Note: command without an output
+        self.assertIsNone(tk.copyExecCmd("true"))
 
 
 if __name__ == "__main__":

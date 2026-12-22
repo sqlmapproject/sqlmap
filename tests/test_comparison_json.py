@@ -126,6 +126,10 @@ class TestDynamicMarkings(_OracleCase):
         self.assertEqual(self.ratio(page % ("", "luther"), page % ("def456", "luther"), "application/json"), 1.0)
         self.assertLess(self.ratio(page % ("", "luther"), page % ("", ""), "application/json"), 1.0)
 
+        # number of rows is the very thing being compared
+        findDynamicContent('{"rows": [1, 2], "time": 1}', '{"rows": [1], "time": 2}')
+        self.assertEqual(kb.dynamicMarkings, [("\n.time=", "\n")])
+
 
 class TestStructuredOracle(_OracleCase):
     def test_noise_immunity_beats_text(self):

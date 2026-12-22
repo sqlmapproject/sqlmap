@@ -190,7 +190,7 @@ class TestEntries(_SearchEnumBase):
             conf.direct = False
             conf.threads, conf.technique = 1, None
             for technique in (PAYLOAD.TECHNIQUE.ERROR, PAYLOAD.TECHNIQUE.TIME):
-                for unique, sortable, expected in ((True, 3, "id"), (False, 3, "id,data,notes"), (False, 0, "id")):
+                for unique, sortable, expected in ((True, 4, "id"), (False, 4, "id,data,notes,total"), (False, 2, "id,data"), (False, 0, "id")):
                     queries = []
 
                     def getValue(query, *args, **kwargs):
@@ -202,13 +202,13 @@ class TestEntries(_SearchEnumBase):
                         elif "COUNT(*)" in query:
                             return "2"
                         else:
-                            return [["1", "a", "b"], ["1", "c", "d"]] if technique == PAYLOAD.TECHNIQUE.ERROR else "1"
+                            return [["1", "a", "b", "3"], ["1", "c", "d", "4"]] if technique == PAYLOAD.TECHNIQUE.ERROR else "1"
 
                     kb.injection.data = {technique: AttribDict({"title": "x", "where": 1, "vector": "x"})}
                     kb.data.dumpedTable = {}
                     conf.db, conf.tbl, conf.col = "testdb", "users", None
                     emod.inject.getValue = getValue
-                    self._entries_with_cols(cols=("id", "data", "notes")).dumpTable()
+                    self._entries_with_cols(cols=("id", "data", "notes", "total")).dumpTable()
                     dumping = [_ for _ in queries if "COUNT(" not in _]
                     self.assertTrue(dumping)
                     for query in dumping:
