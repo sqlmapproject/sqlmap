@@ -1890,6 +1890,23 @@ class TestSetColorHandlerMismatch(unittest.TestCase):
         self.assertEqual(len(calls), 1)
 
 
+class TestReadInputSingleAnswer(unittest.TestCase):
+    """--answers=N (single answer for all questions) has to be a negative answer for boolean questions too"""
+
+    def test_boolean(self):
+        from lib.core.common import readInput
+
+        saved = conf.get("answers")
+        try:
+            for answer, expected in (("N", False), ("n", False), ("Y", True), ("y", True)):
+                conf.answers = answer
+                self.assertIs(readInput("do you want to continue? [Y/n]", default='Y', boolean=True), expected)
+            conf.answers = "3"
+            self.assertEqual(readInput("your choice", default="1"), "3")
+        finally:
+            conf.answers = saved
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
 

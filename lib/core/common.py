@@ -1155,7 +1155,7 @@ def readInput(message, default=None, checkBatch=True, boolean=False):
 
     if conf.get("answers"):
         if not any(_ in conf.answers for _ in ",="):
-            return conf.answers
+            return conf.answers.strip().upper() == 'Y' if boolean else conf.answers
 
         for item in conf.answers.split(','):
             if '=' in item:
