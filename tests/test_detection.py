@@ -130,7 +130,8 @@ class TestDetection(unittest.TestCase):
             injection = self._detect("1", "SELECT id, name FROM users WHERE id=%s", render)
             self.assertIsNotNone(injection, option)
             self.assertFalse(injection.notes, option)
-            self.assertTrue(conf[option], option)
+            self.assertTrue(injection.conf[option], option)
+            self.assertFalse(conf[option], option)    # Note: must not be used for other parameters
 
     def test_not_injectable(self):
         conf.technique = [PAYLOAD.TECHNIQUE.BOOLEAN]
@@ -144,6 +145,19 @@ class TestDetection(unittest.TestCase):
         ):
             conf.string = conf.notString = conf.code = None
             self.assertIsNone(self._detect("1", "SELECT id, name FROM users WHERE id=%s", render))
+
+    def test_false_positive_does_not_affect_next_parameter(self):
+        # automatically chosen (e.g.) --string used to be left behind by a false positive, hiding injections in all following parameters
+        conf.technique = [PAYLOAD.TECHNIQUE.BOOLEAN]
+
+        def render(rows, error):
+            match = re.search(r"\b(\d{4})=(\d{4})\b", self.requests[-1])   # Note: numbers used in check for false positives are shorter
+            return PAGE % ("<b>visitor</b>" if self.requests[-1] == "1" or match and match.group(1) == match.group(2) else "<b>nobody</b>"), 200
+
+        injection = self._detect("1", "SELECT %s", render)
+        self.assertTrue(injection.notes)
+        self.assertEqual((conf.string, conf.notString, conf.code), (None, None, None))
+        self.assertFalse(self._detect("1", "SELECT id, name FROM users WHERE id=%s", lambda rows, error: (PAGE % ("<b>luther</b>" if rows else ""), 200)).notes)
 
     def test_volatile_page(self):
         # value of a changing token used to move True responses randomly to the wrong side of the ratio bound

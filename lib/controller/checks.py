@@ -153,6 +153,9 @@ def checkSqlInjection(place, parameter, value):
     # successfully inject
     injection = InjectionDict()
 
+    # Values to be restored at the end (Note: automatically chosen ones are related only to this parameter and stored inside of injection.conf)
+    switches = (conf.string, conf.notString, conf.code)
+
     # Localized thread data needed for some methods
     threadData = getCurrentThreadData()
 
@@ -937,6 +940,7 @@ def checkSqlInjection(place, parameter, value):
                     delattr(test.request, "_columns")
                 tests.insert(0, test)
             elif choice == 'N':
+                conf.string, conf.notString, conf.code = switches
                 return None
             elif choice == 'E':
                 kb.endDetection = True
@@ -968,6 +972,8 @@ def checkSqlInjection(place, parameter, value):
     if injection and NOTE.FALSE_POSITIVE_OR_UNEXPLOITABLE not in injection.notes:
         checkSuhosinPatch(injection)
         checkFilteredChars(injection)
+
+    conf.string, conf.notString, conf.code = switches
 
     return injection
 
