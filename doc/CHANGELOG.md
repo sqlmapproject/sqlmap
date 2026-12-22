@@ -124,6 +124,7 @@
 * Corrected the dumps on Oracle (a long BLOB or CLOB value made the whole row disappear, and the dates had no time) and on Microsoft SQL Server (the dates had no seconds, and the money values were rounded).
 * Corrected `--hex` for binary columns, and the values that contain the word NULL. They were shown as missing.
 * Corrected the switch `--mine-params`. It reported each parameter on the pages that repeat the whole query string.
+* Corrected the takeover features on Microsoft SQL Server, now tested on a real Windows Server: the output of `--os-cmd` (blank lines, non-ASCII characters), `--file-read` and `--file-write` (UTF-16, empty, and large files), `--reg-read`, `--reg-add`, and `--reg-del` (special characters in the values), `--dbms-cred` (it did not work since version 2012), and the DBA status of the Windows logins.
 * Corrected the retrieval of rows on Microsoft SQL Server 2012+ and Azure. Duplicate rows were lost.
 * Corrected the REST API results of a scan with many targets. Only the results of the last target came back. Each target now also has its own group in `--report-json`.
 * A Cookie header given with `-H` or `--headers` is now tested in the same way as `--cookie`.
