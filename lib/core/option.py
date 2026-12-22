@@ -1883,7 +1883,8 @@ def _createTemporaryDirectory():
             warnMsg += "writable by the current user"
             logger.warning(warnMsg)
 
-    if "sqlmap" not in (tempfile.tempdir or "") or conf.tmpDir and tempfile.tempdir == conf.tmpDir:
+    # Note: only a directory made by this very process can be reused, as it is being removed at the end (i.e. not the user's one just having 'sqlmap' in its path)
+    if not re.search(r"\Asqlmap\w+%d\Z" % os.getpid(), os.path.basename(tempfile.tempdir or "")) or conf.tmpDir and tempfile.tempdir == conf.tmpDir:
         try:
             tempfile.tempdir = tempfile.mkdtemp(prefix="sqlmap", suffix=str(os.getpid()))
         except:

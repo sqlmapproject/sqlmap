@@ -20,6 +20,7 @@ import contextlib
 import logging
 import os
 import re
+import shutil
 import socket
 import sys
 import tempfile
@@ -1731,6 +1732,24 @@ class TestStandaloneModesIgnoreStdin(unittest.TestCase):
             args = cmdLineParser(argv)
             self.assertFalse(args.stdinPipe, argv)
 
+
+
+class TestTemporaryDirectory(unittest.TestCase):
+    def test_user_directory_is_not_adopted(self):
+        # Note: directory used by sqlmap is being removed at the end, hence it must never be the one from (e.g.) TMPDIR
+        saved = tempfile.tempdir, conf.get("tmpDir"), conf.get("tempDirs"), kb.get("tempDir")
+        parent = tempfile.mkdtemp(prefix="sqlmap-work")
+        try:
+            tempfile.tempdir, conf.tmpDir, conf.tempDirs = parent, None, []
+            option._createTemporaryDirectory()
+            own = kb.tempDir
+            self.assertEqual(os.path.dirname(own), parent)
+            option._createTemporaryDirectory()      # e.g. repeated initialization
+            self.assertEqual(kb.tempDir, own)
+            self.assertNotIn(parent, conf.tempDirs)
+        finally:
+            tempfile.tempdir, conf.tmpDir, conf.tempDirs, kb.tempDir = saved
+            shutil.rmtree(parent, ignore_errors=True)
 
 
 if __name__ == "__main__":
