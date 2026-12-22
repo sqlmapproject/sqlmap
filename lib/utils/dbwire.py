@@ -31,7 +31,7 @@ class Connector(GenericConnector):
 
         try:
             self.connector = self._driver.connect(host=self.hostname, port=self.port, user=self.user, password=self.password, database=self.db, connect_timeout=conf.timeout)
-        except extra.dbwire.Error as ex:
+        except Exception as ex:  # Note: anything, as the peer can be broken, hostile or not that DBMS at all
             raise SqlmapConnectionException(getSafeExString(ex))
 
         self.initCursor()

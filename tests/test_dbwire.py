@@ -745,6 +745,30 @@ class StaleResultTest(unittest.TestCase):
         for error in (dbwire.InterfaceError("malformed server response"), connection_lost(socket.error("reset"))):
             self.assertRaises(SqlmapConnectionException, self._connector(error).execute, "SELECT 1")
 
+    def test_malformed_handshake_is_a_connection_error(self):
+        from lib.core.data import conf
+        from lib.core.exception import SqlmapConnectionException
+        from lib.utils.dbwire import Connector
+
+        options = dict((_, conf.get(_)) for _ in ("hostname", "port", "dbmsUser", "dbmsPass", "dbmsDb"))
+        conf.update({"hostname": "h", "port": 1, "dbmsUser": "u", "dbmsPass": "p", "dbmsDb": "d"})
+
+        try:
+            for module, reply in (("postgres", _pg(b"R", b"\x00")), ("monetdb", b"\x35\x00salt:x:9:SHA1:LIT:shake_128:")):
+                connector = Connector(module)
+                original = connector._driver.socket.create_connection
+                connector._driver.socket.create_connection = lambda *args, **kwargs: FakeSocket(reply)
+                try:
+                    self.assertRaises(SqlmapConnectionException, connector.connect)
+                finally:
+                    connector._driver.socket.create_connection = original
+        finally:
+            conf.update(options)
+
+    def test_firebird_number_of_columns_is_bounded(self):
+        connection = _firebird.Connection(_firebird._Wire(FakeSocket()), b"db", "u", "p")
+        self.assertRaises(dbwire.InterfaceError, connection._parse_describe, 1, b"\x04\x07\x04\x00\xff\xff\xff\x7f")
+
     def test_server_reported_error_keeps_the_connection(self):
         self._connector(dbwire.ProgrammingError("(remote) no such table")).execute("SELECT 1")
 

@@ -562,6 +562,8 @@ class Connection(object):
                 i += 2
                 ln = _le(buf[i:i + 2]); i += 2
                 count = _le(buf[i:i + ln]); i += ln
+                if count > 0xffff:
+                    raise InterfaceError("invalid number of columns (%d)" % count)
                 columns = [_Column() for _ in range(count)]
                 next_index = self._parse_items(buf[i:], columns)
                 while next_index > 0:  # describe buffer truncated: request the remaining columns
