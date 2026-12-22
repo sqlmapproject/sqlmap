@@ -464,6 +464,22 @@ class TestEntriesDumpTable(_GenericBase):
             self._entries(db="APP", tbl='"OrderItem"', cols=("ID", '"userName"')).dumpTable()
             self.assertTrue(queries and all('"OrderItem"' in _ and '"userName"' in _ for _ in queries), msg="%s: %s" % (dbms, queries))
 
+    def test_preprocessed_quoted_column(self):
+        # special column types need the preprocessing regardless of the column name
+        saved, kb.dbms = kb.dbms, None
+        self.addCleanup(kb.__setitem__, "dbms", saved)
+        for dbms, type_, column, expected in (("Oracle", "XMLTYPE", '"myDoc"', '("myDoc").getStringVal()'), ("Oracle", "XMLTYPE", "DOC", "(DOC).getStringVal()")):
+            set_dbms(dbms)
+            kb.dbms = dbms
+            queries = []
+            emod.inject.getValue = lambda query, *a, **k: queries.append(query) or [["1", "foo"]]
+            conf.db, conf.tbl, conf.col = '"T1"' if dbms == "Oracle" else "T1", "T2", None
+            db, tbl = safeSQLIdentificatorNaming(conf.db), safeSQLIdentificatorNaming(conf.tbl, True)
+            e = self._entries()
+            e.getColumnsResult = {db: {tbl: {"ID": "int", column: type_}}}
+            e.dumpTable()
+            self.assertTrue(any(expected in _ for _ in queries), msg="%s: %s" % (expected, queries))
+
     def test_binary_fields_quoted(self):
         # user provided names have to match the (safe) ones used while dumping
         saved = conf.get("binaryFields")

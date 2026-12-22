@@ -180,7 +180,8 @@ class Entries(object):
                     logger.warning(warnMsg)
                     continue
 
-                colNames = colString = ','.join(column for column in colList)
+                colNames = ','.join(column for column in colList)
+                colString = ','.join(agent.preprocessField(tbl, column) for column in colList)
                 rootQuery = queries[Backend.getIdentifiedDbms()].dump_table
 
                 # Auto-treat binary-typed columns (blob/varbinary/bytea/image/raw) as '--binary-fields', so their
@@ -203,11 +204,6 @@ class Entries(object):
                 if METADB_SUFFIX.upper() not in conf.db.upper():
                     infoMsg += " in database '%s'" % unsafeSQLIdentificatorNaming(conf.db)
                 logger.info(infoMsg)
-
-                for column in colList:
-                    _ = agent.preprocessField(tbl, column)
-                    if _ != column:
-                        colString = re.sub(r"\b%s\b" % re.escape(column), _.replace("\\", r"\\"), colString)
 
                 entriesCount = 0
 
