@@ -427,7 +427,7 @@ def unionUse(expression, unpack=True, dump=False):
             if Backend.isDbms(DBMS.MYSQL):
                 query = expression.replace(expressionFields, "CONCAT('%s',JSON_ARRAYAGG(CONCAT_WS('%s',%s)),'%s')" % (kb.chars.start, kb.chars.delimiter, ','.join((queries[DBMS.MYSQL].isnull.query % field if conf.noCast else agent.nullAndCastField(field)) for field in expressionFieldsList), kb.chars.stop), 1)  # Note: CONCAT_WS() skips NULL values (i.e. shifting the following ones)
             elif Backend.isDbms(DBMS.ORACLE):
-                query = expression.replace(expressionFields, "'%s'||JSON_ARRAYAGG(%s%s NULL ON NULL)||'%s'" % (kb.chars.start, ("||'%s'||" % kb.chars.delimiter).join(expressionFieldsList), " ORDER BY ROWNUM" if " ORDER BY " in expression.upper() else "", kb.chars.stop), 1)
+                query = expression.replace(expressionFields, "'%s'||JSON_ARRAYAGG(%s%s NULL ON NULL)||'%s'" % (kb.chars.start, ("||'%s'||" % kb.chars.delimiter).join(("NVL(%s||'',' ')" % field if len(expressionFieldsList) > 1 else field) for field in expressionFieldsList), " ORDER BY ROWNUM" if " ORDER BY " in expression.upper() else "", kb.chars.stop), 1)
             elif Backend.isDbms(DBMS.SQLITE):
                 query = expression.replace(expressionFields, "'%s'||JSON_GROUP_ARRAY(%s)||'%s'" % (kb.chars.start, ("||'%s'||" % kb.chars.delimiter).join("COALESCE(%s,' ')" % field for field in expressionFieldsList), kb.chars.stop), 1)
             elif Backend.isDbms(DBMS.PGSQL):

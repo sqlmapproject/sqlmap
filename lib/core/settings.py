@@ -1017,7 +1017,7 @@ HASH_BINARY_COLUMNS_REGEX = r"(?i)pass|psw|hash|secret|digest"
 # Regular expression matching (declared) binary column types, used to auto-hex their values during dumping
 # so raw bytes (e.g. password hashes stored in binary form) are not silently truncated at NUL / mangled by
 # the text extraction channel (mirrors a manual '--binary-fields', using the already-fetched column type)
-BINARY_FIELDS_TYPE_REGEX = r"(?i)binary|blob|bytea|image|\braw\b"
+BINARY_FIELDS_TYPE_REGEX = r"(?i)binary(?!_(?:double|float))|blob|bytea|image|\braw\b"
 
 # Uppercased keywords of the above, for building an in-SQL "is this column binary-typed?" check when only
 # column names (not types) were fetched - i.e. blind dumping (keep in sync with BINARY_FIELDS_TYPE_REGEX)

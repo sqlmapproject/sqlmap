@@ -181,7 +181,6 @@ class Entries(object):
                     continue
 
                 colNames = ','.join(unsafeSQLIdentificatorNaming(column) for column in colList)
-                colString = ','.join(agent.preprocessField(tbl, column) for column in colList)
                 rootQuery = queries[Backend.getIdentifiedDbms()].dump_table
 
                 # Auto-treat binary-typed columns (blob/varbinary/bytea/image/raw) as '--binary-fields', so their
@@ -193,6 +192,11 @@ class Entries(object):
                 # MySQL BIT/spatial store raw bytes the NCHAR text-cast NULLs (unlike MSSQL/PostgreSQL 'bit', which render fine), so hex them too
                 autoBinary = [] if Backend.isDbms(DBMS.PGSQL) else [column for column in colList if columns.get(column) and (re.search(BINARY_FIELDS_TYPE_REGEX, getUnicode(columns[column])) or (Backend.isDbms(DBMS.MYSQL) and re.search(MYSQL_BINARY_CAST_TYPE_REGEX, getUnicode(columns[column]))))]
                 conf.binaryFields = binaryFields + [_ for _ in autoBinary if _ not in binaryFields]
+                if not conf.direct:
+                    conf.binaryFields.extend(agent.preprocessField(tbl, _) for _ in autoBinary if agent.preprocessField(tbl, _) != _ and re.search(BINARY_FIELDS_TYPE_REGEX, getUnicode(columns[_])))  # e.g. MSSQL's image or Oracle's BLOB
+                colString = ','.join(agent.preprocessField(tbl, column) for column in colList)
+                if Backend.isDbms(DBMS.ORACLE) and any("LOB" in (columns.get(_) or "") for _ in colList):
+                    singleTimeWarnMessage("(longer) values of LOB columns will be trimmed because of the limitations of the back-end DBMS")
                 if autoBinary:
                     debugMsg = "auto-treating binary column(s) '%s' as binary fields" % ', '.join(unsafeSQLIdentificatorNaming(_) for _ in autoBinary)
                     logger.debug(debugMsg)
@@ -261,7 +265,7 @@ class Entries(object):
                     elif Backend.isDbms(DBMS.SQLITE):
                         query = rootQuery.blind.query % (agent.preprocessField(tbl, column), tbl, index)
                     elif Backend.isDbms(DBMS.MSSQL):
-                        query = rootQuery.blind.query3 % (column, column, order, "%s.%s" % (conf.db, tbl) if conf.db else tbl, index)
+                        query = rootQuery.blind.query3 % (agent.preprocessField(tbl, column), column, order, "%s.%s" % (conf.db, tbl) if conf.db else tbl, index)
                     elif Backend.isDbms(DBMS.EXTREMEDB):
                         query = rootQuery.blind.query % (agent.preprocessField(tbl, column), tbl, order, index)
                     elif Backend.isDbms(DBMS.FIREBIRD):

@@ -697,6 +697,27 @@ class TestEntriesDumpTable(_GenericBase):
         e.dumpTable()
         self.assertEqual(list(conf.dumper.tableValues[-1]["c"]["values"]), ["v"])
 
+    def test_preprocessed_binary_and_lob_columns(self):
+        # preprocessed form has to be recognized as binary too (e.g. MSSQL's image), while LOBs (and hexed BLOBs) can't be longer than VARCHAR2
+        saved = kb.dbms, conf.get("binaryFields"), conf.get("direct"), emod.isTechniqueAvailable
+        try:
+            conf.direct, emod.isTechniqueAvailable = None, lambda technique: technique == emod.PAYLOAD.TECHNIQUE.ERROR
+            for dbms, type_, expected, binary in (("Oracle", "BLOB", "DBMS_LOB.SUBSTR(DOC,1900,1)", True), ("Oracle", "CLOB", "DBMS_LOB.SUBSTR(DOC,3800,1)", False), ("Oracle", "BINARY_DOUBLE", "DOC", False), ("Oracle", "DATE", "TO_CHAR(DOC,'YYYY-MM-DD HH24:MI:SS')", False), ("Microsoft SQL Server", "image", "CONVERT(VARBINARY(MAX),DOC)", True)):
+                set_dbms(dbms)
+                kb.dbms = dbms
+                conf.binaryFields = None
+                found = []
+                emod.inject.getValue = lambda query, *a, **k: found.append((query, list(conf.binaryFields or []))) or [["1", "foo"]]
+                conf.db, conf.tbl, conf.col = "T1", "T2", None
+                e = self._entries()
+                e.getColumnsResult = {safeSQLIdentificatorNaming(conf.db): {safeSQLIdentificatorNaming(conf.tbl, True): {"ID": "int", "DOC": type_}}}
+                e.dumpTable()
+                self.assertTrue(any(expected in _[0] or expected in _[1] for _ in found), msg="%s: %s" % (type_, found))
+                self.assertEqual(expected in found[0][1], binary, msg="%s: %s" % (type_, found))
+                self.assertFalse(conf.binaryFields)
+        finally:
+            kb.dbms, conf.binaryFields, conf.direct, emod.isTechniqueAvailable = saved
+
 
 class TestEntriesDumpAll(_GenericBase):
     def test_dumpall_multiple_dbs_tables(self):

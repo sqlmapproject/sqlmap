@@ -442,8 +442,17 @@ DEPRECATED_OPTIONS = {
 }
 
 DUMP_DATA_PREPROCESS = {
-    DBMS.ORACLE: {"XMLTYPE": "(%s).getStringVal()"},
+    DBMS.ORACLE: {
+        "XMLTYPE": "(%s).getStringVal()",
+        "BLOB": "DBMS_LOB.SUBSTR(%s,1900,1)",   # Note: longer values result with an error (i.e. loss of the whole row), where 4000 bytes is the limit for the (hexed) value together with delimiters and other columns
+        "CLOB": "DBMS_LOB.SUBSTR(%s,3800,1)",
+        "NCLOB": "DBMS_LOB.SUBSTR(%s,1900,1)",
+        "DATE": "TO_CHAR(%s,'YYYY-MM-DD HH24:MI:SS')"   # Note: default format usually comes without time
+    },
     DBMS.MSSQL: {
+        "DATETIME": "CONVERT(NVARCHAR(50),%s,121)",     # Note: default style comes without seconds
+        "MONEY": "CONVERT(NVARCHAR(50),%s,2)",          # Note: default style rounds to 2 decimal places
+        "SMALLMONEY": "CONVERT(NVARCHAR(50),%s,2)",
         "IMAGE": "CONVERT(VARBINARY(MAX),%s)",
         "GEOMETRY": "(%s).STAsText()",
         "GEOGRAPHY": "(%s).STAsText()"

@@ -38,6 +38,7 @@ from lib.core.data import paths
 from lib.core.data import queries
 from lib.core.decorators import stackedmethod
 from lib.core.dicts import ALTIBASE_TYPES
+from lib.core.dicts import DUMP_DATA_PREPROCESS
 from lib.core.dicts import FIREBIRD_TYPES
 from lib.core.dicts import INFORMIX_TYPES
 from lib.core.enums import CHARSET_TYPE
@@ -951,14 +952,15 @@ class Databases(object):
                             elif Backend.isDbms(DBMS.SPANNER):
                                 query = rootQuery.blind.query2 % (unsafeSQLIdentificatorNaming(tbl).replace("'", "''"), column.replace("'", "''"), unsafeSQLIdentificatorNaming(conf.db), unsafeSQLIdentificatorNaming(conf.db))
 
+                            preprocessed = sorted(DUMP_DATA_PREPROCESS.get(Backend.getIdentifiedDbms(), {}))
                             if binaryProbe and query:
                                 typeMatch = re.match(r"(?is)\s*SELECT\s+(.+?)\s+FROM\s+(.+)", query)
                                 if typeMatch:
-                                    patterns = ["%%%s%%" % _ for _ in BINARY_FIELDS_TYPE_KEYWORDS]
+                                    patterns = ["%%%s%%" % _ for _ in BINARY_FIELDS_TYPE_KEYWORDS if not (Backend.isDbms(DBMS.ORACLE) and _ == "BINARY")]  # Note: BINARY_DOUBLE and BINARY_FLOAT are numeric
                                     if Backend.isDbms(DBMS.MYSQL):
                                         patterns.extend("%s%%" % _ for _ in MYSQL_BINARY_CAST_TYPE_PREFIXES)
                                     binaryCondition = " OR ".join("UPPER(%s) LIKE '%s'" % (typeMatch.group(1), _) for _ in patterns)
-                                    query = "SELECT (CASE WHEN %s THEN '1' ELSE '0' END) FROM %s" % (binaryCondition, typeMatch.group(2))
+                                    query = "SELECT (CASE %sWHEN %s THEN '1' ELSE '0' END) FROM %s" % ("".join("WHEN UPPER(%s)='%s' THEN '%s' " % (typeMatch.group(1), type_, chr(ord('A') + i)) for i, type_ in enumerate(preprocessed)), binaryCondition, typeMatch.group(2))
                                 else:
                                     query = None  # unexpected shape - fall back to leaving the type unknown
 
@@ -967,6 +969,8 @@ class Databases(object):
                             if binaryProbe:
                                 column = safeSQLIdentificatorNaming(column)
                                 columns[column] = "binary" if colType in ('1', 1) else None  # sentinel matched by BINARY_FIELDS_TYPE_REGEX
+                                if isinstance(colType, six.string_types) and len(colType) == 1 and 0 <= ord(colType) - ord('A') < len(preprocessed):
+                                    columns[column] = preprocessed[ord(colType) - ord('A')]
                             else:
                                 key = int(colType) if hasattr(colType, "isdigit") and colType.lstrip('-').isdigit() else colType
 

@@ -1101,6 +1101,11 @@ class TestDatabasesInference(_DbBase):
         self.assertTrue(any("THEN '1' ELSE '0' END" in _ for _ in queries_), queries_)
         self.assertNotIn(list(result["app"].values())[0]["img"], (None, ""))
 
+        # types requiring a special handling are being recognized by the very same probe
+        dbmod.inject.getValue = lambda query, *a, **k: "1" if k.get("expected") == EXPECTED.INT else (re.search(r"='IMAGE' THEN '(\w)'", query).group(1) if "CASE WHEN" in query else ["img"])
+        result = self._fresh().getColumns(onlyColNames=True, dumpMode=True)
+        self.assertEqual(list(result["app"].values())[0]["img"], "IMAGE")
+
     def test_get_count_over_cached_tables_inference(self):
         # getCount with no conf.tbl: it calls getTables() then per-table _tableGetCount.
         # Drive the inband table fetch + per-table count and assert the

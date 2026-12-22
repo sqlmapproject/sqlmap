@@ -392,6 +392,12 @@ class TestMysqlJsonAggNoCast(unittest.TestCase):
         try:
             uu.unionUse("SELECT id,name FROM users")
             self.assertTrue("IFNULL(id,' '),IFNULL(name,' ')))" in seen[0], seen[0])
+
+            # NULL has to be distinguishable from an empty value (i.e. '' || NULL || '')
+            conf.noCast = False
+            set_dbms("Oracle")
+            uu.unionUse("SELECT id,name FROM users")
+            self.assertTrue("(NVL(id||'',' ')||" in seen[-1] and "||NVL(name||'',' ') NULL ON NULL)" in seen[-1], seen[-1])
         finally:
             uu.initTechnique, uu._oneShotUnionUse, conf.noCast, kb.jsonAggMode = saved
 
