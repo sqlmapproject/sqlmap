@@ -632,5 +632,52 @@ class TestRandomizeDelimiter(unittest.TestCase):
                 delimiter = conf.paramDel
 
 
+class TestEvalJson(unittest.TestCase):
+    def setUp(self):
+        import test_authrefresh
+        from lib.request.connect import Connect
+        self.env = test_authrefresh.TestAuthRefresh("setUp")
+        self.env.setUp()
+        conf.authRefresh = None
+        self.sent = []
+
+        def getPage(**kwargs):
+            self.sent.append(kwargs)
+            return self.page, {}, 200
+
+        self.page = ""
+        Connect.getPage = staticmethod(getPage)
+
+    def tearDown(self):
+        self.env.tearDown()
+
+    def test_values(self):
+        import json
+        from lib.core.enums import PLACE, POST_HINT
+        from lib.request.connect import Connect
+
+        kb.postHint = POST_HINT.JSON
+        conf.paramDict = {}
+        body = '{"id": 1, "s": "x", "f": 1.5, "n": -5, "b": true, "d": "12"}'
+        conf.parameters = {PLACE.CUSTOM_POST: body}
+
+        for code, changed in (
+            ("id=2", {"id": 2}),
+            ("id='3'", {"id": 3}),
+            ("f=2.7", {"f": 2.7}),
+            ("n=7", {"n": 7}),
+            ("b=False", {"b": False}),
+            ("d='34'", {"d": "34"}),
+            (r"""s='a"b\\c'""", {"s": r'a"b\c'}),
+            (r"""z='a"b\\c'""", {"z": r'a"b\c'}),
+            ("z=1.5", {"z": 1.5}),
+        ):
+            conf.evalCode = code
+            expected = json.loads(body)
+            expected.update(changed)
+            Connect.queryPage(value=body, place=PLACE.CUSTOM_POST, content=True)
+            self.assertEqual(json.loads(self.sent[-1]["post"]), expected, "%s -> %s" % (code, self.sent[-1]["post"]))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

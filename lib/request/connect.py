@@ -1745,7 +1745,9 @@ class Connect(object):
                 if name not in skip and originals.get(name, "") != entry:
                     if isinstance(entry, (int, float, six.string_types, six.binary_type)):
                         found = False
+                        unquoted = isinstance(entry, (int, float))
                         entry = getUnicode(entry, UNICODE_ENCODING)
+                        entry = entry.lower() if isinstance(variables[name], bool) and kb.postHint in (POST_HINT.JSON, POST_HINT.JSON_LIKE, POST_HINT.GRPC_WEB) else entry
 
                         if kb.postHint == POST_HINT.MULTIPART:
                             boundary = extractRegexResult(r"boundary=\"?(?P<result>[^\s;\"]+)", contentType) or findMultipartPostBoundary(post)
@@ -1782,10 +1784,10 @@ class Connect(object):
                                 if match:
                                     quote = match.group(0)[0]
                                     post = post.replace("\\%s" % quote, BOUNDARY_BACKSLASH_MARKER)
-                                    match = re.search(r"(%s%s%s:\s*)(\d+|%s[^%s]*%s)" % (quote, re.escape(name), quote, quote, quote, quote), post)
+                                    match = re.search(r"(%s%s%s:\s*)(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null|%s[^%s]*%s)" % (quote, re.escape(name), quote, quote, quote, quote), post)
                                     if match:
                                         found = True
-                                        post = post.replace(match.group(0), "%s%s" % (match.group(1), entry if entry.isdigit() else "%s%s%s" % (match.group(0)[0], entry, match.group(0)[0])))
+                                        post = post.replace(match.group(0), "%s%s" % (match.group(1), entry if unquoted or entry.isdigit() and match.group(2)[0] != quote else "%s%s%s" % (quote, escapePostHintValue(entry), quote)))
                                     post = post.replace(BOUNDARY_BACKSLASH_MARKER, "\\%s" % quote)
 
                             regex = r"\b(%s)\b([^\w]+)(\w+)" % re.escape(name)
@@ -1817,7 +1819,7 @@ class Connect(object):
                                     match = re.search(r"['\"]", post)
                                     if match:
                                         quote = match.group(0)
-                                        post = re.sub(r"\}\Z", "%s%s}" % (',' if re.search(r"\w", post) else "", "%s%s%s:%s" % (quote, name, quote, entry if entry.isdigit() else "%s%s%s" % (quote, entry.replace('\\', r'\\'), quote))), post)
+                                        post = re.sub(r"\}\Z", "%s%s}" % (',' if re.search(r"\w", post) else "", "%s%s%s:%s" % (quote, name, quote, entry if unquoted or entry.isdigit() else "%s%s%s" % (quote, escapePostHintValue(entry).replace('\\', r'\\'), quote))), post)
                                 else:
                                     post += "%s%s=%s" % (delimiter, name, entry)
                             elif get is not None:
