@@ -138,6 +138,28 @@ class TestConfigFileRoundTrip(unittest.TestCase):
             os.unlink(path)
 
 
+class TestConfigValues(unittest.TestCase):
+    def test_semicolon(self):
+        """Python 2 used to silently cut the value (e.g. SQL statement from --gui) at the first ' ;'."""
+
+        from lib.core.common import saveConfig
+        from lib.core.data import conf
+        from lib.parse.configfile import configFileParser
+
+        handle, path = tempfile.mkstemp()
+        os.close(handle)
+        backup = dict(conf)
+
+        try:
+            saveConfig({"url": "http://www.target.com/?id=1", "cookie": "a=1 ;b=2", "sqlQuery": "SELECT 1 ; SELECT 2"}, path)
+            configFileParser(path)
+            self.assertEqual((conf.cookie, conf.sqlQuery), ("a=1 ;b=2", "SELECT 1 ; SELECT 2"))
+        finally:
+            conf.clear()
+            conf.update(backup)
+            os.remove(path)
+
+
 class TestConfigInjection(unittest.TestCase):
     """
     Values (e.g. names of tables chosen in user interfaces) can originate from the target. They must not be

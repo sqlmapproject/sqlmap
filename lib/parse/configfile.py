@@ -5,6 +5,9 @@ Copyright (c) 2006-2026 sqlmap developers (https://sqlmap.org)
 See the file 'LICENSE' for copying permission
 """
 
+import io
+import re
+
 from lib.core.common import checkFile
 from lib.core.common import getSafeExString
 from lib.core.common import openFile
@@ -18,6 +21,7 @@ from lib.core.enums import OPTION_TYPE
 from lib.core.exception import SqlmapMissingMandatoryOptionException
 from lib.core.exception import SqlmapSyntaxException
 from lib.core.optiondict import optDict
+from lib.core.settings import PARAMETER_SEMICOLON_MARKER
 
 config = None
 
@@ -36,7 +40,7 @@ def configFileProxy(section, option, datatype):
             elif datatype == OPTION_TYPE.FLOAT:
                 value = config.getfloat(section, option) if config.get(section, option) else 0.0
             else:
-                value = config.get(section, option)
+                value = (config.get(section, option) or "").replace(PARAMETER_SEMICOLON_MARKER, ';')
         except ValueError as ex:
             errMsg = "error occurred while processing the option "
             errMsg += "'%s' in provided configuration file ('%s')" % (option, getUnicode(ex))
@@ -71,7 +75,8 @@ def configFileParser(configFile):
         if hasattr(config, "read_file"):
             config.read_file(configFP)
         else:
-            config.readfp(configFP)
+            # Note: Python 2 treats everything after ' ;' as an inline comment (e.g. cookie 'a=1 ;b=2')
+            config.readfp(io.StringIO(re.sub(r"(?<=[ \t]);", PARAMETER_SEMICOLON_MARKER, configFP.read())))
     except Exception as ex:
         errMsg = "you have provided an invalid and/or unreadable configuration file ('%s')" % getSafeExString(ex)
         raise SqlmapSyntaxException(errMsg)
