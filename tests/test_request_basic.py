@@ -849,5 +849,52 @@ class TestCoolOffPage(unittest.TestCase):
             kb.originalPage = old
 
 
+class TestChunkedBody(unittest.TestCase):
+    def test_body_is_not_decoded(self):
+        import test_authrefresh
+        from lib.core.convert import getText
+        from lib.request.connect import Connect
+        from thirdparty.six.moves import urllib as _urllib
+
+        captured = []
+
+        def urlopen(req, *args, **kwargs):
+            captured.append(req.data)
+            raise _urllib.error.HTTPError(req.get_full_url(), 404, "Not Found", {}, None)
+
+        env = test_authrefresh.TestAuthRefresh("setUp")
+        env.setUp()
+        try:
+            conf.authRefresh = None
+            conf.chunked = True
+            conf.ignoreCode = [404]
+            _urllib.request.urlopen = urlopen
+            Connect.getPage(url=conf.url, post="x=a%2Bb%26c%25d", raise404=False, silent=True)
+        finally:
+            env.tearDown()
+
+        body, data = getText(captured[0]), ""
+        while body:
+            size, body = body.split("\r\n", 1)
+            size = int(size.split(';')[0], 16)
+            data += body[:size]
+            body = body[size + 2:]
+        self.assertEqual(data, "x=a%2Bb%26c%25d")
+
+    def test_chunk_size_is_in_bytes(self):
+        from lib.core.common import chunkSplitPostData
+        from lib.core.convert import getBytes
+
+        value = u"\u4e2d\u6587" * 10
+        body, data = getBytes(chunkSplitPostData(value)), b""
+        while body:
+            size, body = body.split(b"\r\n", 1)
+            size = int(size.split(b';')[0], 16)
+            data += body[:size]
+            self.assertEqual(body[size:size + 2], b"\r\n")
+            body = body[size + 2:]
+        self.assertEqual(data, getBytes(value))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
