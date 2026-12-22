@@ -121,6 +121,7 @@
 * Corrected more than 330 smaller issues. They were in the request handling (cookies, anti-CSRF tokens, `--param-del`, `-p`, HTTP/2, proxies), in the handling of the SQL queries (`--sql-query` with LIMIT and OFFSET, MIN() and MAX(), string literals), and in the dumps (`--dump-format`, `--start` and `--stop`, `--count`).
 * sqlmap now recognizes a target that blocks only its default User-Agent, and it offers to get around that. It also uses the tamper scripts that it chose on its own when it resumes a session.
 * Corrected more than 15 tamper scripts. The payloads with quoted names, values with spaces, or more than one UNION were damaged (e.g. by `between`, `space2comment`, and `modsecurityversioned`).
+* Corrected the dumps on Oracle (a long BLOB or CLOB value made the whole row disappear, and the dates had no time) and on Microsoft SQL Server (the dates had no seconds, and the money values were rounded).
 * Corrected `--hex` for binary columns, and the values that contain the word NULL. They were shown as missing.
 * Corrected the switch `--mine-params`. It reported each parameter on the pages that repeat the whole query string.
 * Corrected the retrieval of rows on Microsoft SQL Server 2012+ and Azure. Duplicate rows were lost.
