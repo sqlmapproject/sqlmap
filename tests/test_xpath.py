@@ -606,5 +606,37 @@ class TestDetectionOnRealXPath(unittest.TestCase):
                 self.assertTrue(self._detect(template, original), (template, original))
 
 
+class TestMetaCharacters(unittest.TestCase):
+    def test_infer_string_metacharacters(self):
+        # URLs, markup and quotes must be recovered as they are (non-ASCII being the only placeholder)
+        try:
+            from lxml import etree
+        except ImportError:
+            self.skipTest("lxml not available")
+        document = etree.fromstring("<r><a>http://x/?a[1]=&lt;b&gt;&amp;c</a><a>it's \"5/6\"</a></r>")
+        builder = xpath._XPathPayloadBuilder("x", xpath.Boundary("' or ", " or 'a'='b", True))
+
+        class _Oracle(object):
+            def extract(self, payload):
+                return bool(document.xpath("boolean(/r[a='%s'])" % payload))
+
+        self.assertEqual(xpath._inferString(_Oracle(), builder, "string(/r/a[1])"), "http://x/?a[1]=<b>&c")
+        self.assertEqual(xpath._inferString(_Oracle(), builder, "string(/r/a[2])"), "it's \"5/6\"")
+
+    def test_get_value_is_encoded(self):
+        from lib.core.data import conf
+        from lib.core.enums import PLACE
+        from lib.request.connect import Connect as Request
+        seen = []
+        oldParameters, oldGetPage = conf.parameters, Request.getPage
+        conf.parameters = {PLACE.GET: "q=x&z=1"}
+        Request.getPage = staticmethod(lambda **kwargs: (seen.append(conf.parameters[PLACE.GET]) or ("", {}, 200)))
+        try:
+            xpath._send(PLACE.GET, "q", "a&b+c%41")
+        finally:
+            conf.parameters, Request.getPage = oldParameters, oldGetPage
+        self.assertEqual(seen, ["q=a%26b%2Bc%2541&z=1"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

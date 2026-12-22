@@ -167,8 +167,8 @@ def _send(place, parameter, value):
             return None
         kwargs["post"] = payload
     else:
-        # Note: POST body is sent as-is (i.e. raw '+', '&', '%' would be misinterpreted), while GET is URL encoded later on
-        conf.parameters[place] = _replaceSegment(place, parameter, _quote(value, safe="") if place == PLACE.POST else value)
+        # Note: URL encoded value (raw '+', '&', '%' would be misinterpreted), as with other non-SQL engines (e.g. OData)
+        conf.parameters[place] = _replaceSegment(place, parameter, _quote(value, safe=""))
 
     try:
         if conf.verbose >= 3:
@@ -481,12 +481,13 @@ def _makeOracle(place, parameter, boundary, base):
 
 
 # Frequency-ordered charset for blind character extraction.
-# Excludes characters that are XPath metacharacters or problematic in URL context.
-_META_ORDS = set(ord(_) for _ in ("'", '"', '[', ']', '<', '>', '&', '/'))
+# Excludes characters that are problematic inside of a (XPath/XQuery) string literal.
+_META_CHARS = ("'", '"', '&')
+_META_ORDS = set(ord(_) for _ in _META_CHARS)
 _FREQ = (tuple(xrange(ord('a'), ord('z') + 1)) +
          tuple(xrange(ord('A'), ord('Z') + 1)) +
          tuple(xrange(ord('0'), ord('9') + 1)) +
-         tuple(ord(_) for _ in "@._-+ "))
+         tuple(ord(_) for _ in "@._-+ /"))
 _CHARSET = []
 for _ in _FREQ:
     if XPATH_CHAR_MIN <= _ <= XPATH_CHAR_MAX and _ not in _META_ORDS and _ not in _CHARSET:
@@ -568,8 +569,18 @@ def _inferString(oracle, builder, target, maxLen=XPATH_MAX_LENGTH, ords=None, li
     The length is bisected first, then each character is resolved by bisecting
     its index inside the ordered charset. This needs ~log2(len) requests per
     character versus the linear charset scan in _inferValue(), which matters a
-    lot when walking a whole document tree. Characters outside the charset are
-    surfaced as '?' so the rest of the value is still recovered."""
+    lot when walking a whole document tree. Characters excluded from the charset
+    literal are checked one by one, while the rest (e.g. non-ASCII) is surfaced as
+    '?' so the rest of the value is still recovered."""
+
+    def _metaChar(pos):
+        for char in _META_CHARS:
+            try:
+                if oracle.extract(builder.predicate("substring(%s,%d,1)=%s" % (target, pos, _xpathQuote(char)))):
+                    return char
+            except InconclusiveError:       # Note: e.g. a bare '&' inside of a literal is a syntax error in XQuery
+                pass
+        return "?"
 
     try:
         if not oracle.extract(builder.stringLengthAtLeast(target, 1)):
@@ -591,7 +602,7 @@ def _inferString(oracle, builder, target, maxLen=XPATH_MAX_LENGTH, ords=None, li
         for pos in xrange(1, length + 1):
             probes += 1
             if not oracle.extract(builder.charPresent(target, pos, literal)):
-                chars.append("?")
+                chars.append(_metaChar(pos) if literal is None else "?")
                 continue
 
             clo, chi = 0, last
