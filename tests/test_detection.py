@@ -118,6 +118,33 @@ class TestDetection(unittest.TestCase):
         self.assertIn(PAYLOAD.TECHNIQUE.BOOLEAN, injection.data)
         self.assertEqual(len(calls), 2)
 
+    def test_small_differences(self):
+        conf.technique = [PAYLOAD.TECHNIQUE.BOOLEAN]
+        for render, option in (
+            (lambda rows, error: (PAGE % "", 200 if rows else 404), "code"),
+            (lambda rows, error: ("", 200 if rows else 404), "code"),
+            (lambda rows, error: (PAGE % ("<b>%s</b>" % rows[0][1] if rows else ""), 200), "string"),
+            (lambda rows, error: (PAGE % ("" if rows else "<b>missing</b>"), 200), "notString"),
+        ):
+            conf.string = conf.notString = conf.code = None
+            injection = self._detect("1", "SELECT id, name FROM users WHERE id=%s", render)
+            self.assertIsNotNone(injection, option)
+            self.assertFalse(injection.notes, option)
+            self.assertTrue(conf[option], option)
+
+    def test_not_injectable(self):
+        conf.technique = [PAYLOAD.TECHNIQUE.BOOLEAN]
+        casted = lambda: int(re.search(r"\A\d*", self.requests[-1]).group(0) or 0)
+        for render in (
+            lambda rows, error: (PAGE % ("<b>luther</b>" if casted() == 1 else "<b>missing</b>"), 200),
+            lambda rows, error: (PAGE % "", 200 if casted() == 1 else 404),
+            lambda rows, error: (PAGE % ("<b>luther</b>" if self.requests[-1] == "1" else "<b>missing</b>"), 200),
+            lambda rows, error: (PAGE % ("<b>%s</b>" % self.requests[-1]), 200),
+            lambda rows, error: (PAGE % ("<b>abcd%d</b>" % len(self.requests[-1])), 200),
+        ):
+            conf.string = conf.notString = conf.code = None
+            self.assertIsNone(self._detect("1", "SELECT id, name FROM users WHERE id=%s", render))
+
 
 if __name__ == "__main__":
     unittest.main()

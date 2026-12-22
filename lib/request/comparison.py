@@ -127,12 +127,12 @@ def _comparison(page, headers, code, getRatioValue, pageLength):
     # parsing the raw form avoids removeDynamicContent splicing JSON mid-token
     rawPage = page
 
-    if page:
-        # In case of an DBMS error page return None
-        if kb.errorIsNone and (wasLastResponseDBMSError() or wasLastResponseHTTPError()) and not kb.negativeLogic:
-            if not (wasLastResponseHTTPError() and getLastRequestHTTPError() in (conf.ignoreCode or [])):
-                return None
+    # In case of an DBMS error page (Note: page can be empty) return None
+    if page is not None and kb.errorIsNone and (wasLastResponseDBMSError() or wasLastResponseHTTPError()) and not kb.negativeLogic:
+        if not (wasLastResponseHTTPError() and getLastRequestHTTPError() in (conf.ignoreCode or [])):
+            return None
 
+    if page:
         # Dynamic content lines to be excluded before comparison
         if not kb.nullConnection:
             page = removeDynamicContent(page)

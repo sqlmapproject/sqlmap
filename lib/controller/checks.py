@@ -39,6 +39,7 @@ from lib.core.common import pushValue
 from lib.core.common import randomInt
 from lib.core.common import randomStr
 from lib.core.common import readInput
+from lib.core.common import removeDynamicContent
 from lib.core.common import showStaticWords
 from lib.core.common import singleTimeLogMessage
 from lib.core.common import singleTimeWarnMessage
@@ -583,7 +584,7 @@ def checkSqlInjection(place, parameter, value):
                                         seqMatcher.set_seq2(falsePage or "")
                                         ratio *= seqMatcher.quick_ratio()
 
-                                    if ratio == 1.0:
+                                    if ratio == 1.0 and falseCode in (kb.originalCode, None):
                                         continue
                                 except:
                                     pass
@@ -598,7 +599,7 @@ def checkSqlInjection(place, parameter, value):
                                 kb.trueLength = threadData.lastComparisonPageLength if kb.nullConnection else len(truePage)
                                 trueResult = True
 
-                            if trueResult and not (truePage == falsePage and not any((kb.nullConnection, conf.code))):
+                            if trueResult and not (truePage == falsePage and trueCode == falseCode and not any((kb.nullConnection, conf.code))):
                                 # Perform the test's False request
                                 falseResult = Request.queryPage(genCmpPayload(), place, raise404=False)
 
@@ -624,9 +625,7 @@ def checkSqlInjection(place, parameter, value):
                                     injectable = True
 
                                 elif (threadData.lastComparisonRatio or 0) > UPPER_RATIO_BOUND and not any((conf.string, conf.notString, conf.regexp, conf.code, conf.lengths, conf.titles, kb.nullConnection)):
-                                    originalSet = set(getFilteredPageContent(kb.pageTemplate, True, "\n").split("\n"))
-                                    trueSet = set(getFilteredPageContent(truePage, True, "\n").split("\n"))
-                                    falseSet = set(getFilteredPageContent(falsePage, True, "\n").split("\n"))
+                                    originalSet, trueSet, falseSet = (set(getFilteredPageContent(removeDynamicContent(_), True, "\n").split("\n")) for _ in (kb.pageTemplate, truePage, falsePage))
 
                                     if threadData.lastErrorPage and threadData.lastErrorPage[1]:
                                         errorSet = set(getFilteredPageContent(threadData.lastErrorPage[1], True, "\n").split("\n"))
@@ -639,11 +638,35 @@ def checkSqlInjection(place, parameter, value):
                                         if candidates:
                                             candidates = sorted(candidates, key=len)
                                             for candidate in candidates:
-                                                if re.match(r"\A[\w.,! ]+\Z", candidate) and ' ' in candidate and candidate.strip() and len(candidate) > CANDIDATE_SENTENCE_MIN_LENGTH:
+                                                if re.match(r"\A[\w.,! ]+\Z", candidate) and ' ' in candidate and candidate.strip() and len(candidate) > CANDIDATE_SENTENCE_MIN_LENGTH and candidate in trueRawResponse:
                                                     suggestion = conf.string = candidate
                                                     injectable = True
 
                                                     infoMsg = "%sparameter '%s' appears to be '%s' injectable (with --string=\"%s\")" % ("%s " % paramType if paramType != parameter else "", parameter, title, repr(conf.string).lstrip('u').strip("'"))
+                                                    logger.info(infoMsg)
+
+                                                    break
+
+                                        # Note: small difference (e.g. single table cell) inside of a large page is below the sensitivity of the comparison engine
+                                        if not injectable and (kb.pageStable or kb.dynamicMarkings):
+                                            for positive in (True, False):
+                                                present, missing = (trueRawResponse,), (falseRawResponse, threadData.lastComparisonPage or "")
+                                                if not positive:
+                                                    present, missing = missing, present
+
+                                                candidates = " ".join((trueSet - falseSet - errorSet) if positive else (falseSet - trueSet)).split()
+                                                candidates = [_ for _ in candidates if re.match(r"\A[^\W\d]{4,}\Z", _) and all(_ in __ for __ in present) and not any(_ in __ for __ in missing)]
+
+                                                if candidates:
+                                                    suggestion = chooseMatchString(candidates)
+                                                    injectable = True
+
+                                                    if positive:
+                                                        conf.string = suggestion
+                                                    else:
+                                                        conf.notString = suggestion
+
+                                                    infoMsg = "%sparameter '%s' appears to be '%s' injectable (with --%s=\"%s\")" % ("%s " % paramType if paramType != parameter else "", parameter, title, "string" if positive else "not-string", repr(suggestion).lstrip('u').strip("'"))
                                                     logger.info(infoMsg)
 
                                                     break
