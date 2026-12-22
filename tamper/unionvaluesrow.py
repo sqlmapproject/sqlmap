@@ -46,9 +46,9 @@ def tamper(payload, **kwargs):
     def _(match):
         columns = match.group("columns").rstrip()
 
-        if re.search(r"(?i)\bFROM\b", columns):
+        if re.search(r"(?i)\bFROM\b", columns) or columns.count('(') != columns.count(')'):
             return match.group(0)
 
         return "%s%s VALUES ROW(%s)" % (match.group("union"), match.group("all") or "", columns)
 
-    return re.sub(r"(?i)(?P<union>UNION)(?P<all>\s+ALL)?\s+SELECT\s+(?P<columns>.+?)(?=(?:--|#|/\*)|$)", _, payload) if payload else payload
+    return re.sub(r"(?i)(?P<union>UNION)(?P<all>\s+ALL)?\s+SELECT\s+(?P<columns>.+?)(?=(?:--|#|/\*|\s+UNION\b)|$)", _, payload) if payload else payload

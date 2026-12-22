@@ -403,5 +403,18 @@ class TestKeywordInsideIdentifier(unittest.TestCase):
             self.assertNotEqual(importlib.import_module("tamper.%s" % name).tamper("1 and a from `x` and b"), "1 and a from `x` and b")
 
 
+class TestMultipleUnions(unittest.TestCase):
+    """Payload can have more than one UNION (e.g. the one used for checking if multiple rows can be retrieved)"""
+
+    def test_multiple(self):
+        payload = "1 UNION ALL SELECT NULL,CONCAT(1,2) UNION ALL SELECT NULL,3-- wXyZ"
+        self.assertEqual(importlib.import_module("tamper.unionvalues").tamper(payload), "1 UNION ALL VALUES (NULL,CONCAT(1,2)) UNION ALL VALUES (NULL,3)-- wXyZ")
+        self.assertEqual(importlib.import_module("tamper.unionvaluesrow").tamper(payload), "1 UNION ALL VALUES ROW(NULL,CONCAT(1,2)) UNION ALL VALUES ROW(NULL,3)-- wXyZ")
+        self.assertEqual(importlib.import_module("tamper.misunion").tamper(payload), "1-.1UNION ALL SELECT NULL,CONCAT(1,2) UNION ALL SELECT NULL,3-- wXyZ")
+
+        payload = "1 UNION ALL SELECT (SELECT 1 UNION SELECT 1),2-- wXyZ"
+        self.assertEqual(importlib.import_module("tamper.unionvalues").tamper(payload), payload)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
