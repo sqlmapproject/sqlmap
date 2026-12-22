@@ -117,6 +117,32 @@ class TestOrderByColumnCount(unittest.TestCase):
         conf.uCols, conf.uColsStart, conf.uColsStop = "1-3", 1, 3
         self.assertEqual(self._detect(3), 3)
 
+    def _usable(self, highPage, highCode=200):
+        def oracle(payload=None, place=None, content=False, raise404=True, **kwargs):
+            cols = int(re.search(r"ORDER BY (\d+)", payload).group(1))
+            return (kb.pageTemplate, {}, 200) if cols <= 3 else (highPage, {}, highCode)
+
+        Connect.queryPage = ut.Request.queryPage = staticmethod(oracle)
+        kb.orderByColumns = None
+        return ut._findUnionCharCount("-- -", PLACE.GET, "id", "1", "", "", PAYLOAD.WHERE.ORIGINAL)
+
+    def test_detect_small_difference(self):
+        # generic error message or just an erroneous HTTP code in case of a large page
+        saved = (kb.get("pageStable"), kb.get("originalCode"), kb.get("matchRatio"))
+        try:
+            conf.string, kb.futileUnion, kb.originalCode = None, True, 200
+            kb.pageTemplate = "<html>%s</html>" % " ".join("lorem%d ipsum" % _ for _ in range(500))
+            for highPage, highCode, pageStable, expected in (
+                (kb.pageTemplate, 500, True, 3),
+                (kb.pageTemplate.replace("</html>", "<b>oops</b></html>"), 200, True, 3),
+                (kb.pageTemplate.replace("</html>", "<b>oops</b></html>"), 200, False, None),
+                (kb.pageTemplate, 200, True, None),
+            ):
+                kb.pageStable, kb.matchRatio = pageStable, None
+                self.assertEqual(self._usable(highPage, highCode), expected)
+        finally:
+            kb.pageStable, kb.originalCode, kb.matchRatio = saved
+
 
 class TestNestedOrderBy(unittest.TestCase):
     def test_union_preserves_ordering_inside_limited_subquery_and_literals(self):
@@ -310,6 +336,43 @@ class TestMssqlJsonAggFalsyValues(unittest.TestCase):
                 self.assertTrue("(SELECT %s FROM users FOR JSON AUTO" % expected in seen[0], seen[0])
         finally:
             uu.initTechnique, uu._oneShotUnionUse = initTechnique, _oneShotUnionUse
+
+
+class TestOldSqlite(unittest.TestCase):
+    def test_position_without_concat(self):
+        # generic (i.e. DBMS not known) concatenation with CONCAT() is not supported on SQLite < 3.44
+        def oracle(payload=None, place=None, content=False, raise404=True, **kwargs):
+            page = ""
+            connection = sqlite3.connect(":memory:")
+            try:
+                if "CONCAT(" not in payload:
+                    query = "SELECT 1,2 WHERE 1=%s" % agent.adjustLateValues(agent.removePayloadDelimiters(payload)).split('=', 1)[1]
+                    page = " ".join(str(_[0]) for _ in connection.execute(query).fetchall())
+            except sqlite3.Error:
+                pass
+            finally:
+                connection.close()
+            return page, None, 200
+
+        savedKb = dict((_, kb.get(_)) for _ in ("uChar", "forceWhere", "dbms", "forcedDbms", "stickyDBMS", "htmlFp", "tableFrom", "unionTemplate", "unionDuplicates", "errorIsNone", "resolutionDbms"))
+        savedConf = dict((_, conf.get(_)) for _ in ("parameters", "paramDict", "dbms", "dbmsHandler", "base64Parameter", "hashDB"))
+        savedInjection = (kb.injection.place, kb.injection.parameter, kb.injection.dbms)
+        savedQueryPage = Connect.queryPage
+        try:
+            reset_dbms()
+            kb.uChar, kb.forceWhere, kb.dbms, kb.htmlFp, kb.tableFrom, kb.unionTemplate = "NULL", None, None, [], None, None
+            kb.injection.place = kb.injection.parameter = kb.injection.dbms = None
+            conf.parameters, conf.paramDict, conf.dbms, conf.dbmsHandler, conf.base64Parameter, conf.hashDB = {PLACE.GET: "id=1"}, {PLACE.GET: {"id": "1"}}, None, None, (), None
+            Connect.queryPage = ut.Request.queryPage = staticmethod(oracle)
+            payload, vector = ut._unionPosition("-- -", PLACE.GET, "id", "", "", 2, PAYLOAD.WHERE.NEGATIVE)
+            self.assertEqual(vector[0], 0)
+            self.assertEqual(kb.dbms, "SQLite")
+        finally:
+            Connect.queryPage = ut.Request.queryPage = savedQueryPage
+            for target, saved in ((kb, savedKb), (conf, savedConf)):
+                for key in saved:
+                    target[key] = saved[key]
+            kb.injection.place, kb.injection.parameter, kb.injection.dbms = savedInjection
 
 
 if __name__ == "__main__":
