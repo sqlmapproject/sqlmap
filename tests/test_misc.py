@@ -163,6 +163,27 @@ class TestDirectStatements(unittest.TestCase):
         finally:
             dmod.hashDBRetrieve, dmod.hashDBWrite, conf.dbmsConnector, conf.direct = saved
 
+    def test_mssql_binary_values(self):
+        # zero bytes must not be lost (e.g. 0x4100 is not the same as 0x41)
+        import lib.request.direct as dmod
+        import lib.request.inject as inject
+        from lib.core.data import conf, kb
+        from _testutils import set_dbms
+
+        class Connector(object):
+            def select(self, query):
+                return [(u"1", u"0x4100"), (u"2", u"0x00FF")]
+
+        saved = (dmod.hashDBRetrieve, dmod.hashDBWrite, conf.get("dbmsConnector"), conf.get("direct"), conf.get("binaryFields"), kb.forcedDbms)
+        dmod.hashDBRetrieve = dmod.hashDBWrite = lambda *args: None
+        conf.dbmsConnector, conf.direct, conf.binaryFields = Connector(), "mssql://sa@127.0.0.1:1433/test", ["b"]
+
+        try:
+            set_dbms("Microsoft SQL Server")
+            self.assertEqual([list(_) for _ in inject.getValue("SELECT a,b FROM c", dump=True)], [["1", "4100"], ["2", "00FF"]])
+        finally:
+            dmod.hashDBRetrieve, dmod.hashDBWrite, conf.dbmsConnector, conf.direct, conf.binaryFields, kb.forcedDbms = saved
+
 
 class TestArrayHelpers(unittest.TestCase):
     def test_unArrayizeValue(self):

@@ -835,25 +835,9 @@ def getValue(expression, blind=True, union=True, error=True, time=True, fromUser
             warnMsg += " or switch '--hex'" if hasattr(queries[Backend.getIdentifiedDbms()], "hex") else ""
             singleTimeWarnMessage(warnMsg)
 
-    # Dirty patch (MSSQL --binary-fields with 0x31003200...)
+    # Note: value itself has to be left intact (e.g. 0x4100)
     if Backend.isDbms(DBMS.MSSQL) and conf.binaryFields:
-        def _(value):
-            if isinstance(value, six.text_type):
-                if value.startswith(u"0x"):
-                    value = value[2:]
-                    if value and len(value) % 4 == 0:
-                        candidate = ""
-                        for i in xrange(len(value)):
-                            if i % 4 < 2:
-                                candidate += value[i]
-                            elif value[i] != '0':
-                                candidate = None
-                                break
-                        if candidate:
-                            value = candidate
-            return value
-
-        value = applyFunctionRecursively(value, _)
+        value = applyFunctionRecursively(value, lambda _: _[2:] if isinstance(_, six.text_type) and _.startswith(u"0x") else _)
 
     # Dirty patch (safe-encoded unicode characters)
     if isinstance(value, six.text_type) and "\\x" in value:
