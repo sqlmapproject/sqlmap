@@ -498,7 +498,6 @@ class Connect(object):
                 chunked = False
 
             elif chunked:
-                post = _urllib.parse.unquote(post)
                 post = chunkSplitPostData(post)
 
         webSocket = url.lower().startswith("ws")

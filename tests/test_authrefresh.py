@@ -164,6 +164,20 @@ class TestAuthRefresh(unittest.TestCase):
         getCurrentThreadData().__dict__.clear()
         getCurrentThreadData().__dict__.update(self.threadData)
 
+    def test_chunked_preserves_urlencoding(self):
+        # switch '--chunked' sent decoded POST data (e.g. 'CHAR(65)%2BCHAR(66)' as 'CHAR(65)+CHAR(66)', being 'CHAR(65) CHAR(66)' to the target)
+        from lib.request import connect
+
+        self.server.token = 'expired'
+        chunkSplitPostData, posts = connect.chunkSplitPostData, []
+        try:
+            connect.chunkSplitPostData = lambda data: posts.append(data) or chunkSplitPostData(data)
+            conf.chunked = True
+            Connect.getPage(post='id=1%20AND%20%27a%25%26%27%3DCHAR(65)%2BCHAR(66)')
+        finally:
+            connect.chunkSplitPostData = chunkSplitPostData
+        self.assertEqual(posts, ['id=1%20AND%20%27a%25%26%27%3DCHAR(65)%2BCHAR(66)'])
+
     def test_expiry_mid_scan_preserves_payload_and_reuses_headers(self):
         self.server.token = 'expired'
         self.assertEqual(Connect.getPage()[2], 200)
