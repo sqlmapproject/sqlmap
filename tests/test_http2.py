@@ -944,5 +944,50 @@ class TestProxyCredentials(unittest.TestCase):
         self.assertEqual(_http2.proxy_tuple("http://127.0.0.1:8080"), ("127.0.0.1", 8080, None))
 
 
+class TestRedirectCookies(unittest.TestCase):
+    def _run(self, location):
+        calls = []
+        original = _http2._pooledExchange
+
+        def fake(host, port, proxy, method, path, authority, headers, body, timeout, verify=False, ssl_context=None):
+            calls.append([_http2._as_bytes(value) for key, value in _http2._iter_header_items(headers) if _http2._as_bytes(key).lower() == b"cookie"])
+            return (302, [(b"location", location), (b"set-cookie", b"sid=NEW; Path=/"), (b"set-cookie", b"csrf=1; HttpOnly")], b"") if len(calls) == 1 else (200, [], b"ok")
+
+        _http2._pooledExchange = fake
+        try:
+            return _http2.open_url("https://example.test/login", method="POST", headers={"Cookie": "sid=OLD; a=b"}, body=b"x"), calls
+        finally:
+            _http2._pooledExchange = original
+
+    def test_cookies_are_sent_to_same_origin_only(self):
+        response, calls = self._run(b"/home")
+        self.assertEqual(calls[1], [b"sid=NEW; a=b; csrf=1"])
+        self.assertEqual([_.info().get_all("Set-Cookie") for _ in response.history], [["sid=NEW; Path=/", "csrf=1; HttpOnly"]])
+        self.assertEqual(self._run(b"https://other.test/")[1][1], [])
+
+    def test_cookies_are_stored(self):
+        import test_authrefresh
+        from lib.core.data import conf
+        from lib.request.connect import Connect
+        from thirdparty.six.moves import http_cookiejar as _http_cookiejar
+
+        env = test_authrefresh.TestAuthRefresh("setUp")
+        env.setUp()
+        original = _http2.open_url
+        try:
+            conf.authRefresh = None
+            conf.http2 = True
+            conf.proxy = conf.proxyCred = None
+            conf.cj = _http_cookiejar.CookieJar()
+            conf.hostname, conf.url = "example.test", "https://example.test/login"
+            response = self._run(b"/home")[0]
+            _http2.open_url = lambda *args, **kwargs: response
+            Connect.getPage(url=conf.url)
+            self.assertEqual(sorted((_.name, _.value) for _ in conf.cj), [("csrf", "1"), ("sid", "NEW")])
+        finally:
+            _http2.open_url = original
+            env.tearDown()
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -833,7 +833,8 @@ class Connect(object):
                     else:
                         if conf.cj is not None:
                             try:
-                                conf.cj.extract_cookies(conn, req)
+                                for _ in conn.history + [conn]:
+                                    conf.cj.extract_cookies(_, _urllib.request.Request(_.geturl()))
                             except Exception as ex:
                                 logger.debug("problem occurred while storing HTTP/2 cookies ('%s')" % getSafeExString(ex))
 

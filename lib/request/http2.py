@@ -30,6 +30,8 @@ except ImportError:
 
 from email.message import Message as _Message
 
+from lib.request.ntlm import _mergeCookies
+
 REDIRECT_CODES = (301, 302, 303, 307, 308)
 
 
@@ -1487,6 +1489,7 @@ class H2Response(object):
         self.code = self.status = status
         self.msg = _HTTP_RESPONSES.get(status, "")
         self.http_version = "HTTP/2.0"
+        self.history = []
         self._body = body
         self._offset = 0
         self._info = _Message()
@@ -1585,6 +1588,7 @@ def open_url(url, method="GET", headers=None, body=None, timeout=30, follow_redi
     req_headers = headers or {}
     current_method = method
     current_body = body
+    history = []
 
     for redirect_count in range(max_redirects + 1):
         parts = urlsplit(url)
@@ -1604,8 +1608,10 @@ def open_url(url, method="GET", headers=None, body=None, timeout=30, follow_redi
             host, port, proxy, current_method, path, authority,
             req_headers, current_body, timeout, verify=verify, ssl_context=ssl_context
         )
+        response = H2Response(url, status, response_headers, response_body)
+        response.history = history
         if not (follow_redirects and status in REDIRECT_CODES):
-            return H2Response(url, status, response_headers, response_body)
+            return response
 
         location = None
         for name, value in response_headers or []:
@@ -1613,7 +1619,7 @@ def open_url(url, method="GET", headers=None, body=None, timeout=30, follow_redi
                 location = value.decode("latin-1") if isinstance(value, bytes) else value
                 break
         if not location:
-            return H2Response(url, status, response_headers, response_body)
+            return response
         if redirect_count == max_redirects:
             break
 
@@ -1623,6 +1629,11 @@ def open_url(url, method="GET", headers=None, body=None, timeout=30, follow_redi
         if _origin_tuple(old_parts) != _origin_tuple(new_parts):
             req_headers = _headers_without(req_headers, _SENSITIVE_REDIRECT_FIELDS.union(_as_bytes(_).lower() for _ in sensitive_headers))
 
+        elif response.info().get_all("Set-Cookie"):  # Note: cookies are going along with the redirect (e.g. session one after a login)
+            cookie = b"; ".join(_as_bytes(value) for key, value in _iter_header_items(req_headers) if _as_bytes(key).lower() == b"cookie")
+            req_headers = _headers_without(req_headers, (b"cookie",)) + [("Cookie", _mergeCookies(cookie, response.info().get_all("Set-Cookie")))]
+
+        history = history + [response]
         method_bytes = _as_bytes(current_method)
         change_to_get = status == 303 and method_bytes != b"HEAD"
         change_to_get = change_to_get or (status in (301, 302) and method_bytes == b"POST")
