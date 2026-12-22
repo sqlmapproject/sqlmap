@@ -4600,7 +4600,8 @@ def removeReflectiveValues(content, payload, suppressWarning=False):
             regex = _(filterStringValue(payload, r"[A-Za-z0-9]", encodeStringEscape(REFLECTED_REPLACEMENT_REGEX)))
 
             # NOTE: special case when part of the result shares the same output as the payload (e.g. ?id=1... and "sqlmap/1.0-dev (https://sqlmap.org)")
-            preserve = extractRegexResult(r"%s(?P<result>.+?)%s" % (kb.chars.start, kb.chars.stop), content)
+            # NOTE: (non-encoded) payload being reflected holds those same delimiters
+            preserve = firstNotNone(*(_ for _ in re.findall(r"%s.+?%s" % (kb.chars.start, kb.chars.stop), content) if _ not in payload))
             if preserve:
                 content = content.replace(preserve, REPLACEMENT_MARKER)
 

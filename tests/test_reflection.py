@@ -239,5 +239,14 @@ class TestTextIsNotEvaluation(unittest.TestCase):
             conf.parameters, conf.paramDict = oldParameters, oldParamDict
 
 
+class TestReflectedDelimiters(unittest.TestCase):
+    def test_result_after_the_reflected_payload(self):
+        payload = "1' UNION ALL SELECT CONCAT(CONCAT('%s',(CASE WHEN (19=19) THEN '1' ELSE '0' END)),'%s'),NULL-- iemH" % (kb.chars.start, kb.chars.stop)
+        result = "%s1%s" % (kb.chars.start, kb.chars.stop)
+        _reset()
+        out = removeReflectiveValues(u"<pre>ID: %s<br />First name: %s</pre>" % (payload, result), payload, suppressWarning=True)
+        self.assertEqual(out, "<pre>ID: %s<br />First name: %s</pre>" % (REFLECTED_VALUE_MARKER, result))
+
+
 if __name__ == "__main__":
     unittest.main()
