@@ -309,5 +309,77 @@ class SwitchWiringTest(unittest.TestCase):
         self.assertIn("from lib.techniques.xslt.inject import xsltScan", _source("lib", "controller", "controller.py"))
 
 
+class XsltDetectionTest(unittest.TestCase):
+    """Blind (i.e. static output) XSLT injection against other quote-sensitive back-ends"""
+
+    def setUp(self):
+        try:
+            from lxml import etree
+        except ImportError:
+            self.skipTest("lxml not available")
+        self.etree = etree
+        self._saved = (_xslt._send, _xslt._originalValue)
+        _xslt._originalValue = lambda place, parameter: "1"
+
+    def tearDown(self):
+        if hasattr(self, "_saved"):
+            _xslt._send, _xslt._originalValue = self._saved
+
+    def _transform(self, value):
+        sheet = '<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"><xsl:template match="/">%s</xsl:template></xsl:stylesheet>'
+        self.etree.XSLT(self.etree.fromstring(sheet % value))(self.etree.fromstring("<a>1</a>"))
+
+    def _sqlite(self, query):
+        import sqlite3
+        connection = sqlite3.connect(":memory:")
+        try:
+            connection.create_function("concat", 2, lambda first, second: "%s%s" % (first, second))
+            connection.execute(query)
+        finally:
+            connection.close()
+
+    def _context(self, sink):
+        def send(place, parameter, value):
+            try:
+                sink(value)
+                return "<p>Done</p>"
+            except Exception:
+                return "<p>Something went wrong</p>"
+
+        _xslt._send = send
+        return _xslt._probeCompile("GET", "q", send("GET", "q", "1"))[0]
+
+    def test_blind_xslt(self):
+        self.assertEqual(self._context(lambda value: self._transform('<xsl:value-of select="%s"/>' % value)), _xslt.CONTEXT_VALUE)
+        self.assertEqual(self._context(lambda value: self._transform("Hi %s" % value)), _xslt.CONTEXT_ELEMENT)
+
+    def test_not_xslt(self):
+        def unpaired(value):
+            if value.count("'") % 2:
+                raise ValueError("unpaired quote")
+
+        self.assertIsNone(self._context(lambda value: self._sqlite("SELECT '%s'" % value)))
+        self.assertIsNone(self._context(lambda value: self._sqlite("SELECT 1 WHERE 1=%s" % value)))
+        self.assertIsNone(self._context(lambda value: self.etree.fromstring("<a id='1'/>").xpath("//a[@id=%s]" % value)))
+        self.assertIsNone(self._context(unpaired))
+
+    def test_letters_only_echo_is_not_a_vendor(self):
+        from lib.core.data import conf
+        output = []
+
+        class Dumper(object):
+            def singleString(self, value, *args, **kwargs):
+                output.append(value)
+
+        saved = (conf.get("paramDict"), conf.get("testParameter"), conf.get("dumper"))
+        conf.paramDict, conf.testParameter, conf.dumper = {_xslt.PLACE.GET: {"q": "1"}}, None, Dumper()
+        _xslt._send = lambda place, parameter, value: "<p>Term: %s</p>" % re.sub(r"\W+", "", value)
+        try:
+            _xslt.xsltScan()
+        finally:
+            conf.paramDict, conf.testParameter, conf.dumper = saved
+        self.assertEqual(output, [])
+
+
 if __name__ == "__main__":
     unittest.main()

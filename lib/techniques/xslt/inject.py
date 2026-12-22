@@ -324,10 +324,10 @@ def _probeCompile(place, parameter, baseline):
     # an instruction that EMITS a sentinel for the element slot made that condition unsatisfiable on every
     # engine (a real one prints the sentinel, an echo reflects the instruction), so the whole element
     # branch was unreachable and element slots with swallowed errors were silently missed.
-    for context, valid, broken, xpathy in (
-        (CONTEXT_VALUE, original, "%s'" % original, "concat(%s,'')" % original),
+    for context, valid, broken, xpathy, unbroken in (
+        (CONTEXT_VALUE, original, "%s'" % original, "substring-before(concat(%s,'|',generate-id()),'|')" % original, "%sx''" % original),
         (CONTEXT_ELEMENT, original, '<%s:value-of select="\'"/>' % _XSL_PREFIX,
-         _elementPayload("substring('',1,0)")),
+         _elementPayload("substring(generate-id(),1,0)"), _elementPayload("x''")),
     ):
         brokenPage = _stable(place, parameter, broken)
         if brokenPage is None:
@@ -338,13 +338,16 @@ def _probeCompile(place, parameter, baseline):
 
         # No error surface, so the DIFFERENCE is the only signal - and a difference alone proves nothing
         # about XSLT. Any parser breaks on a stray apostrophe: a SQL string, an XQuery predicate, a shell
-        # word. Three conditions have to hold together before this counts:
+        # word. Four conditions have to hold together before this counts:
         #   1. the broken form changes the page,
         #   2. the untouched form reproduces the baseline (so the parameter is not simply volatile),
         #   3. an XPath FUNCTION CALL is accepted and behaves like the baseline - which a SQL or XQuery
         #      string context cannot do, because there the same text is just a literal that matches
-        #      nothing and changes the page.
-        # Without (3) this tier would report XSLT injection on every quote-sensitive parameter.
+        #      nothing and changes the page (Note: 'generate-id()' exists
+        #      in XSLT only, hence an XPath injection does not qualify either),
+        #   4. a PAIR of quotes, being an error in XPath, breaks it too - while it is harmless inside of a
+        #      SQL string and for an application that just does not like unpaired quotes.
+        # Without (3) and (4) this tier would report XSLT injection on every quote-sensitive parameter.
         if getUnicode(brokenPage) == getUnicode(baseline):
             continue
         validPage = _stable(place, parameter, valid)
@@ -354,6 +357,9 @@ def _probeCompile(place, parameter, baseline):
             xpathyPage = _stable(place, parameter, xpathy)
             if xpathyPage is None or getUnicode(xpathyPage) != getUnicode(baseline):
                 continue
+        unbrokenPage = _stable(place, parameter, unbroken)
+        if unbrokenPage is not None and getUnicode(unbrokenPage) == getUnicode(baseline):
+            continue
         return context, "Generic XSLT", broken
 
     return None, None, None
@@ -585,6 +591,9 @@ def xsltScan():
             baseline = _send(place, parameter, "x" if _orig is None else _orig)
 
             context, vendor, payload = _probeVendor(place, parameter, baseline)
+            # Note: 'vendor' could be just a remains of the payload (e.g. page that shows only its letters and digits)
+            if context is not None and _probeEval(place, parameter, baseline)[0] is None:
+                context = None
             title = "XSLT in-band (engine fingerprint)"
             detail = None
 
