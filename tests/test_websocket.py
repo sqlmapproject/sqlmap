@@ -256,5 +256,59 @@ class TestWebSocket(unittest.TestCase):
             os.unlink(headersFile)
 
 
+class TestProxy(unittest.TestCase):
+    def test_http_proxy_is_used(self):
+        import test_authrefresh
+        import lib.request.websocket as W
+        from lib.core.data import conf
+
+        class _ProxySock(_FakeSock):
+            def __init__(self, status):
+                _FakeSock.__init__(self)
+                self.received = []
+                self.response = b"HTTP/1.1 " + status + b"\r\n\r\n"
+
+            def settimeout(self, value):
+                pass
+
+            def sendall(self, data):
+                self.received.append(data)
+
+            def recv(self, size):
+                result, self.response = self.response[:size], self.response[size:]
+                return result
+
+        addresses, sockets = [], []
+
+        env = test_authrefresh.TestAuthRefresh("setUp")
+        env.setUp()
+        original = W.socket.create_connection
+        try:
+            conf.authRefresh = None
+            conf.retries = 0
+            conf.url, conf.hostname, conf.scheme, conf.port = "ws://example.test/test", "example.test", "ws", 80
+
+            def create_connection(address, *args, **kwargs):
+                addresses.append(address)
+                sockets.append(_ProxySock(status))
+                return sockets[-1]
+
+            W.socket.create_connection = create_connection
+
+            for conf.proxy, conf.proxyCred, status, expected in (
+                ("http://127.0.0.1:8080", "foo:bar", b"200 OK", ("127.0.0.1", 8080)),
+                ("http://127.0.0.1:8080", None, b"403 Forbidden", ("127.0.0.1", 8080)),
+                ("socks5://127.0.0.1:1080", None, b"", ("example.test", 80)),
+            ):
+                _GET_PAGE.__func__(url=conf.url, silent=True)
+                self.assertEqual(addresses[-1], expected)
+                self.assertEqual(sockets[-1].received[0].startswith(b"CONNECT example.test:80 HTTP/1.1"), conf.proxy.startswith("http"))
+                self.assertEqual(b"Proxy-Authorization: Basic Zm9vOmJhcg==" in sockets[-1].received[0], conf.proxyCred is not None)
+                self.assertEqual(any(_.startswith(b"GET /test HTTP/1.1") for _ in sockets[-1].received), status != b"403 Forbidden")
+        finally:
+            W.socket.create_connection = original
+            env.tearDown()
+
+
 if __name__ == "__main__":
     unittest.main()

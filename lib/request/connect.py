@@ -671,11 +671,13 @@ class Connect(object):
                 url = getBytes(url)  # Note: Python3 requires text while Python2 has problems when mixing text with binary POST
 
             if webSocket:
+                from lib.request.http2 import proxy_tuple
+
                 ws = websocket.WebSocket()
                 try:
                     ws.settimeout(WEBSOCKET_INITIAL_TIMEOUT if kb.webSocketRecvCount is None else timeout)
                     wsHeaders = tuple("%s: %s" % (getUnicode(key), getUnicode(value)) for key, value in headers.items() if getUnicode(key).upper() != HTTP_HEADER.HOST.upper())
-                    ws.connect(url, header=wsHeaders, cookie=cookie, hostHeader=getHeader(headers, HTTP_HEADER.HOST) if customWsHost else None)
+                    ws.connect(url, header=wsHeaders, cookie=cookie, hostHeader=getHeader(headers, HTTP_HEADER.HOST) if customWsHost else None, proxy=proxy_tuple(conf.proxy, conf.proxyCred) if not (conf.proxy or "").lower().startswith("socks") else None)  # Note: SOCKS proxy is being used through the (patched) socket module
                     ws.send(urldecode(post or ""))
 
                     _page = []

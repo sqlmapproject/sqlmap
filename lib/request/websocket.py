@@ -19,6 +19,8 @@ import struct
 
 from lib.core.convert import getBytes
 from lib.core.convert import getText
+from lib.request.http2 import _connect_socket
+from lib.request.http2 import H2Error
 from thirdparty.six.moves import urllib as _urllib
 
 _GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"    # RFC 6455 magic value for the accept key
@@ -61,7 +63,7 @@ class WebSocket(object):
         if self.sock is not None:
             self.sock.settimeout(timeout)
 
-    def connect(self, url, header=None, cookie=None, hostHeader=None):
+    def connect(self, url, header=None, cookie=None, hostHeader=None, proxy=None):
         parts = _urllib.parse.urlsplit(url)
         secure = parts.scheme == "wss"
         host = parts.hostname
@@ -70,7 +72,10 @@ class WebSocket(object):
         if parts.query:
             resource += "?%s" % parts.query
 
-        self.sock = socket.create_connection((host, port), timeout=self._timeout)
+        try:
+            self.sock = _connect_socket(host, port, proxy, self._timeout)
+        except H2Error as ex:  # e.g. refused CONNECT request
+            raise WebSocketException(str(ex))
         if secure:
             self.sock = ssl._create_unverified_context().wrap_socket(self.sock, server_hostname=host)
         self.sock.settimeout(self._timeout)
