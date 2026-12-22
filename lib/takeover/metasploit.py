@@ -343,6 +343,7 @@ class Metasploit(object):
 
     def _forgeMsfCliCmdForSmbrelay(self):
         self._prepareIngredients(encode=False)
+        self.lhostStr = self.lhostStr or self.localIP  # Note: SMB service is local even in case of a bind connection
 
         if kb.oldMsf:
             self._cliCmd = "%s windows/smb/smb_relay PAYLOAD=%s" % (self._msfCli, self.payloadConnStr)
