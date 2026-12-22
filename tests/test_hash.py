@@ -168,6 +168,8 @@ class TestHashRecognition(unittest.TestCase):
     def test_crypt_generic(self):
         # Traditional DES crypt(3) (hashcat -m 1500); mixed-case is required by the heuristic
         self.assertEqual(H.hashRecognition("rl.3StKT.4T8M"), HASH.CRYPT_GENERIC)
+        for value in ("Administrator", "inetOrgPerson"):  # Note: ordinary words having the same length
+            self.assertIsNone(H.hashRecognition(value))
 
     def test_crypt_generic_single_case_is_none(self):
         # All-lower/all-upper 13-char values are too greedy to be trusted as crypt
