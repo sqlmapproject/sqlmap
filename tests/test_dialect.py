@@ -77,6 +77,17 @@ class TestLimitQuery(unittest.TestCase):
         self.assertEqual(agent.limitQuery(1, "SELECT id,name FROM users"), "SELECT TOP 1 id,name FROM (SELECT id,name FROM users) WHERE %VID>1")
         self.assertEqual(agent.limitQuery(1, "SELECT DISTINCT(table_schema) FROM t"), "SELECT TOP 1 table_schema FROM (SELECT DISTINCT(table_schema) FROM t) WHERE %VID>1")
 
+    def test_monetdb_row_limit(self):
+        set_dbms(DBMS.MONETDB)
+        # quoted column (i.e. word boundary does not match next to a quote)
+        self.assertEqual(agent.limitQuery(1, "SELECT id,\"name\" FROM users", "\"name\""),
+                         "SELECT x.z FROM (SELECT \"name\" AS z,row_number() over() AS y FROM users)x WHERE x.y-1=1")
+        # requested order
+        self.assertEqual(agent.limitQuery(1, "SELECT id,name FROM users ORDER BY id DESC", "id"),
+                         "SELECT x.z FROM (SELECT id AS z,row_number() over(ORDER BY id DESC) AS y FROM users)x WHERE x.y-1=1")
+        # without a field (e.g. partial UNION)
+        self.assertEqual(agent.limitQuery(1, "SELECT id,name FROM users"), "SELECT id,name FROM users LIMIT 1 OFFSET 1")
+
 
 class TestNullAndCastField(unittest.TestCase):
     """agent.nullAndCastField('col') differs per dialect - pin each."""

@@ -1213,13 +1213,16 @@ class Agent(object):
                 limitedQuery = query.replace("SELECT ", "SELECT %s " % limitStr, 1)
 
         elif Backend.getIdentifiedDbms() in (DBMS.MONETDB,):
-            if query.startswith("SELECT ") and field is not None and field in query:
+            if field is None:  # e.g. partial UNION and (blind) search
+                limitedQuery += " %s" % (limitStr % (1, num))
+            elif query.startswith("SELECT ") and field in query:
+                index = (zeroDepthSearch(query, " ORDER BY ") or [len(query)])[-1]
+                query, order = query[:index], query[index:].strip()  # Note: rows have to be numbered in the requested order
                 original = query.split("SELECT ", 1)[1].split(" FROM", 1)[0]
-                for part in original.split(','):
-                    if re.search(r"\b%s\b" % re.escape(field), part):
-                        _ = re.sub(r"SELECT.+?FROM", lambda _: "SELECT %s AS z,row_number() over() AS y FROM" % part, query, count=1)
-                        replacement = "SELECT x.z FROM (%s)x WHERE x.y-1=%d" % (_, num)
-                        limitedQuery = replacement
+                for part in splitFields(original):
+                    if re.search(r"(?<!\w)%s(?!\w)" % re.escape(field), part):  # Note: field can be quoted (i.e. '\b' can't be used)
+                        _ = query.replace("SELECT %s" % original, "SELECT %s AS z,row_number() over(%s) AS y" % (part, order), 1)
+                        limitedQuery = "SELECT x.z FROM (%s)x WHERE x.y-1=%d" % (_, num)
                         break
 
         elif Backend.isDbms(DBMS.HSQLDB):
