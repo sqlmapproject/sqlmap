@@ -19,7 +19,7 @@ from lib.core.enums import OS
 from thirdparty import six
 
 # sqlmap version (<major>.<minor>.<month>.<monthly commit>)
-VERSION = "1.10.12.344"
+VERSION = "1.10.12.345"
 TYPE = "dev" if VERSION.count('.') > 2 and VERSION.split('.')[-1] != '0' else "stable"
 TYPE_COLORS = {"dev": 33, "stable": 90, "pip": 34}
 VERSION_STRING = "sqlmap/%s#%s" % ('.'.join(VERSION.split('.')[:-1]) if VERSION.count('.') > 2 and VERSION.split('.')[-1] == '0' else VERSION, TYPE)
@@ -564,7 +564,7 @@ ERROR_PARSING_REGEXES = (
 # '(?:(?!</head>).)*?' keeps the meta strictly INSIDE <head> - as the old trailing '.*</head>' did -
 # while the bounded meta-attr scan '{0,300}?' keeps it LINEAR; the old greedy form went quadratic and
 # hung for many minutes on an attacker-controlled body full of '<meta' tokens lacking '>'/'</head>')
-META_CHARSET_REGEX = r"""(?si)<head\b[^>]*>(?:(?!</head>).)*?<meta[^>]{0,300}?charset\s*=\s*["']?(?P<result>[^"'> ]+)"""
+META_CHARSET_REGEX = r"""(?si)<head\b[^>]*>(?:(?!</head>|<head\b[^<>]*>).)*?<meta[^>]{0,300}?charset\s*=\s*["']?(?P<result>[^"'> ]+)"""
 
 # Regular expression used for recognition of (JavaScript) anti-bot challenges passable (only) by a real browser (Cloudflare, Vercel, DataDome, Anubis)
 BROWSER_CHALLENGE_REGEX = r"<title>\s*(?:Just a moment\.\.\.|Vercel Security Checkpoint)\s*</title>|_cf_chl_opt\b|captcha-delivery\.com/|anubis_challenge\b"
@@ -1705,10 +1705,10 @@ MAX_CONNECT_RETRIES = 100
 FORMAT_EXCEPTION_STRINGS = ("Type mismatch", "Error converting", "Please enter a", "Conversion failed", "String or binary data would be truncated", "Failed to convert", "unable to interpret text value", "Input string was not in a correct format", "System.FormatException", "java.lang.NumberFormatException", "ValueError: invalid literal", "TypeMismatchException", "CF_SQL_INTEGER", "CF_SQL_NUMERIC", " for CFSQLTYPE ", "cfqueryparam cfsqltype", "InvalidParamTypeException", "Invalid parameter type", "Attribute validation error for tag", "is not of type numeric", "<cfif Not IsNumeric(", "invalid input syntax for integer", "invalid input syntax for type", "invalid number", "character to number conversion error", "String was not recognized as a valid", "Convert.ToInt", "cannot be converted to a ", "InvalidDataException", "Arguments are of the wrong type", "Invalid conversion", "Incorrect integer value", "Truncated incorrect", "Out of range value", "datatype mismatch")
 
 # Regular expression used for extracting ASP.NET view state values
-VIEWSTATE_REGEX = r'(?i)(?P<name>__VIEWSTATE[^"]*)[^>]+value="(?P<result>[^"]+)'
+VIEWSTATE_REGEX = r'(?i)(?P<name>__VIEWSTATE[^"]{0,64})[^>]{1,512}value="(?P<result>[^"]+)'
 
 # Regular expression used for extracting ASP.NET event validation values
-EVENTVALIDATION_REGEX = r'(?i)(?P<name>__EVENTVALIDATION[^"]*)[^>]+value="(?P<result>[^"]+)'
+EVENTVALIDATION_REGEX = r'(?i)(?P<name>__EVENTVALIDATION[^"]{0,64})[^>]{1,512}value="(?P<result>[^"]+)'
 
 # Number of rows to generate inside the full union test for limited output (mustn't be too large to prevent payload length problems)
 LIMITED_ROWS_TEST_NUMBER = 15

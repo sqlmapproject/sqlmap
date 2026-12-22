@@ -381,7 +381,7 @@ def decodePage(page, contentEncoding, contentType, percentDecode=True):
         if contentType.find("charset=") != -1:
             httpCharset = checkCharEncoding(contentType.split("charset=")[-1])
 
-        metaCharset = checkCharEncoding(extractRegexResult(META_CHARSET_REGEX, page))
+        metaCharset = checkCharEncoding(extractRegexResult(META_CHARSET_REGEX, page[:HEURISTIC_PAGE_SIZE_THRESHOLD]))
 
         if metaCharset and not isAsciiCompatible(metaCharset):  # Note: can't be true as it has just been read as ASCII
             metaCharset = None

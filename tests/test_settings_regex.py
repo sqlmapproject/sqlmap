@@ -84,5 +84,15 @@ class TestDetectionPatterns(unittest.TestCase):
         self.assertIsNone(extractRegexResult(S.HTML_TITLE_REGEX, "<title></title>"))
         self.assertIsNone(extractRegexResult(S.HTML_TITLE_REGEX, "no title here"))
 
+    def test_aspnet_fields(self):
+        for name, regex in (("__VIEWSTATE", S.VIEWSTATE_REGEX), ("__EVENTVALIDATION", S.EVENTVALIDATION_REGEX)):
+            for content in ('<input type="hidden" name="%s" id="%s" value="/wEPDw==" />', '<input value="foo" name="%s" class="bar" id="%s" value="/wEPDw==">', '<input name=%s id=%s value="/wEPDw==">'):
+                match = re.search(regex, content % (name, name))
+                self.assertEqual(match.group("result"), "/wEPDw==")
+                self.assertTrue(match.group("name").startswith(name))
+
+            # Note: used to take a cubic time (i.e. hours for the content used here)
+            self.assertIsNone(re.search(regex, name * 1000))
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

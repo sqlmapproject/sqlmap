@@ -15,6 +15,7 @@ malformed-input handling are pinned here.
 
 import gzip
 import io
+import itertools
 import os
 import sys
 import unittest
@@ -136,6 +137,17 @@ class TestMetaCharsetRegex(unittest.TestCase):
     def test_header_tag_not_matched(self):
         # <header> is not <head>
         self.assertIsNone(self._charset('<html><header><meta charset="utf-8"></header></html>'))
+
+    def test_repeated_heads(self):
+        # Note: only the last of repeated openers is allowed to look for the rest (quadratic time otherwise)
+        reference = META_CHARSET_REGEX.replace(r"|<head\b[^<>]*>", "")
+        self.assertNotEqual(reference, META_CHARSET_REGEX)
+
+        for parts in itertools.product(("<head>", "<head x>", "<head ", "</head>", "<meta ", "charset=a>", ">", "<header>"), repeat=5):
+            html = "".join(parts)
+            self.assertEqual(self._charset(html), extractRegexResult(reference, html), html)
+
+        self.assertEqual(self._charset("%s<meta charset='utf-8'>" % ("<head>" * 1000)), "utf-8")
 
     def test_body_meta_not_hijacked(self):
         # a meta whose content merely mentions charset= in the body must not be picked up
