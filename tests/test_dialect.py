@@ -104,6 +104,16 @@ class TestForgeUnionQuery(unittest.TestCase):
         self.assertEqual(q, " UNION ALL SELECT NULL,a,NULL FROM t")
 
 
+class TestStringEscaping(unittest.TestCase):
+    """Encoding of the SQL string literals is positional."""
+
+    def test_short_literal_between_others(self):
+        from plugins.dbms.mysql.syntax import Syntax
+        set_dbms(DBMS.MYSQL)
+        self.assertEqual(Syntax.escape("SELECT REPLACE(name,',',';') FROM users WHERE name IN ('a','b')"),
+                         "SELECT REPLACE(name,0x2c,0x3b) FROM users WHERE name IN (0x61,0x62)")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
 
