@@ -1,0 +1,112 @@
+#!/usr/bin/env python
+
+"""
+Copyright (c) 2006-2026 sqlmap developers (https://sqlmap.org)
+See the file 'LICENSE' for copying permission
+
+Detection phase (lib/controller/checks.py) being run as a whole (i.e. real payloads, boundaries and
+comparison engine) against a small SQLite-backed "web application" replacing the HTTP layer.
+"""
+
+import os
+import re
+import sqlite3
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _testutils import bootstrap, reset_dbms
+bootstrap()
+
+import lib.controller.checks as checks
+from lib.core.agent import agent
+from lib.core.common import getCurrentThreadData
+from lib.core.convert import getUnicode
+from lib.core.data import conf, kb
+from lib.core.enums import PAYLOAD, PLACE
+from lib.core.option import _setKnowledgeBaseAttributes
+from lib.parse.html import htmlParser
+from lib.parse.payloads import loadBoundaries, loadPayloads
+from lib.request.comparison import comparison
+from lib.request.connect import Connect
+
+FILLER = " ".join("word%d lorem ipsum" % _ for _ in range(100))
+PAGE = "<html><head><title>Shop</title></head><body><p>%s</p>%%s</body></html>" % FILLER
+
+
+class _Headers(dict):
+    headers = []
+
+
+class TestDetection(unittest.TestCase):
+    def setUp(self):
+        self._conf, self._kb, self._queryPage = dict(conf), dict(kb), Connect.queryPage
+        _setKnowledgeBaseAttributes()
+        kb.wizardMode = True
+        conf.batch, conf.hashDB, conf.level, conf.risk = True, None, 1, 1
+        conf.technique = [PAYLOAD.TECHNIQUE.BOOLEAN, PAYLOAD.TECHNIQUE.ERROR, PAYLOAD.TECHNIQUE.UNION]
+        conf.tests, conf.boundaries = [], []
+        loadPayloads()
+        loadBoundaries()
+
+        self.requests = []
+        self.db = sqlite3.connect(":memory:")
+        self.db.execute("CREATE TABLE users(id INTEGER, name TEXT)")
+        self.db.execute("INSERT INTO users VALUES (1, 'luther')")
+
+    def tearDown(self):
+        Connect.queryPage = self._queryPage
+        self.db.close()
+        for target, saved in ((conf, self._conf), (kb, self._kb)):
+            target.clear()
+            target.update(saved)
+        getCurrentThreadData().reset()
+        reset_dbms()
+
+    def _detect(self, value, query, render):
+        """
+        Returns the found injection, where render(rows, error) returns page and HTTP code
+        """
+
+        def queryPage(value=None, place=None, content=False, getRatioValue=False, timeBasedCompare=False, **kwargs):
+            threadData = getCurrentThreadData()
+            threadData.lastRequestUID += 1
+            value = agent.adjustLateValues(agent.removePayloadDelimiters(value or conf.parameters[PLACE.GET])).split('=', 1)[1]
+            self.requests.append(value)
+
+            rows, error = [], None
+            try:
+                rows = self.db.execute(query % value).fetchall()
+            except (sqlite3.Error, sqlite3.Warning) as ex:
+                error = str(ex)
+
+            page, code = render(rows, error)
+            page = getUnicode(page)
+            threadData.lastPage, threadData.lastCode = page, code
+            threadData.lastHTTPError = (threadData.lastRequestUID, code, "") if code >= 400 else None
+            htmlParser(page)
+
+            if timeBasedCompare:
+                return False
+
+            return (page, _Headers(), code) if content else comparison(page, _Headers(), code, getRatioValue)
+
+        Connect.queryPage = staticmethod(queryPage)
+        conf.url, conf.parameters, conf.paramDict = "http://test.invalid/?id=%s" % value, {PLACE.GET: "id=%s" % value}, {PLACE.GET: {"id": value}}
+
+        kb.originalPage, _, kb.originalCode = queryPage(content=True)
+        kb.pageTemplate, kb.errorIsNone = kb.originalPage, True
+        checks.checkStability()
+        checks.heuristicCheckSqlInjection(PLACE.GET, "id")
+
+        return checks.checkSqlInjection(PLACE.GET, "id", value)
+
+    def test_union_with_boundary_of_higher_level(self):
+        # boundary (i.e. "%'") is found with DBMS-specific payload, hence generic UNION payloads have to use it too
+        injection = self._detect("luth", "SELECT id, name FROM users WHERE name LIKE '%%%s%%'", lambda rows, error: (PAGE % ("sqlite3.OperationalError: %s" % error if error else "".join("<b>%s</b>" % _[1] for _ in rows)), 200))
+        self.assertIn(PAYLOAD.TECHNIQUE.ERROR, injection.data)
+        self.assertIn(PAYLOAD.TECHNIQUE.UNION, injection.data)
+
+
+if __name__ == "__main__":
+    unittest.main()

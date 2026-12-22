@@ -434,7 +434,9 @@ def checkSqlInjection(place, parameter, value):
                 # Skip boundary if the level is higher than the provided (or
                 # default) value
                 # Parse boundary's <level>
-                if boundary.level > conf.level and not (kb.extendTests and intersect(payloadDbms, kb.extendTests, True)):
+                # Note: already identified boundary has to be used for the rest of the tests (e.g. generic UNION ones),
+                # regardless of its level (e.g. when found with DBMS-specific payload because of extended tests)
+                if boundary.level > conf.level and not (kb.extendTests and intersect(payloadDbms, kb.extendTests, True)) and (injection.prefix, injection.suffix, injection.ptype) != (boundary.prefix or "", boundary.suffix or "", boundary.ptype):
                     continue
 
                 # Skip boundary if it does not match against test's <clause>
