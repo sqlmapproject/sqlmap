@@ -8,6 +8,7 @@ See the file 'LICENSE' for copying permission
 from lib.controller.handler import setHandler
 from lib.core.common import Backend
 from lib.core.common import Format
+from lib.core.common import foldIdentificatorCase
 from lib.core.common import hashDBWrite
 from lib.core.common import splitFields
 from lib.core.data import conf
@@ -117,6 +118,9 @@ def action():
     conf.dumper.singleString(conf.dbmsHandler.getFingerprint())
 
     kb.fingerprinted = True
+
+    # Note: the only place where names provided by user are being folded (e.g. 'users' -> 'USERS' on Oracle), while all others are used as retrieved
+    conf.db, conf.tbl, conf.col = (foldIdentificatorCase(_) for _ in (conf.db, conf.tbl, conf.col))
 
     # Enumeration options
     if conf.getBanner:

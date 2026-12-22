@@ -84,16 +84,16 @@ class Enumeration(GenericEnumeration):
         rootQuery = queries[DBMS.MAXDB].tables
 
         for db in dbs:
-            query = rootQuery.inband.query % (("'%s'" % db) if db != "USER" else 'USER')
+            query = rootQuery.inband.query % (("'%s'" % unsafeSQLIdentificatorNaming(db)) if unsafeSQLIdentificatorNaming(db) != "USER" else 'USER')
             blind = not isTechniqueAvailable(PAYLOAD.TECHNIQUE.UNION)
             retVal = pivotDumpTable("(%s) AS %s" % (query, kb.aliasName), ['%s.tablename' % kb.aliasName], blind=blind)
 
             if retVal:
                 for table in list(retVal[0].values())[0]:
                     if db not in kb.data.cachedTables:
-                        kb.data.cachedTables[db] = [table]
+                        kb.data.cachedTables[db] = [safeSQLIdentificatorNaming(table, True)]
                     else:
-                        kb.data.cachedTables[db].append(table)
+                        kb.data.cachedTables[db].append(safeSQLIdentificatorNaming(table, True))
 
         for db, tables in kb.data.cachedTables.items():
             kb.data.cachedTables[db] = sorted(_ for _ in tables if not conf.exclude or re.search(conf.exclude, unsafeSQLIdentificatorNaming(_), re.I) is None) if tables else tables

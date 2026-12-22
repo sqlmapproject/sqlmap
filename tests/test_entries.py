@@ -452,6 +452,26 @@ class TestEntriesDumpTable(_GenericBase):
         del dumped[:]
         e.dumpFoundColumn({"`my-db`": {"`my table`": {"id": None}, "foo": {"id": None}}, "testdb": {"users": {"id": None}}}, None, '1')
         self.assertEqual(dumped, [("`my-db`", "`my table`")])
+
+    def test_mixed_case_names(self):
+        # neither table nor column can be reached without quotes
+        for dbms in ("Oracle", "Firebird", "IBM DB2", "H2", "HSQLDB", "Apache Derby", "SAP HANA", "Altibase"):
+            set_dbms(dbms)
+            queries = []
+            emod.inject.getValue = lambda query, *a, **k: queries.append(query) or [["1", "foo"]]
+            conf.db, conf.tbl, conf.col = "APP", '"OrderItem"', None
+            self._entries(db="APP", tbl='"OrderItem"', cols=("ID", '"userName"')).dumpTable()
+            self.assertTrue(queries and all('"OrderItem"' in _ and '"userName"' in _ for _ in queries), msg="%s: %s" % (dbms, queries))
+
+    def test_dump_found_chosen_letter_case(self):
+        set_dbms("Oracle")
+        e = _TestEntriesGM()
+        dumped = []
+        e.dumpTable = lambda *a, **k: dumped.append((conf.db, conf.tbl))
+        emod.readInput = lambda message, default=None, checkBatch=True, boolean=False: True if boolean else ("app" if "database(s)" in message else "OrderItem, users")
+        e.dumpFoundTables({"APP": ['"OrderItem"', "ORDERITEM", "USERS"]})
+        self.assertEqual(dumped, [("APP", '"OrderItem"'), ("APP", "USERS")])
+
     def test_direct_start_stop(self):
         set_dbms("MySQL")
         rows = [["1", "luther"], ["2", "fluffy"], ["3", "wu"]]

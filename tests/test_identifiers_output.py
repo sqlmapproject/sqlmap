@@ -16,8 +16,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _testutils import bootstrap, set_dbms, reset_dbms
 bootstrap()
 
-from lib.core.common import safeSQLIdentificatorNaming, unsafeSQLIdentificatorNaming, safeCSValue
+from lib.core.common import foldIdentificatorCase, safeSQLIdentificatorNaming, unsafeSQLIdentificatorNaming, safeCSValue
 from lib.core.enums import DBMS
+from lib.core.settings import UPPER_CASE_DBMSES
 
 
 class TestIdentifierQuoting(unittest.TestCase):
@@ -26,7 +27,7 @@ class TestIdentifierQuoting(unittest.TestCase):
         DBMS.MYSQL:  "`weird name`",
         DBMS.MSSQL:  "[weird name]",
         DBMS.PGSQL:  '"weird name"',
-        DBMS.ORACLE: '"WEIRD NAME"',   # Oracle upper-cases quoted identifiers
+        DBMS.ORACLE: '"weird name"',
     }
 
     def test_special_identifier_quoting(self):
@@ -59,11 +60,28 @@ class TestIdentifierQuoting(unittest.TestCase):
         set_dbms(DBMS.MYSQL)
         self.assertEqual(safeSQLIdentificatorNaming("OrderItem", True), "OrderItem")
 
-    def test_oracle_uppercases_on_unsafe(self):
-        # documented dialect quirk: Oracle unsafe-naming upper-cases identifiers
-        set_dbms(DBMS.ORACLE)
-        self.assertEqual(safeSQLIdentificatorNaming("users"), "users")
-        self.assertEqual(unsafeSQLIdentificatorNaming(safeSQLIdentificatorNaming("users")), "USERS")
+    def test_upper_case_dbmses(self):
+        # unquoted names are being folded to uppercase, hence (e.g.) Oracle table "OrderItem" is otherwise unreachable
+        for dbms in UPPER_CASE_DBMSES:
+            set_dbms(dbms)
+            for name in ("OrderItem", "users", "weird name"):
+                for isTable in (False, True):
+                    self.assertEqual(safeSQLIdentificatorNaming(name, isTable), '"%s"' % name, msg=dbms)
+                    self.assertEqual(safeSQLIdentificatorNaming('"%s"' % name, isTable), '"%s"' % name, msg=dbms)
+                self.assertEqual(unsafeSQLIdentificatorNaming('"%s"' % name), name, msg=dbms)
+            self.assertEqual(safeSQLIdentificatorNaming("ORDER_ITEM", True), "ORDER_ITEM", msg=dbms)
+            self.assertEqual(safeSQLIdentificatorNaming("Oracle_masterdb"), "Oracle_masterdb", msg=dbms)
+
+    def test_fold_identificator_case(self):
+        # names provided by user in any letter case still have to work
+        for dbms in UPPER_CASE_DBMSES:
+            set_dbms(dbms)
+            self.assertEqual(foldIdentificatorCase('users,"OrderItem",Logs'), 'USERS,"OrderItem",LOGS', msg=dbms)
+            self.assertEqual(safeSQLIdentificatorNaming(foldIdentificatorCase("users"), True), "USERS", msg=dbms)
+        for dbms in (DBMS.MYSQL, DBMS.PGSQL, DBMS.MSSQL, DBMS.SQLITE):
+            set_dbms(dbms)
+            self.assertEqual(foldIdentificatorCase("users,Logs"), "users,Logs", msg=dbms)
+        self.assertIsNone(foldIdentificatorCase(None))
 
     def test_unsafe_strips_quotes(self):
         for dbms in (DBMS.MYSQL, DBMS.MSSQL, DBMS.PGSQL):

@@ -34,7 +34,6 @@ from lib.core.exception import SqlmapMissingMandatoryOptionException
 from lib.core.exception import SqlmapUserQuitException
 from lib.core.settings import CURRENT_DB
 from lib.core.settings import METADB_SUFFIX
-from lib.core.settings import UPPER_CASE_DBMSES
 from lib.request import inject
 from lib.utils.brute import columnExists
 from lib.utils.brute import tableExists
@@ -63,9 +62,6 @@ class Search(object):
         for db in dbList:
             values = []
             db = safeSQLIdentificatorNaming(db)
-
-            if Backend.getIdentifiedDbms() in UPPER_CASE_DBMSES:
-                db = db.upper()
 
             infoMsg = "searching database"
             if dbConsider == "1":
@@ -171,10 +167,6 @@ class Search(object):
         for tbl in tblList:
             values = []
             tbl = safeSQLIdentificatorNaming(tbl, True)
-
-            if Backend.getIdentifiedDbms() in UPPER_CASE_DBMSES:
-                tbl = tbl.upper()
-                conf.db = conf.db.upper() if conf.db else conf.db
 
             infoMsg = "searching table"
             if tblConsider == '1':
@@ -400,11 +392,6 @@ class Search(object):
             conf.db = origDb
             conf.tbl = origTbl
 
-            if Backend.getIdentifiedDbms() in UPPER_CASE_DBMSES:
-                column = column.upper()
-                conf.db = conf.db.upper() if conf.db else conf.db
-                conf.tbl = conf.tbl.upper() if conf.tbl else conf.tbl
-
             infoMsg = "searching column"
             if colConsider == "1":
                 infoMsg += "s LIKE"
@@ -627,11 +614,6 @@ class Search(object):
             logger.warning(warnMsg)
 
     def search(self):
-        if Backend.getIdentifiedDbms() in UPPER_CASE_DBMSES:
-            for item in ('db', 'tbl', 'col'):
-                if getattr(conf, item, None):
-                    setattr(conf, item, getattr(conf, item).upper())
-
         if conf.col:
             self.searchColumn()
         elif conf.tbl:

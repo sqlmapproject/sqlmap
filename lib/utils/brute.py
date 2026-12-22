@@ -13,6 +13,7 @@ from lib.core.common import Backend
 from lib.core.common import clearConsoleLine
 from lib.core.common import dataToStdout
 from lib.core.common import filterListValue
+from lib.core.common import foldIdentificatorCase
 from lib.core.common import getFileItems
 from lib.core.common import getPageWordSet
 from lib.core.common import hashDBWrite
@@ -40,7 +41,6 @@ from lib.core.exception import SqlmapNoneDataException
 from lib.core.settings import BRUTE_COLUMN_EXISTS_TEMPLATE
 from lib.core.settings import BRUTE_TABLE_EXISTS_TEMPLATE
 from lib.core.settings import METADB_SUFFIX
-from lib.core.settings import UPPER_CASE_DBMSES
 from lib.core.threads import getCurrentThreadData
 from lib.core.threads import runThreads
 from lib.request import inject
@@ -84,9 +84,6 @@ def tableExists(tableFile, regex=None):
 
     pushValue(conf.db)
 
-    if conf.db and Backend.getIdentifiedDbms() in UPPER_CASE_DBMSES:
-        conf.db = conf.db.upper()
-
     message = "which common tables (wordlist) file do you want to use?\n"
     message += "[1] default '%s' (press Enter)\n" % tableFile
     message += "[2] custom"
@@ -101,7 +98,7 @@ def tableExists(tableFile, regex=None):
 
     tables = getFileItems(tableFile, lowercase=Backend.getIdentifiedDbms() in (DBMS.ACCESS, DBMS.PGSQL, DBMS.MONETDB, DBMS.CRATEDB), unique=True)
     tables.extend(_addPageTextWords())
-    tables = filterListValue(tables, regex)
+    tables = [foldIdentificatorCase(_) for _ in filterListValue(tables, regex)]
 
     for conf.db in (conf.db.split(',') if conf.db else [conf.db]):
         if conf.db and METADB_SUFFIX not in conf.db:
@@ -202,9 +199,6 @@ def columnExists(columnFile, regex=None):
         errMsg = "missing table parameter"
         raise SqlmapMissingMandatoryOptionException(errMsg)
 
-    if conf.db and Backend.getIdentifiedDbms() in UPPER_CASE_DBMSES:
-        conf.db = conf.db.upper()
-
     result = inject.checkBooleanExpression(safeStringFormat(BRUTE_COLUMN_EXISTS_TEMPLATE, (randomStr(), randomStr())))
 
     if result:
@@ -227,7 +221,7 @@ def columnExists(columnFile, regex=None):
 
     columns = getFileItems(columnFile, unique=True)
     columns.extend(_addPageTextWords())
-    columns = filterListValue(columns, regex)
+    columns = [foldIdentificatorCase(_) for _ in filterListValue(columns, regex)]
 
     for table in conf.tbl.split(','):
         table = safeSQLIdentificatorNaming(table, True)

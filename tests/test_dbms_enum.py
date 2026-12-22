@@ -606,7 +606,7 @@ class TestMaxDBEnum(_EnumBaseB):
         # db key is identifier-normalized (uppercase names get quoted)
         self.assertEqual(len(tables), 1)
         tbls = list(tables.values())[0]
-        self.assertEqual(sorted(tbls), ["TABLES", "USERS"])
+        self.assertEqual(sorted(tbls), ['"TABLES"', "USERS"])
 
     def test_get_columns(self):
         conf.db = "SYSTEM"

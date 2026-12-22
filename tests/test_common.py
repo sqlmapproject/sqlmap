@@ -499,10 +499,6 @@ class TestSafeSQLIdentificatorNaming(unittest.TestCase):
     def test_mysql_keyword_backticked(self):
         self.assertEqual(self._run(DBMS.MYSQL, "select"), "`select`")
 
-    def test_oracle_keyword_uppercased(self):
-        # Oracle quotes AND uppercases reserved words
-        self.assertEqual(self._run(DBMS.ORACLE, "table"), '"TABLE"')
-
     def test_unsafe_naming_passthrough(self):
         orig = conf.unsafeNaming
         try:
@@ -516,6 +512,9 @@ class TestSafeSQLIdentificatorNaming(unittest.TestCase):
         for dbms, expected in ((DBMS.SQLITE, "`S`"), (DBMS.PGSQL, '"S"'), (DBMS.MSSQL, "[S]")):
             self.assertEqual(self._run(dbms, "S"), expected)
             self.assertEqual(self._run(dbms, "s"), "s")
+
+    def test_oracle_keyword_quoted(self):
+        self.assertEqual(self._run(DBMS.ORACLE, "TABLE"), '"TABLE"')
 
 
 class TestGetPartRun(unittest.TestCase):
@@ -1584,11 +1583,10 @@ class TestCommonUnsafeSQLIdentificator(unittest.TestCase):
         set_dbms(DBMS.MYSQL)
         self.assertEqual(getText(unsafeSQLIdentificatorNaming("`col`")), "col")
 
-    def test_oracle_uppercases(self):
+    def test_oracle_keeps_case(self):
         from lib.core.common import unsafeSQLIdentificatorNaming, getText
         set_dbms(DBMS.ORACLE)
-        # Oracle strips double quotes and uppercases
-        self.assertEqual(getText(unsafeSQLIdentificatorNaming('"name"')), "NAME")
+        self.assertEqual(getText(unsafeSQLIdentificatorNaming('"name"')), "name")
 
 
 class TestCommonParseSqliteSchema(unittest.TestCase):

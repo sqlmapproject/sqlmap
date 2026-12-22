@@ -139,10 +139,3 @@ class Fingerprint(GenericFingerprint):
             logger.warning(warnMsg)
 
             return False
-
-    def forceDbmsEnum(self):
-        if conf.db:
-            conf.db = conf.db.upper()
-
-        if conf.tbl:
-            conf.tbl = conf.tbl.upper()

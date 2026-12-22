@@ -152,6 +152,7 @@ from lib.core.settings import IS_WIN
 from lib.core.settings import LARGE_OUTPUT_THRESHOLD
 from lib.core.settings import LOCALHOST
 from lib.core.settings import MAX_INT
+from lib.core.settings import METADB_SUFFIX
 from lib.core.settings import MIN_ENCODED_LEN_CHECK
 from lib.core.settings import MIN_ERROR_PARSING_NON_WRITING_RATIO
 from lib.core.settings import MIN_TIME_RESPONSES
@@ -191,6 +192,7 @@ from lib.core.settings import TEXT_TAG_REGEX
 from lib.core.settings import TIME_OUTLIER_MAD_COEFF
 from lib.core.settings import TIME_STDEV_COEFF
 from lib.core.settings import UNICODE_ENCODING
+from lib.core.settings import UPPER_CASE_DBMSES
 from lib.core.settings import UNKNOWN_DBMS_VERSION
 from lib.core.settings import URI_QUESTION_MARKER
 from lib.core.settings import URLENCODE_CHAR_LIMIT
@@ -1966,7 +1968,7 @@ def expandAsteriskForColumns(expression):
         infoMsg += "sqlmap will retrieve the column names itself"
         logger.info(infoMsg)
 
-        _ = match.group(2).replace("..", '.').replace(".dbo.", '.')
+        _ = foldIdentificatorCase(match.group(2)).replace("..", '.').replace(".dbo.", '.')
         db, conf.tbl = _.split('.', 1) if '.' in _ else (None, _)
 
         if db is None:
@@ -4667,6 +4669,28 @@ def normalizeUnicode(value, charset=string.printable[:string.printable.find(' ')
 
     return retVal
 
+def foldIdentificatorCase(names):
+    """
+    Returns user provided (comma separated) SQL identificator name(s) having the same letter case as stored by the back-end DBMS
+    Note: quoted ones are left intact, while names coming from the back-end DBMS itself must not go through this function
+
+    >>> pushValue(kb.forcedDbms)
+    >>> kb.forcedDbms = DBMS.ORACLE
+    >>> getText(foldIdentificatorCase('users,"userLogs"'))
+    'USERS,"userLogs"'
+    >>> kb.forcedDbms = DBMS.MYSQL
+    >>> getText(foldIdentificatorCase('users'))
+    'users'
+    >>> kb.forcedDbms = popValue()
+    """
+
+    retVal = names
+
+    if names and Backend.getIdentifiedDbms() in UPPER_CASE_DBMSES:
+        retVal = re.sub(r"\"[^\"]*\"|[^\"]+", lambda match: match.group(0) if match.group(0).startswith('"') else match.group(0).upper(), names)
+
+    return retVal
+
 def safeSQLIdentificatorNaming(name, isTable=False):
     """
     Returns a safe representation of SQL identificator name (internal data format)
@@ -4705,16 +4729,14 @@ def safeSQLIdentificatorNaming(name, isTable=False):
         # Note: column named like a part of "SELECT" (e.g. 'S') has to be quoted, as otherwise (textual) replacing of fields inside the query hits the "SELECT" itself
         ambiguous = not isTable and retVal != "" and retVal in "SELECT"
 
-        if ambiguous or retVal.upper() in kb.keywords or (not isTable and (retVal or " ")[0] == '_') or (retVal or " ")[0].isdigit() or not re.match(r"\A[A-Za-z0-9_@%s\$]+\Z" % ('.' if _ else ""), retVal) or (dbms in (DBMS.PGSQL, DBMS.MONETDB, DBMS.CRATEDB) and retVal != retVal.lower()):  # MsSQL is the only DBMS where we automatically prepend schema to table name (dot is normal), while others here fold unquoted names to lowercase (e.g. "OrderItem")
+        if ambiguous or retVal.upper() in kb.keywords or (not isTable and (retVal or " ")[0] == '_') or (retVal or " ")[0].isdigit() or not re.match(r"\A[A-Za-z0-9_@%s\$]+\Z" % ('.' if _ else ""), retVal) or (dbms in (DBMS.PGSQL, DBMS.MONETDB, DBMS.CRATEDB) and retVal != retVal.lower()) or (dbms in UPPER_CASE_DBMSES and retVal != retVal.upper() and METADB_SUFFIX not in retVal):  # MsSQL is the only DBMS where we automatically prepend schema to table name (dot is normal), while others here fold unquoted names to lowercase or uppercase (e.g. "OrderItem")
             if not conf.noEscape:
                 retVal = unsafeSQLIdentificatorNaming(retVal)
 
                 if dbms in (DBMS.MYSQL, DBMS.ACCESS, DBMS.CUBRID, DBMS.SQLITE, DBMS.SPANNER, DBMS.CLICKHOUSE):  # Note: in SQLite double-quotes are treated as string if column/identifier is non-existent (e.g. SELECT "foobar" FROM users)
                     retVal = "`%s`" % retVal
-                elif dbms in (DBMS.PGSQL, DBMS.DB2, DBMS.HSQLDB, DBMS.H2, DBMS.INFORMIX, DBMS.MONETDB, DBMS.VERTICA, DBMS.MCKOI, DBMS.PRESTO, DBMS.CRATEDB, DBMS.CACHE, DBMS.EXTREMEDB, DBMS.FRONTBASE, DBMS.RAIMA, DBMS.VIRTUOSO, DBMS.SNOWFLAKE, DBMS.FIREBIRD, DBMS.DERBY, DBMS.MAXDB):
+                elif dbms in (DBMS.PGSQL, DBMS.DB2, DBMS.HSQLDB, DBMS.H2, DBMS.INFORMIX, DBMS.MONETDB, DBMS.VERTICA, DBMS.MCKOI, DBMS.PRESTO, DBMS.CRATEDB, DBMS.CACHE, DBMS.EXTREMEDB, DBMS.FRONTBASE, DBMS.RAIMA, DBMS.VIRTUOSO, DBMS.SNOWFLAKE, DBMS.FIREBIRD, DBMS.DERBY, DBMS.MAXDB, DBMS.ORACLE, DBMS.ALTIBASE, DBMS.MIMERSQL, DBMS.HANA):
                     retVal = "\"%s\"" % retVal
-                elif dbms in (DBMS.ORACLE, DBMS.ALTIBASE, DBMS.MIMERSQL, DBMS.HANA):
-                    retVal = "\"%s\"" % retVal.upper()
                 elif dbms in (DBMS.MSSQL, DBMS.SYBASE):
                     if isTable:
                         parts = retVal.split('.', 1)
@@ -4755,10 +4777,8 @@ def unsafeSQLIdentificatorNaming(name):
 
         if dbms in (DBMS.MYSQL, DBMS.ACCESS, DBMS.CUBRID, DBMS.SQLITE, DBMS.SPANNER, DBMS.CLICKHOUSE):
             retVal = name.replace("`", "")
-        elif dbms in (DBMS.PGSQL, DBMS.DB2, DBMS.HSQLDB, DBMS.H2, DBMS.INFORMIX, DBMS.MONETDB, DBMS.VERTICA, DBMS.MCKOI, DBMS.PRESTO, DBMS.CRATEDB, DBMS.CACHE, DBMS.EXTREMEDB, DBMS.FRONTBASE, DBMS.RAIMA, DBMS.VIRTUOSO, DBMS.SNOWFLAKE, DBMS.FIREBIRD, DBMS.DERBY, DBMS.MAXDB):
+        elif dbms in (DBMS.PGSQL, DBMS.DB2, DBMS.HSQLDB, DBMS.H2, DBMS.INFORMIX, DBMS.MONETDB, DBMS.VERTICA, DBMS.MCKOI, DBMS.PRESTO, DBMS.CRATEDB, DBMS.CACHE, DBMS.EXTREMEDB, DBMS.FRONTBASE, DBMS.RAIMA, DBMS.VIRTUOSO, DBMS.SNOWFLAKE, DBMS.FIREBIRD, DBMS.DERBY, DBMS.MAXDB, DBMS.ORACLE, DBMS.ALTIBASE, DBMS.MIMERSQL, DBMS.HANA):
             retVal = name.replace("\"", "")
-        elif dbms in (DBMS.ORACLE, DBMS.ALTIBASE, DBMS.MIMERSQL, DBMS.HANA):
-            retVal = name.replace("\"", "").upper()
         elif dbms in (DBMS.MSSQL, DBMS.SYBASE):
             retVal = name.replace("[", "").replace("]", "")
 

@@ -340,7 +340,10 @@ class TestGetColumns(_BaseEnumTest):
         d = self._fresh()
         conf.db = db
         conf.tbl = tbl
-        dbmod.inject.getValue = lambda query, *a, **k: rows
+        def getValue(query, *a, **k):
+            self.query = query
+            return rows
+        dbmod.inject.getValue = getValue
         return d.getColumns()
 
     def test_columns_direct_mysql(self):
@@ -355,8 +358,7 @@ class TestGetColumns(_BaseEnumTest):
         self.assertEqual(result["public"]["users"].get("id"), "integer")
 
     def test_columns_direct_oracle_uppercase(self):
-        # Oracle is an UPPER_CASE dbms: conf.db/tbl get upcased internally.
-        result = self._run_direct("Oracle", "system", "users", [["ID", "NUMBER"]])
+        result = self._run_direct("Oracle", "SYSTEM", "USERS", [["ID", "NUMBER"]])
         # Oracle quotes the identifier ("SYSTEM"); assert the column landed regardless.
         flat = {}
         for tables in result.values():
@@ -478,6 +480,12 @@ class TestGetColumns(_BaseEnumTest):
             self.assertEqual(len(seen), 2, msg="%s: %s" % (dbms, seen))
             for query in seen:
                 self.assertIn("%s='SURNAME'" % queries[dbms].columns.blind.condition, query, msg=dbms)
+
+    def test_columns_direct_oracle_mixed_case(self):
+        # names being used exactly as they are stored
+        self._run_direct("Oracle", "APP", "OrderItem", [["ID", "NUMBER"], ["userName", "VARCHAR2"]])
+        self.assertEqual(kb.data.cachedColumns, {"APP": {'"OrderItem"': {"ID": "NUMBER", '"userName"': "VARCHAR2"}}})
+        self.assertIn("TABLE_NAME='OrderItem' AND OWNER='APP'", self.query)
 
 
 class TestFirebirdTypes(_BaseEnumTest):

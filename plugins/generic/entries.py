@@ -12,6 +12,7 @@ from lib.core.bigarray import BigArray
 from lib.core.common import arrayizeValue
 from lib.core.common import Backend
 from lib.core.common import clearConsoleLine
+from lib.core.common import foldIdentificatorCase
 from lib.core.common import getLimitRange
 from lib.core.common import getSafeExString
 from lib.core.common import isInferenceAvailable
@@ -50,7 +51,6 @@ from lib.core.settings import KEYSET_MIN_ROWS
 from lib.core.settings import METADB_SUFFIX
 from lib.core.settings import NULL
 from lib.core.settings import PLUS_ONE_DBMSES
-from lib.core.settings import UPPER_CASE_DBMSES
 from lib.request import inject
 from lib.utils.hash import attackDumpedTable
 from lib.utils.keysetdump import keysetDumpTable
@@ -58,6 +58,20 @@ from lib.utils.keysetdump import resolveKeysetCursor
 from lib.utils.pivotdumptable import pivotDumpTable
 from thirdparty import six
 from thirdparty.six.moves import zip as _zip
+
+def _chosenNames(choice, available, isTable=False):
+    """
+    Returns name(s) chosen by user, where those not being (exactly) one of available are considered as typed without paying attention to the letter case
+    """
+
+    retVal = []
+
+    for name in choice.split(','):
+        name = name.strip()
+        exact = safeSQLIdentificatorNaming(name, isTable)
+        retVal.append(exact if exact in available else safeSQLIdentificatorNaming(foldIdentificatorCase(name), isTable))
+
+    return retVal
 
 class Entries(object):
     """
@@ -80,9 +94,6 @@ class Entries(object):
             conf.db = self.getCurrentDb()
 
         elif conf.db is not None:
-            if Backend.getIdentifiedDbms() in UPPER_CASE_DBMSES:
-                conf.db = conf.db.upper()
-
             if ',' in conf.db:
                 errMsg = "only one database name is allowed when enumerating "
                 errMsg += "the tables' entries"
@@ -96,9 +107,6 @@ class Entries(object):
         conf.db = safeSQLIdentificatorNaming(conf.db) or ""
 
         if conf.tbl:
-            if Backend.getIdentifiedDbms() in UPPER_CASE_DBMSES:
-                conf.tbl = conf.tbl.upper()
-
             tblList = conf.tbl.split(',')
         else:
             self.getTables()
@@ -204,7 +212,7 @@ class Entries(object):
 
                 def _dumpCountQuery():
                     if Backend.getIdentifiedDbms() in (DBMS.ORACLE, DBMS.DB2, DBMS.DERBY, DBMS.ALTIBASE, DBMS.MIMERSQL, DBMS.SNOWFLAKE):
-                        _ = rootQuery.blind.count % (tbl.upper() if not conf.db else ("%s.%s" % (conf.db.upper(), tbl.upper())))
+                        _ = rootQuery.blind.count % (tbl if not conf.db else ("%s.%s" % (conf.db, tbl)))
                     elif Backend.getIdentifiedDbms() in (DBMS.SQLITE, DBMS.MAXDB, DBMS.ACCESS, DBMS.FIREBIRD, DBMS.MCKOI, DBMS.EXTREMEDB, DBMS.RAIMA):
                         _ = rootQuery.blind.count % tbl
                     elif Backend.getIdentifiedDbms() in (DBMS.SYBASE, DBMS.MSSQL):
@@ -254,7 +262,7 @@ class Entries(object):
                     query = None
 
                     if Backend.getIdentifiedDbms() in (DBMS.ORACLE, DBMS.DB2, DBMS.DERBY, DBMS.ALTIBASE, DBMS.MIMERSQL, DBMS.SNOWFLAKE):
-                        query = rootQuery.inband.query % (colString, tbl.upper() if not conf.db else ("%s.%s" % (conf.db.upper(), tbl.upper())))
+                        query = rootQuery.inband.query % (colString, tbl if not conf.db else ("%s.%s" % (conf.db, tbl)))
                     elif Backend.getIdentifiedDbms() in (DBMS.SQLITE, DBMS.ACCESS, DBMS.FIREBIRD, DBMS.MAXDB, DBMS.MCKOI, DBMS.EXTREMEDB, DBMS.RAIMA, DBMS.SNOWFLAKE):
                         query = rootQuery.inband.query % (colString, tbl)
                     elif Backend.getIdentifiedDbms() in (DBMS.SYBASE, DBMS.MSSQL):
@@ -369,7 +377,7 @@ class Entries(object):
                     logger.info(infoMsg)
 
                     if Backend.getIdentifiedDbms() in (DBMS.ORACLE, DBMS.DB2, DBMS.DERBY, DBMS.ALTIBASE, DBMS.MIMERSQL, DBMS.SNOWFLAKE):
-                        query = rootQuery.blind.count % (tbl.upper() if not conf.db else ("%s.%s" % (conf.db.upper(), tbl.upper())))
+                        query = rootQuery.blind.count % (tbl if not conf.db else ("%s.%s" % (conf.db, tbl)))
                     elif Backend.getIdentifiedDbms() in (DBMS.SQLITE, DBMS.MAXDB, DBMS.ACCESS, DBMS.FIREBIRD, DBMS.MCKOI, DBMS.EXTREMEDB, DBMS.RAIMA):
                         query = rootQuery.blind.count % tbl
                     elif Backend.getIdentifiedDbms() in (DBMS.SYBASE, DBMS.MSSQL):
@@ -507,11 +515,11 @@ class Entries(object):
                             elif Backend.isDbms(DBMS.MONETDB):
                                 query = rootQuery.blind.query % (agent.preprocessField(tbl, column), prioritySortColumns(colList)[0], conf.db, tbl, index)
                             elif Backend.isDbms(DBMS.DB2):
-                                query = rootQuery.blind.query % (prioritySortColumns(colList)[0], agent.preprocessField(tbl, column), tbl.upper() if not conf.db else ("%s.%s" % (conf.db.upper(), tbl.upper())), index)
+                                query = rootQuery.blind.query % (prioritySortColumns(colList)[0], agent.preprocessField(tbl, column), tbl if not conf.db else ("%s.%s" % (conf.db, tbl)), index)
                             elif Backend.isDbms(DBMS.ORACLE):
-                                query = rootQuery.blind.query % (agent.preprocessField(tbl, column), tbl.upper() if not conf.db else ("%s.%s" % (conf.db.upper(), tbl.upper())), index)
+                                query = rootQuery.blind.query % (agent.preprocessField(tbl, column), tbl if not conf.db else ("%s.%s" % (conf.db, tbl)), index)
                             elif Backend.getIdentifiedDbms() in (DBMS.MIMERSQL, DBMS.DERBY, DBMS.ALTIBASE):
-                                query = rootQuery.blind.query % (agent.preprocessField(tbl, column), tbl.upper() if not conf.db else ("%s.%s" % (conf.db.upper(), tbl.upper())), prioritySortColumns(colList)[0], index)
+                                query = rootQuery.blind.query % (agent.preprocessField(tbl, column), tbl if not conf.db else ("%s.%s" % (conf.db, tbl)), prioritySortColumns(colList)[0], index)
                             elif Backend.isDbms(DBMS.SQLITE):
                                 query = rootQuery.blind.query % (agent.preprocessField(tbl, column), tbl, index)
                             elif Backend.isDbms(DBMS.EXTREMEDB):
@@ -678,7 +686,7 @@ class Entries(object):
         elif choice in ('q', 'Q'):
             return
         else:
-            dumpFromDbs = [safeSQLIdentificatorNaming(_.strip()) for _ in choice.split(',')]
+            dumpFromDbs = _chosenNames(choice, dbs)
 
         for db, tblData in dbs.items():
             if db not in dumpFromDbs or not tblData:
@@ -690,7 +698,7 @@ class Entries(object):
             message += "[a]ll (default)\n"
 
             for tbl in tblData:
-                message += "[%s]\n" % tbl
+                message += "[%s]\n" % unsafeSQLIdentificatorNaming(tbl)
 
             message += "[s]kip\n"
             message += "[q]uit"
@@ -703,7 +711,7 @@ class Entries(object):
             elif choice in ('q', 'Q'):
                 return
             else:
-                dumpFromTbls = [safeSQLIdentificatorNaming(_.strip(), True) for _ in choice.split(',')]
+                dumpFromTbls = _chosenNames(choice, tblData, True)
 
             for table, columns in tblData.items():
                 if table not in dumpFromTbls:
@@ -745,7 +753,7 @@ class Entries(object):
         elif choice.lower() == 'q':
             return
         else:
-            dumpFromDbs = [safeSQLIdentificatorNaming(_.strip()) for _ in choice.split(',')]
+            dumpFromDbs = _chosenNames(choice, tables)
 
         for db, tablesList in tables.items():
             if db not in dumpFromDbs or not tablesList:
@@ -770,7 +778,7 @@ class Entries(object):
             elif choice.lower() == 'q':
                 return
             else:
-                dumpFromTbls = [safeSQLIdentificatorNaming(_.strip(), True) for _ in choice.split(',')]
+                dumpFromTbls = _chosenNames(choice, tablesList, True)
 
             for table in dumpFromTbls:
                 conf.tbl = table

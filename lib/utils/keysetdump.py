@@ -37,7 +37,7 @@ KEYSET_SCHEMA_QUALIFIED = (DBMS.MYSQL, DBMS.PGSQL, DBMS.CRATEDB, DBMS.MSSQL, DBM
 def _tableRef(tbl):
     dbms = Backend.getIdentifiedDbms()
     if dbms in (DBMS.ORACLE,) and conf.db:
-        return "%s.%s" % (conf.db.upper(), tbl.upper())
+        return "%s.%s" % (conf.db, tbl)
     if dbms in KEYSET_SCHEMA_QUALIFIED and conf.db:
         return "%s.%s" % (conf.db, tbl)
     return tbl

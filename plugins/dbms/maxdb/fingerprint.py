@@ -128,10 +128,5 @@ class Fingerprint(GenericFingerprint):
             return False
 
     def forceDbmsEnum(self):
-        if conf.db:
-            conf.db = conf.db.upper()
-        else:
+        if not conf.db:
             conf.db = "USER"
-
-        if conf.tbl:
-            conf.tbl = conf.tbl.upper()
