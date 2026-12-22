@@ -278,10 +278,28 @@ def buildHandler():
             self._flushNotes()
             return kb.data.cachedTables
 
+        def _eachTable(self):
+            # option '-T' accepts a comma-separated list of tables
+            tables = conf.tbl
+            try:
+                for table in tables.split(","):
+                    if table.strip():
+                        conf.tbl = table.strip()
+                        yield conf.tbl
+            finally:
+                conf.tbl = tables
+
         def getColumns(self, onlyColNames=False, colTuple=None, bruteForce=None, dumpMode=False):
             if not conf.tbl:
                 logger.error("Esperanto requires a table (option '-T') to enumerate columns")
                 return {}
+            if ',' in conf.tbl:
+                retVal = {}
+                for _ in self._eachTable():
+                    for db, tables in self.getColumns(onlyColNames, colTuple, bruteForce, dumpMode).items():
+                        retVal.setdefault(db, {}).update(tables)
+                kb.data.cachedColumns = retVal
+                return kb.data.cachedColumns
             db = self._scopeFor(conf.tbl)
             infoMsg = "fetching columns for table '%s'" % conf.tbl
             if db:
@@ -311,6 +329,10 @@ def buildHandler():
         def dumpTable(self, foundData=None):
             if not conf.tbl:
                 logger.error("Esperanto requires a table (option '-T') to dump")
+                return
+            if ',' in conf.tbl:
+                for _ in self._eachTable():
+                    self.dumpTable(foundData)
                 return
             db = self._scopeFor(conf.tbl)
             cols = [c.strip() for c in conf.col.split(",")] if conf.col else None

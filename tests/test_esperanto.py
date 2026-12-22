@@ -1202,5 +1202,49 @@ def tearDownModule():
             pass
 
 
+class EsperantoHandlerTest(unittest.TestCase):
+    def test_multiple_tables(self):
+        # -T users,creds
+        from _testutils import bootstrap
+        bootstrap()
+
+        from extra.esperanto import buildHandler
+        from lib.core.data import conf
+        from lib.core.data import kb
+
+        class _Engine(object):
+            class dialect:
+                notes = []
+
+            def columns(self, table, schema=None):
+                return {"users": ["id", "name"], "creds": ["hash"]}.get(table)
+
+            def dump(self, table, columns=None, schema=None, limit=None):
+                columns = self.columns(table) or []
+                return {"columns": columns, "rows": [["x"] * len(columns)], "complete": True, "exact": True}
+
+        class _Dumper(object):
+            tables = []
+
+            def dbTableValues(self, value):
+                self.tables.append(value["__infos__"]["table"])
+
+        old = dict((_, conf.get(_)) for _ in ("tbl", "db", "col", "dumper", "limitStop", "limitStart", "dumpWhere"))
+        handler = buildHandler()
+        handler._esp = _Engine()
+        handler._scopeFor = lambda table: None
+        try:
+            conf.tbl, conf.db, conf.col, conf.dumper, conf.limitStop, conf.limitStart, conf.dumpWhere = "users, creds", None, None, _Dumper(), 5, None, None
+            self.assertEqual(sorted(list(handler.getColumns().values())[0]), ["creds", "users"])
+            handler.dumpTable()
+            self.assertEqual(_Dumper.tables, ["users", "creds"])
+            self.assertEqual(conf.tbl, "users, creds")
+        finally:
+            kb.data.cachedColumns = {}
+            kb.data.dumpedTable = {}
+            for _ in old:
+                conf[_] = old[_]
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
