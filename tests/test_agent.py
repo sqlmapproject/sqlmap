@@ -257,6 +257,27 @@ class TestNullAndCastField(unittest.TestCase):
             self.assertIn(NULL_WRAPPER[dbms], out, msg="%s: %s" % (dbms, out))
 
 
+class TestNullAndCastFieldSuffix(unittest.TestCase):
+    def test_as_alias_suffix_preserved(self):
+        # a trailing ' AS <alias>' is split off, processed field re-appended with the alias
+        set_dbms(DBMS.MYSQL)
+        out = agent.nullAndCastField("colname AS foo")
+        self.assertTrue(out.endswith(" AS foo"), msg=out)
+        self.assertIn("colname", out)
+
+    def test_large_field_without_alias_is_fast(self):
+        # Regression: the ' AS <alias>' detection must not catastrophically backtrack
+        # on a long field with no suffix (e.g. a hex-encoded binary file written via
+        # UNION DUMPFILE), which used to take tens of seconds per field.
+        import time
+        set_dbms(DBMS.MYSQL)
+        field = "0x" + ("41" * 60000)
+        start = time.time()
+        out = agent.nullAndCastField(field)
+        self.assertLess(time.time() - start, 2.0)
+        self.assertIn(field, out)
+
+
 class TestHexConvertField(unittest.TestCase):
     def test_all_dialects(self):
         for dbms in DIALECTS:

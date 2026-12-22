@@ -546,9 +546,9 @@ class Agent(object):
         @rtype: C{str}
         """
 
-        match = re.search(r"(?i)(.+)( AS \w+)\Z", field)
+        match = re.search(r"(?i)(?<=.) AS \w+\Z", field)
         if match:
-            field, suffix = match.groups()
+            field, suffix = field[:match.start()], match.group(0)
         else:
             suffix = ""
 
