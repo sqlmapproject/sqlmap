@@ -218,7 +218,7 @@ class XP_cmdshell(object):
             query = "SELECT %s FROM %s ORDER BY id" % (self.tblField, self.cmdTblName)
 
             if any(isTechniqueAvailable(_) for _ in (PAYLOAD.TECHNIQUE.UNION, PAYLOAD.TECHNIQUE.ERROR, PAYLOAD.TECHNIQUE.QUERY)) or conf.direct:
-                output = inject.getValue(query, resumeValue=False, blind=False, time=False)
+                output = inject.getValue(query, resumeValue=False, blind=False, time=False, safeCharEncode=False)
 
             if (output is None) or len(output) == 0 or output[0] is None:
                 output = []
@@ -227,7 +227,7 @@ class XP_cmdshell(object):
                 if isNumPosStrValue(count):
                     for index in getLimitRange(count):
                         limitedQuery = agent.limitQuery(index, query, self.tblField)
-                        output.append(inject.getValue(limitedQuery, union=False, error=False, resumeValue=False))
+                        output.append(inject.getValue(limitedQuery, union=False, error=False, resumeValue=False, safeCharEncode=False))
 
             inject.goStacked("DELETE FROM %s" % self.cmdTblName)
 

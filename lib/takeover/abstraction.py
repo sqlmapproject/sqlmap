@@ -28,7 +28,6 @@ from lib.request import inject
 from lib.takeover.udf import UDF
 from lib.takeover.web import Web
 from lib.takeover.xp_cmdshell import XP_cmdshell
-from lib.utils.safe2bin import safechardecode
 from thirdparty.six.moves import input as _input
 
 class Abstraction(Web, UDF, XP_cmdshell):
@@ -93,7 +92,7 @@ class Abstraction(Web, UDF, XP_cmdshell):
             errMsg = "feature not yet implemented for the back-end DBMS"
             raise SqlmapUnsupportedFeatureException(errMsg)
 
-        return safechardecode(retVal)
+        return retVal
 
     def runCmd(self, cmd):
         choice = None

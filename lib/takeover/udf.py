@@ -12,7 +12,9 @@ from lib.core.agent import agent
 from lib.core.common import Backend
 from lib.core.common import checkFile
 from lib.core.common import dataToStdout
+from lib.core.common import decodeDbmsHexValue
 from lib.core.common import isDigit
+from lib.core.common import isNullValue
 from lib.core.common import isStackingAvailable
 from lib.core.common import readInput
 from lib.core.common import unArrayizeValue
@@ -88,22 +90,17 @@ class UDF(object):
         if udfName is None:
             udfName = "sys_eval"
 
-        if conf.direct:
-            output = self.udfExecCmd(cmd, udfName=udfName)
+        cmd = unescaper.escape(cmd if udfName in self.udfs else self.udfForgeCmd(cmd))  # Note: list of arguments in case of custom UDFs
 
-            if output and isinstance(output, (list, tuple)):
-                new_output = ""
+        inject.goStacked("INSERT INTO %s(%s) VALUES (%s(%s))" % (self.cmdTblName, self.tblField, udfName, cmd))
 
-                for line in output:
-                    new_output += line.replace("\r", "\n")
-
-                output = new_output
+        if Backend.isDbms(DBMS.MYSQL):  # Note: UDFs return binary strings (possibly invalid in the used character set)
+            output = unArrayizeValue(inject.getValue("SELECT HEX(%s) FROM %s" % (self.tblField, self.cmdTblName), resumeValue=False, safeCharEncode=False, charsetType=CHARSET_TYPE.HEXADECIMAL))
+            output = decodeDbmsHexValue(output) if (output or "").strip() and not isNullValue(output) else None
         else:
-            cmd = unescaper.escape(cmd if udfName in self.udfs else self.udfForgeCmd(cmd))  # Note: list of arguments in case of custom UDFs
-
-            inject.goStacked("INSERT INTO %s(%s) VALUES (%s(%s))" % (self.cmdTblName, self.tblField, udfName, cmd))
             output = unArrayizeValue(inject.getValue("SELECT %s FROM %s" % (self.tblField, self.cmdTblName), resumeValue=False, firstChar=first, lastChar=last, safeCharEncode=False))
-            inject.goStacked("DELETE FROM %s" % self.cmdTblName)
+
+        inject.goStacked("DELETE FROM %s" % self.cmdTblName)
 
         return output
 
@@ -167,7 +164,7 @@ class UDF(object):
                 self.udfCreateFromSharedLib(udf, inpRet)
 
         if Backend.isDbms(DBMS.MYSQL):
-            supportTblType = "longtext"
+            supportTblType = "longblob"
         elif Backend.isDbms(DBMS.PGSQL):
             supportTblType = "text"
 
@@ -362,7 +359,7 @@ class UDF(object):
 
                     if parValue:
                         if "int" not in inp and "bool" not in inp:
-                            parValue = "'%s'" % parValue
+                            parValue = "'%s'" % parValue.replace("'", "''")
 
                         cmd += "%s," % parValue
 

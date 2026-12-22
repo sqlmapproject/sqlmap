@@ -568,31 +568,56 @@ class TestUDF(_FsBase):
                          "SELECT my_fn(%s)" % self._escaped(u, "id"))
 
     # -- udfEvalCmd -------------------------------------------------------- #
-    def test_udfEvalCmd_direct_joins_lines(self):
-        # conf.direct -> uses udfExecCmd output, converting \r to \n
-        set_dbms("MySQL")
-        conf.direct = True
-        u = self._udf()
-        self.patch(self.module.inject, "goStacked",
-                   lambda q, silent=False: ["foo\rbar", "baz"])
-        out = u.udfEvalCmd("id")
-        self.assertEqual(out, "foo\nbarbaz")
-
-    def test_udfEvalCmd_stacked_insert_select_delete(self):
-        # non-direct -> INSERT via UDF, SELECT back, then DELETE
+    def test_udfEvalCmd_mysql_insert_hexselect_delete(self):
+        # MySQL (any mode) -> INSERT via UDF, then SELECT HEX() back (so binary
+        # command output survives the character set), decode, then DELETE
         set_dbms("MySQL")
         conf.direct = False
         u = self._udf()
         stacked = []
+        selects = []
         self.patch(self.module.inject, "goStacked",
                    lambda q, *a, **k: stacked.append(q))
-        self.patch(self.module.inject, "getValue",
-                   lambda q, *a, **k: "RESULT")
+
+        def getValue(q, *a, **k):
+            selects.append(q)
+            return "68656C6C6F"  # HEX of 'hello'
+        self.patch(self.module.inject, "getValue", getValue)
         out = u.udfEvalCmd("id", udfName="sys_eval")
         self.assertEqual(
             stacked[0],
             "INSERT INTO cmdtbl(data) VALUES (sys_eval(%s))"
             % self._escaped(u, "id"))
+        # the SELECT must hex-encode the column (regression: raw SELECT lost bytes)
+        self.assertEqual(selects[0], "SELECT HEX(data) FROM cmdtbl")
+        self.assertEqual(stacked[1], "DELETE FROM cmdtbl")
+        self.assertEqual(out, "hello")
+
+    def test_udfEvalCmd_mysql_empty_output_is_none(self):
+        # empty/blank HEX output must not become a bogus "" (so dumper prints "No output")
+        set_dbms("MySQL")
+        conf.direct = False
+        u = self._udf()
+        self.patch(self.module.inject, "goStacked", lambda q, *a, **k: None)
+        self.patch(self.module.inject, "getValue", lambda q, *a, **k: "")
+        self.assertIsNone(u.udfEvalCmd("id", udfName="sys_eval"))
+
+    def test_udfEvalCmd_pgsql_plain_select(self):
+        # non-MySQL (e.g. PostgreSQL) keeps the plain text SELECT path
+        set_dbms("PostgreSQL")
+        conf.direct = False
+        u = self._udf()
+        stacked = []
+        selects = []
+        self.patch(self.module.inject, "goStacked",
+                   lambda q, *a, **k: stacked.append(q))
+
+        def getValue(q, *a, **k):
+            selects.append(q)
+            return "RESULT"
+        self.patch(self.module.inject, "getValue", getValue)
+        out = u.udfEvalCmd("id", udfName="sys_eval")
+        self.assertEqual(selects[0], "SELECT data FROM cmdtbl")
         self.assertEqual(stacked[1], "DELETE FROM cmdtbl")
         self.assertEqual(out, "RESULT")
 
@@ -711,8 +736,8 @@ class TestUDF(_FsBase):
         # binary upload forced; remote path threaded through
         self.assertEqual(calls["write"], ("/tmp/lib.so", "binary", True))
         self.assertEqual(calls["created"], ["sys_eval"])
-        # MySQL support table uses longtext
-        self.assertEqual(calls["supportType"], "longtext")
+        # MySQL support table uses longblob (binary-safe command output)
+        self.assertEqual(calls["supportType"], "longblob")
 
     def test_udfInjectCore_noop_when_all_already_created(self):
         # If every UDF is already created, nothing is uploaded and it returns True
