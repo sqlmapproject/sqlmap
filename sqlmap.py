@@ -687,6 +687,8 @@ def main():
             except SqlmapBaseException as ex:
                 errMsg = getSafeExString(ex)
                 logger.critical(errMsg)
+            except (IOError, OSError) as ex:
+                logger.error("unable to write HAR file to '%s' ('%s')" % (conf.harFile, getSafeExString(ex)))
 
         if conf.get("api"):
             conf.databaseCursor.disconnect()

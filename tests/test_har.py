@@ -84,6 +84,14 @@ class TestEarlyExit(unittest.TestCase):
         self.assertIn(b"does not exist", output)
         self.assertNotIn(b"Traceback", output)
 
+    def test_full_disk(self):
+        if not os.path.exists("/dev/full"):
+            self.skipTest("/dev/full needed")
+        process = subprocess.Popen([sys.executable, "-B", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "sqlmap.py"), "-u", "http://127.0.0.1:1/?id=1", "--batch", "--retries=0", "--har=/dev/full"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        output = process.communicate(b"")[0]
+        self.assertIn(b"unable to write HAR file", output)
+        self.assertNotIn(b"Traceback", output)
+
 
 class TestEntry(unittest.TestCase):
     def test_toDict(self):
