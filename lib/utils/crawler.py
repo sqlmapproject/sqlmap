@@ -26,6 +26,7 @@ from lib.core.common import openFile
 from lib.core.common import readInput
 from lib.core.common import safeCSValue
 from lib.core.common import urldecode
+from lib.core.compat import RecursionError
 from lib.core.compat import xrange
 from lib.core.convert import htmlUnescape
 from lib.core.data import conf
@@ -53,7 +54,10 @@ from thirdparty.six.moves import urllib as _urllib
 def _inScope(url, target):
     """Single predicate governing every crawler request/result: honor --scope if set, else same-host."""
 
-    return (re.search(conf.scope, url, re.I) is not None) if conf.scope else checkSameHost(url, target)
+    try:
+        return (re.search(conf.scope, url, re.I) is not None) if conf.scope else checkSameHost(url, target)
+    except ValueError:                                     # for non-valid links (e.g. 'http://[')
+        return False
 
 def _mineJavaScript(content, base):
     """Extract candidate API endpoints referenced inside a JavaScript bundle - the fetch/axios/XHR
@@ -112,7 +116,10 @@ def _mineJavaScript(content, base):
         if any(_ in candidate for _ in ("\\", "^", "*", " ")):     # regex/glob fragments, not endpoints
             continue
         candidate = re.sub(_template, "1", candidate)              # concrete, crawlable path segment
-        url = _urllib.parse.urljoin(base, candidate)
+        try:
+            url = _urllib.parse.urljoin(base, candidate)
+        except ValueError:                                         # for non-valid links
+            continue
         if not re.search(r"(?i)\Ahttps?://[^/]+/", url):          # must resolve to an absolute http(s) URL
             continue
         if (extractRegexResult(r"\A[^?#]+\.(?P<result>\w+)([?#]|\Z)", url) or "").lower() in CRAWL_EXCLUDE_EXTENSIONS:
@@ -138,7 +145,7 @@ def _sourceMapEndpoints(mapContent, base):
         return []
     try:
         data = json.loads(mapContent)
-    except ValueError:
+    except (ValueError, RecursionError):
         return []
     sources = data.get("sourcesContent") if isinstance(data, dict) else None
     if not isinstance(sources, (list, tuple)):             # a valid JSON map may carry a non-array here
@@ -270,15 +277,21 @@ def crawl(target, post=None, cookie=None):
                         # a cross-origin <base> must not become the resolution base for links or (via linkBase) forms
                         baseTag = re.search(r'(?i)<base[^>]+?href=["\'](?P<href>[^"\'>]+)', content)
                         if baseTag:
-                            rebased = _urllib.parse.urljoin(linkBase, htmlUnescape(baseTag.group("href")))
-                            if (re.search(conf.scope, rebased, re.I) if conf.scope else checkSameHost(rebased, target)):
-                                linkBase = rebased
+                            try:
+                                rebased = _urllib.parse.urljoin(linkBase, htmlUnescape(baseTag.group("href")))
+                                if _inScope(rebased, target):
+                                    linkBase = rebased
+                            except ValueError:                      # for non-valid links
+                                pass
 
                         for tag in tags:
                             href = tag.group("href")
 
                             if href:
-                                url = _urllib.parse.urldefrag(_urllib.parse.urljoin(linkBase, htmlUnescape(href)))[0]
+                                try:
+                                    url = _urllib.parse.urldefrag(_urllib.parse.urljoin(linkBase, htmlUnescape(href)))[0]
+                                except ValueError:                  # for non-valid links
+                                    continue
 
                                 if not _inScope(url, target):
                                     continue
@@ -363,7 +376,10 @@ def crawl(target, post=None, cookie=None):
                 path = match.group(1)
                 if any(_ in path for _ in "*$"):                  # a pattern, not a concrete path
                     continue
-                url = _urllib.parse.urljoin(target, path)
+                try:
+                    url = _urllib.parse.urljoin(target, path)
+                except ValueError:                                # for non-valid links
+                    continue
                 if _inScope(url, target) and (extractRegexResult(r"\A[^?#]+\.(?P<result>\w+)([?#]|\Z)", url) or "").lower() not in CRAWL_EXCLUDE_EXTENSIONS:
                     threadData.shared.unprocessed.add(url)
                     if re.search(r"\?.*\b\w+=", url):

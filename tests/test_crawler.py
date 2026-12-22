@@ -101,6 +101,19 @@ class TestCrawlLinks(unittest.TestCase):
         found = set(_[0].rsplit("/", 1)[-1] for _ in kb.targets)
         self.assertEqual(found, set(("quoted.php?id=1", "unquoted.php?id=2", "spaced.php?id=3", "multiline.php?id=4", "image.php?id=5", "entity.php?a=1&id=6")))
 
+    def test_invalid_links(self):
+        pages = {
+            "http://www.target.com/": u"""<base href="http://["><a href="http://[bad/x">a</a><a href="/link.php?id=1">b</a><script src="/app.js"></script>""",
+            "http://www.target.com/app.js": u"""var a="//[x";f(a+"/y?id=1");g("/script.php?id=1");\n//# sourceMappingURL=app.js.map""",
+            "http://www.target.com/app.js.map": u"[" * 200000,
+            "http://www.target.com/robots.txt": u"Disallow: //[x\nDisallow: /robots.php?id=1\n",
+            "http://www.target.com/openapi.json": u"""{"a":"//[x"+"/y","b":"/openapi.php?id=1"}; var a="//[x";f(a+"/y?id=1")""",
+        }
+        Connect.getPage = staticmethod(lambda **kwargs: (pages.get(kwargs.get("url"), ""), None, 200))
+        conf.crawlDepth, conf.batch = 2, True
+        crawl("http://www.target.com/")
+        self.assertEqual(set(_[0].rsplit("/", 1)[-1] for _ in kb.targets), set(("link.php?id=1", "script.php?id=1", "robots.php?id=1", "openapi.php?id=1")))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

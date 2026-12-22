@@ -901,6 +901,12 @@ class Connect(object):
                         logger.debug(debugMsg)
 
                 if refresh:
+                    try:
+                        _urllib.parse.urljoin(url, refresh)
+                    except ValueError:  # e.g. 'http://['
+                        refresh = None
+
+                if refresh:
                     if kb.alwaysRefresh is None:
                         msg = "got a refresh intent "
                         msg += "(redirect-like response common to login pages) to '%s'. " % refresh

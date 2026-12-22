@@ -772,6 +772,15 @@ class TestFindPageForms(unittest.TestCase):
         forms = findPageForms(html, "http://www.site.com")
         self.assertTrue(any(m == HTTPMETHOD.POST and u.endswith("/api/save") for (u, m, d, c, e) in forms))
 
+    def test_inline_js_relative_and_invalid(self):
+        # relative URLs are relative to the page itself (not to the previously found form)
+        html = """<form action="/other/f.php" method="POST"><input name="q" value="1"></form>
+<script>$.post('a.php', {id: 1});
+x.open('POST', 'http://[bad/x'); x.send('id=1');
+y.open('POST', 'b.php'); y.send('id=1');</script>"""
+        forms = findPageForms(html, "http://www.site.com/dir/page")
+        self.assertEqual(set(_[0] for _ in forms), set(("http://www.site.com/other/f.php", "http://www.site.com/dir/a.php", "http://www.site.com/dir/b.php")))
+
     def test_blank_content_returns_empty_set(self):
         self.assertEqual(findPageForms("", "http://www.site.com"), set())
 

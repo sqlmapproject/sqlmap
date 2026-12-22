@@ -243,5 +243,42 @@ class TestForgeHeadersCookieMerge(unittest.TestCase):
         self.assertEqual(headers.get(HTTP_HEADER.COOKIE), "sid=NEW")
 
 
+class TestInvalidRefresh(unittest.TestCase):
+    def test_ignored(self):
+        import shutil
+        import subprocess
+        import tempfile
+        import threading
+
+        from thirdparty.six.moves import BaseHTTPServer
+
+        class Handler(BaseHTTPServer.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html")
+                self.end_headers()
+                self.wfile.write(b'<html><head><meta http-equiv="refresh" content="0;url=http://[::1"></head>static</html>')
+
+            def log_message(self, *args):
+                pass
+
+        server = BaseHTTPServer.HTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever)
+        thread.daemon = True
+        thread.start()
+
+        directory = tempfile.mkdtemp()
+        try:
+            process = subprocess.Popen([sys.executable, "-B", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "sqlmap.py"), "-u", "http://127.0.0.1:%d/?id=1" % server.server_address[1], "--batch", "--technique=B", "--smart", "--output-dir=%s" % directory], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            output = process.communicate(b"")[0]
+        finally:
+            server.shutdown()
+            server.server_close()
+            shutil.rmtree(directory, ignore_errors=True)
+        self.assertNotIn(b"invalid URL", output)
+        self.assertNotIn(b"Traceback", output)
+        self.assertIn(b"target URL content is stable", output)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
