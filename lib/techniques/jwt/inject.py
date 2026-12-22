@@ -31,6 +31,7 @@ from lib.utils.nonsql import EXTRACT_MATCH_MARGIN
 from lib.utils.nonsql import leansTrue
 from lib.utils.nonsql import ratio
 from lib.utils.nonsql import sqlErrorPresent
+from lib.utils.nonsql import stripReflection
 from thirdparty import six
 
 # improbable literal used to build tamper values / reject calibration; randomized per run so it never
@@ -50,6 +51,9 @@ _SKIP_CLAIMS = frozenset(("exp", "nbf", "iat"))
 
 # upper bound on the number of claims actively probed, so a hostile/huge token cannot explode the request count
 _MAX_PROBE_CLAIMS = 20
+
+# HTTP code of the last response
+_CODE = None
 
 # resolved location of the token in the outgoing request (set by _locate)
 _TOKEN = None
@@ -82,6 +86,8 @@ def _send(token):
     """Issue one request with the located token replaced by 'token', returning the response body (or None
     on a transport failure/block, which must never enter the oracle as an empty string)."""
 
+    global _CODE
+
     skipUrlEncode = conf.skipUrlEncode
     ignoreCode = conf.ignoreCode
 
@@ -109,13 +115,17 @@ def _send(token):
                 kwargs["cookie"] = payload
 
         logger.log(CUSTOM_LOGGING.PAYLOAD, payload)
-        page = Request.getPage(**kwargs)[0]
+        page, _, _CODE = Request.getPage(**kwargs)
     except Exception as ex:
         logger.debug("JWT probe request failed: %s" % getUnicode(ex))
         return None
     finally:
         conf.skipUrlEncode = skipUrlEncode
         conf.ignoreCode = ignoreCode
+
+    # Note: a page that merely repeats the token (e.g. debug output of request headers) says nothing about its acceptance
+    for value in [token] + [_ for _ in token.split('.') if len(_) > 3]:
+        page = stripReflection(page, value)
 
     return page
 
@@ -152,6 +162,11 @@ def _corruptSignature(token):
     flipped = ("A" if not signature.startswith("A") else "B") + signature[1:] if signature else "AAAA"
     return "%s.%s.%s" % (header, payload, flipped)
 
+def _expired(token):
+    payload = parseJWT(token)["payload"]
+    exp = payload.get("exp") if isinstance(payload, dict) else None
+    return isinstance(exp, (int, float)) and exp < time.time()
+
 def _makeOracle():
     """Calibrate an acceptance oracle from the original (authenticated) response vs a structurally-broken
     token (rejected by any consumer). Returns accepted(page)->bool, or None when the authenticated page is
@@ -162,6 +177,9 @@ def _makeOracle():
     which a hard identical-page gate would misread as a rejection)."""
 
     baseline = _send(_TOKEN)
+    if _CODE in (401, 403):
+        logger.warning("the original token is refused by the server (HTTP code %d%s)" % (_CODE, ", probably because it expired" if _expired(_TOKEN) else ""))
+        return None                                    # looking like a refusal is not an acceptance
     baseline2 = _send(_TOKEN)
     reject = _send("%s.%s.%s" % (JWT_SENTINEL, JWT_SENTINEL, JWT_SENTINEL))
 
@@ -252,8 +270,9 @@ def jwtScan():
     findings = []      # (id, severity, summary, detail, confirmed)
 
     # offline findings that are inherently speculative (not proven by reading the token or an active probe):
-    # an asymmetric alg is only a confusion CANDIDATE, and a bare 'kid' is only a candidate injection point
-    OFFLINE_CANDIDATES = ("alg-confusion", "kid-injection")
+    # an asymmetric alg is only a confusion CANDIDATE, a bare 'kid' is only a candidate injection point, while
+    # a header carrying key material doesn't mean that it is being trusted
+    OFFLINE_CANDIDATES = ("alg-confusion", "kid-injection", "header-key-injection")
 
     # 1. offline heuristic battery (structural), then a single wordlist pass for the HMAC secret
     for fid, severity, summary, detail in auditJWT(_TOKEN):
@@ -272,7 +291,7 @@ def jwtScan():
     # 2. active oracle: which forgeries does the server actually accept?
     oracle = _makeOracle()
     if oracle is None:
-        logger.warning("the endpoint does not distinguish a valid token from a broken one, so forged tokens cannot be confirmed (offline findings still apply)")
+        logger.warning("the endpoint does not reliably distinguish a valid token from a broken one, so forged tokens cannot be confirmed (offline findings still apply)")
     else:
         # signature not verified: same claims, wrong signature (skip when the token is already unsigned - the
         # 'alg:none' finding below covers that, and signing an unsigned token proves nothing)
