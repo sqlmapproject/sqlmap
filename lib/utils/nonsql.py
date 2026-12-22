@@ -11,7 +11,6 @@ this module is the single home for that shared machinery so the behavior is unif
 in one place rather than drifting across six files.
 """
 
-import difflib
 import json
 import re
 
@@ -30,6 +29,7 @@ from lib.core.enums import PLACE
 from lib.core.enums import POST_HINT
 from lib.core.settings import REFLECTED_VALUE_MARKER
 from lib.core.settings import UPPER_RATIO_BOUND
+from lib.core.threads import _SequenceMatcher
 from lib.parse.html import htmlParser
 from lib.utils.xrange import xrange
 
@@ -64,7 +64,7 @@ def skipParameter(place, parameter):
 def ratio(first, second):
     """Content-similarity ratio shared by every non-SQL detector (difflib quick_ratio over the two
     response bodies) - one implementation instead of six identical copies."""
-    return difflib.SequenceMatcher(None, first or "", second or "").quick_ratio()
+    return _SequenceMatcher(None, first or "", second or "").quick_ratio()
 
 
 def stripReflection(page, payload):

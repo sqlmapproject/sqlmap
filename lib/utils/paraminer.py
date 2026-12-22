@@ -5,8 +5,6 @@ Copyright (c) 2006-2026 sqlmap developers (https://sqlmap.org)
 See the file 'LICENSE' for copying permission
 """
 
-import difflib
-
 from lib.core.compat import xrange
 from lib.core.common import getFileItems
 from lib.core.common import paramToDict
@@ -20,6 +18,7 @@ from lib.core.enums import PLACE
 from lib.core.settings import DIFF_TOLERANCE
 from lib.core.settings import MAX_DIFFLIB_SEQUENCE_LENGTH
 from lib.core.settings import PARAMETER_MINING_BUCKET_SIZE
+from lib.core.threads import _SequenceMatcher
 from lib.request.connect import Connect as Request
 
 # Benign, broadly-stable value used both to check whether a discovered parameter is safe to add and
@@ -57,7 +56,7 @@ def _ratio(first, second):
         ratio = 1.0 * len(first) / len(second)
         return ratio if ratio <= 1 else 1.0 / ratio
 
-    return difflib.SequenceMatcher(None, first, second).quick_ratio()
+    return _SequenceMatcher(None, first, second).quick_ratio()
 
 def _differs(page, base, floor):
     """

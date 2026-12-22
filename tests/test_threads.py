@@ -189,6 +189,31 @@ class TestSequenceMatcher(unittest.TestCase):
         self.assertEqual(ours.quick_ratio(), 0.0)
         self.assertFalse("b" in getattr(ours, "b2j", {}))
 
+    def test_other_users(self):
+        from lib.techniques.blind.inference import _resemblesNeitherModel
+        from lib.utils.nonsql import ratio
+        from lib.utils.paraminer import _ratio
+
+        self.addCleanup(setattr, kb, "trueTemplate", kb.trueTemplate)
+        self.addCleanup(setattr, kb, "falseTemplate", kb.falseTemplate)
+        self.addCleanup(setattr, kb, "dynamicMarkings", kb.dynamicMarkings)
+        self.addCleanup(setattr, difflib.SequenceMatcher, "set_seq2", difflib.SequenceMatcher.__dict__["set_seq2"])
+
+        kb.dynamicMarkings = []
+        kb.trueTemplate, kb.falseTemplate = "foobar" * 10, "1234567890" * 5
+        pages = ("foobar" * 10, "foobar" * 9 + "x", "1234567890", "1234567890" * 5, "test")
+        expected = []
+
+        for page in pages:
+            ratios = [difflib.SequenceMatcher(None, _, page).quick_ratio() for _ in (kb.trueTemplate, kb.falseTemplate)]
+            expected.append((ratios[0], ratios[0], all(_ < 0.9 for _ in ratios)))
+
+        def _fail(*args):
+            raise AssertionError("(slow) indexing of page")
+
+        difflib.SequenceMatcher.set_seq2 = _fail
+        self.assertEqual([(ratio(kb.trueTemplate, _), _ratio(kb.trueTemplate, _), _resemblesNeitherModel(_)) for _ in pages], expected)
+
 
 if __name__ == "__main__":
     unittest.main()
