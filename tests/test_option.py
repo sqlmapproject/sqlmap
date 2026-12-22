@@ -1120,12 +1120,6 @@ class TestCleanupOptionsExtra(unittest.TestCase):
             conf.abortCode = "notanumber"
             self.assertRaises(SqlmapSyntaxException, option._cleanupOptions)
 
-    def test_user_spaces_stripped(self):
-        with self._ctx():
-            conf.user = "ad min"
-            option._cleanupOptions()
-            self.assertEqual(conf.user, "admin")
-
     def test_dummy_forces_batch(self):
         with self._ctx():
             conf.dummy = True
@@ -1150,6 +1144,14 @@ class TestCleanupOptionsExtra(unittest.TestCase):
             for encoding in ("definitely-not-an-encoding", u"\xe4"):
                 conf.encoding = encoding
                 self.assertRaises(SqlmapValueException, option._cleanupOptions)
+
+    def test_user_spaces_around_commas_normalized(self):
+        with self._ctx():
+            # only whitespace *around* the list separators collapses; a space
+            # inside a single name is kept (e.g. 'NT AUTHORITY\\SYSTEM')
+            conf.user = "  NT AUTHORITY\\SYSTEM , low  "
+            option._cleanupOptions()
+            self.assertEqual(conf.user, "NT AUTHORITY\\SYSTEM,low")
 
 
 class TestBasicOptionValidationExtra(unittest.TestCase):

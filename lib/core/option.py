@@ -1984,7 +1984,7 @@ def _cleanupOptions():
         conf.agent = re.sub(r"[\r\n]", "", conf.agent)
 
     if conf.user:
-        conf.user = conf.user.replace(" ", "")
+        conf.user = re.sub(r"\s*,\s*", ",", conf.user.strip())  # Note: name itself can contain a space (e.g. 'NT AUTHORITY\SYSTEM')
 
     if conf.rParam:
         if all(_ in conf.rParam for _ in ('=', ',')):
