@@ -589,7 +589,7 @@ def hqlScan():
         logger.error("no parameter(s) found for testing (e.g. provide GET parameters or option '--data')")
         return
 
-    tested = 0
+    tested = found = 0
     slots = []
 
     for place in (_ for _ in HQL_PLACES if _ in conf.paramDict):
@@ -628,6 +628,7 @@ def hqlScan():
             backend = backendHint
             # Error leakage only helps when the app actually reflects diagnostics
             entity = _leakEntity(place, parameter, boundary, original) if backendHint else None
+            found += 1
             if conf.beep:
                 beep()
 
@@ -644,7 +645,10 @@ def hqlScan():
                               entity=entity, oracle=oracle, boundary=boundary, payload=payload))
 
     if not slots:
-        if tested:
+        if found:
+            logger.info("HQL injection confirmed, but data cannot be extracted through it")
+            logger.info("HQL scan complete")
+        elif tested:
             logger.warning("no parameter appears to be injectable via HQL injection (%d tested)" % tested)
         else:
             logger.warning("no parameters found to test for HQL injection")

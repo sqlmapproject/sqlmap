@@ -334,5 +334,33 @@ class TestGrid(unittest.TestCase):
         self.assertIn("+--", out)
 
 
+class TestConclusion(unittest.TestCase):
+    def test_no_contradiction_without_oracle(self):
+        # confirmed injection (without usable extraction) followed by "no parameter appears to be injectable"
+        messages = []
+
+        class _Logger(object):
+            def __getattr__(self, name):
+                return messages.append
+
+        names = ("_probeError", "_detectBoolean", "_leakEntity", "_makeOracle", "_originalValue", "skipParameter", "logger", "conf")
+        old = dict((_, getattr(hql, _)) for _ in names)
+        try:
+            hql._probeError = lambda *args: ("Hibernate", "")
+            hql._detectBoolean = lambda *args: ("x", "' OR '1'='1", None)
+            hql._leakEntity = hql._makeOracle = lambda *args: None
+            hql._originalValue = lambda *args: "x"
+            hql.skipParameter = lambda *args: False
+            hql.logger = _Logger()
+            hql.conf = type("C", (), {"paramDict": {"GET": {"q": "x"}}, "beep": False, "dumper": type("D", (), {"singleString": lambda self, _: None})()})()
+            hql.hqlScan()
+        finally:
+            for _ in old:
+                setattr(hql, _, old[_])
+
+        self.assertTrue(any("is vulnerable to HQL injection" in _ for _ in messages))
+        self.assertFalse(any("no parameter appears" in _ for _ in messages))
+
+
 if __name__ == "__main__":
     unittest.main()
