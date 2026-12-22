@@ -5,7 +5,9 @@ Copyright (c) 2006-2026 sqlmap developers (https://sqlmap.org)
 See the file 'LICENSE' for copying permission
 """
 
+from lib.core.common import Backend
 from lib.core.compat import xrange
+from lib.core.enums import DBMS
 from lib.core.enums import PRIORITY
 
 __priority__ = PRIORITY.LOW
@@ -58,5 +60,8 @@ def tamper(payload, **kwargs):
                 continue
 
             retVal += payload[i]
+
+        if Backend.getIdentifiedDbms() in (None, DBMS.MYSQL):
+            retVal = retVal.replace("--/**_**/", "--\t")  # Note: MySQL requires a blank character after the '--'
 
     return retVal

@@ -351,5 +351,23 @@ class TestBetweenOperand(unittest.TestCase):
     def test_system_columns(self):
         self.assertEqual(importlib.import_module("tamper.between").tamper("1 UNION ALL SELECT a FROM b WHERE b.attnum>0 AND c=1"), "1 UNION ALL SELECT a FROM b WHERE b.attnum NOT BETWEEN -99 AND 0 AND c=1")
 
+class TestSpace2CommentLineComment(unittest.TestCase):
+    """'--/**/' is not a comment on MySQL"""
+
+    def tearDown(self):
+        Backend.flushForcedDbms()
+
+    def test_trailing_comment(self):
+        for name, blank in (("space2comment", "/**/"), ("space2morecomment", "/**_**/")):
+            tamper = importlib.import_module("tamper.%s" % name).tamper
+
+            Backend.forceDbms(DBMS.MYSQL)
+            self.assertEqual(tamper("1' ORDER BY 1-- wXyZ"), "1' ORDER BY 1--\twXyZ".replace(' ', blank))
+            self.assertEqual(tamper("1-- wXyZ"), "1--\twXyZ")
+
+            Backend.forceDbms(DBMS.PGSQL)
+            self.assertEqual(tamper("1' ORDER BY 1-- wXyZ"), "1' ORDER BY 1-- wXyZ".replace(' ', blank))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
