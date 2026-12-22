@@ -257,6 +257,18 @@ class TestGetTables(_BaseEnumTest):
         conf.db, conf.exclude = "testdb", r"\A(?:order|my table)\Z"
         dbmod.inject.getValue = lambda *a, **k: ["order", "my table", "users"]
         self.assertEqual(self._fresh().getTables(), {"testdb": ["users"]})
+
+    def test_get_tables_direct_hsqldb_condition(self):
+        # condition is appended to the query (i.e. there must be no trailing ORDER BY clause)
+        set_dbms("HSQLDB")
+        conf.direct = True
+        d = self._fresh()
+        conf.db, conf.tbl = "PUBLIC", None
+        seen = []
+        dbmod.inject.getValue = lambda query, *a, **k: seen.append(query) or ["USERS"]
+        self.assertEqual(d.getTables(), {"PUBLIC": ["USERS"]})
+        self.assertTrue(re.search(r" FROM [\w.]+ WHERE table_schem IN \('PUBLIC'\)\Z", seen[0]), seen[0])
+
     def test_get_tables_direct_monetdb_chosen_schema(self):
         set_dbms("MonetDB")
         conf.direct = True

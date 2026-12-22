@@ -179,6 +179,17 @@ class TestUsersEnum(unittest.TestCase):
 
     # --- getPasswordHashes --------------------------------------------------
 
+    def test_hsqldb_password_hashes_condition(self):
+        # condition is appended to the query (i.e. there must be no trailing ORDER BY clause)
+        set_dbms("HSQLDB")
+        users = Users()
+        kb.data.cachedUsersPasswords = {}
+        conf.user = "SA"
+        seen = []
+        umod.inject.getValue = lambda query, *args, **kwargs: seen.append(query) or [["SA", "d41d8cd98f00b204e9800998ecf8427e"]]
+        users.getPasswordHashes()
+        self.assertTrue(seen[0].endswith("SYSTEM_USERS WHERE (user_name = 'SA')"), seen[0])
+
     def test_get_password_hashes_mysql(self):
         # filterPairValues keeps length-2 rows -> {user: [hash]}
         umod.inject.getValue = lambda query, *a, **k: [["root", "*ABC123"], ["guest", "*DEF456"]]
