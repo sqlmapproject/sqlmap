@@ -118,6 +118,14 @@ class TestDynamicMarkings(_OracleCase):
         self.assertEqual(self.ratio(first, third, "application/json"), 1.0)
         self.assertLess(self.ratio(first, other, "application/json"), 1.0)
 
+    def test_empty_volatile_json_value(self):
+        # empty value must not take the following line along
+        page = '{"next": "%s", "rows": ["%s"], "z": 1}'
+        findDynamicContent(page % ("abc123", "luther"), page % ("", "luther"))
+        self.assertEqual(self.ratio(page % ("abc123", "luther"), page % ("", "luther"), "application/json"), 1.0)
+        self.assertEqual(self.ratio(page % ("", "luther"), page % ("def456", "luther"), "application/json"), 1.0)
+        self.assertLess(self.ratio(page % ("", "luther"), page % ("", ""), "application/json"), 1.0)
+
 
 class TestStructuredOracle(_OracleCase):
     def test_noise_immunity_beats_text(self):
