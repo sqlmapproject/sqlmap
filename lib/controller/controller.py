@@ -433,13 +433,13 @@ def start():
 
             if PLACE.GET in conf.parameters and not any((conf.data, conf.testParameter)):
                 for parameter in re.findall(r"([^=]+)=([^%s]+%s?|\Z)" % (re.escape(conf.paramDel or "") or DEFAULT_GET_POST_DELIMITER, re.escape(conf.paramDel or "") or DEFAULT_GET_POST_DELIMITER), conf.parameters[PLACE.GET]):
-                    paramKey = (conf.hostname, conf.path, PLACE.GET, parameter[0])
+                    paramKey = (conf.hostname, conf.port, conf.path, PLACE.GET, parameter[0])
 
                     if paramKey not in kb.testedParams:
                         testSqlInj = True
                         break
             else:
-                paramKey = (conf.hostname, conf.path, None, None)
+                paramKey = (conf.hostname, conf.port, conf.path, None, None)
                 if paramKey not in kb.testedParams:
                     testSqlInj = True
 
@@ -671,7 +671,7 @@ def start():
 
                         kb.vainRun = False
                         testSqlInj = True
-                        paramKey = (conf.hostname, conf.path, place, parameter)
+                        paramKey = (conf.hostname, conf.port, conf.path, place, parameter)
 
                         if kb.processUserMarks:
                             if testSqlInj and place not in (PLACE.CUSTOM_POST, PLACE.CUSTOM_HEADER, PLACE.URI):
@@ -807,7 +807,7 @@ def start():
 
                                         if not readInput(msg, default='N', boolean=True):
                                             proceed = False
-                                            paramKey = (conf.hostname, conf.path, None, None)
+                                            paramKey = (conf.hostname, conf.port, conf.path, None, None)
                                             kb.testedParams.add(paramKey)
 
                                 if not injectable:
