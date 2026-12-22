@@ -23,9 +23,9 @@ except ImportError:
     from httplib import responses as _HTTP_RESPONSES
 
 try:
-    from urllib.parse import quote, urljoin, urlsplit
+    from urllib.parse import quote, unquote, urljoin, urlsplit
 except ImportError:
-    from urllib import quote
+    from urllib import quote, unquote
     from urlparse import urljoin, urlsplit
 
 from email.message import Message as _Message
@@ -1567,12 +1567,16 @@ def proxy_tuple(proxy, cred=None):
     ('127.0.0.1', 8080, None)
     >>> proxy_tuple("127.0.0.1")
     ('127.0.0.1', 8080, None)
+    >>> proxy_tuple("http://foo:b%40r@127.0.0.1:8080")
+    ('127.0.0.1', 8080, 'foo:b@r')
     """
     if not proxy:
         return None
     parts = urlsplit(proxy if "://" in proxy else "http://%s" % proxy)
     if (parts.scheme or "").lower().startswith("socks"):
         raise ValueError("native HTTP/2 client does not support SOCKS proxies")
+    if not cred and parts.username is not None:
+        cred = "%s:%s" % (unquote(parts.username), unquote(parts.password or ""))
     return (parts.hostname, parts.port or 8080, cred or None)
 
 

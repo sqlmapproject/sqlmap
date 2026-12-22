@@ -936,5 +936,13 @@ class TestHeaderWhitespace(unittest.TestCase):
         self.assertEqual(headers[-2:], [(b"x-foo", b"bar"), (b"x-bar", b"a b")])
 
 
+class TestProxyCredentials(unittest.TestCase):
+    def test_url_credentials(self):
+        self.assertEqual(_http2.proxy_tuple("http://foo:b%40r@127.0.0.1:8080"), ("127.0.0.1", 8080, "foo:b@r"))
+        self.assertEqual(_http2.proxy_tuple("http://foo@127.0.0.1:8080"), ("127.0.0.1", 8080, "foo:"))
+        self.assertEqual(_http2.proxy_tuple("http://foo:bar@127.0.0.1:8080", "a:b"), ("127.0.0.1", 8080, "a:b"))
+        self.assertEqual(_http2.proxy_tuple("http://127.0.0.1:8080"), ("127.0.0.1", 8080, None))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
