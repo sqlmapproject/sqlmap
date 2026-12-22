@@ -766,5 +766,37 @@ class TestKeepAliveTimeout(unittest.TestCase):
             self.assertEqual(len(sent), expected)
 
 
+class TestErrorPageSize(unittest.TestCase):
+    def setUp(self):
+        import test_authrefresh
+        self.env = test_authrefresh.TestAuthRefresh("setUp")
+        self.env.setUp()
+        conf.authRefresh = None
+
+    def tearDown(self):
+        self.env.tearDown()
+
+    def test_read_is_capped(self):
+        import io
+        from test_ntlm import _headers
+        from lib.core.settings import MAX_CONNECTION_TOTAL_SIZE
+        from lib.request.connect import Connect
+        from thirdparty.six.moves import urllib as _urllib
+
+        sizes = []
+
+        class _Body(io.BytesIO):
+            def read(self, size=-1):
+                sizes.append(size)
+                return b"error"
+
+        def urlopen(req, *args, **kwargs):
+            raise _urllib.error.HTTPError(req.get_full_url(), 500, "Error", _headers("Content-Type: text/html\r\n\r\n"), _Body())
+
+        _urllib.request.urlopen = urlopen
+        self.assertEqual(Connect.getPage(url=conf.url)[0], "error")
+        self.assertEqual(sizes, [MAX_CONNECTION_TOTAL_SIZE])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

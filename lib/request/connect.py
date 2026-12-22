@@ -991,7 +991,7 @@ class Connect(object):
                 return None, None, None
 
             try:
-                page = ex.read() if not skipRead else None
+                page = ex.read(MAX_CONNECTION_TOTAL_SIZE) if not skipRead else None
                 responseHeaders = ex.info()
                 responseHeaders[URI_HTTP_HEADER] = ex.geturl()
                 responseHeaders = patchHeaders(responseHeaders)
