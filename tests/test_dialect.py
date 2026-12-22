@@ -95,6 +95,15 @@ class TestNullAndCastField(unittest.TestCase):
             set_dbms(dbms)
             self.assertEqual(agent.nullAndCastField("col"), expected, msg="nullAndCastField for %s" % dbms)
 
+    def test_first_field_shortcut(self):
+        # Note: SUBSTR()/CASE as the first one of multiple fields must not leave the rest of them out
+        set_dbms(DBMS.H2)
+        for field in ("SUBSTR(a,1,2)", "(CASE WHEN a=1 THEN 2 ELSE 3 END)"):
+            query = "SELECT %s,b FROM t" % field
+            self.assertEqual(agent.getFields(query)[5], [field, "b"])
+            self.assertIn("IFNULL(CAST(b AS LONGVARCHAR),' ')", agent.concatQuery(query))
+            self.assertTrue(agent.concatQuery(query).endswith(" FROM t"))
+
 
 class TestHexConvertField(unittest.TestCase):
     # hexConvertField differs per dialect; pin each (was a one-platform stub before)

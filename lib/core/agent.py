@@ -634,10 +634,11 @@ class Agent(object):
         if not Backend.getIdentifiedDbms():
             return fields
 
-        if fields.startswith("(CASE") or fields.startswith("(IIF") or fields.startswith("SUBSTR") or fields.startswith("MID(") or re.search(r"\A'[^']+'\Z", fields):
+        fieldsSplitted = splitFields(fields)
+
+        if len(fieldsSplitted) == 1 and (fields.startswith("(CASE") or fields.startswith("(IIF") or fields.startswith("SUBSTR") or fields.startswith("MID(") or re.search(r"\A'[^']+'\Z", fields)):
             nulledCastedConcatFields = fields
         else:
-            fieldsSplitted = splitFields(fields)
             dbmsDelimiter = queries[Backend.getIdentifiedDbms()].delimiter.query
             nulledCastedFields = []
 
@@ -686,9 +687,9 @@ class Agent(object):
         if query.startswith('(') or re.search(r"\bWHERE\b.+(MIN|MAX)", query, re.I):
             fieldsMinMaxstr = None
 
-        # Note: shortcut is meant only for a single MIN()/MAX() field (e.g. 'SELECT MAX(id),MIN(id) FROM users' has two)
-        if fieldsMinMaxstr and fieldsSelectFrom and len(splitFields(fieldsSelectFrom.group(1))) > 1:
-            fieldsMinMaxstr = None
+        # Note: shortcuts are meant only for a single MIN()/MAX() or CASE field (e.g. 'SELECT MAX(id),MIN(id) FROM users' has two)
+        if fieldsSelectFrom and len(splitFields(re.sub(r"\ASELECT%s\s+" % prefixRegex, "", query[:_[0]]))) > 1:
+            fieldsMinMaxstr = fieldsSelectCase = None
 
         fieldsToCastStr = fieldsNoSelect
 
