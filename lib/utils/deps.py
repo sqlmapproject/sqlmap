@@ -19,8 +19,6 @@ def checkDependencies():
 
         try:
             if dbmsName in (DBMS.MSSQL, DBMS.SYBASE):
-                __import__("_mssql")
-
                 pymssql = __import__("pymssql")
                 if not hasattr(pymssql, "__version__") or pymssql.__version__ < "1.0.2":
                     warnMsg = "'%s' third-party library must be " % data[1]
@@ -60,6 +58,8 @@ def checkDependencies():
                 __import__("CUBRIDdb")
             elif dbmsName == DBMS.CLICKHOUSE:
                 __import__("clickhouse_connect")
+            elif dbmsName == DBMS.HANA:
+                __import__("hdbcli")
         except:
             warnMsg = "sqlmap requires '%s' third-party library " % data[1]
             warnMsg += "in order to directly connect to the DBMS "
@@ -85,17 +85,17 @@ def checkDependencies():
 
     if IS_WIN:
         try:
-            __import__("pyreadline")
-            debugMsg = "'python-pyreadline' third-party library is found"
+            __import__("readline")  # Note: provided by both 'pyreadline' and (Python >= 3.10) 'pyreadline3'
+            debugMsg = "'python-pyreadline3' third-party library is found"
             logger.debug(debugMsg)
         except ImportError:
-            warnMsg = "sqlmap requires 'pyreadline' third-party library to "
+            warnMsg = "sqlmap requires 'pyreadline3' third-party library to "
             warnMsg += "be able to take advantage of the sqlmap TAB "
             warnMsg += "completion and history support features in the SQL "
             warnMsg += "shell and OS shell. Download from "
-            warnMsg += "'https://pypi.org/project/pyreadline/'"
+            warnMsg += "'https://pypi.org/project/pyreadline3/'"
             logger.warning(warnMsg)
-            missing_libraries.add('python-pyreadline')
+            missing_libraries.add('python-pyreadline3')
 
     if len(missing_libraries) == 0:
         infoMsg = "all dependencies are installed"

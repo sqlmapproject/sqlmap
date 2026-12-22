@@ -6,8 +6,12 @@ See the file 'LICENSE' for copying permission
 """
 
 try:
-    import _mssql
     import pymssql
+
+    try:
+        import _mssql
+    except ImportError:
+        from pymssql import _mssql  # Note: moved in pymssql >= 2.2
 except:
     pass
 

@@ -107,6 +107,53 @@ class TestCheckDependencies(unittest.TestCase):
             msg="unexpected missing-library warning when all imports succeed",
         )
 
+    def test_every_driver_is_probed(self):
+        # a DBMS without its own import would be reported as having the library installed
+        try:
+            import __builtin__ as builtins  # py2 real builtin module
+        except ImportError:
+            import builtins  # py3
+
+        real_import = builtins.__import__
+
+        def _always_fail(name, *args, **kwargs):
+            raise ImportError(name)
+
+        builtins.__import__ = _always_fail
+        try:
+            checkDependencies()
+        finally:
+            builtins.__import__ = real_import
+
+        self.assertEqual([_ for _ in self.rec.messages("debug") if "library is found" in _], [])
+
+    def test_pymssql_with_nested_module(self):
+        # pymssql >= 2.2 has '_mssql' only as 'pymssql._mssql'
+        import types
+
+        package, module = types.ModuleType("pymssql"), types.ModuleType("pymssql._mssql")
+        package.__version__, package.__path__, package._mssql = "2.3.0", [], module
+        names = ("_mssql", "pymssql", "pymssql._mssql")
+        saved = dict((_, sys.modules[_]) for _ in names if _ in sys.modules)
+
+        try:
+            sys.modules.pop("_mssql", None)
+            sys.modules["pymssql"], sys.modules["pymssql._mssql"] = package, module
+            checkDependencies()
+
+            for dbms in ("mssqlserver", "sybase"):
+                path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "plugins", "dbms", dbms, "connector.py")
+                namespace = {"__name__": "connector"}
+                with open(path) as f:
+                    exec(compile(f.read(), path, "exec"), namespace)
+                self.assertTrue(namespace.get("_mssql") is module)
+        finally:
+            for name in names:
+                sys.modules.pop(name, None)
+            sys.modules.update(saved)
+
+        self.assertFalse(any("python-pymssql" in _ for _ in self.rec.messages("warning")))
+
     def test_returns_none(self):
         # contract: the probe is purely advisory and never returns a value
         self.assertIsNone(checkDependencies())
