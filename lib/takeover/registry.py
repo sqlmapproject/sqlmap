@@ -21,37 +21,66 @@ class Registry(object):
     This class defines methods to read and write Windows registry keys
     """
 
+    def _quoteArgument(self, value):
+        """
+        Returns argument of REG command quoted for usage inside of a batch file
+
+        >>> Registry()._quoteArgument("foo & %bar%\\\\") == '"foo & %%bar%%\\\\\\\\"'
+        True
+        >>> Registry()._quoteArgument('say "hi"') == '^"say \\\\^"hi\\\\^"^"'
+        True
+        """
+
+        value = getUnicode(value or "")
+
+        if re.search(r"\A\"[^\"]*\"\Z", value):  # Note: already quoted by user
+            value = value[1:-1]
+
+        retVal = "\"%s\"" % re.sub(r"(\\+)\Z", r"\1\1", re.sub(r"(\\*)\"", r'\1\1\"', value))
+
+        if '"' in value:
+            retVal = re.sub(r"([()<>&|^\"])", r"^\1", retVal)
+
+        return retVal.replace("%", "%%")
+
     def _initVars(self, regKey, regValue, regType=None, regData=None, parse=False):
         self._regKey = regKey
         self._regValue = regValue
         self._regType = regType
         self._regData = regData
 
-        if re.search(r"\A[^\"]*\s[^\"]*\Z", getUnicode(regData or "")):
-            self._regData = "\"%s\"" % re.sub(r"(\\+)\Z", r"\1\1", regData)
+        _regKey, _regValue, _regData = (self._quoteArgument(_) for _ in (regKey, regValue, regData))
 
         self._randStr = randomStr(lowercase=True)
         self._batPathRemote = "%s/tmpr%s.bat" % (conf.tmpPath, self._randStr)
         self._batPathLocal = os.path.join(conf.outputPath, "tmpr%s.bat" % self._randStr)
 
+        header = "@ECHO OFF\r\n"
+
+        if re.search(r"[^\x00-\x7f]", _regKey + _regValue + _regData):
+            header += "CHCP 65001 > NUL\r\n"  # Note: batch file is written as UTF-8
+
+        readCmd = "REG QUERY %s /v %s" % (_regKey, _regValue)
+
         if parse:
-            readParse = "FOR /F \"tokens=*\" %%A IN ('REG QUERY \"" + self._regKey + "\" /v \"" + self._regValue + "\"') DO SET value=%%A\r\nECHO %value%\r\n"
+            # Note: value is echoed with delayed expansion because its content (e.g. '&') would be otherwise interpreted as a part of the command
+            readParse = "SETLOCAL DISABLEDELAYEDEXPANSION\r\nFOR /F \"tokens=*\" %%A IN ('" + readCmd + "') DO SET \"value=%%A\"\r\nSETLOCAL ENABLEDELAYEDEXPANSION\r\nECHO(!value!\r\n"
         else:
-            readParse = "REG QUERY \"" + self._regKey + "\" /v \"" + self._regValue + "\""
+            readParse = readCmd
 
         self._batRead = (
-            "@ECHO OFF\r\n",
+            header,
             readParse,
         )
 
         self._batAdd = (
-            "@ECHO OFF\r\n",
-            "REG ADD \"%s\" /v \"%s\" /t %s /d %s /f" % (self._regKey, self._regValue, self._regType, self._regData),
+            header,
+            "REG ADD %s /v %s /t %s /d %s /f" % (_regKey, _regValue, self._regType, _regData),
         )
 
         self._batDel = (
-            "@ECHO OFF\r\n",
-            "REG DELETE \"%s\" /v \"%s\" /f" % (self._regKey, self._regValue),
+            header,
+            "REG DELETE %s /v %s /f" % (_regKey, _regValue),
         )
 
     def _createLocalBatchFile(self):

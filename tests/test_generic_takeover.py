@@ -772,8 +772,8 @@ class TestRegistry(_GenericBase):
 
         self.assertTrue(calls[0].startswith("call \"C:\\Program Files\\MSSQL\\Log\\tmpr"), calls[0])
         self.assertIn("/d \"C:\\Program Files\\\\\" /f", batches[0])
-        self.assertIn("/d plain /f", batches[1])
-        self.assertIn("/d 1 /f", batches[2])
+        self.assertIn("/d \"plain\" /f", batches[1])
+        self.assertIn("/d \"1\" /f", batches[2])
 
 
 class TestPostgreSQLCopyExec(_GenericBase):
