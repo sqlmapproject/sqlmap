@@ -144,6 +144,13 @@ class TestUnicodeExpansion(_EngineCase):
         for s in (u"caf\xe9", u"\xfcber", u"ni\xf1o", u"\xe9\xe8\xea\xeb"):
             self.assertEqual(self._extract(s)[0], s, msg="expansion extraction failed for %r" % s)
 
+    def test_extracts_first_character_of_each_expansion(self):
+        # the very first (U+0080, U+0400, U+2000) and the last ones of the (gradually) expanded ranges
+        set_dbms("SQLite")
+        for char in (u"\x80", u"\u0400", u"\u2000", u"\u03ff", u"\u1fff", u"\uffff"):
+            secret = u"a%sb" % char
+            self.assertEqual(self._extract(secret)[0], secret)
+
 
 class TestMysqlMultibyteExpansion(_EngineCase):
     """Regression guard for the shiftTable expansion ceiling (getChar, inference.py ~671).

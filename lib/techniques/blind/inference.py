@@ -1333,8 +1333,9 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
                             # list
                             if expand and shiftTable:
                                 # Cap the expansion so its length never exceeds what len() can report
-                                # (a run of all-true probes would otherwise overflow on 32-bit builds)
-                                charTbl = xrange(maxChar + 1, min((maxChar + 1) << shiftTable.pop(), maxChar + 1 + MAX_INT))
+                                # (a run of all-true probes would otherwise overflow on 32-bit builds). Note: the
+                                # first item is the (already excluded) lower bound, as everywhere else in the search
+                                charTbl = xrange(maxChar, min((maxChar + 1) << shiftTable.pop(), maxChar + MAX_INT))
                                 originalTbl = xrange(charTbl[0], charTbl[-1] + 1)
                                 maxChar = maxValue = charTbl[-1]
                                 minValue = charTbl[0]
