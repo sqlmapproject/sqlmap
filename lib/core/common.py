@@ -3083,12 +3083,16 @@ def adjustTimeDelay(lastQueryDuration, lowerStdLimit):
     Provides tip for adjusting time delay in time-based data retrieval
     """
 
-    candidate = (1 if not isHeavyQueryBased() else 2) + int(round(lowerStdLimit))
+    candidate = 1 + int(round(lowerStdLimit))
+    minDuration = MIN_VALID_DELAYED_RESPONSE if not isHeavyQueryBased() else 2 * max(MIN_VALID_DELAYED_RESPONSE, lowerStdLimit)  # Note: to prevent problems with fast responses for heavy queries (their duration scales with CPU, hence the safety margin)
+
+    if isHeavyQueryBased() and lastQueryDuration / (1.0 * conf.timeSec / candidate) <= minDuration:
+        candidate += 1
 
     kb.delayCandidates = [candidate] + kb.delayCandidates[:-1]
 
     if all((_ == candidate for _ in kb.delayCandidates)) and candidate < conf.timeSec:
-        if lastQueryDuration / (1.0 * conf.timeSec / candidate) > (MIN_VALID_DELAYED_RESPONSE if not isHeavyQueryBased() else 2 * max(MIN_VALID_DELAYED_RESPONSE, lowerStdLimit)):  # Note: to prevent problems with fast responses for heavy-queries like RANDOMBLOB (their duration scales with CPU, hence the safety margin)
+        if lastQueryDuration / (1.0 * conf.timeSec / candidate) > minDuration:
             conf.timeSec = candidate
 
             infoMsg = "adjusting time delay to "

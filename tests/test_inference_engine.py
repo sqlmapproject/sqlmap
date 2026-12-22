@@ -417,6 +417,27 @@ class TestExpansionRecovery(_EngineCase):
             getCurrentThreadData().technique, kb.injection.data = savedTechnique, savedData
 
 
+class TestTimeDelayAdjustment(unittest.TestCase):
+    def test_candidates(self):
+        import lib.core.common as common
+
+        saved = conf.timeSec, kb.delayCandidates, common.isHeavyQueryBased
+        try:
+            for heavy, duration, expected in (
+                (False, 5, 1),
+                (True, 6, 1),       # e.g. 1.2 seconds in case of the smallest value
+                (True, 4, 2),       # e.g. 0.8 seconds would be too close to the lowest valid delay
+                (True, 2, 5),       # fast target
+            ):
+                common.isHeavyQueryBased = lambda *args: heavy
+                conf.timeSec, kb.delayCandidates = 5, 3 * [0]
+                for _ in range(3):
+                    common.adjustTimeDelay(duration, 0.1)
+                self.assertEqual(conf.timeSec, expected, (heavy, duration))
+        finally:
+            conf.timeSec, kb.delayCandidates, common.isHeavyQueryBased = saved
+
+
 class TestValueMatchCondition(_EngineCase):
     """Whole-value shortcuts (low-cardinality guesses, predicted names) must not take 'Admin' for 'admin' on
     the back-ends with a case-insensitive default collation."""

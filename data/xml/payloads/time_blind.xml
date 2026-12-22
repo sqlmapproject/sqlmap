@@ -1017,9 +1017,9 @@
         <risk>2</risk>
         <clause>1,8,9</clause>
         <where>1</where>
-        <vector>AND [RANDNUM]=(CASE WHEN ([INFERENCE]) THEN (WITH r(i) AS (SELECT 1 UNION ALL SELECT 1 FROM r LIMIT [SLEEPTIME]000000*5) SELECT COUNT(*) FROM r) ELSE [RANDNUM] END)</vector>
+        <vector>AND [RANDNUM]=(CASE WHEN ([INFERENCE]) THEN (WITH r(i) AS (SELECT 1 UNION ALL SELECT 1 FROM r LIMIT [SLEEPTIME]0000000) SELECT COUNT(*) FROM r) ELSE [RANDNUM] END)</vector>
         <request>
-            <payload>AND [RANDNUM]=(WITH r(i) AS (SELECT 1 UNION ALL SELECT 1 FROM r LIMIT [SLEEPTIME]000000*5) SELECT COUNT(*) FROM r)</payload>
+            <payload>AND [RANDNUM]=(WITH r(i) AS (SELECT 1 UNION ALL SELECT 1 FROM r LIMIT [SLEEPTIME]0000000) SELECT COUNT(*) FROM r)</payload>
         </request>
         <response>
             <time>[DELAYED]</time>
@@ -1037,9 +1037,9 @@
         <risk>3</risk>
         <clause>1,9</clause>
         <where>1</where>
-        <vector>OR [RANDNUM]=(CASE WHEN ([INFERENCE]) THEN (WITH r(i) AS (SELECT 1 UNION ALL SELECT 1 FROM r LIMIT [SLEEPTIME]000000*5) SELECT COUNT(*) FROM r) ELSE [RANDNUM] END)</vector>
+        <vector>OR [RANDNUM]=(CASE WHEN ([INFERENCE]) THEN (WITH r(i) AS (SELECT 1 UNION ALL SELECT 1 FROM r LIMIT [SLEEPTIME]0000000) SELECT COUNT(*) FROM r) ELSE [RANDNUM] END)</vector>
         <request>
-            <payload>OR [RANDNUM]=(WITH r(i) AS (SELECT 1 UNION ALL SELECT 1 FROM r LIMIT [SLEEPTIME]000000*5) SELECT COUNT(*) FROM r)</payload>
+            <payload>OR [RANDNUM]=(WITH r(i) AS (SELECT 1 UNION ALL SELECT 1 FROM r LIMIT [SLEEPTIME]0000000) SELECT COUNT(*) FROM r)</payload>
         </request>
         <response>
             <time>[DELAYED]</time>
@@ -1057,9 +1057,9 @@
         <risk>2</risk>
         <clause>1,9</clause>
         <where>1</where>
-        <vector>AND [RANDNUM]=(CASE WHEN ([INFERENCE]) THEN (WITH r(i) AS (SELECT 1 UNION ALL SELECT 1 FROM r LIMIT [SLEEPTIME]000000*5) SELECT COUNT(*) FROM r) ELSE [RANDNUM] END)</vector>
+        <vector>AND [RANDNUM]=(CASE WHEN ([INFERENCE]) THEN (WITH r(i) AS (SELECT 1 UNION ALL SELECT 1 FROM r LIMIT [SLEEPTIME]0000000) SELECT COUNT(*) FROM r) ELSE [RANDNUM] END)</vector>
         <request>
-            <payload>AND [RANDNUM]=(WITH r(i) AS (SELECT 1 UNION ALL SELECT 1 FROM r LIMIT [SLEEPTIME]000000*5) SELECT COUNT(*) FROM r)</payload>
+            <payload>AND [RANDNUM]=(WITH r(i) AS (SELECT 1 UNION ALL SELECT 1 FROM r LIMIT [SLEEPTIME]0000000) SELECT COUNT(*) FROM r)</payload>
             <comment>--</comment>
         </request>
         <response>
@@ -1078,9 +1078,9 @@
         <risk>3</risk>
         <clause>1,9</clause>
         <where>1</where>
-        <vector>OR [RANDNUM]=(CASE WHEN ([INFERENCE]) THEN (WITH r(i) AS (SELECT 1 UNION ALL SELECT 1 FROM r LIMIT [SLEEPTIME]000000*5) SELECT COUNT(*) FROM r) ELSE [RANDNUM] END)</vector>
+        <vector>OR [RANDNUM]=(CASE WHEN ([INFERENCE]) THEN (WITH r(i) AS (SELECT 1 UNION ALL SELECT 1 FROM r LIMIT [SLEEPTIME]0000000) SELECT COUNT(*) FROM r) ELSE [RANDNUM] END)</vector>
         <request>
-            <payload>OR [RANDNUM]=(WITH r(i) AS (SELECT 1 UNION ALL SELECT 1 FROM r LIMIT [SLEEPTIME]000000*5) SELECT COUNT(*) FROM r)</payload>
+            <payload>OR [RANDNUM]=(WITH r(i) AS (SELECT 1 UNION ALL SELECT 1 FROM r LIMIT [SLEEPTIME]0000000) SELECT COUNT(*) FROM r)</payload>
             <comment>--</comment>
         </request>
         <response>
@@ -1937,9 +1937,9 @@
         <risk>2</risk>
         <clause>1,2,3,9</clause>
         <where>3</where>
-        <vector>(SELECT (CASE WHEN ([INFERENCE]) THEN (WITH r(i) AS (SELECT 1 UNION ALL SELECT 1 FROM r LIMIT [SLEEPTIME]000000*5) SELECT COUNT(*) FROM r) ELSE [RANDNUM] END))</vector>
+        <vector>(SELECT (CASE WHEN ([INFERENCE]) THEN (WITH r(i) AS (SELECT 1 UNION ALL SELECT 1 FROM r LIMIT [SLEEPTIME]0000000) SELECT COUNT(*) FROM r) ELSE [RANDNUM] END))</vector>
         <request>
-            <payload>(SELECT (WITH r(i) AS (SELECT 1 UNION ALL SELECT 1 FROM r LIMIT [SLEEPTIME]000000*5) SELECT COUNT(*) FROM r))</payload>
+            <payload>(SELECT (WITH r(i) AS (SELECT 1 UNION ALL SELECT 1 FROM r LIMIT [SLEEPTIME]0000000) SELECT COUNT(*) FROM r))</payload>
         </request>
         <response>
             <time>[DELAYED]</time>
