@@ -4665,7 +4665,10 @@ def safeSQLIdentificatorNaming(name, isTable=False):
             retVal = re.sub(r"(?i)\A\[?%s\]?\." % DEFAULT_MSSQL_SCHEMA, "%s." % DEFAULT_MSSQL_SCHEMA, retVal)
 
         # Note: SQL 92 has restrictions for identifiers starting with underscore (e.g. http://www.frontbase.com/documentation/FBUsers_4.pdf)
-        if retVal.upper() in kb.keywords or (not isTable and (retVal or " ")[0] == '_') or (retVal or " ")[0].isdigit() or not re.match(r"\A[A-Za-z0-9_@%s\$]+\Z" % ('.' if _ else ""), retVal) or (dbms in (DBMS.PGSQL, DBMS.MONETDB, DBMS.CRATEDB) and retVal != retVal.lower()):  # MsSQL is the only DBMS where we automatically prepend schema to table name (dot is normal), while others here fold unquoted names to lowercase (e.g. "OrderItem")
+        # Note: column named like a part of "SELECT" (e.g. 'S') has to be quoted, as otherwise (textual) replacing of fields inside the query hits the "SELECT" itself
+        ambiguous = not isTable and retVal != "" and retVal in "SELECT"
+
+        if ambiguous or retVal.upper() in kb.keywords or (not isTable and (retVal or " ")[0] == '_') or (retVal or " ")[0].isdigit() or not re.match(r"\A[A-Za-z0-9_@%s\$]+\Z" % ('.' if _ else ""), retVal) or (dbms in (DBMS.PGSQL, DBMS.MONETDB, DBMS.CRATEDB) and retVal != retVal.lower()):  # MsSQL is the only DBMS where we automatically prepend schema to table name (dot is normal), while others here fold unquoted names to lowercase (e.g. "OrderItem")
             if not conf.noEscape:
                 retVal = unsafeSQLIdentificatorNaming(retVal)
 
@@ -4683,7 +4686,7 @@ def safeSQLIdentificatorNaming(name, isTable=False):
                                 parts[i] = "[%s]" % parts[i]
                         retVal = '.'.join(parts)
                     else:
-                        if re.search(r"\A\d|[^\w]", retVal, re.U) or retVal.upper() in kb.keywords:
+                        if ambiguous or re.search(r"\A\d|[^\w]", retVal, re.U) or retVal.upper() in kb.keywords:
                             retVal = "[%s]" % retVal
 
         if _ and '.' not in re.sub(r"\[[^]]+\]", "", retVal):

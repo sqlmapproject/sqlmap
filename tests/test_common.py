@@ -488,6 +488,12 @@ class TestSafeSQLIdentificatorNaming(unittest.TestCase):
         finally:
             conf.unsafeNaming = orig
 
+    def test_part_of_select_keyword_quoted(self):
+        # fields are replaced textually inside the query, where column 'S' would hit the "SELECT" itself
+        for dbms, expected in ((DBMS.SQLITE, "`S`"), (DBMS.PGSQL, '"S"'), (DBMS.MSSQL, "[S]")):
+            self.assertEqual(self._run(dbms, "S"), expected)
+            self.assertEqual(self._run(dbms, "s"), "s")
+
 
 class TestGetPartRun(unittest.TestCase):
     def test_no_dbms_handler_in_stack(self):
