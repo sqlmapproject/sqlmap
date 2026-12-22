@@ -309,6 +309,8 @@ class _AbstractNtlmAuthHandler(object):
             raise _urllib.error.URLError("no host given")
         if req.get_full_url().startswith("https://"):
             conn = _http_client.HTTPSConnection(host, context=ssl._create_unverified_context())
+            if getattr(req, "_tunnel_host", None):          # Note: 'host' is the (HTTP) proxy, whose credentials are not for the target
+                conn.set_tunnel(req._tunnel_host, headers=dict((name, headers.pop(name)) for name in list(headers) if name.lower() == "proxy-authorization"))
         else:
             conn = _http_client.HTTPConnection(host)
 
