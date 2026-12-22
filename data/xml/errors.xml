@@ -281,4 +281,9 @@
         <error regexp="sql syntax error:.*?\(at pos \d+\)"/>
         <error regexp="inserted value too large for column"/>
     </dbms>
+
+    <!-- Note: generic messages (e.g. DB-Library), intentionally after the (more specific) Sybase ones -->
+    <dbms value="Microsoft SQL Server">
+        <error regexp="Incorrect syntax near (the keyword )?'"/>
+    </dbms>
 </root>

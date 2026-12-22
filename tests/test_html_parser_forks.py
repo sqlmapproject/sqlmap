@@ -142,6 +142,16 @@ class TestHtmlParserForks(unittest.TestCase):
             self.assertEqual(htmlParser(page), DBMS.MYSQL)
             self.assertEqual(kb.forkNote, FORK.STARROCKS)
 
+    def test_mssql_error_without_product_name(self):
+        # e.g. DB-Library/TDS clients give only the server's message
+        for page, dbms in (
+            ("(102, b\"Incorrect syntax near ')'.DB-Lib error message 20018, severity 15\")", DBMS.MSSQL),
+            ("Incorrect syntax near the keyword 'AND'.", DBMS.MSSQL),
+            ("Sybase message: Incorrect syntax near ')'.", DBMS.SYBASE),
+        ):
+            kb.cache.parsedDbms.clear()
+            self.assertEqual(htmlParser(page), dbms)
+
 
 if __name__ == "__main__":
     unittest.main()
