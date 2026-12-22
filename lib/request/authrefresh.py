@@ -25,7 +25,7 @@ def createTemplate():
     os.close(handle)
 
     with openFile(filename, "w+") as f:
-        f.write("#!/usr/bin/env\n\ndef refresh():\n    # Obtain a fresh token here (use a timeout for login requests).\n    # Custom headers also work, e.g. {'X-Auth-Token': token}.\n    return {'Authorization': 'Bearer <fresh token>'}\n")
+        f.write("#!/usr/bin/env python\n\ndef refresh():\n    # Obtain a fresh token here (use a timeout for login requests).\n    # Custom headers also work, e.g. {'X-Auth-Token': token}.\n    return {'Authorization': 'Bearer <fresh token>'}\n")
     with openFile(os.path.join(os.path.dirname(filename), "__init__.py"), "w+") as f:
         f.write("pass")
 
