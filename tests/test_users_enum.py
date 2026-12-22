@@ -200,6 +200,18 @@ class TestUsersEnum(unittest.TestCase):
         self.assertIn("guest", res)
         self.assertEqual(res["root"], ["*ABC123"])
 
+    def test_get_password_hashes_old_mysql(self):
+        # Note: before MySQL 5.7 hashes are inside of the column 'password' (while 'authentication_string' is blank or NULL)
+        old = [["root", "*ABC123"], ["nopass", ""]]
+        umod.inject.getValue = lambda query, *a, **k: old if "authentication_string" not in query else [["root", ""], ["nopass", None]]
+        kb.data.cachedUsersPasswords = {}
+        self.assertEqual(Users().getPasswordHashes()["root"], ["*ABC123"])
+
+        # no user having a password
+        umod.inject.getValue = lambda query, *a, **k: None if "authentication_string" not in query else [["root", ""]]
+        kb.data.cachedUsersPasswords = {}
+        self.assertEqual(Users().getPasswordHashes(), {"root": [umod.NULL]})
+
     def test_get_password_hashes_with_conf_user(self):
         conf.user = "root@localhost"
         umod.inject.getValue = lambda query, *a, **k: [["root", "*HASH"]]
@@ -659,6 +671,20 @@ class TestUsersPasswordHashesInference(_UsersBase):
         res = users.getPasswordHashes()
         self.assertEqual(res["root"], ["*ROOTHASH"])
         self.assertEqual(res["guest"], ["*GUESTHASH"])
+
+    def test_password_hashes_inference_old_mysql(self):
+        set_dbms("MySQL")
+        self._inference()
+        conf.user = "root"
+
+        def gv(query, *a, **k):
+            if k.get("expected") == EXPECTED.BOOL:
+                return True
+            return "1" if k.get("expected") == EXPECTED.INT else ("" if "authentication_string" in query else "*ABC123")
+
+        umod.inject.getValue = gv
+        kb.data.cachedUsersPasswords = {}
+        self.assertEqual(Users().getPasswordHashes()["root"], ["*ABC123"])
 
     def test_password_hashes_inference_dedup(self):
         # The same hash returned twice for a user must be de-duplicated at the end

@@ -227,8 +227,8 @@ class Users(object):
 
                 if Backend.isDbms(DBMS.MSSQL) and isNoneValue(values):
                     values = inject.getValue(query.replace("master.dbo.fn_varbintohexstr", "sys.fn_sqlvarbasetostr"), blind=False, time=False)
-                elif Backend.isDbms(DBMS.MYSQL) and (isNoneValue(values) or all(len(value) == 2 and (isNullValue(value[1]) or isNoneValue(value[1])) for value in values)):
-                    values = inject.getValue(query.replace("authentication_string", "password"), blind=False, time=False)
+                elif Backend.isDbms(DBMS.MYSQL) and (isNoneValue(values) or all(len(value) == 2 and (isNullValue(value[1]) or isNoneValue(value[1]) or not value[1].strip()) for value in values)):     # Note: before MySQL 5.7 it is blank or NULL
+                    values = inject.getValue(query.replace("authentication_string", "password"), blind=False, time=False) or values
 
                 for user, password in filterPairValues(values):
                     if not user or user == " ":
@@ -242,7 +242,7 @@ class Users(object):
                         kb.data.cachedUsersPasswords[user].append(password)
 
         if not kb.data.cachedUsersPasswords and isInferenceAvailable() and not conf.direct:
-            fallback = False
+            fallback = Backend.isDbms(DBMS.MYSQL) and inject.checkBooleanExpression("(SELECT COUNT(*) FROM mysql.user WHERE authentication_string<>'')=0 AND (SELECT COUNT(password) FROM mysql.user)>0")
 
             if not len(users):
                 users = self.getUsers()
@@ -291,6 +291,9 @@ class Users(object):
                             query = rootQuery.blind.count2 % user
                         else:
                             query = rootQuery.blind.count % user
+
+                        if Backend.isDbms(DBMS.MYSQL) and fallback:
+                            query = query.replace("authentication_string", "password")
 
                         count = inject.getValue(query, union=False, error=False, expected=EXPECTED.INT, charsetType=CHARSET_TYPE.DIGITS)
 

@@ -224,6 +224,7 @@ class TestFingerprint(unittest.TestCase):
         self._inject.getValue = lambda *args, **kwargs: None
         self.assertTrue(_handler_cls("plugins.dbms.postgresql")().checkDbms())
         self.assertEqual(kb.dbmsVersion, [">= 10.0", "< 11.0"])
+
     def test_mysql_comment_version(self):
         import re
 
@@ -231,6 +232,7 @@ class TestFingerprint(unittest.TestCase):
         for version, expected in ((80045, "8.0.45"), (80413, "8.4.13"), (90704, "9.7.4"), (50744, "5.7.44")):
             self._inject.checkBooleanExpression = lambda expression, *args, **kwargs: "/*!" not in expression or int(re.search(r"/\*!(\d+)", expression).group(1)) > version
             self.assertEqual(_handler_cls("plugins.dbms.mysql")()._commentCheck(), expected)
+
     def test_cratedb_is_not_duckdb(self):
         from lib.core.enums import FORK
 
@@ -239,6 +241,7 @@ class TestFingerprint(unittest.TestCase):
             set_dbms("PostgreSQL")
             self._inject.checkBooleanExpression = lambda expression, *args, **kwargs: oracle(expression)
             self.assertEqual("%s fork" % FORK.DUCKDB in _handler_cls("plugins.dbms.postgresql")().getFingerprint(), expected)
+
     def test_presto_oldest(self):
         set_dbms("Presto")
         conf.extensiveFp = True
