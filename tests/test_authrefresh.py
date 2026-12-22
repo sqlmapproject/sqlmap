@@ -212,6 +212,19 @@ class TestAuthRefresh(unittest.TestCase):
             Connect.getPage()
         self.assertEqual(self.server.refreshes, 0)
 
+    def test_empty_digest_challenge_value(self):
+        # e.g. 'WWW-Authenticate: Digest realm="foo", nonce="bar", opaque=' ended with an unhandled IndexError
+        class _Opener(_urllib.request.HTTPDigestAuthHandler):
+            def http_error_401(self, req, fp, code, msg, headers):
+                headers["WWW-Authenticate"] = 'Digest realm="foo", nonce="bar", opaque='
+                return _urllib.request.HTTPDigestAuthHandler.http_error_401(self, req, fp, code, msg, headers)
+
+        _urllib.request.urlopen = _urllib.request.build_opener(_urllib.request.ProxyHandler({}), _Opener()).open
+        conf.authRefresh = None
+        conf.retries = 0
+        with self.assertRaises(SqlmapConnectionException):
+            Connect.getPage()
+
     def test_concurrent_401s_share_one_refresh(self):
         self.server.syncExpired = True
         results, errors = [], []
