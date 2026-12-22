@@ -1046,6 +1046,25 @@ class TestDatabasesInference(_DbBase):
         self.assertIn("id", cols)
         self.assertIsNone(cols.get("id"))
 
+    def test_get_columns_inference_mysql_binary_probe(self):
+        # BIT and spatial values are being lost (i.e. NULL) if not recognized as binary, same as in case of BLOB
+        set_dbms("MySQL")
+        self._inference()
+        d = self._fresh()
+        conf.db = "testdb"
+        conf.tbl = "users"
+
+        def gv(query, *a, **k):
+            if k.get("expected") == EXPECTED.INT:
+                return "1"
+            elif "CASE WHEN" not in query:
+                return ["geo"]
+            return "1" if all("LIKE '%s%%'" % _ in query for _ in ("GEOM", "POINT", "BIT")) and "LIKE '%BLOB%'" in query else "0"
+
+        dbmod.inject.getValue = gv
+        result = d.getColumns(onlyColNames=True, dumpMode=True)
+        self.assertEqual(result["testdb"]["users"]["geo"], "binary")
+
     def test_get_columns_inference_mssql_binary_probe(self):
         # MSSQL can't measure/extract an integer CASE result, hence the probe has to yield strings
         set_dbms("Microsoft SQL Server")

@@ -50,6 +50,7 @@ from lib.core.exception import SqlmapUserQuitException
 from lib.core.settings import BINARY_FIELDS_TYPE_KEYWORDS
 from lib.core.settings import CURRENT_DB
 from lib.core.settings import METADB_SUFFIX
+from lib.core.settings import MYSQL_BINARY_CAST_TYPE_PREFIXES
 from lib.core.settings import PLUS_ONE_DBMSES
 from lib.core.settings import REFLECTED_VALUE_MARKER
 from lib.core.settings import VERTICA_DEFAULT_SCHEMA
@@ -944,7 +945,10 @@ class Databases(object):
                             if binaryProbe and query:
                                 typeMatch = re.match(r"(?is)\s*SELECT\s+(.+?)\s+FROM\s+(.+)", query)
                                 if typeMatch:
-                                    binaryCondition = " OR ".join("UPPER(%s) LIKE '%%%s%%'" % (typeMatch.group(1), _) for _ in BINARY_FIELDS_TYPE_KEYWORDS)
+                                    patterns = ["%%%s%%" % _ for _ in BINARY_FIELDS_TYPE_KEYWORDS]
+                                    if Backend.isDbms(DBMS.MYSQL):
+                                        patterns.extend("%s%%" % _ for _ in MYSQL_BINARY_CAST_TYPE_PREFIXES)
+                                    binaryCondition = " OR ".join("UPPER(%s) LIKE '%s'" % (typeMatch.group(1), _) for _ in patterns)
                                     query = "SELECT (CASE WHEN %s THEN '1' ELSE '0' END) FROM %s" % (binaryCondition, typeMatch.group(2))
                                 else:
                                     query = None  # unexpected shape - fall back to leaving the type unknown
