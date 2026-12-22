@@ -460,6 +460,25 @@ class TestGetColumns(_BaseEnumTest):
             dbmod.inject.getValue = gv
             self.assertEqual([_ for tables in d.getColumns().values() for _ in tables.values()], [{"FOO": "varchar"}], msg=dbms)
 
+    def test_columns_inference_condition_in_name_query(self):
+        # with '-C' the count is filtered, thus the names have to be too (otherwise first column(s) of the table are returned)
+        for dbms in ("MonetDB", "ClickHouse", "Snowflake", "Spanner", "MySQL"):
+            set_dbms(dbms)
+            self._enable_inference()
+            d = self._fresh()
+            conf.db, conf.tbl, conf.col = "testdb", "users", "SURNAME"
+            seen = []
+
+            def gv(query, *a, **k):
+                seen.append(query)
+                return "1" if k.get("expected") == EXPECTED.INT else ["SURNAME"]
+
+            dbmod.inject.getValue = gv
+            d.getColumns(onlyColNames=True)
+            self.assertEqual(len(seen), 2, msg="%s: %s" % (dbms, seen))
+            for query in seen:
+                self.assertIn("%s='SURNAME'" % queries[dbms].columns.blind.condition, query, msg=dbms)
+
 
 class TestFirebirdTypes(_BaseEnumTest):
     def test_recent_types(self):
