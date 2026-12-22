@@ -645,11 +645,10 @@ def getHeavyVector(dbms=None):
 
 
 # Light, TUNABLE heavy primitives for timeless rung 2. The shipped heavy-query vectors are tuned for
-# absolute-timing thresholds (seconds) - e.g. SQLite RANDOMBLOB([SLEEPTIME]00000000/2) is ~50MB/request -
-# which is both needlessly slow AND a DoS risk. Timeless only needs a few milliseconds above the target's
+# absolute-timing thresholds (seconds), which is needlessly slow. Timeless only needs a few milliseconds above the target's
 # scheduling noise, so we generate the SAME bounded-work idioms (series / catalog cross-joins) capped by a
 # [COST] the calibrator dials UP from a small default until the response-order signal is reliable. That
-# self-tunes to the lightest payload that works - fast, and never allocates a huge blob.
+# self-tunes to the lightest payload that works.
 # [COST] is replaced with a row count; each primitive is a scalar sub-select doing ~[COST] units of
 # bounded work. Grouped by dialect and keyed on sqlmap's canonical DBMS names (DBMS.* enum) so a fork
 # (MariaDB->MySQL, CockroachDB->PostgreSQL, ...) resolves via its base DBMS, and there is no string drift.

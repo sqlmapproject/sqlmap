@@ -149,6 +149,7 @@
 * WebSocket connections now go through the HTTP proxy (`--proxy`).
 * The option `--timeout` now also applies to SOCKS proxies and to Tor.
 * With the option `-p`, sqlmap no longer tests the URL itself when the target has no other parameters (e.g. `-p uid` for a cookie).
+* The time-based payloads for SQLite no longer use `RANDOMBLOB()`. Each delayed request took more than 1.5 GB of memory on the target. The new ones need SQLite 3.8.3 (2014) or newer.
 * The value given to `--eval` for a JSON parameter is now escaped automatically.
 * The tamper script `space2mysqlblank` no longer uses the character `%A0`, and the tamper script `least` now uses `!=`.
 * A session of a target on a port other than 80 or 443 from an older version is not resumed. The target is tested again.
