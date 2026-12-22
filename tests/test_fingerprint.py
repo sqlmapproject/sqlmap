@@ -224,6 +224,14 @@ class TestFingerprint(unittest.TestCase):
         self._inject.getValue = lambda *args, **kwargs: None
         self.assertTrue(_handler_cls("plugins.dbms.postgresql")().checkDbms())
         self.assertEqual(kb.dbmsVersion, [">= 10.0", "< 11.0"])
+    def test_cratedb_is_not_duckdb(self):
+        from lib.core.enums import FORK
+
+        # CrateDB answers to the PostgreSQL payloads and has the bare list literal too, but not TO_HEX()
+        for oracle, expected in ((lambda _: "[1,2,3][2]" in _ and "TO_HEX(" not in _, False), (lambda _: "[1,2,3][2]" in _, True)):
+            set_dbms("PostgreSQL")
+            self._inject.checkBooleanExpression = lambda expression, *args, **kwargs: oracle(expression)
+            self.assertEqual("%s fork" % FORK.DUCKDB in _handler_cls("plugins.dbms.postgresql")().getFingerprint(), expected)
     def test_presto_oldest(self):
         set_dbms("Presto")
         conf.extensiveFp = True

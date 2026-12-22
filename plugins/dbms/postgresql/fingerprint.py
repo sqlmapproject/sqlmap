@@ -45,7 +45,7 @@ class Fingerprint(GenericFingerprint):
                 fork = FORK.OPENGAUSS
             elif inject.checkBooleanExpression("AURORA_VERSION() LIKE '%'"):        # Reference: https://aws.amazon.com/premiumsupport/knowledge-center/aurora-version-number/
                 fork = FORK.AURORA
-            elif inject.checkBooleanExpression("[1,2,3][2]=2"):                      # NOTE: bare list literal with 1-based indexing is DuckDB-only (invalid syntax on PostgreSQL)
+            elif inject.checkBooleanExpression("[1,2,3][2]=2 AND TO_HEX([RANDNUM]) IS NOT NULL"):      # NOTE: bare list literal is invalid syntax on PostgreSQL, while CrateDB (which has it too) lacks TO_HEX()
                 fork = FORK.DUCKDB
             else:
                 fork = ""
