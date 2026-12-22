@@ -770,9 +770,9 @@ def paramToDict(place, parameters=None):
             paramStr = ", ".join(test for test in conf.testParameter)
 
             if len(conf.testParameter) > 1:
-                warnMsg = "provided parameters '%s' " % paramStr
-                warnMsg += "are not inside the %s" % place
-                logger.warning(warnMsg)
+                debugMsg = "provided parameters '%s' " % paramStr
+                debugMsg += "are not inside the %s" % place
+                logger.debug(debugMsg)
             else:
                 parameter = conf.testParameter[0]
 

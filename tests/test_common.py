@@ -35,7 +35,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _testutils import bootstrap, set_dbms, reset_dbms
 bootstrap()
 
-from lib.core.data import conf, kb, paths
+from lib.core.data import conf, kb, logger, paths
 from lib.core.defaults import defaults
 from lib.core.enums import (
     CHARSET_TYPE,
@@ -172,6 +172,17 @@ class TestParamToDict(unittest.TestCase):
         result = paramToDict(PLACE.POST, "user=admin&pass=secret")
         self.assertEqual(result["user"], "admin")
         self.assertEqual(result["pass"], "secret")
+
+    def test_other_place_parameters_no_warning(self):
+        # parameters of '-p' present in some other place are no reason for a warning
+        messages = []
+        _, conf.testParameter = conf.testParameter, ["id", "sort"]
+        self.addCleanup(setattr, conf, "testParameter", _)
+        self.addCleanup(setattr, logger, "warning", logger.warning)
+        logger.warning = messages.append
+
+        self.assertFalse(paramToDict(PLACE.COOKIE, "session=1"))
+        self.assertEqual(messages, [])
 
     def test_empty_value(self):
         result = paramToDict(PLACE.GET, "id=&name=x")
