@@ -68,6 +68,18 @@ from lib.utils.safe2bin import safecharencode
 from thirdparty import six
 from collections import OrderedDict
 
+def _parseJsonFloat(value):
+    """
+    Keeps the exact digits of a DECIMAL value (e.g. '12.50'), while an approximate number (e.g. '1.5000000e+000') is being normalized
+
+    >>> _parseJsonFloat('12345678901234567890.1200') == '12345678901234567890.1200'
+    True
+    >>> _parseJsonFloat('1.500000000000000e+000') == 1.5
+    True
+    """
+
+    return float(value) if 'e' in value.lower() else value
+
 def _oneShotUnionUse(expression, unpack=True, limited=False):
     retVal = hashDBRetrieve("%s%s" % (conf.hexConvert or False, expression), checkConf=True)  # as UNION data is stored raw unconverted
 
@@ -117,7 +129,7 @@ def _oneShotUnionUse(expression, unpack=True, limited=False):
                         try:
                             retVal = None
                             output_decoded = htmlUnescape(output)
-                            json_data = json.loads(output_decoded, object_pairs_hook=OrderedDict)
+                            json_data = json.loads(output_decoded, object_pairs_hook=OrderedDict, parse_float=_parseJsonFloat)
 
                             if not isinstance(json_data, list):
                                 json_data = [json_data]
@@ -129,7 +141,7 @@ def _oneShotUnionUse(expression, unpack=True, limited=False):
                                     parts = []
                                     for row in json_data:
                                         # is-None (not falsy) check: a real 0 / '' / False are values, only JSON null is NULL
-                                        parts.append("%s%s%s" % (kb.chars.start, kb.chars.delimiter.join(NULL if row.get(field) is None else getUnicode(row.get(field)) for field in fields), kb.chars.stop))
+                                        parts.append("%s%s%s" % (kb.chars.start, kb.chars.delimiter.join(NULL if row.get(field) is None else getUnicode(int(row.get(field)) if isinstance(row.get(field), bool) else row.get(field)) for field in fields), kb.chars.stop))
                                     retVal = "".join(parts)
                         except:
                             retVal = None
@@ -151,7 +163,7 @@ def _oneShotUnionUse(expression, unpack=True, limited=False):
                     if output:
                         try:
                             retVal = ""
-                            for row in json.loads(output):
+                            for row in json.loads(output, parse_float=_parseJsonFloat):
                                 row = ' ' if row is None else getUnicode(row)
                                 # NOTE: for cases with automatic MySQL Base64 encoding of JSON array values, like: ["base64:type15:MQ=="]
                                 for match in re.finditer(r"base64:type\d+:([^ ]+)", row):

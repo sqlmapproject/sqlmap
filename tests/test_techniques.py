@@ -223,6 +223,12 @@ class TestOneShotUnionUse(_UnionCase):
             if os.path.exists(path):
                 os.remove(path)
 
+    def test_json_exact_values(self):
+        set_dbms("Microsoft SQL Server")
+        kb.jsonAggMode = True
+        self._install_page('%s[{"a":12345678901234567890.1200,"b":1.500000000000000e+000,"c":true}]%s' % (kb.chars.start, kb.chars.stop))
+        self.assertEqual(uu._oneShotUnionUse("SELECT a,b,c FROM t"), _wrap(kb.chars.start, kb.chars.delimiter.join(("12345678901234567890.1200", "1.5", "1"))))
+
 
 class TestJsonAggExtraction(_UnionCase):
     """kb.jsonAggMode path: the page carries a JSON array between the markers (MySQL branch)."""
