@@ -33,9 +33,11 @@ from lib.request.connect import Connect as Request
 from lib.utils.nonsql import blockedStatus
 from lib.utils.nonsql import decide as _decide
 from lib.utils.nonsql import Decision as _Decision
+from lib.utils.nonsql import evaluated
 from lib.utils.nonsql import InconclusiveError
 from lib.utils.nonsql import ratio as _ratio
 from lib.utils.nonsql import resolveBit
+from lib.utils.nonsql import twinOperands
 from lib.utils.xrange import xrange
 from thirdparty.six import unichr as _unichr
 
@@ -1023,6 +1025,19 @@ def _detectBoolean(slot, endpoint):
     # false positive; a reproducibility guard (like the other non-SQL engines' _boolean)
     # rejects it, since a jittery page also fails to reproduce against itself.
     if _ratio(trueVal, trueVal2) >= (1.0 - _MIN_RATIO_DIFF) and _ratio(trueVal, falseVal) < (1.0 - _MIN_RATIO_DIFF):
+        def value(comparison):
+            page, _ = _gqlSend(endpoint, _buildQuery(slot, "%s' OR '%s'>'%s" % ((SENTINEL,) + comparison)))
+            return None if page is None or _hasErrors(page) else _slotValue(page)
+
+        def twin():
+            first, second = twinOperands()
+            return value((first, second)), value((second, first))
+
+        # a resolver returning something made of its argument (e.g. "Hello <name>", slug, length) also
+        # diverges on two different payloads, hence the comparisons of the very same characters
+        if not evaluated(trueVal, falseVal, twin, lambda _: False):
+            return None, None, None
+
         return "boolean-based blind (string)", truePage, _SQL_BOOLEAN_TRUE
 
     return None, None, None
@@ -1056,7 +1071,7 @@ def _detectTime(slot, endpoint):
 
     def slow(query):                                # a CONFIRMED slow, USABLE response
         dt, usable = elapsed(query)
-        return usable and dt > cutoff
+        return usable and dt > cutoff and dt >= delay * 0.95     # Note: delay itself lasts for (at least) conf.timeSec
 
     for dbms, dialect in DIALECTS.items():
         if not dialect.delay:
@@ -1071,8 +1086,11 @@ def _detectTime(slot, endpoint):
         # positive and can pin the wrong dialect; requiring the delay to track the condition rules both
         # out. A blocked slow response is rejected by `slow()` (usable gate).
         controlQuery = _buildQuery(slot, "%s' OR %s-- " % (SENTINEL, dialect.delay("1=2", delay)))
-        controlDt, controlUsable = elapsed(controlQuery) if controlQuery else (0, True)
-        if slow(sleepQuery) and (controlQuery is None or (controlUsable and controlDt <= cutoff)):
+        for _ in xrange(3):                         # Note: interleaved, because of occasionally slow servers
+            controlDt, controlUsable = elapsed(controlQuery)
+            if not (controlUsable and controlDt <= cutoff and slow(sleepQuery)):
+                break
+        else:
             return "time-based blind", cutoff, dbms, sleepValue
 
     return None, None, None, None
@@ -1823,6 +1841,6 @@ def graphqlScan():
         _enumerate(oracle)
 
     if not found:
-        logger.warning("no injectable arguments found. The schema is shown above")
+        logger.warning("no injectable arguments found%s" % (". The schema is shown above" if schema else ""))
 
     logger.info("GraphQL scan complete")

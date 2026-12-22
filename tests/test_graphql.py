@@ -255,12 +255,24 @@ class TestGraphqlBooleanDetection(unittest.TestCase):
                 return pages["true"], 200
             if "'1'='2" in query:
                 return pages["false"], 200
+            match = re.search(r"OR '(\d+)'>'(\d+)", query)
+            if match and match.group(1) > match.group(2):
+                return pages["true"], 200
             return NOMATCH, 200
         gi._gqlSend = fakeSend
 
     def tearDown(self):
         gi._gqlSend = self._gql
         gi.conf = self._conf
+
+    def test_argument_dependent_result_is_not_an_oracle(self):
+        # resolvers returning something made of the argument, without any SQL
+        slot = _slot("query", "Query", "hello", "name", "string")
+        for resolver in (lambda _: "Hello %s" % _, lambda _: re.sub(r"[^a-z0-9]+", "-", _.lower()), len, lambda _: "1=1" in re.sub("'", "", _)):
+            def fakeSend(endpoint, query, variables=None, **kwargs):
+                return json.dumps({"data": {"hello": resolver(re.search(r'name:"(.*)"', query).group(1))}}), 200
+            gi._gqlSend = fakeSend
+            self.assertIsNone(gi._detectBoolean(slot, "http://test/graphql")[0])
 
     def test_boolean_detected(self):
         slot = _slot("query", "Query", "user", "username", "string")
