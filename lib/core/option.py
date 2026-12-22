@@ -2292,7 +2292,7 @@ def _setKnowledgeBaseAttributes(flushAll=True):
     kb.captchaDetected = None
 
     kb.chars = AttribDict()
-    kb.chars.delimiter = randomStr(length=6, lowercase=True)
+    kb.chars.delimiter = randomStr(length=6, alphabet="ghijklmnopqrstuvwxyz")  # Note: without hex digits, as (e.g.) '50%' followed by 'be...' would be URL-decoded inside the page
     # NOTE: markers have to be mutually distinct (e.g. equal start/stop makes the delimited output ambiguous, while equal replacement markers make _errorReplaceChars() restore the wrong character). Also, none of the inner letters may be the boundary character itself, as that makes a marker contain a shorter one (e.g. 'qzqxq' carrying 'qzq')
     _ = set()
     while len(_) < 2:

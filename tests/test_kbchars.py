@@ -34,6 +34,7 @@ bootstrap()
 
 from lib.core.data import kb
 from lib.core.option import _setKnowledgeBaseAttributes
+from lib.request.basic import decodePage
 
 ROUNDS = 3000
 
@@ -80,6 +81,13 @@ class KbCharsDistinctTest(unittest.TestCase):
             for name in ("at", "space", "dollar", "hash_"):
                 self.assertEqual(len(getattr(kb.chars, name)), 3, msg=name)
             self.assertEqual(len(kb.chars.delimiter), 6)
+
+    def test_delimiter_after_percent(self):
+        # value ending with '%' (e.g. '50%') must survive the URL-decoding of page content
+        for _ in range(ROUNDS // 10):
+            _setKnowledgeBaseAttributes()
+            page = "50%%%sfoo" % kb.chars.delimiter
+            self.assertEqual(decodePage(page.encode("ascii"), None, "text/html; charset=utf-8"), page)
 
     def test_kb_is_restored(self):
         # guards the snapshot above, so a later failure elsewhere is never blamed on this file
