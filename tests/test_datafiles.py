@@ -196,6 +196,14 @@ class TestXmlWellFormed(unittest.TestCase):
                 for value in (test.findtext("vector"), test.findtext("request/payload")):
                     self.assertFalse("(SELECT [RANDNUM]=" in value, value)
 
+    def test_postgresql_sleep_vectors(self):
+        # Note: CockroachDB evaluates a subquery inside of CASE regardless of its condition (i.e. it would always sleep)
+        for name in ("time_blind", "stacked_queries"):
+            for test in ET.parse(os.path.join(ROOT, "data", "xml", "payloads", "%s.xml" % name)).getroot().findall("test"):
+                vector = test.findtext("vector")
+                if "PG_SLEEP" in vector and "ORDER BY" not in test.findtext("title"):
+                    self.assertIn("PG_SLEEP(CASE WHEN ([INFERENCE]) THEN [SLEEPTIME] ELSE 0 END)", vector)
+
     def test_or_payloads_risk(self):
         # Note: OR payloads can affect all rows (e.g. inside of an UPDATE statement)
         for path in glob.glob(os.path.join(ROOT, "data", "xml", "payloads", "*.xml")):
