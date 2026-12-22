@@ -336,6 +336,20 @@ class TestEqualToLikeAssignment(unittest.TestCase):
     def test_assignment(self):
         self.assertEqual(importlib.import_module("tamper.equaltolike").tamper("1;DECLARE @x CHAR(9);SET @x=0x303a303a35;IF(1=1) WAITFOR DELAY @x"), "1;DECLARE @x CHAR(9);SET @x=0x303a303a35;IF(1 LIKE 1) WAITFOR DELAY @x")
 
+class TestBetweenOperand(unittest.TestCase):
+    """Right operand has to be taken as a whole, while the rest of the query has to stay separated from it"""
+
+    def test_equal(self):
+        tamper = importlib.import_module("tamper.between").tamper
+        self.assertEqual(tamper("1 AND (SELECT a FROM b WHERE c=0x41 LIMIT 0,1)=1"), "1 AND (SELECT a FROM b WHERE c BETWEEN 0x41 AND 0x41 LIMIT 0,1)=1")
+        self.assertEqual(tamper("1 AND (SELECT a FROM b JOIN c ON b.id=foo.dbo.c.id WHERE d=1)=1"), "1 AND (SELECT a FROM b JOIN c ON b.id BETWEEN foo.dbo.c.id AND foo.dbo.c.id WHERE d=1)=1")
+        self.assertEqual(tamper("1 AND A=B-- wXyZ"), "1 AND A BETWEEN B AND B-- wXyZ")
+
+        for payload in ("1 AND A=CHAR(65)+CHAR(66)", "1 AND A=CHR(65)||CHR(66)", "1 AND A=N'foo'"):
+            self.assertEqual(tamper(payload), payload)
+
+    def test_system_columns(self):
+        self.assertEqual(importlib.import_module("tamper.between").tamper("1 UNION ALL SELECT a FROM b WHERE b.attnum>0 AND c=1"), "1 UNION ALL SELECT a FROM b WHERE b.attnum NOT BETWEEN -99 AND 0 AND c=1")
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
