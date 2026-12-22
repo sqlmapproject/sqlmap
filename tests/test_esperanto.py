@@ -1093,7 +1093,7 @@ class TestEsperanto(unittest.TestCase):
         # operator - keeping efficient log2 bisection alive.
         esp = Esperanto(_disguisedOracle(blocked=r">|<|BETWEEN"))
         esp.discover()
-        self.assertEqual(esp._comparator, "sign")
+        self.assertIn(esp._comparator, ("sign", "abs"))     # Note: SIGN() is not available in SQLite < 3.35
         self.assertEqual(esp.extract(_SECRET_EXPR), "admin")
         self.assertEqual(len((esp.dump("users") or {}).get("rows") or []), 3)   # ordered rung still pages all
 
