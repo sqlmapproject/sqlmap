@@ -516,6 +516,12 @@ class TestOptionRoutes(_ApiServerCase):
         self.assertFalse(parsed["success"])
         self.assertIn("Unknown option", parsed["message"])
 
+    def test_option_get_invalid_options(self):
+        taskid = self._new_task()
+        for options in (5, True, [["level"]], [{"level": 1}], [None]):
+            code, parsed, _ = _wsgi_call("POST", "/option/%s/get" % taskid, options)
+            self.assertEqual((code, parsed), (200, {"success": False, "message": "Invalid JSON options"}))
+
     def test_option_get_invalid_task(self):
         code, parsed, _ = _wsgi_call("POST", "/option/nope/get", ["level"])
         self.assertFalse(parsed["success"])

@@ -723,6 +723,10 @@ def option_get(taskid):
     options = request.json or []
     results = {}
 
+    if not isinstance(options, (list, dict)) or not all(isinstance(_, six.string_types) for _ in options):
+        logger.warning("[%s] Invalid JSON options provided to option_get()" % taskid)
+        return jsonize({"success": False, "message": "Invalid JSON options"})
+
     for option in options:
         if option in DataStore.tasks[taskid].options:
             results[option] = DataStore.tasks[taskid].options[option]
