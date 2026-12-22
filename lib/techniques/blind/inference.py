@@ -640,6 +640,9 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
             kb.cache.charsetAsciiTbl = sorted(set(ord(_) for _ in conf.charset))
         asciiTbl = kb.cache.charsetAsciiTbl
     else:
+        if charsetType is not None and conf.hexConvert and Backend.isDbms(DBMS.MSSQL):
+            charsetType = CHARSET_TYPE.HEXADECIMAL  # Note: hexadecimal form has a prefix '0x'
+
         asciiTbl = getCharset(charsetType)
 
     threadData = getCurrentThreadData()

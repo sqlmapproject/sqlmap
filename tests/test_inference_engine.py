@@ -32,6 +32,7 @@ from lib.core.data import conf, kb, queries
 from lib.core.common import getCurrentThreadData, getTechnique, setTechnique
 from lib.core.enums import DBMS, PAYLOAD
 from lib.core.common import getCurrentThreadData
+from lib.core.enums import CHARSET_TYPE
 from lib.core.enums import ADJUST_TIME_DELAY
 from lib.core.enums import DBMS
 from lib.core.enums import PAYLOAD
@@ -474,6 +475,14 @@ class TestNameEnumerationNullEnd(_EngineCase):
         finally:
             kb.update(saved)
             setTechnique(savedTechnique)
+
+
+class TestMssqlHexNumbers(_EngineCase):
+    def test_prefixed_hexadecimal_form(self):
+        # number (e.g. length of a value) in case of '--hex' is being returned as (e.g.) 0x31003200
+        conf.hexConvert = True
+        set_dbms("Microsoft SQL Server")
+        self.assertEqual(self._extract("0x31003200", charsetType=CHARSET_TYPE.DIGITS)[0], "12")
 
 
 if __name__ == "__main__":
