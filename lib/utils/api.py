@@ -50,6 +50,8 @@ from lib.core.enums import PAYLOAD
 from lib.core.exception import SqlmapConnectionException
 from lib.core.log import LOGGER_HANDLER
 from lib.core.optiondict import optDict
+from lib.core.settings import CONSOLE_LOG_ENV
+from lib.core.settings import CONSOLE_LOG_LEVEL
 from lib.core.settings import IS_WIN
 from lib.core.settings import RESTAPI_DEFAULT_ADAPTER
 from lib.core.settings import RESTAPI_DEFAULT_ADDRESS
@@ -444,6 +446,10 @@ class StdDbOut(object):
 
     def write(self, value, status=CONTENT_STATUS.IN_PROGRESS, content_type=None):
         if self.messagetype == "stdout":
+            # Note: otherwise ignored messages (e.g. findings of non-SQL techniques, answered questions) are of interest to the user interfaces
+            if content_type is None and kb.partRun is None and os.environ.get(CONSOLE_LOG_ENV) and isinstance(value, six.string_types) and '\n' in value and value.strip():
+                conf.databaseCursor.execute("INSERT INTO logs VALUES(NULL, ?, ?, ?, ?)", (self.taskid, time.strftime("%X"), CONSOLE_LOG_LEVEL, value.strip("\r\n")))
+
             # Note: per-target key in multi-target scans, so a later target's COMPLETE row doesn't delete an earlier one's (#2503)
             taskid = "%s-%s" % (self.taskid, kb.reportTaskId) if kb.get("reportTaskId") else self.taskid
             _storeData(conf.databaseCursor, taskid, value, status, content_type)

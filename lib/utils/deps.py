@@ -83,26 +83,6 @@ def checkDependencies():
         logger.warning(warnMsg)
         missing_libraries.add('python-impacket')
 
-    try:
-        __import__("tkinter")
-        debugMsg = "'tkinter' library is found"
-        logger.debug(debugMsg)
-    except ImportError:
-        warnMsg = "sqlmap requires 'tkinter' library "
-        warnMsg += "if you plan to run a GUI"
-        logger.warning(warnMsg)
-        missing_libraries.add('tkinter')
-
-    try:
-        __import__("tkinter.ttk")
-        debugMsg = "'tkinter.ttk' library is found"
-        logger.debug(debugMsg)
-    except ImportError:
-        warnMsg = "sqlmap requires 'tkinter.ttk' library "
-        warnMsg += "if you plan to run a GUI"
-        logger.warning(warnMsg)
-        missing_libraries.add('tkinter.ttk')
-
     if IS_WIN:
         try:
             __import__("pyreadline")

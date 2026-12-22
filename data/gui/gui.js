@@ -1,0 +1,613 @@
+/* Copyright (c) 2006-2026 sqlmap developers (https://sqlmap.org) */
+
+"use strict";
+
+// NOTE: everything coming from the server can be controlled by the (potentially hostile) target. Hence, content
+// is always added as a text node (see h()). Never use innerHTML or similar in here
+
+const $ = id => document.getElementById(id);
+
+const S = {
+  token: null, groups: [], history: [], version: "", advisory: null,
+  view: null,          // id of the opened workspace (null for the new scan)
+  tab: "findings", state: { workspaces: [] }, active: null,
+  text: "", parsed: null, error: "", params: new Set(), manual: {}, overview: true, depth: 0,
+  db: null, table: null, open: {}, filter: "", columns: {}, where: {}, page: 0,
+  job: null, follow: true, lines: [], sql: "", os: "", file: "", busy: {}, finished: "",
+};
+
+function h(tag, props, ...children) {
+  const el = document.createElement(tag);
+  for (const [key, value] of Object.entries(props || {})) {
+    if (value === null || value === undefined || value === false) continue;
+    if (key.startsWith("on")) el.addEventListener(key.slice(2), value);
+    else if (key === "value" || key === "checked" || key === "disabled") el[key] = value;
+    else el.setAttribute(key, value === true ? "" : value);
+  }
+  for (const child of children.flat(Infinity))
+    if (child !== null && child !== undefined && child !== false) el.append(child instanceof Node ? child : String(child));
+  return el;
+}
+
+// Redraws the element only when something changed (i.e. keeps the scroll position, selection and focus)
+function paint(el, key, draw) {
+  key = JSON.stringify(key);
+  if (!el || el._key === key) return;
+  el._key = key;
+  el.replaceChildren(...[draw()].flat(Infinity).filter(_ => _));
+}
+
+async function api(path, body) {
+  let response;
+  try {
+    response = await fetch("/api/" + path, { method: "POST", headers: { "Content-Type": "application/json", "X-Token": S.token || "" }, body: JSON.stringify(body || {}) });
+  } catch (ex) {
+    const error = new Error("sqlmap is not running anymore. Start it again with --gui");
+    error.offline = true;
+    throw error;
+  }
+  const result = await response.json();
+  if (!response.ok) { const error = new Error(result.error); error.status = response.status; throw error; }
+  return result;
+}
+
+let toastTimer;
+function toast(message) {
+  $("toast").textContent = message;
+  $("toast").classList.add("on");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $("toast").classList.remove("on"), 3500);
+}
+
+const guard = action => async (...args) => { try { return await action(...args); } catch (ex) { toast(ex.message); } };
+
+async function copy(text, what) {
+  try { await navigator.clipboard.writeText(text); toast((what || "Text") + " copied"); } catch (ex) { toast("Unable to access the clipboard"); }
+}
+
+function save(name, text, type) {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  h("a", { href: url, download: name }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function debounce(action, delay) {
+  let timer;
+  return (...args) => { clearTimeout(timer); timer = setTimeout(() => action(...args), delay); };
+}
+
+const plural = (n, word) => n.toLocaleString() + " " + word + (n === 1 ? "" : "s");
+const seconds = n => n === null || n === undefined ? "" : n < 60 ? Math.round(n) + "s" : Math.floor(n / 60) + "m " + Math.round(n % 60) + "s";
+const slug = name => name.replace(/[^\w.-]+/g, "_");
+const dbLabel = name => name || "(current database)";
+
+function ago(time) {
+  const delta = Date.now() / 1000 - time;
+  for (const [size, unit] of [[86400, "day"], [3600, "hour"], [60, "minute"]])
+    if (delta >= size) return plural(Math.floor(delta / size), unit) + " ago";
+  return "just now";
+}
+
+/* ---------------------------------------------------------------- new scan */
+
+const DEPTHS = [
+  ["Quick", {}, "The usual payloads against the URL and body parameters. Finds most of what is there."],
+  ["Deep", { level: 3, risk: 2 }, "Also tests cookies, User-Agent and Referer, using many more payloads. Expect several times more requests."],
+  ["Everything", { level: 5, risk: 3 }, "Every payload there is. Careful: OR-based payloads can change many rows if the vulnerable query is an UPDATE or DELETE."],
+];
+const OVERVIEW = { getBanner: true, getCurrentUser: true, getCurrentDb: true, isDba: true, getDbs: true };
+
+function currentOptions() {
+  const options = Object.assign({}, S.parsed ? S.parsed.options : {}, DEPTHS[S.depth][1], S.overview ? OVERVIEW : {}, S.manual);
+  if (S.params.size && !S.manual.testParameter) options.testParameter = [...S.params].join(",");
+  return options;
+}
+
+function setOption(dest, value) {
+  if (value === "" || value === false || value === null) {
+    delete S.manual[dest];
+    if (S.parsed) delete S.parsed.options[dest];
+  } else S.manual[dest] = value;
+  refreshComposer();
+}
+
+const refreshCommand = debounce(guard(async () => {
+  const { command } = await api("command", { options: currentOptions() });
+  if ($("command")) $("command").replaceChildren(...command.split(/ (?=--?[a-z])/).flatMap((_, i) => [i ? " " : "", h("span", {}, _)]));
+}), 120);
+
+const parse = debounce(async () => {
+  const text = S.text;
+  let parsed = null, error = "";
+  if (text.trim()) {
+    try { parsed = await api("parse", { text }); } catch (ex) { error = ex.message; }
+  }
+  if (text !== S.text) return;
+  S.parsed = parsed; S.error = error; S.params.clear();
+  refreshComposer();
+}, 220);
+
+function hasTarget() {
+  const options = currentOptions();
+  return ["url", "direct", "requestFile", "bulkFile", "logFile", "googleDork", "openApiFile"].some(_ => options[_]);
+}
+
+function showUnder() {
+  const p = S.parsed;
+  if (S.error) return h("span", { class: "muted" }, "Not there yet: " + S.error);
+  if (!p) return h("span", { class: "muted small" }, "Understands URLs (one or many), raw HTTP requests, \u201cCopy as cURL\u201d from the browser, sqlmap command lines and .conf files, and connection strings like mysql://user:pass@host:3306/db");
+  const kinds = { url: "URL", curl: "cURL", request: "HTTP request", command: "sqlmap command", config: "configuration", direct: "direct connection", list: plural(p.count, "target") };
+  const out = [h("div", { class: "row" }, h("span", { class: "badge accent" }, kinds[p.kind]), p.url && h("span", { class: "badge" }, p.method), h("span", { class: "mono grow ellipsis", title: p.url || "" }, p.url || p.options.direct || p.options.googleDork || ""))];
+  if (p.parameters.length)
+    out.push(h("div", { class: "row" }, h("span", { class: "small muted" }, "Test:"),
+      h("button", { class: "chip", "aria-pressed": String(!S.params.size), onclick: () => { S.params.clear(); refreshComposer(); } }, "all"),
+      p.parameters.map(({ place, name }) => h("button", { class: "chip", title: place + " parameter", "aria-pressed": String(S.params.has(name)), onclick: () => { S.params.has(name) ? S.params.delete(name) : S.params.add(name); refreshComposer(); } }, name))));
+  else if (p.url && !/\*/.test(p.url + (p.options.data || "")) && !p.options.data && !p.options.requestFile)
+    out.push(h("div", { class: "row small" }, h("span", { class: "muted" }, "No parameters in here. Want sqlmap to look for some?"),
+      [["forms", true, "In forms on the page"], ["crawlDepth", 2, "By crawling the site"], ["mineParams", true, "Hidden ones"]].map(([dest, value, label]) => h("label", { class: "check" }, h("input", { type: "checkbox", checked: !!S.manual[dest], onchange: e => setOption(dest, e.target.checked && value) }), label))));
+  if (p.ignored.length) out.push(h("div", { class: "small muted" }, "Left out, as it needs a terminal: " + p.ignored.join(", ")));
+  return h("div", { class: "stack" }, out);
+}
+
+function toggle(dest, label, value = true) {
+  return h("label", { class: "check" }, h("input", { type: "checkbox", checked: !!currentOptions()[dest], onchange: e => setOption(dest, e.target.checked && value) }), label);
+}
+
+function refreshComposer() {
+  const options = currentOptions();
+  paint($("under"), [S.parsed, S.error, [...S.params], S.manual, S.text === ""], showUnder);
+  paint($("settings"), [S.depth, S.overview, S.manual, S.parsed && S.parsed.options], () => {
+    const seg = (items, current, pick) => h("div", { class: "seg" }, items.map(([label, value]) => h("button", { "aria-pressed": String(value === current), onclick: () => pick(value) }, label)));
+    const custom = Object.keys(S.manual).filter(_ => !["threads", "randomAgent", "tor", "forceSSL", "forms", "crawlDepth", "mineParams"].includes(_));
+    return [
+      h("div", {}, "How thorough"),
+      h("div", { class: "stack" }, h("div", {}, seg(DEPTHS.map((_, i) => [_[0], i]), S.depth, value => { S.depth = value; delete S.manual.level; delete S.manual.risk; refreshComposer(); })), h("span", { class: "small muted" }, DEPTHS[S.depth][2])),
+      h("div", {}, "How fast"),
+      h("div", {}, seg([["Gentle", 1], ["Normal", 4], ["Fast", 10]], Number(options.threads || 1), value => setOption("threads", value === 1 ? "" : value))),
+      h("div", {}, "Connection"),
+      h("div", { class: "row", }, toggle("randomAgent", "Look like a browser"), toggle("tor", "Through Tor"), S.parsed && S.parsed.kind !== "direct" && (S.parsed.url || "").startsWith("http:") && toggle("forceSSL", "Use HTTPS")),
+      h("div", {}, "If vulnerable"),
+      h("label", { class: "check" }, h("input", { type: "checkbox", checked: S.overview, onchange: e => { S.overview = e.target.checked; refreshComposer(); } }), "Get the version, current user and list of databases"),
+      h("div", {}, "Everything else"),
+      h("div", { class: "row" }, h("button", { onclick: openOptions }, "All options\u2026"), h("span", { class: "small muted" }, custom.length ? custom.length + " set: " + custom.map(flagOf).join(" ") : "Ctrl+K")),
+    ];
+  });
+  if ($("start")) $("start").disabled = !hasTarget();
+  refreshCommand();
+}
+
+function flagOf(dest) {
+  for (const group of S.groups) for (const option of group.options) if (option.dest === dest) return option.flag;
+  return dest;
+}
+
+const start = guard(async () => {
+  if (!hasTarget()) return;
+  const { id } = await api("scan", { options: currentOptions() });
+  S.tab = "findings";
+  show(id);
+});
+
+function fill(text, manual) {
+  S.text = text; S.parsed = null; S.error = ""; S.params.clear(); S.manual = manual || {}; S.depth = 0; S.overview = true;
+  show(null);
+  parse();
+}
+
+function edit(options) {
+  const manual = Object.assign({}, options);
+  S.overview = !!manual.getDbs;
+  for (const dest of Object.keys(OVERVIEW)) delete manual[dest];
+  S.depth = Math.max(0, DEPTHS.findIndex(_ => (_[1].level || 1) === (manual.level || 1) && (_[1].risk || 1) === (manual.risk || 1)));
+  if (S.depth || (!manual.level && !manual.risk)) { delete manual.level; delete manual.risk; }
+  S.text = ""; S.error = ""; S.params.clear(); S.manual = manual; S.parsed = null;
+  if (manual.url || manual.direct) { S.text = manual.url || manual.direct; delete manual.url; delete manual.direct; parse(); }
+  show(null);
+}
+
+function composer() {
+  const area = h("textarea", { id: "paste", spellcheck: "false", "aria-label": "Target", placeholder: "Paste a URL, HTTP request or cURL command\u2026", value: S.text,
+    oninput: e => { S.text = e.target.value; grow(e.target); parse(); },
+    onkeydown: e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); start(); } } });
+  const el = h("div", { class: "composer" },
+    h("h1", {}, "What do you want to test?"),
+    h("div", { class: "paste" }, area, h("div", { class: "under", id: "under" })),
+    h("div", { class: "settings", id: "settings" }),
+    h("div", { class: "command" }, h("code", { id: "command" }), h("button", { onclick: () => copy($("command").textContent, "Command") }, "Copy")),
+    h("div", { class: "row" }, h("button", { class: "primary", id: "start", onclick: start }, "Start scan"), h("span", { class: "small muted" }, "Ctrl+Enter. Only test what you have permission to test.")),
+    S.history.length > 0 && h("section", {}, h("h2", {}, "Previous targets"), h("p", { class: "small muted" }, "What is already known about them is reused, so picking up where you left off is quick."),
+      h("table", { class: "list" }, S.history.slice(0, 8).map(item => h("tr", {}, h("td", {}, h("button", { onclick: () => fill(item.url, item.data ? { data: item.data } : {}) },
+        h("span", { class: "mono grow ellipsis", title: item.url }, item.url), item.dumps > 0 && h("span", { class: "small" }, plural(item.dumps, "dumped table")), h("span", { class: "small muted" }, ago(item.time)))))))));
+  setTimeout(() => { grow(area); area.focus(); });
+  return el;
+}
+
+function grow(area) { area.style.height = "auto"; area.style.height = Math.max(84, area.scrollHeight) + "px"; }
+
+/* -------------------------------------------------------------- all options */
+
+let group = 0, needle = "";
+
+function openOptions() {
+  if (S.view !== null) return;
+  needle = "";
+  const search = h("input", { type: "text", class: "grow", placeholder: "Search by name or purpose (e.g. proxy, cookie, WAF)", "aria-label": "Search options", oninput: e => { needle = e.target.value.toLowerCase(); drawOptions(); } });
+  $("drawer").replaceChildren(h("div", { class: "sheetbox", role: "dialog", "aria-modal": "true", "aria-label": "All options" },
+    h("header", {}, search, h("button", { onclick: () => { S.manual = {}; refreshComposer(); drawOptions(); } }, "Reset"), h("button", { class: "primary", onclick: closeOptions }, "Done")),
+    h("div", { class: "body" }, h("nav", { class: "groups", id: "groups" }), h("div", { class: "opts", id: "opts" }))));
+  $("drawer").hidden = false;
+  drawOptions();
+  search.focus();
+}
+
+function closeOptions() { $("drawer").hidden = true; refreshComposer(); }
+
+function drawOptions() {
+  const options = currentOptions();
+  $("groups").replaceChildren(...S.groups.map((_, i) => {
+    const count = _.options.filter(o => options[o.dest] !== undefined).length;
+    return h("button", { class: !needle && i === group ? "on" : "", onclick: () => { group = i; needle = ""; $("drawer").querySelector("input").value = ""; drawOptions(); $("opts").scrollTop = 0; } }, h("span", { class: "grow" }, _.title), count > 0 && h("span", { class: "badge accent" }, count));
+  }));
+  const match = o => !needle || (o.label + " " + o.help).toLowerCase().includes(needle);
+  const groups = needle ? S.groups.map(_ => Object.assign({}, _, { options: _.options.filter(match) })).filter(_ => _.options.length) : [S.groups[group]];
+  $("opts").replaceChildren(...groups.flatMap(_ => [h("h2", {}, _.title), !needle && h("p", { class: "small muted" }, _.description), ..._.options.map(o => {
+    const row = h("div", { class: "opt" + (options[o.dest] !== undefined ? " set" : "") });
+    const change = value => { setOption(o.dest, value); row.classList.toggle("set", currentOptions()[o.dest] !== undefined); };
+    row.append(h("div", {}, h("code", {}, o.label), h("div", { class: "small muted" }, o.help)),
+      o.type === "bool" ? h("label", { class: "check" }, h("input", { type: "checkbox", "aria-label": o.flag, checked: !!options[o.dest], onchange: e => change(e.target.checked) }), "Enabled")
+        : h("input", { type: "text", "aria-label": o.flag, inputmode: o.type === "string" ? null : "decimal", value: options[o.dest] === undefined ? "" : options[o.dest], placeholder: o.default === null || o.default === undefined ? "" : String(o.default), oninput: e => change(e.target.value) }));
+    return row;
+  })]).filter(_ => _), ...(groups.length ? [] : [h("p", { class: "empty muted" }, "Nothing matches that.")]));
+}
+
+/* --------------------------------------------------------------- workspace */
+
+const TABS = [["findings", "Findings"], ["data", "Data"], ["sql", "SQL"], ["system", "System"], ["log", "Log"]];
+
+const act = guard(async (kind, args) => { await api(S.view + "/action", Object.assign({ kind }, args)); await poll(); });
+
+function injectable() { return S.active && S.active.model.targets.some(_ => _.injections.length) || S.active && !!S.active.options.direct; }
+
+function workspace() {
+  return h("div", { class: "work" },
+    h("div", { class: "nav", role: "tablist" }, TABS.map(([id, label]) => h("button", { role: "tab", id: "tab-" + id, "aria-selected": String(S.tab === id), onclick: () => { S.tab = id; show(S.view); } }, label)), h("span", { class: "grow" }),
+      h("button", { class: "plain small", onclick: () => edit(S.active.options) }, "Edit and scan again")),
+    h("div", { class: "pane", id: "pane" }, { findings: () => h("div", { class: "page", id: "findings" }), data: dataView, sql: sqlView, system: systemView, log: logView }[S.tab]()));
+}
+
+function updateWorkspace() {
+  if (!S.active) return;
+  ({ findings: updateFindings, data: updateData, sql: () => updateHistory(["sql"]), system: updateSystem, log: updateLog })[S.tab]();
+}
+
+const AUDIT = { injectable: "injectable", clean: "not injectable", skipped: "skipped", incomplete: "not finished", untested: "not tested" };
+
+const resume = guard(async () => {
+  const old = S.active, options = Object.assign({}, old.options);
+  delete options.flushSession; delete options.freshQueries;
+  const { id } = await api("scan", { options });
+  if (old.jobs.length === 1) await api(old.id + "/close");
+  show(id);
+});
+
+function updateFindings() {
+  const { model, multiple, jobs, options, log } = S.active;
+  const scan = jobs[0], busy = ["queued", "running", "stopping"].includes(scan.status), proving = working("proof"), title = S.state.workspaces.find(_ => _.id === S.view).title;
+  const feed = busy && log.job === scan.id ? log.lines.filter(_ => _.level !== "OUTPUT" && _.level !== "DEBUG").slice(-14) : [];
+  paint($("findings"), [model, busy, proving, scan.status, feed.length && feed[feed.length - 1].id], () => {
+    const found = model.targets.filter(_ => _.injections.length), out = [], info = model.info;
+    const heading = found.length ? (found.length > 1 ? plural(found.length, "vulnerable target") : found[0].injections.map(_ => _.parameter || _.place).filter((_, i, all) => all.indexOf(_) === i).join(", ") + " is injectable")
+      : options.direct && Object.keys(info).length ? "Connected" : busy ? "Looking for a way in\u2026" : scan.status === "stopped" ? "Stopped" : "Nothing found";
+    out.push(h("div", { class: "stack" }, h("h1", {}, heading), h("p", { class: "mono muted" }, (model.targets.length === 1 && model.targets[0].url) || options.url || title)));
+
+    const facts = [["DBMS", info.DBMS], ["Version", info.BANNER], ["User", info.CURRENT_USER], ["Administrator", info.IS_DBA === undefined ? null : info.IS_DBA ? "yes" : "no"], ["Database", info.CURRENT_DB], ["Host name", info.HOSTNAME], ["Operating system", info.OS], ["Web technology", info.TECHNOLOGY], ["Protection", info.WAF ? "WAF/IPS detected" : null]].filter(_ => _[1]);
+    if (facts.length) out.push(h("dl", { class: "facts" }, facts.map(([name, value]) => h("div", {}, h("dt", {}, name), h("dd", {}, value)))));
+
+    const report = h("button", { onclick: guard(async () => save("sqlmap-" + slug(title) + ".html", (await api(S.view + "/report")).content, "text/html")) }, "Save report");
+    if ((found.length || options.direct) && !multiple && !busy) out.push(h("div", { class: "row" }, h("button", { class: "primary", onclick: () => { S.tab = "data"; show(S.view); } }, "Browse the data"), h("button", { onclick: () => { S.tab = "sql"; show(S.view); } }, "Run SQL"),
+      found.length > 0 && h("button", { disabled: proving, title: "Asks the database to compute something that can't be guessed", onclick: () => act("proof") }, proving ? "Proving\u2026" : model.proof ? "Prove it again" : "Prove it"), report));
+    else if (!busy) out.push(h("div", { class: "row" }, report));
+
+    if (scan.status === "stopped") out.push(h("div", { class: "note" }, h("p", {}, "The scan was stopped before it finished. What was found so far is kept."), h("div", { class: "row" }, h("button", { class: found.length ? "" : "primary", onclick: resume }, "Continue the scan"))));
+
+    for (const target of found) out.push(h("section", { class: "stack" },
+      multiple && h("div", { class: "row" }, h("h2", { class: "mono grow ellipsis" }, target.url), h("button", { class: "primary", onclick: guard(async () => show((await api(S.view + "/explore", { index: model.targets.indexOf(target) })).id)) }, "Explore this one")),
+      target.injections.map(injection => h("div", { class: "card" },
+        h("header", {}, h("span", { class: "badge bad" }, "injectable"), h("b", { class: "mono" }, injection.parameter || "-"), h("span", { class: "muted small" }, injection.place)),
+        (injection.data || []).map(_ => h("div", { class: "tech" }, h("b", {}, _.technique), h("span", { class: "small" }, _.title), h("button", { onclick: () => copy(_.payload, "Payload") }, "Copy"), h("code", {}, _.payload)))))));
+
+    const failure = !model.proof && !proving && jobs.some(_ => _.kind === "proof" && _.status !== "stopped") && (model.warnings.find(_ => jobs.some(job => job.id === _.id && job.kind === "proof")) || { message: "No proof was produced. See the log for details." });
+    if (model.proof) out.push(h("div", { class: "entry" }, h("header", {}, h("span", { class: "badge " + (model.proof.proven ? "good" : "bad") }, model.proof.proven ? "proven" : "not proven"), h("b", { class: "grow" }, "Proof of exploitation"),
+      jobs.some(_ => _.kind === "proof") && h("button", { class: "plain small", title: "Raw requests and responses, ready to be replayed elsewhere", onclick: guard(async () => save("sqlmap-" + slug(title) + "-http.txt", (await api(S.view + "/traffic")).content, "text/plain")) }, "Save HTTP traffic"),
+      h("button", { class: "plain small", onclick: () => copy(model.proof.text, "Proof") }, "Copy")), h("pre", { class: "full" }, model.proof.text)));
+    else if (failure) out.push(h("div", { class: "note" }, h("p", {}, failure.message)));
+
+    if (found.length && !busy) out.push(h("details", { class: "note" }, h("summary", {}, "What this means and how to fix it"), h("p", {}, S.advisory.impact, info.IS_DBA ? " " + S.advisory.admin : ""), h("ul", {}, S.advisory.fix.map(_ => h("li", {}, _))),
+      h("p", { class: "small" }, S.advisory.references.map(_ => h("div", {}, h("a", { href: _, target: "_blank", rel: "noreferrer" }, _))))));
+
+    if (feed.length) out.push(h("div", { class: "entry" }, h("div", { class: "lines", "aria-live": "off" }, feed.map(logLine))));
+
+    if (!busy && !found.length && !options.direct && scan.status !== "stopped") {
+      const why = model.warnings.find(_ => _.id === scan.id);
+      const again = extra => guard(async () => show((await api("scan", { options: Object.assign({}, options, extra) })).id));
+      out.push(h("div", { class: "note" }, h("p", {}, why ? why.message : "None of the tested parameters looks injectable."), h("div", { class: "row" },
+        (options.level || 1) < 3 && h("button", { class: "primary", onclick: again({ level: 3, risk: 2 }) }, "Scan deeper"),
+        !options.randomAgent && h("button", { onclick: again({ randomAgent: true }) }, "Retry as a browser"),
+        h("button", { onclick: () => edit(options) }, "Change options"), h("button", { class: "plain", onclick: () => { S.tab = "log"; S.job = scan.id; show(S.view); } }, "See the log"))));
+    }
+
+    if (model.audit.length && !busy) out.push(h("section", { class: "stack" }, h("h2", {}, "What was tested"), h("div", { class: "card" }, model.audit.map(_ => h("div", { class: "audit" }, h("b", { class: "mono ellipsis", title: _.name }, _.name), h("span", { class: "small muted" }, _.place), h("span", { class: "small " + _.status }, AUDIT[_.status]),
+      _.status === "untested" && h("button", { title: "sqlmap stops at the first injectable parameter", onclick: guard(async () => show((await api("scan", { options: Object.assign({}, options, { testParameter: _.name }) })).id)) }, "Test it too"))))));
+    return out;
+  });
+}
+
+/* data */
+
+function dataView() {
+  return h("div", { class: "data" },
+    h("div", { class: "tree" }, h("div", { class: "tools" }, h("input", { type: "text", placeholder: "Filter tables", "aria-label": "Filter tables", value: S.filter, oninput: e => { S.filter = e.target.value; updateData(); } }),
+      h("input", { type: "text", placeholder: "Find columns (e.g. password)", "aria-label": "Find columns in all databases", title: "Looks through all databases. Press Enter to start", onkeydown: e => { if (e.key === "Enter" && e.target.value.trim() && injectable()) act("search", { value: e.target.value.trim() }); } })), h("div", { class: "items", id: "tree" })),
+    h("div", { class: "sheet", id: "sheet" }, h("div", { class: "bar", id: "bar" }), h("div", { class: "gridwrap", id: "grid" })));
+}
+
+const working = (kind, text) => S.active.jobs.some(_ => _.kind === kind && ["queued", "running"].includes(_.status) && (!text || _.label.includes(text)));
+const fullName = (db, table) => [db, table].filter(_ => _).join(".") || "current database";
+
+function updateData() {
+  const { model, jobs, multiple } = S.active;
+  const active = jobs.filter(_ => ["queued", "running"].includes(_.status)).map(_ => _.label);
+  const dbs = [...new Set([...model.dbs, ...Object.keys(model.tables)])];
+  if (!dbs.length) dbs.push("");
+
+  paint($("tree"), [dbs, model.tables, model.listed, model.found, S.open, S.filter, S.db, S.table, active, injectable()], () => {
+    if (!injectable() || multiple) return h("p", { class: "sub" }, multiple ? "Pick one of the targets in Findings." : "Available once the target turns out to be injectable.");
+    const needle = S.filter.toLowerCase(), found = model.found;
+    return [found && [h("div", { class: "sub heading" }, "Columns like \u201c" + found.value + "\u201d" + (found.items.length ? "" : ["queued", "running"].includes(found.status) ? ": searching\u2026" : found.status === "stopped" ? ": stopped" : ": none found")),
+      found.items.map(_ => h("button", { class: "item", title: fullName(_.db, _.table) + "." + _.column, onclick: () => { S.open[_.db] = true; pick(_.db, _.table); } }, h("span", { class: "ellipsis" }, fullName(_.db, _.table)), h("span", { class: "count" }, _.column))), h("div", { class: "sub heading" }, "Databases")], dbs.map(db => {
+      const tables = model.tables[db], names = tables ? Object.keys(tables).sort().filter(_ => !needle || _.toLowerCase().includes(needle)) : [];
+      const open = S.open[db] || (needle && names.length > 0), listed = model.listed.includes(db), loading = working("tables", fullName(db));
+      if (needle && !names.length) return null;
+      return [h("button", { class: "item", "aria-expanded": String(!!open), onclick: () => { S.open[db] = !open; if (!open && !listed && !loading) act("tables", { db }); updateData(); } },
+        h("span", { class: "arrow" }, open ? "\u25be" : "\u25b8"), h("span", { class: "ellipsis" }, dbLabel(db)), db && db === model.info.CURRENT_DB && h("span", { class: "badge accent" }, "current"), listed && h("span", { class: "count" }, Object.keys(tables).length)),
+      open && loading && h("div", { class: "sub" }, "Loading\u2026"),
+      open && !loading && names.map(name => h("button", { class: "item table" + (S.db === db && S.table === name ? " on" : ""), title: name, onclick: () => pick(db, name) },
+        h("span", { class: "ellipsis" }, name), h("span", { class: "count" }, tables[name].count === null ? "" : tables[name].count.toLocaleString()))),
+      open && !loading && (tables && names.length ? listed && Object.values(tables).some(_ => _.count === null) && h("div", { class: "sub" }, working("count", fullName(db)) ? "Counting rows\u2026" : h("button", { class: "link", onclick: () => act("count", { db }) }, "Count rows"))
+        : h("div", { class: "sub" }, tables ? "No tables. " : "Nothing retrieved. ", h("button", { class: "link", onclick: () => act("tables", { db }) }, "Retry"), " or ", h("button", { class: "link", onclick: () => act("guess", { db }) }, "guess common names"))),
+      open && !loading && !listed && names.length > 0 && h("div", { class: "sub" }, h("button", { class: "link", onclick: () => act("tables", { db }) }, "List all tables"))];
+    })];
+  });
+  updateSheet();
+}
+
+function pick(db, table) {
+  S.db = db; S.table = table; S.page = 0;
+  const info = S.active.model.tables[db][table];
+  if (!Object.keys(info.columns).length && !info.loaded) act("columns", { db, table });
+  updateData();
+}
+
+const PAGE = 200;
+
+function updateSheet() {
+  const info = S.table !== null && (S.active.model.tables[S.db] || {})[S.table];
+  if (!info) {
+    paint($("bar"), "none", () => []); $("bar").hidden = true;
+    paint($("grid"), ["none", injectable()], () => h("div", { class: "empty" }, h("h2", {}, "Pick a table"), h("p", { class: "muted" }, "Open a database on the left and choose a table. Only what you open is retrieved from the target, so nothing is dumped behind your back.")));
+    return;
+  }
+  $("bar").hidden = false;
+  const key = S.db + "\0" + S.table, name = fullName(S.db, S.table), chosen = S.columns[key] || (S.columns[key] = []), columns = Object.keys(info.columns).sort((a, b) => (b.toLowerCase() === "id") - (a.toLowerCase() === "id"));
+  const loading = working("rows", name), waiting = working("columns", name);
+  const get = (start, limit) => { S.page = 0; act("rows", { db: S.db, table: S.table, start, limit, columns: chosen.length ? columns.filter(_ => chosen.includes(_)) : null, where: S.where[key] || null }); };
+  const next = () => act("rows", { db: S.db, table: S.table, start: info.next, limit: 50, columns: info.selected, where: info.where });
+
+  paint($("bar"), [key, info, chosen, loading, waiting], () => [
+    h("div", { class: "row" }, h("h2", { class: "mono" }, name), h("span", { class: "muted small grow" }, info.count === null ? "" : plural(info.count, "row"), info.loaded ? (info.count === null ? "" : ", ") + info.loaded.toLocaleString() + " retrieved" + (info.where ? " where " + info.where : "") : ""),
+      info.loaded > 0 && [h("button", { onclick: () => exportRows("csv") }, "Export CSV"), h("button", { onclick: () => exportRows("json") }, "JSON")]),
+    columns.length > 0 && h("div", { class: "row" }, h("span", { class: "small muted" }, "Columns:"), h("button", { class: "chip", "aria-pressed": String(!chosen.length), onclick: () => { S.columns[key] = []; updateSheet(); } }, "all"),
+      columns.map(_ => h("button", { class: "chip", title: info.columns[_] || "", "aria-pressed": String(chosen.includes(_)), onclick: () => { S.columns[key] = chosen.includes(_) ? chosen.filter(x => x !== _) : [...chosen, _]; updateSheet(); } }, _))),
+    h("div", { class: "row" }, h("input", { type: "text", class: "mono grow", placeholder: "WHERE\u2026 (optional, e.g. role='admin')", "aria-label": "Condition", value: S.where[key] || "", oninput: e => { S.where[key] = e.target.value; }, onkeydown: e => { if (e.key === "Enter") get(1, 50); } }),
+      h("button", { class: info.loaded ? "" : "primary", disabled: loading || waiting, onclick: () => get(1, 50) }, info.loaded ? "Reload" : "Get first 50 rows"),
+      info.loaded > 0 && info.next && (info.where || info.count === null || info.next <= info.count) && h("button", { class: "primary", disabled: loading, onclick: next }, "Next 50"),
+      h("button", { disabled: loading || waiting, title: "Retrieves the whole table", onclick: () => get(1, 0) }, "Get all")),
+  ]);
+  drawGrid(key, info, columns, loading || waiting);
+}
+
+let gridSerial = 0;
+async function drawGrid(key, info, columns, loading) {
+  const stamp = [key, info.loaded, info.columns, S.page, loading, (S.active.jobs.filter(_ => _.kind === "rows" && _.status === "done").length)];
+  if ($("grid")._key === JSON.stringify(stamp)) return;
+  const serial = ++gridSerial;
+  let result = null;
+  if (info.loaded) try { result = (await api(S.view + "/rows", { db: S.db, table: S.table, offset: S.page * PAGE, limit: PAGE })).result; } catch (ex) { return toast(ex.message); }
+  if (serial !== gridSerial) return;
+  paint($("grid"), stamp, () => {
+    if (!result) {
+      if (!columns.length) return h("div", { class: "empty muted" }, loading ? "Retrieving\u2026" : "Columns are not known.");
+      return h("table", { class: "grid" }, h("thead", {}, h("tr", {}, columns.map(_ => h("th", {}, _, h("small", {}, info.columns[_] || ""))))), h("tbody", {}, h("tr", {}, h("td", { class: "null", colspan: columns.length }, loading ? "Retrieving rows\u2026" : "No rows retrieved yet"))));
+    }
+    const first = result.first + S.page * PAGE;
+    return [h("table", { class: "grid" }, h("thead", {}, h("tr", {}, h("th", { class: "n" }, "#"), result.columns.map(_ => h("th", {}, _, h("small", {}, info.columns[_] || ""))))),
+      h("tbody", {}, result.rows.map((row, i) => h("tr", {}, h("td", { class: "n" }, first + i), row.map(cell))))),
+    result.total > PAGE && h("div", { class: "row empty" }, h("div", { class: "row" }, h("button", { disabled: !S.page, onclick: () => { S.page--; updateSheet(); } }, "Previous"), h("span", { class: "small muted" }, "Showing " + (S.page * PAGE + 1) + "\u2013" + Math.min(result.total, (S.page + 1) * PAGE) + " of " + result.total.toLocaleString() + " retrieved"), h("button", { disabled: (S.page + 1) * PAGE >= result.total, onclick: () => { S.page++; updateSheet(); } }, "Next")))];
+  });
+}
+
+// Note: successfully cracked hashes are presented by sqlmap as 'hash (password)'
+const CRACKED = /^([0-9a-zA-Z*$.\/=:_-]{13,}) \((.*)\)$/;
+
+function cell(value) {
+  if (value === null) return h("td", { class: "null", onclick: () => copy("", "Empty value") }, "NULL");
+  const match = CRACKED.exec(value);
+  return h("td", { title: value.length > 40 ? value : null, onclick: () => copy(value, "Value") }, match ? [match[1], h("span", { class: "cracked", title: "Cracked password" }, match[2])] : value);
+}
+
+const exportRows = guard(async type => {
+  const { result } = await api(S.view + "/rows", { db: S.db, table: S.table, limit: 0 });
+  const name = slug(fullName(S.db, S.table)), quote = _ => _ === null ? "" : /[",\r\n]/.test(_) ? '"' + String(_).replace(/"/g, '""') + '"' : String(_);
+  if (type === "csv") save(name + ".csv", [result.columns, ...result.rows].map(_ => _.map(quote).join(",")).join("\r\n") + "\r\n", "text/csv");
+  else save(name + ".json", JSON.stringify(result.rows.map(row => Object.fromEntries(result.columns.map((_, i) => [_, row[i]]))), null, 2), "application/json");
+});
+
+/* SQL and system */
+
+function prompt(kind, field, label, button, placeholder, multiline) {
+  const run = () => { const value = S[field].trim(); if (value) act(kind, { value }); };
+  return h("div", { class: "row nowrap" }, h(multiline ? "textarea" : "input", { type: multiline ? null : "text", class: "mono grow", rows: multiline ? 3 : null, spellcheck: "false", "aria-label": label, placeholder, value: S[field],
+    oninput: e => { S[field] = e.target.value; }, onkeydown: e => { if (e.key === "Enter" && (!multiline || e.ctrlKey || e.metaKey)) { e.preventDefault(); run(); } } }), h("button", { class: "primary", onclick: run }, button));
+}
+
+function blocked() { return S.active && (S.active.multiple || !injectable()); }
+
+function sqlView() {
+  return h("div", { class: "page" }, h("div", { class: "stack" }, h("h2", {}, "Run SQL on the target"), prompt("sql", "sql", "SQL statement", "Run", "SELECT user, host FROM mysql.user", true), h("p", { class: "small muted" }, "Ctrl+Enter to run. Statements other than SELECT work only if the target allows stacked queries.")), h("div", { class: "stack", id: "history" }));
+}
+
+function output(item) {
+  if (item.output === null || item.output === "" || item.output.length === 0) return h("pre", { class: "muted" }, { queued: "Waiting\u2026", running: "Running\u2026" }[item.status] || "No output. Either there is nothing to return, or the statement is not valid for this DBMS.");
+  const rows = Array.isArray(item.output) ? item.output : [item.output];
+  const split = rows.map(_ => String(Array.isArray(_) ? _.join(",") : _).split(","));
+  // Note: columns are joined with a comma. If that is ambiguous, output is shown as is
+  if (item.kind === "sql" && rows.length > 1 && split[0].length > 1 && split.every(_ => _.length === split[0].length))
+    return h("div", { class: "gridwrap" }, h("table", { class: "grid" }, h("tbody", {}, split.map((row, i) => h("tr", {}, h("td", { class: "n" }, i + 1), row.map(_ => cell(_.trim() === "" && _ !== "" ? null : _)))))));
+  return h("pre", {}, rows.map(_ => typeof _ === "string" ? _ : JSON.stringify(_)).join("\n"));
+}
+
+function updateHistory(kinds) {
+  const items = S.active.model.history.filter(_ => kinds.includes(_.kind)).reverse();
+  paint($("history"), [items, S.active.model.warnings, blocked()], () => blocked() ? h("p", { class: "muted" }, S.active.multiple ? "Pick one of the targets in Findings first." : "Available once the target turns out to be injectable.")
+    : items.map(item => { const warning = item.output === null && S.active.model.warnings.find(_ => _.id === item.id); return h("div", { class: "entry" }, h("header", {}, h("code", { class: "grow ellipsis", title: item.input }, item.input), item.output !== null && h("button", { class: "plain small", onclick: () => copy([].concat(item.output).join("\n"), "Output") }, "Copy")), warning ? h("pre", { class: "CRITICAL" }, warning.message) : output(item)); }));
+}
+
+const LISTS = { USERS: "Users", PASSWORDS: "Password hashes", PRIVILEGES: "Privileges", ROLES: "Roles", STATEMENTS: "Running statements", PROCEDURES: "Stored procedures", LINKS: "Database links", AUDIT: "Security audit", SEARCH: "Search results" };
+
+function systemView() {
+  return h("div", { class: "page" },
+    h("div", { class: "stack" }, h("h2", {}, "Accounts"), h("div", { class: "row" }, h("button", { onclick: () => act("users") }, "Get users and privileges"), h("button", { onclick: () => act("passwords") }, "Get password hashes"), h("span", { class: "small muted" }, "Hashes are also tried against a wordlist, which can take a while.")), h("div", { class: "stack", id: "lists" })),
+    h("div", { class: "stack" }, h("h2", {}, "Read a file from the server"), prompt("file", "file", "File path", "Read", "/etc/passwd")),
+    h("div", { class: "stack" }, h("h2", {}, "Run a command on the server"), prompt("os", "os", "Command", "Run", "id"), h("p", { class: "small muted" }, "Both need a privileged database user. For running a command sqlmap may leave a helper (e.g. a UDF or web shell) behind. For an interactive shell use --os-shell in a terminal.")),
+    h("div", { class: "stack", id: "history" }));
+}
+
+function updateSystem() {
+  const { lists } = S.active.model;
+  paint($("lists"), lists, () => Object.entries(lists).filter(([name, value]) => name !== "ROLES" || JSON.stringify(value) !== JSON.stringify(lists.PRIVILEGES)).map(([name, value]) => h("div", { class: "entry" }, h("header", {}, h("b", {}, LISTS[name] || name)),
+    h("pre", {}, Array.isArray(value) ? value.map(_ => typeof _ === "string" ? _ : JSON.stringify(_)).join("\n") : typeof value === "object" ? Object.entries(value).map(([key, items]) => key + "\n" + (Array.isArray(items) ? items : [items]).map(_ => "    " + (typeof _ === "string" ? _ : JSON.stringify(_))).join("\n")).join("\n") : String(value)))));
+  updateHistory(["os", "file"]);
+}
+
+/* log */
+
+function logView() {
+  const lines = h("div", { class: "lines", id: "lines", onscroll: e => { S.follow = e.target.scrollTop + e.target.clientHeight > e.target.scrollHeight - 30; } });
+  S.lines = []; S.follow = true;
+  return h("div", { class: "log" }, h("nav", { class: "runs", id: "runs" }), lines);
+}
+
+function logLine(_) {
+  const answered = _.level === "OUTPUT" && /\[[^\]]+\] \S*$/.test(_.message) && _.message.includes("?");
+  return h("div", { class: "line", title: answered ? "Answered automatically. Use --answers to choose differently" : null }, h("span", { class: "t" }, _.time), h("span", { class: _.level }, answered ? "ANSWERED" : _.level === "OUTPUT" ? "" : _.level), h("span", {}, _.message));
+}
+
+function updateLog() {
+  const { jobs, log } = S.active;
+  if (!S.job || !jobs.some(_ => _.id === S.job)) S.job = log.job;
+  paint($("runs"), [jobs, S.job], () => [...jobs].reverse().map(_ => h("button", { class: _.id === S.job ? "on" : "", onclick: () => { S.job = _.id; show(S.view); } }, h("span", { class: "dot" + (_.status === "running" ? " busy" : _.status === "failed" ? " vuln" : "") }), h("span", { class: "grow ellipsis", title: _.label }, _.label), h("span", { class: "small muted" }, _.status === "done" || _.status === "running" ? seconds(_.elapsed) : _.status))));
+  if (log.job !== S.job) return;
+  const last = S.lines.length ? S.lines[S.lines.length - 1].id : 0, fresh = log.lines.filter(_ => _.id > last);
+  S.lines.push(...fresh);
+  $("lines").append(...fresh.map(logLine));
+  if (S.follow && fresh.length) $("lines").scrollTop = $("lines").scrollHeight;
+}
+
+/* ------------------------------------------------------------------- shell */
+
+function drawTop() {
+  const dark = document.documentElement.dataset.theme ? document.documentElement.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+  paint($("top"), [S.state.workspaces, S.view, S.version, dark], () => [
+    h("div", { class: "brand" }, h("b", {}, "sqlmap"), h("span", {}, S.version)),
+    h("nav", { class: "tabs", "aria-label": "Scans" }, h("div", { class: "tab" + (S.view === null ? " on" : "") }, h("button", { onclick: () => show(null) }, "+ New scan")),
+      S.state.workspaces.map(_ => h("div", { class: "tab" + (S.view === _.id ? " on" : "") }, h("button", { onclick: () => { if (S.view !== _.id) S.tab = "findings"; show(_.id); }, title: _.title }, h("span", { class: "dot" + (_.busy ? " busy" : _.vulnerable ? " vuln" : "") }), h("span", { class: "ellipsis" }, _.title)),
+        h("button", { class: "x", "aria-label": "Close " + _.title, onclick: guard(async () => { if (_.busy && !confirm("This scan is still running. Stop and close it?")) return; await api(_.id + "/close"); if (S.view === _.id) show(null); else poll(); }) }, "\u00d7")))),
+    h("button", { class: "plain", title: "Switch theme", "aria-label": "Switch theme", onclick: () => { document.documentElement.dataset.theme = dark ? "light" : "dark"; localStorage.setItem("theme", document.documentElement.dataset.theme); drawTop(); } }, dark ? "\u2600" : "\u263e"),
+  ]);
+}
+
+function drawStatus() {
+  const current = S.active && S.active.current, waiting = S.active ? S.active.jobs.filter(_ => _.status === "queued").length : 0;
+  $("status").hidden = !current;
+  if (current) paint($("status"), [current, waiting], () => [h("span", { class: "dot busy" }), h("b", { class: "ellipsis" }, current.label), h("span", { class: "small muted" }, seconds(current.elapsed)),
+    h("span", { class: "msg ellipsis" }, current.partial ? ["retrieving: ", h("b", {}, current.partial)] : current.message), waiting > 0 && h("span", { class: "small muted" }, waiting + " waiting"),
+    window.Notification && Notification.permission === "default" && h("button", { class: "plain small", title: "Shows a notification if this page is in the background once the work is done", onclick: async () => { await Notification.requestPermission(); $("status")._key = null; drawStatus(); } }, "Notify me"),
+    h("button", { disabled: current.status === "stopping", onclick: guard(async () => { await api(S.view + "/stop"); await poll(); }) }, current.status === "stopping" ? "Stopping\u2026" : "Stop")]);
+}
+
+function show(id) {
+  if (id !== S.view) { S.db = S.table = null; S.open = {}; S.job = null; S.active = null; S.filter = ""; }
+  S.view = id;
+  $("view").replaceChildren(id === null ? composer() : workspace());
+  if (id === null) { S.active = null; refreshComposer(); } else updateWorkspace();
+  poll();
+}
+
+// Lets the user know (e.g. while being in some other tab) that there is something new to look at
+function announce(workspaces) {
+  for (const { id, title, busy, vulnerable } of workspaces) {
+    if (S.busy[id] && !busy && document.hidden) {
+      S.finished = title;
+      if (window.Notification && Notification.permission === "granted") new Notification(title, { body: vulnerable ? "Finished. The target is injectable." : "Finished.", tag: id }).onclick = () => { window.focus(); show(id); };
+    }
+    S.busy[id] = busy;
+  }
+  if (!document.hidden) S.finished = "";
+  document.title = S.finished ? "\u2713 " + S.finished + " finished" : workspaces.some(_ => _.busy) ? "\u2026 sqlmap" : "sqlmap";
+}
+
+let pollTimer, pollSerial = 0;
+async function poll() {
+  clearTimeout(pollTimer);
+  const serial = ++pollSerial;
+  try {
+    const state = await api("state", { id: S.view, job: S.tab === "log" ? S.job : null, last: S.tab === "log" && S.lines.length ? S.lines[S.lines.length - 1].id : 0 });
+    if (serial !== pollSerial) return;
+    announce(state.workspaces);
+    S.state = state; S.active = state.active || null;
+    drawTop(); drawStatus();
+    if (S.view !== null && !S.active) return show(null);
+    if (S.view !== null) updateWorkspace();
+    pollTimer = setTimeout(poll, S.active && S.active.current ? 500 : 1500);
+  } catch (ex) {
+    if (serial !== pollSerial) return;
+    if (ex.offline || ex.status === 401) return lost(ex.offline ? ex.message : null);
+    toast(ex.message);
+    pollTimer = setTimeout(poll, 3000);
+  }
+}
+
+function lost(message) {
+  $("status").hidden = true;
+  $("view").replaceChildren(h("div", { class: "composer" }, h("h1", {}, message ? "Connection lost" : "Open the link from the terminal"), h("p", { class: "muted" }, message || "For your protection this page works only when opened through the link printed by sqlmap."), message && h("div", {}, h("button", { onclick: () => location.reload() }, "Try again"))));
+}
+
+document.addEventListener("visibilitychange", () => { if (!document.hidden && S.finished) { S.finished = ""; document.title = "sqlmap"; } });
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && !$("drawer").hidden) closeOptions();
+  else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k" && S.view === null) { e.preventDefault(); openOptions(); }
+});
+$("drawer").addEventListener("mousedown", e => { if (e.target === $("drawer")) closeOptions(); });
+
+(async () => {
+  const theme = localStorage.getItem("theme"), token = location.hash.slice(1) || sessionStorage.getItem("token");
+  if (theme) document.documentElement.dataset.theme = theme;
+  history.replaceState(null, "", location.pathname);
+  try {
+    if (!token) return lost();
+    S.token = (await api("login", { token })).token;
+    sessionStorage.setItem("token", S.token);
+    Object.assign(S, await api("init"));
+    show(null);
+  } catch (ex) { lost(ex.message); }
+})();

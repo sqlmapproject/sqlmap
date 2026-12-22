@@ -61,7 +61,7 @@ def _import_all_modules():
             if any(skip in dirpath for skip in ("thirdparty", "extra", "tests", "__pycache__")):
                 continue
             for filename in filenames:
-                if filename.endswith(".py") and filename not in ("__init__.py", "gui.py"):
+                if filename.endswith(".py") and filename != "__init__.py":
                     dotted = os.path.join(dirpath, filename[:-3]).replace(root + os.sep, "").replace(os.sep, ".")
                     try:
                         __import__(dotted)

@@ -863,7 +863,7 @@ def cmdLineParser(argv=None):
             help="Disable hash analysis on table dumps")
 
         miscellaneous.add_argument("--gui", dest="gui", action="store_true",
-            help="Graphical user interface (Tkinter)")
+            help="Graphical user interface (web browser)")
 
         miscellaneous.add_argument("--list-tampers", dest="listTampers", action="store_true",
             help="Display list of available tamper scripts")

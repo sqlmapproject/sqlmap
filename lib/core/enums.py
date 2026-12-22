@@ -458,6 +458,7 @@ class MKSTEMP_PREFIX(object):
     CRAWLER = "sqlmapcrawler-"
     IPC = "sqlmapipc-"
     CONFIG = "sqlmapconfig-"
+    REQUEST = "sqlmaprequest-"
     TESTING = "sqlmaptesting-"
     RESULTS = "sqlmapresults-"
     COOKIE_JAR = "sqlmapcookiejar-"
