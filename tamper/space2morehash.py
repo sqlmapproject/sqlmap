@@ -54,18 +54,19 @@ def tamper(payload, **kwargs):
     retVal = ""
 
     if payload:
-        payload = re.sub(r"(?:^|(?<=\W))(?P<word>[A-Za-z_]+)(?=[^\w(]|\Z)", process, payload)
+        payload = re.sub(r"(?:^|(?<=[^\w@]))(?P<word>[A-Za-z_]+)(?=[^\w(`\"'\]]|\Z)", process, payload)
 
-        quote, doublequote = False, False
+        quote, doublequote, firstspace = False, False, False
 
         for i in xrange(len(payload)):
-            if payload[i] == '\'' and (i == 0 or payload[i - 1] != '\\'):
+            if firstspace and payload[i] == '\'' and (i == 0 or payload[i - 1] != '\\'):
                 quote = not quote
-            elif payload[i] == '"' and (i == 0 or payload[i - 1] != '\\'):
+            elif firstspace and payload[i] == '"' and (i == 0 or payload[i - 1] != '\\'):
                 doublequote = not doublequote
 
             if not quote and not doublequote:
                 if payload[i].isspace():
+                    firstspace = True
                     randomStr = ''.join(random.choice(string.ascii_uppercase + string.ascii_lowercase) for _ in xrange(random.randint(6, 12)))
                     retVal += "%%23%s%%0A" % randomStr
                 elif payload[i] == '#' or payload[i:i + 3] == '-- ':

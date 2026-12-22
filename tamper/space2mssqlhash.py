@@ -29,16 +29,17 @@ def tamper(payload, **kwargs):
     retVal = ""
 
     if payload:
-        quote, doublequote = False, False
+        quote, doublequote, firstspace = False, False, False
 
         for i in xrange(len(payload)):
-            if payload[i] == '\'' and (i == 0 or payload[i - 1] != '\\'):
+            if firstspace and payload[i] == '\'' and (i == 0 or payload[i - 1] != '\\'):
                 quote = not quote
-            elif payload[i] == '"' and (i == 0 or payload[i - 1] != '\\'):
+            elif firstspace and payload[i] == '"' and (i == 0 or payload[i - 1] != '\\'):
                 doublequote = not doublequote
 
             if not quote and not doublequote:
                 if payload[i].isspace():
+                    firstspace = True
                     retVal += "%23%0A"
                 elif payload[i] == '#' or payload[i:i + 3] == '-- ':
                     retVal += payload[i:]

@@ -39,7 +39,7 @@ def tamper(payload, **kwargs):
     """
 
     def _quote(match):
-        value = match.group(1)
+        value = match.group(1).replace("''", "'")
         for start, end in (("[", "]"), ("{", "}"), ("(", ")"), ("<", ">"), ("!", "!"), ("|", "|"), ("#", "#")):
             if start not in value and end not in value:
                 return "q'%s%s%s'" % (start, value, end)
@@ -48,6 +48,8 @@ def tamper(payload, **kwargs):
     retVal = payload
 
     if payload:
-        retVal = re.sub(r"'([^']*)'", _quote, payload)
+        # Note: first quote can be the one closing the string in the original statement (e.g. 1' AND 'a'='a)
+        prefix = (re.search(r"\A[^']*'(?=[\s);|+])", payload) or re.search(r"\A", payload)).group(0)
+        retVal = prefix + re.sub(r"'((?:[^']|'')*)'", _quote, payload[len(prefix):])
 
     return retVal

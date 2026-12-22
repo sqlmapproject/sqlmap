@@ -51,6 +51,9 @@ def tamper(payload, **kwargs):
         quote, doublequote, firstspace = False, False, False
 
         for i in xrange(len(payload)):
+            if not (quote or doublequote) and (payload[i] == '#' or payload[i:i + 3] == '-- '):
+                blanks = [_ for _ in blanks if _ not in ("%0A", "%0D")]      # Note: new line would prematurely end the comment
+
             if not firstspace:
                 if payload[i].isspace():
                     firstspace = True

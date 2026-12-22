@@ -42,6 +42,6 @@ def tamper(payload, **kwargs):
             word = match.group()
 
             if word.upper() in kb.keywords:
-                retVal = retVal.replace(word, word.lower())
+                retVal = re.sub(r"\b%s\b(?![`\"'\]])" % word, word.lower(), retVal)
 
     return retVal

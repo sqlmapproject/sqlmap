@@ -171,5 +171,55 @@ class TestTamperCount(unittest.TestCase):
         self.assertGreaterEqual(len(TAMPERS), 70, msg="expected >=70 tampers, found %d" % len(TAMPERS))
 
 
+class TestSpace2CommentLineQuotes(unittest.TestCase):
+    """The leading quote of a payload closes the string in the original statement, hence it must not invert
+    the parity (i.e. all outer spaces were left intact, while those inside of literals were replaced)"""
+
+    def test_quoted_injection(self):
+        import re
+
+        for name in ("space2dash", "space2hash", "space2mssqlhash", "space2mysqldash", "space2morehash"):
+            tamper = importlib.import_module("tamper.%s" % name).tamper
+            result = re.sub(r"((--|%23)[A-Za-z]*%0A)+", '+', tamper("1' AND 9227=9227 AND 'a b'='a b"))
+            self.assertEqual(result, "1'+AND+9227=9227+AND+'a b'='a b", name)
+            self.assertTrue(tamper("1' AND 9227=9227-- wXyZ").endswith("9227=9227-- wXyZ"), name)
+class TestQuotedIdentifiers(unittest.TestCase):
+    """Keyword-based tampers must leave (delimited) identifiers and literals that are the same as a keyword
+    intact (e.g. column `name`), along with the system variables (e.g. @@VERSION)"""
+
+    def test_intact(self):
+        payload = "1 AND (SELECT `name`,\"name\",[name],'name',@@VERSION FROM users)>0"
+
+        for name in ("multiplespaces", "versionedkeywords", "versionedmorekeywords", "halfversionedmorekeywords", "space2morehash", "uppercase", "lowercase"):
+            result = importlib.import_module("tamper.%s" % name).tamper(payload)
+            self.assertTrue("`name`,\"name\",[name],'name',@@version" in result.replace("VERSION", "version"), "%s: %s" % (name, result))
+
+    def test_whole_words(self):
+        for name, payload, expected in (("uppercase", "1 or corner=1", "1 OR corner=1"), ("lowercase", "1 OR CORNER=1", "1 or CORNER=1")):
+            self.assertEqual(importlib.import_module("tamper.%s" % name).tamper(payload), expected)
+class TestSpaceBlanksInsideComment(unittest.TestCase):
+    """New line as a replacement for the space of a (trailing) '-- ' comment ends it prematurely"""
+
+    def test_no_newline(self):
+        for name in ("space2mysqlblank", "space2randomblank", "space2mssqlblank"):
+            tamper = importlib.import_module("tamper.%s" % name).tamper
+
+            for payload in ("1' ORDER BY 1-- wXyZ", "1'-- wXyZ", "1'-- -"):
+                for _ in range(200):
+                    comment = tamper(payload).split("--")[-1]
+                    self.assertFalse("%0A" in comment or "%0D" in comment, "%s: %s" % (name, comment))
+class TestAlternativeQuoting(unittest.TestCase):
+    """Closing quote of the original string is not a start of a literal, while '' is an escaped quote"""
+
+    def test_break_out(self):
+        dollarquote = importlib.import_module("tamper.dollarquote").tamper
+        oraclequote = importlib.import_module("tamper.oraclequote").tamper
+
+        self.assertEqual(dollarquote("1' AND 5=5 AND 'ab'='ab"), "1' AND 5=5 AND $$ab$$='ab")
+        self.assertEqual(oraclequote("1') AND 5=5 AND ('ab'='ab"), "1') AND 5=5 AND (q'[ab]'='ab")
+        self.assertEqual(dollarquote("1 AND a='it''s'"), "1 AND a=$$it's$$")
+        self.assertEqual(oraclequote("1 AND a='it''s'"), "1 AND a=q'[it's]'")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

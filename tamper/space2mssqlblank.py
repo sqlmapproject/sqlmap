@@ -58,9 +58,12 @@ def tamper(payload, **kwargs):
 
     if payload:
         retVal = ""
-        quote, doublequote, firstspace, end = False, False, False, False
+        quote, doublequote, firstspace = False, False, False
 
         for i in xrange(len(payload)):
+            if not (quote or doublequote) and (payload[i] == '#' or payload[i:i + 3] == '-- '):
+                blanks = [_ for _ in blanks if _ not in ("%0A", "%0D")]      # Note: new line would prematurely end the comment
+
             if not firstspace:
                 if payload[i].isspace():
                     firstspace = True
@@ -73,15 +76,8 @@ def tamper(payload, **kwargs):
             elif payload[i] == '"' and (i == 0 or payload[i - 1] != '\\'):
                 doublequote = not doublequote
 
-            elif payload[i] == '#' or payload[i:i + 3] == '-- ':
-                end = True
-
             elif payload[i] == " " and not doublequote and not quote:
-                if end:
-                    retVal += random.choice(blanks[:-1])
-                else:
-                    retVal += random.choice(blanks)
-
+                retVal += random.choice(blanks)
                 continue
 
             retVal += payload[i]

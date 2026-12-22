@@ -39,6 +39,8 @@ def tamper(payload, **kwargs):
     retVal = payload
 
     if payload:
-        retVal = re.sub(r"'([^']*)'", lambda match: "$$%s$$" % match.group(1) if "$$" not in match.group(1) else match.group(0), payload)
+        # Note: first quote can be the one closing the string in the original statement (e.g. 1' AND 'a'='a)
+        prefix = (re.search(r"\A[^']*'(?=[\s);|+])", payload) or re.search(r"\A", payload)).group(0)
+        retVal = prefix + re.sub(r"'((?:[^']|'')*)'", lambda match: "$$%s$$" % match.group(1).replace("''", "'") if "$" not in match.group(1) else match.group(0), payload[len(prefix):])
 
     return retVal
