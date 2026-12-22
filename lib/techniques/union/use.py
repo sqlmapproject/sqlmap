@@ -126,8 +126,10 @@ def _oneShotUnionUse(expression, unpack=True, limited=False):
                     if output:
                         try:
                             retVal = None
-                            output_decoded = htmlUnescape(output)
-                            json_data = json.loads(output_decoded, object_pairs_hook=OrderedDict, parse_float=_parseJsonFloat)
+                            try:
+                                json_data = json.loads(output, object_pairs_hook=OrderedDict, parse_float=_parseJsonFloat)
+                            except ValueError:  # Note: (HTML) page is regularly already decoded at this point
+                                json_data = json.loads(htmlUnescape(output), object_pairs_hook=OrderedDict, parse_float=_parseJsonFloat)
 
                             if not isinstance(json_data, list):
                                 json_data = [json_data]

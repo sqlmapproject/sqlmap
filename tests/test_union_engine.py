@@ -338,6 +338,10 @@ class TestMssqlJsonAggFalsyValues(unittest.TestCase):
         finally:
             uu.initTechnique, uu._oneShotUnionUse = initTechnique, _oneShotUnionUse
 
+    def test_html_references_inside_of_values(self):
+        self.assertEqual(self._dump('[{"a":"&lt;b&gt; &amp;amp;","b":"&quot;"}]'), ["&lt;b&gt; &amp;amp;", "&quot;"])
+        self.assertEqual(self._dump('[{&quot;a&quot;:&quot;x &amp;amp;&quot;}]'), ["x &amp;"])     # page not being decoded (e.g. because of its Content-Type)
+
 
 class TestOldSqlite(unittest.TestCase):
     def test_position_without_concat(self):
