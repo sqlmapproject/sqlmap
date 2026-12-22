@@ -877,6 +877,28 @@ class TestMySQLLoadDataInfile(_FsBase):
             unescaper.update(saved)
 
 
+class TestPostgreSQLStackedRead(_FsBase):
+    def test_udf_used_only_as_a_fallback(self):
+        import plugins.dbms.postgresql.filesystem as mod
+        from lib.core.exception import SqlmapUnsupportedFeatureException
+
+        def _unsupported():
+            raise SqlmapUnsupportedFeatureException("unsupported feature on PostgreSQL 16 (64-bit)")
+
+        fs = mod.Filesystem()
+        fs.initEnv = _unsupported
+        fs.udfEvalCmd = lambda cmd, udfName: "udf"
+
+        self.patch(mod.inject, "getValue", lambda *args, **kwargs: "666f6f")
+        self.assertEqual(fs.stackedReadFile("/etc/hostname"), "666f6f")
+
+        self.patch(mod.inject, "getValue", lambda *args, **kwargs: None)
+        self.assertEqual(fs.stackedReadFile("/etc/missing"), None)
+
+        fs.initEnv = lambda: None
+        self.assertEqual(fs.stackedReadFile("/etc/hostname"), "udf")
+
+
 if __name__ == "__main__":
     unittest.main()
 

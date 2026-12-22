@@ -7,6 +7,7 @@ See the file 'LICENSE' for copying permission
 
 import os
 
+from lib.core.common import getSafeExString
 from lib.core.common import randomInt
 from lib.core.compat import xrange
 from lib.core.data import kb
@@ -25,13 +26,17 @@ class Filesystem(GenericFilesystem):
         GenericFilesystem.__init__(self)
 
     def stackedReadFile(self, remoteFile):
-        if not kb.bruteMode:
-            infoMsg = "fetching file: '%s'" % remoteFile
-            logger.info(infoMsg)
+        # NOTE: UDFs are needed only if PG_READ_BINARY_FILE() can't be used (e.g. PostgreSQL < 9.1), while not available for PostgreSQL > 12
+        retVal = self.nonStackedReadFile(remoteFile)
 
-        self.initEnv()
+        if not retVal:
+            try:
+                self.initEnv()
+                retVal = self.udfEvalCmd(cmd=remoteFile, udfName="sys_fileread")
+            except SqlmapUnsupportedFeatureException as ex:
+                logger.debug(getSafeExString(ex))
 
-        return self.udfEvalCmd(cmd=remoteFile, udfName="sys_fileread")
+        return retVal
 
     def nonStackedReadFile(self, remoteFile):
         if not kb.bruteMode:
