@@ -181,6 +181,14 @@ class TestXmlWellFormed(unittest.TestCase):
         for path in glob.glob(os.path.join(ROOT, "data", "xml", "banner", "*.xml")):
             ET.parse(path)  # raises on malformed
 
+    def test_firebird_error_payloads(self):
+        # Note: Firebird does not support SELECT without a FROM
+        root = ET.parse(os.path.join(ROOT, "data", "xml", "payloads", "error_based.xml")).getroot()
+        for test in root.findall("test"):
+            if test.findtext("details/dbms") == "Firebird":
+                for value in (test.findtext("vector"), test.findtext("request/payload")):
+                    self.assertFalse("(SELECT [RANDNUM]=" in value, value)
+
 
 class TestSourceAsciiSafety(unittest.TestCase):
     # sqlmap source files carry NO coding header, so any non-ASCII byte breaks py2 parsing.
