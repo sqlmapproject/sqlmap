@@ -533,9 +533,11 @@ class TestUDF(_FsBase):
     def test_udfForgeCmd_wraps_quotes(self):
         u = self._udf()
         self.assertEqual(u.udfForgeCmd("whoami"), "'whoami'")
-        # already partially quoted -> not doubled
-        self.assertEqual(u.udfForgeCmd("'whoami"), "'whoami'")
-        self.assertEqual(u.udfForgeCmd("whoami'"), "'whoami'")
+        # already quoted -> not doubled
+        self.assertEqual(u.udfForgeCmd("'whoami'"), "'whoami'")
+        # quotes being part of the command itself
+        self.assertEqual(u.udfForgeCmd("ls '/tmp'"), "'ls ''/tmp'''")
+        self.assertEqual(u.udfForgeCmd("'/bin/ls' '/tmp'"), "'''/bin/ls'' ''/tmp'''")
 
     def _escaped(self, u, cmd):
         # mirror udfExecCmd's argument preparation: forge then escape via the
@@ -787,6 +789,19 @@ class TestUDF(_FsBase):
             self.assertEqual(t.udfRemoteFile, "libsxyz.dll")
         finally:
             kb.os = _os
+
+    def test_quotes_and_custom_arguments(self):
+        set_dbms("MySQL")
+        u = self._udf()
+        captured = []
+        self.patch(self.module.inject, "goStacked", lambda q, silent=False: captured.append(q))
+        u.udfExecCmd("ls '/tmp'")
+        self.assertEqual(captured.pop(), "SELECT sys_exec(0x%s)" % encodeHex("ls '/tmp'", binary=False))
+
+        # arguments of a custom (user provided) UDF
+        u.udfs = {"my_fn": {"input": ["string", "int"]}}
+        u.udfExecCmd("'foo',1", udfName="my_fn")
+        self.assertEqual(captured.pop(), "SELECT my_fn(0x666f6f,1)")
 
 
 class TestSpecialFiles(_FsBase):

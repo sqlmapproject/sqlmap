@@ -6,6 +6,7 @@ See the file 'LICENSE' for copying permission
 """
 
 import os
+import re
 
 from lib.core.agent import agent
 from lib.core.common import Backend
@@ -70,11 +71,8 @@ class UDF(object):
         self.createSupportTbl(self.cmdTblName, self.tblField, dataType)
 
     def udfForgeCmd(self, cmd):
-        if not cmd.startswith("'"):
-            cmd = "'%s" % cmd
-
-        if not cmd.endswith("'"):
-            cmd = "%s'" % cmd
+        if not re.search(r"\A'(?:[^']|'')*'\Z", cmd):  # Note: not (already) a string literal
+            cmd = "'%s'" % cmd.replace("'", "''")
 
         return cmd
 
@@ -82,7 +80,7 @@ class UDF(object):
         if udfName is None:
             udfName = "sys_exec"
 
-        cmd = unescaper.escape(self.udfForgeCmd(cmd))
+        cmd = unescaper.escape(cmd if udfName in self.udfs else self.udfForgeCmd(cmd))  # Note: list of arguments in case of custom UDFs
 
         return inject.goStacked("SELECT %s(%s)" % (udfName, cmd), silent)
 
@@ -101,7 +99,7 @@ class UDF(object):
 
                 output = new_output
         else:
-            cmd = unescaper.escape(self.udfForgeCmd(cmd))
+            cmd = unescaper.escape(cmd if udfName in self.udfs else self.udfForgeCmd(cmd))  # Note: list of arguments in case of custom UDFs
 
             inject.goStacked("INSERT INTO %s(%s) VALUES (%s(%s))" % (self.cmdTblName, self.tblField, udfName, cmd))
             output = unArrayizeValue(inject.getValue("SELECT %s FROM %s" % (self.tblField, self.cmdTblName), resumeValue=False, firstChar=first, lastChar=last, safeCharEncode=False))
