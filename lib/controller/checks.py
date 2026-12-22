@@ -686,6 +686,7 @@ def checkSqlInjection(place, parameter, value):
                                     warnMsg += "skipping as a likely WAF/IPS false positive"
                                     logger.warning(warnMsg)
                                     injectable = False
+                                    conf.string, conf.notString, conf.code = switches
                                     continue
 
                                 if kb.pageStable and not any((conf.string, conf.notString, conf.regexp, conf.code, conf.lengths, conf.titles, kb.nullConnection)):
