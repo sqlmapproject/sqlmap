@@ -858,6 +858,25 @@ class TestSpecialFiles(_FsBase):
         self.assertEqual(queries, ["writefile('/tmp/quotes','it''s ''quoted''')"])
 
 
+class TestMySQLLoadDataInfile(_FsBase):
+    # name of the file has to be a string literal (i.e. 0x... is a syntax error)
+    def test_file_name_not_escaped(self):
+        from lib.core.unescaper import unescaper
+        from plugins.dbms.mysql.syntax import Syntax
+
+        set_dbms("MySQL")
+        saved = dict(unescaper)
+        unescaper["MySQL"] = Syntax.escape
+
+        try:
+            query = "LOAD DATA INFILE '/tmp/tmpfoobar' INTO TABLE sqlmapfile"
+            self.assertEqual(unescaper.escape(query), query)
+            self.assertEqual(unescaper.escape("SELECT 'a'"), "SELECT 0x61")
+        finally:
+            unescaper.clear()
+            unescaper.update(saved)
+
+
 if __name__ == "__main__":
     unittest.main()
 
