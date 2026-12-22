@@ -114,6 +114,7 @@ CORPUS = (
     # the quotes arrive backslash-escaped, because the message is a JSON string value
     ("graphql", "graphql-js parse", "{\"errors\":[{\"message\":\"Syntax Error: Expected Name, found <EOF>.\"}]}"),
     ("graphql", "graphql-js validation", "{\"errors\":[{\"message\":\"Cannot query field \\\"foo\\\" on type \\\"Query\\\". Did you mean \\\"food\\\"?\"}]}"),
+    ("graphql", "Directus (live)", "{\"errors\":[{\"message\":\"GraphQL validation error.\",\"extensions\":{\"errors\":[{\"message\":\"Syntax Error: Unexpected single quote character.\"}],\"code\":\"GRAPHQL_VALIDATION\"}}]}"),
     ("graphql", "Apollo APQ", "{\"errors\":[{\"message\":\"PersistedQueryNotFound\"}]}"),
 
     ("ldap", "Java JNDI", "javax.naming.directory.InvalidSearchFilterException: Missing 'equal' in filter"),
