@@ -131,6 +131,16 @@ class TestMySQLEscaping(unittest.TestCase):
         self.assertEqual(Syntax.escape(u"SELECT '\u0107'"), "SELECT CONVERT(0xc487 USING utf8)")
 
 
+class TestFirebirdEscaping(unittest.TestCase):
+    def test_non_ascii(self):
+        # Note: ASCII_CHAR() accepts only values up to 255
+        from lib.core.common import Backend
+        from plugins.dbms.firebird.syntax import Syntax
+        set_dbms(DBMS.FIREBIRD)
+        Backend.setVersion("3.0")
+        self.assertEqual(Syntax.escape(u"SELECT 'a\u0107'"), "SELECT ASCII_CHAR(97)||UNICODE_CHAR(263)")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
 

@@ -25,7 +25,7 @@ class Syntax(GenericSyntax):
         """
 
         def escaper(value):
-            return "||".join("ASCII_CHAR(%d)" % _ for _ in getOrds(value))
+            return "||".join("%s(%d)" % ("ASCII_CHAR" if _ < 128 else "UNICODE_CHAR", _) for _ in getOrds(value))
 
         retVal = expression
 
