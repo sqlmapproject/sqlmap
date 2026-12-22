@@ -39,6 +39,7 @@ from lib.core.enums import HEURISTIC_TEST
 from lib.core.enums import HTTP_HEADER
 from lib.core.enums import HTTPMETHOD
 from lib.core.enums import NULLCONNECTION
+from lib.core.enums import PAYLOAD
 from lib.core.enums import PLACE
 from lib.core.settings import SINGLE_QUOTE_MARKER
 from lib.core.common import getCurrentThreadData
@@ -588,6 +589,27 @@ class TestExtendTests(_ChecksTestBase):
                 kb[key] = savedKb[key]
             for key in savedConf:
                 conf[key] = savedConf[key]
+
+
+class TestCheckFalsePositives(_ChecksTestBase):
+    def test_time_based_without_boolean(self):
+        # page for an invalid statement is the same as for a True one, while the time-based channel is just fine
+        def _oracle(expression):
+            match = re.search(r"\A(\d+)=(\d+)\Z", expression)
+            return PAYLOAD.TECHNIQUE.BOOLEAN in kb.injection.data if match is None else match.group(1) == match.group(2)
+
+        checks.checkBooleanExpression = _oracle
+        savedLevel, conf.level = conf.level, 1
+        try:
+            injection = InjectionDict()
+            injection.data[PAYLOAD.TECHNIQUE.BOOLEAN] = injection.data[PAYLOAD.TECHNIQUE.TIME] = AttribDict()
+            self.assertTrue(checks.checkFalsePositives(injection))
+            self.assertEqual(list(injection.data), [PAYLOAD.TECHNIQUE.TIME])
+
+            injection.data = {PAYLOAD.TECHNIQUE.BOOLEAN: AttribDict()}
+            self.assertFalse(checks.checkFalsePositives(injection))
+        finally:
+            conf.level = savedLevel
 
 
 class TestChooseMatchString(unittest.TestCase):

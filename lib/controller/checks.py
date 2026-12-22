@@ -1086,11 +1086,18 @@ def checkFalsePositives(injection):
                 retVal = False
                 break
 
+        kb.injection = popValue()
+
         if not retVal:
+            if PAYLOAD.TECHNIQUE.BOOLEAN in injection.data and len(injection.data) > 1:
+                debugMsg = "boolean-based blind is not usable. Rechecking without it"
+                logger.debug(debugMsg)
+
+                del injection.data[PAYLOAD.TECHNIQUE.BOOLEAN]  # Note: e.g. page for an invalid statement being the same as for a True one
+                return checkFalsePositives(injection)
+
             warnMsg = "false positive or unexploitable injection point detected"
             logger.warning(warnMsg)
-
-        kb.injection = popValue()
 
     return retVal
 
