@@ -132,6 +132,13 @@ class TestQueriesXmlCoverage(unittest.TestCase):
         for name in ("query", "query3"):
             self.assertIn("WHERE INFO IS NOT NULL ORDER BY ID", node.get(name))
 
+    def test_sybase_login_roles_are_joined(self):
+        # without the join any login was reported as DBA as soon as one of them had 'sa_role'
+        tree = ET.parse(os.path.join(ROOT, "data", "xml", "queries.xml"))
+        sybase = [_ for _ in tree.findall(".//dbms") if _.get("value") == "Sybase"][0]
+        for query in (sybase.find("is_dba").get("query2"), sybase.find("roles/inband").get("query")):
+            self.assertIn("master..syslogins.suid=master..sysloginroles.suid", query)
+
 
 class TestErrorsXmlCompile(unittest.TestCase):
     def test_all_error_regexes_compile(self):

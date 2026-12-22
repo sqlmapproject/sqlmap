@@ -616,7 +616,7 @@
         <hostname/>
         <table_comment/>
         <column_comment/>
-        <is_dba query="PATINDEX('%sa_role%',SHOW_ROLE())>0" query2="EXISTS(SELECT * FROM master..syslogins,master..sysloginroles WHERE srid=0 and name='%s')"/>
+        <is_dba query="PATINDEX('%sa_role%',SHOW_ROLE())>0" query2="EXISTS(SELECT * FROM master..syslogins,master..sysloginroles WHERE master..syslogins.suid=master..sysloginroles.suid AND srid=0 AND name='%s')"/>
         <users>
             <inband query="SELECT name FROM master..syslogins"/>
             <blind/>
@@ -627,7 +627,7 @@
         </passwords>
         <privileges/>
         <roles>
-            <inband query="SELECT name,srid FROM master..syslogins,master..sysloginroles" condition="name"/>
+            <inband query="SELECT name,srid FROM master..syslogins,master..sysloginroles WHERE master..syslogins.suid=master..sysloginroles.suid" condition="name"/>
             <blind/>
         </roles>
         <statements/>
