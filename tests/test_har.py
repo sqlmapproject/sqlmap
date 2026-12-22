@@ -221,5 +221,12 @@ class TestResponse(unittest.TestCase):
         self.assertEqual(d["content"]["text"], "plain text")
 
 
+class TestChunkedResponse(unittest.TestCase):
+    def test_body_is_kept(self):
+        for body in (b"0", b"00", b"3\r\nabcdef", b"<html></html>"):
+            response = H.Response.parse(b"HTTP response [#1] (200 OK):\r\nTransfer-Encoding: chunked\r\n\r\n" + body)
+            self.assertEqual(response.content, body)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

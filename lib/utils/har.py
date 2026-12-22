@@ -175,6 +175,7 @@ class Response(object):
         response.begin()
 
         # NOTE: https://github.com/sqlmapproject/sqlmap/issues/5942
+        response.chunked = False  # Note: logged body is already de-chunked
         response.length = len(raw[raw.find(b"\r\n\r\n") + 4:])
 
         try:
