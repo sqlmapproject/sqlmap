@@ -29,6 +29,7 @@
 * Added the reuse of HTTP/2 connections.
 * Added the switch `--lengths`. It compares the pages only by the content length.
 * Made the HashDB operations faster.
+* Made the processing of large pages much faster. Also, large Burp logs (`-l`), request files (`-r`) with big JSON bodies, and pages made to slow sqlmap down no longer take minutes to process.
 * Made the tamper script `luanginxmore` much faster.
 
 ## Targets and results
@@ -115,6 +116,7 @@
 * The gadget check now runs the gadget itself instead of only looking for the extension. A user that cannot use it no longer gets a false success.
 * Corrected the dumps in which the values of different rows were mixed. This happened with the error-based and the blind techniques on tables without a unique column (e.g. on MySQL, MariaDB, and Microsoft SQL Server). The same problem gave some of the password hashes from `--passwords` to the wrong users.
 * sqlmap now finds more injections with the default options: on pages with volatile content, on pages with only small differences, and in the UNION queries on SQLite.
+* Corrected `--file-write` on MySQL and MariaDB (binary files were damaged, and large ones were cut), and the output of `--os-cmd` and `--os-shell` (e.g. nothing came back on PostgreSQL with the blind techniques).
 * Corrected the time-based technique on CockroachDB, and `--passwords` on Sybase and on MySQL before version 5.7.
 * Corrected more than 280 smaller issues. They were in the request handling (cookies, anti-CSRF tokens, `--param-del`, `-p`, HTTP/2, proxies), in the handling of the SQL queries (`--sql-query` with LIMIT and OFFSET, MIN() and MAX(), string literals), and in the dumps (`--dump-format`, `--start` and `--stop`, `--count`).
 * Corrected the retrieval of rows on Microsoft SQL Server 2012+ and Azure. Duplicate rows were lost.
