@@ -336,6 +336,15 @@ class TestGenericFilesystem(_FsBase):
         self.assertEqual(calls["args"], (path, "/var/www/x", "text", True))
         self.assertTrue(calls["cleanup"])
 
+    def test_checkFileLength_read_not_checkable(self):
+        # must not be reported as "(same file)"
+        for dbms in ("PostgreSQL", "H2"):
+            set_dbms(dbms)
+            self.assertIsNone(self._fs()._checkFileLength(__file__, "/etc/passwd", fileRead=True))
+
+        set_dbms("H2")
+        self.assertIs(self._fs()._checkFileLength(__file__, "/tmp/foo"), True)
+
 
 # --------------------------------------------------------------------------- #
 # plugins/dbms/mssqlserver/filesystem.py                                      #
