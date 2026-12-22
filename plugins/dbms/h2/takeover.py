@@ -53,7 +53,7 @@ class Takeover(GenericTakeover):
 
     def h2EvalCmd(self, cmd, first=None, last=None):
         self._createExecAlias()
-        return inject.getValue("%s('%s')" % (kb.h2ExecAlias, cmd.replace("'", "''")), safeCharEncode=False)
+        return inject.getValue("%s('%s')" % (kb.h2ExecAlias, cmd.replace("'", "''")), resumeValue=False, safeCharEncode=False)
 
     def osPwn(self):
         errMsg = "on H2 it is not possible to establish an "

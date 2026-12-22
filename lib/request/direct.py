@@ -47,7 +47,7 @@ def _hexifyBinary(value):
         return getUnicode(json.dumps(value, default=lambda _: getUnicode(_hexifyBinary(_))))
     return value
 
-def direct(query, content=True):
+def direct(query, content=True, resume=True):
     select = True
     query = agent.payloadDirect(query)
     query = agent.adjustLateValues(query)
@@ -76,7 +76,7 @@ def direct(query, content=True):
 
     logger.log(CUSTOM_LOGGING.PAYLOAD, query)
 
-    output = hashDBRetrieve(query, True, True)
+    output = hashDBRetrieve(query, True, True) if resume else None  # Note: e.g. command execution (SELECT sys_eval(...)) has to be repeated
     start = time.time()
 
     if not select and re.search(r"(?i)\bEXEC ", query) is None:

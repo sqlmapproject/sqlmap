@@ -105,6 +105,33 @@ class TestColumnPriority(unittest.TestCase):
         self.assertEqual(C.prioritySortColumns([]), [])
 
 
+class TestDirectStatements(unittest.TestCase):
+    def test_statement_is_never_resumed(self):
+        # e.g. the same command run twice inside of --os-shell (with -d)
+        import lib.request.direct as dmod
+        import lib.request.inject as inject
+        from lib.core.data import conf
+
+        class Connector(object):
+            count = 0
+
+            def select(self, query):
+                self.count += 1
+                return [(u"run %d" % self.count,)]
+
+        session = {}
+        saved = (dmod.hashDBRetrieve, dmod.hashDBWrite, conf.get("dbmsConnector"), conf.get("direct"))
+        dmod.hashDBRetrieve = lambda key, *args: session.get(key)
+        dmod.hashDBWrite = lambda key, value, *args: session.__setitem__(key, value)
+        conf.dbmsConnector, conf.direct = Connector(), "mysql://root@127.0.0.1:3306/test"
+
+        try:
+            self.assertEqual([inject.goStacked("SELECT sys_eval(0x64617465)") for _ in range(2)], [["run 1"], ["run 2"]])
+            self.assertEqual([inject.getValue("SELECT 1") for _ in range(2)], [["run 3"], ["run 3"]])
+        finally:
+            dmod.hashDBRetrieve, dmod.hashDBWrite, conf.dbmsConnector, conf.direct = saved
+
+
 class TestArrayHelpers(unittest.TestCase):
     def test_unArrayizeValue(self):
         self.assertEqual(C.unArrayizeValue([5]), 5)        # single-element list -> the element

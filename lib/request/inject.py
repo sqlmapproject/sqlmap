@@ -900,7 +900,7 @@ def goStacked(expression, silent=False):
     expression = cleanQuery(expression)
 
     if conf.direct:
-        return direct(expression)
+        return direct(expression, resume=False)
 
     if PAYLOAD.TECHNIQUE.STACKED not in kb.injection.data:
         gadget = getGadget()
