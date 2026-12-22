@@ -1011,7 +1011,8 @@ def heuristicCheckDbms(injection):
 
         if result:
             if not checkBooleanExpression("(SELECT '%s'%s)=%s%s%s" % (randStr1, FROM_DUMMY_TABLE.get(dbms, ""), SINGLE_QUOTE_MARKER, randStr2, SINGLE_QUOTE_MARKER)):
-                retVal = dbms
+                if not checkBooleanExpression("%d %d" % (randomInt(), randomInt())):  # Note: otherwise, invalid statements are evaluated to True (i.e. nothing can be concluded)
+                    retVal = dbms
                 break
 
     Backend.flushForcedDbms()

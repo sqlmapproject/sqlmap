@@ -177,6 +177,13 @@ class TestDetection(unittest.TestCase):
         self.assertIn(PAYLOAD.TECHNIQUE.BOOLEAN, self._detect("1", "%s", render).data)
         self.assertIsNone(conf.string)
 
+    def test_dbms_heuristics_with_invalid_as_true(self):
+        # in case that invalid statements are being evaluated to True, DBMS can't be recognized by its functions
+        conf.technique = [PAYLOAD.TECHNIQUE.BOOLEAN]
+        self._detect("1", "SELECT id, name FROM users WHERE id=%s", lambda rows, error: (PAGE % ("<b>luther</b>" if rows or error else ""), 200))
+        self.assertIsNone(kb.heuristicDbms)
+        self.assertIsNone(kb.heuristicExtendedDbms)
+
 
 if __name__ == "__main__":
     unittest.main()
