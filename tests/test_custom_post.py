@@ -83,6 +83,36 @@ class TestCustomPostHelpers(unittest.TestCase):
                              expectedPayload, body)
 
 
+class TestJsonBareValues(unittest.TestCase):
+    """SQLi payload for a value outside of a string (e.g. number, boolean, null) has to be sent as a string (otherwise malformed)"""
+
+    def test_payload(self):
+        from lib.core.agent import agent
+
+        saved = (conf.get("parameters"), conf.get("paramDict"), kb.get("customInjectionMark"), kb.get("postHint"), kb.injection.place, kb.injection.parameter)
+        kb.customInjectionMark, kb.postHint, kb.injection.place, kb.injection.parameter = "*", POST_HINT.JSON, None, None
+        try:
+            for body, original in (
+                ('{"id": 1*}', "1"),
+                ('{"id": -1*, "b": 2}', "-1"),
+                ('{"id": 1.5*}', "1.5"),
+                ('{"id": true*}', "true"),
+                ('{"id": null*}', "null"),
+                ('{"id": [1*, 5]}', "1"),
+                ('{"id": ["a", 5*]}', "5"),
+                ('{"id": "1*"}', "1"),
+                ('{"id": "a, 5*"}', "a, 5"),
+                ('{"id": "luther*"}', "luther"),
+            ):
+                conf.parameters, conf.paramDict = {PLACE.CUSTOM_POST: body}, {PLACE.CUSTOM_POST: {"JSON id": body}}
+                payload = agent.removePayloadDelimiters(agent.payload(PLACE.CUSTOM_POST, "JSON id", newValue=" AND 3=3", where=1))
+                quoted = '%s*"' % original in body
+                self.assertEqual(payload, body.replace("%s*" % original, "%s AND 3=3" % original if quoted else '"%s AND 3=3"' % original))
+                self.assertEqual(agent.removePayloadDelimiters(agent.payload(PLACE.CUSTOM_POST, "JSON id", "", "7")), body.replace("%s*" % original, "7"))
+        finally:
+            conf.parameters, conf.paramDict, kb.customInjectionMark, kb.postHint, kb.injection.place, kb.injection.parameter = saved
+
+
 class TestNonSqlCustomPostDelivery(unittest.TestCase):
     _ENGINES = (
         ("hql", hql._send),

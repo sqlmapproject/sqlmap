@@ -142,6 +142,7 @@ class Agent(object):
         paramDict = conf.paramDict[place]
         origValue = getUnicode(paramDict[parameter])
         lookupValue = None
+        bareValue = False
         newValue = getUnicode(newValue) if newValue else newValue
         try:
             # Dirty patch for Python 3.14.7 re.sub() regression (e.g. https://github.com/sqlmapproject/sqlmap/issues/6128)
@@ -173,7 +174,8 @@ class Agent(object):
             elif kb.postHint in (POST_HINT.JSON, POST_HINT.JSON_LIKE, POST_HINT.GRPC_WEB):
                 match = re.search(r"['\"]", origValue)
                 quote = match.group(0) if match else '"'
-                origValue = extractRegexResult(r"%s\s*:\s*(?P<result>\d+)\Z" % quote, origValue) or extractRegexResult(r"(?P<result>[^%s]*)\Z" % quote, origValue)
+                bareValue = quote not in re.sub(r"(?s)%s(?:[^%s\\]|\\.)*%s" % (quote, quote, quote), "", origValue)  # Note: e.g. number, boolean or null (i.e. not inside of a string)
+                origValue = extractRegexResult(r"(?P<result>[^\s\[\]{},:]*)\Z" if bareValue else r"(?P<result>[^%s]*)\Z" % quote, origValue)
                 lookupValue = origValue
                 if quote == '"' and kb.postHint != POST_HINT.JSON_LIKE and '\\' in (origValue or ""):
                     try:
@@ -249,10 +251,8 @@ class Agent(object):
         if place in (PLACE.URI, PLACE.CUSTOM_POST, PLACE.CUSTOM_HEADER):
             _ = "%s%s" % (_origValue if base64Encoding else (origValue if lookupValue is None else lookupValue), kb.customInjectionMark)  # Note: raw value (as found in the request) for the lookup
 
-            if kb.postHint in (POST_HINT.JSON, POST_HINT.GRPC_WEB) and isNumber(origValue) and not isNumber(newValue) and '"%s"' % _ not in paramString:
-                newValue = '"%s"' % self.addPayloadDelimiters(newValue)
-            elif kb.postHint == POST_HINT.JSON_LIKE and isNumber(origValue) and not isNumber(newValue) and re.search(r"['\"]%s['\"]" % re.escape(_), paramString) is None:
-                newValue = "'%s'" % self.addPayloadDelimiters(newValue)
+            if bareValue and origValue and not isNumber(newValue) and newValue != origValue:
+                newValue = ("'%s'" if kb.postHint == POST_HINT.JSON_LIKE else '"%s"') % self.addPayloadDelimiters(newValue)
             else:
                 newValue = self.addPayloadDelimiters(newValue)
 
