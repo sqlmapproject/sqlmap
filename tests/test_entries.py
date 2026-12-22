@@ -440,6 +440,18 @@ class TestEntriesDumpTable(_GenericBase):
 
         e.dumpTable()
         self.assertEqual([_ for _ in conf.dumper.tableValues[-1] if _ != "__infos__"], ["id"])
+    def test_dump_found_chosen_quoted(self):
+        # user picks from the displayed (i.e. unquoted) names
+        set_dbms("MySQL")
+        e = _TestEntriesGM()
+        dumped = []
+        e.dumpTable = lambda *a, **k: dumped.append((conf.db, conf.tbl))
+        emod.readInput = lambda message, default=None, checkBatch=True, boolean=False: True if boolean else ("my-db" if "database(s)" in message else "my table, users")
+        e.dumpFoundTables({"`my-db`": ["`my table`", "users", "foo"], "testdb": ["users"]})
+        self.assertEqual(dumped, [("`my-db`", "`my table`"), ("`my-db`", "users")])
+        del dumped[:]
+        e.dumpFoundColumn({"`my-db`": {"`my table`": {"id": None}, "foo": {"id": None}}, "testdb": {"users": {"id": None}}}, None, '1')
+        self.assertEqual(dumped, [("`my-db`", "`my table`")])
 
     def test_exclude_all_columns_skips(self):
         set_dbms("MySQL")

@@ -734,8 +734,8 @@ class Agent(object):
         """
 
         retVal = field
-        if conf.db and table and conf.db in table:
-            table = table.split(conf.db)[-1].strip('.')
+        if conf.db and table and table.startswith("%s." % conf.db):
+            table = table[len(conf.db):].strip('.')
         try:
             columns = kb.data.cachedColumns[safeSQLIdentificatorNaming(conf.db)][safeSQLIdentificatorNaming(table, True)]
             for name, type_ in columns.items():

@@ -484,7 +484,7 @@ class Entries(object):
 
                         if len(colList) < len(indexRange) > CHECK_ZERO_COLUMNS_THRESHOLD:
                             debugMsg = "checking for empty columns"
-                            logger.debug(infoMsg)
+                            logger.debug(debugMsg)
 
                             for column in colList:
                                 if not inject.checkBooleanExpression("(SELECT COUNT(%s) FROM %s)>0" % (column, kb.dumpTable)):
@@ -674,7 +674,7 @@ class Entries(object):
         elif choice in ('q', 'Q'):
             return
         else:
-            dumpFromDbs = choice.replace(" ", "").split(',')
+            dumpFromDbs = [safeSQLIdentificatorNaming(_.strip()) for _ in choice.split(',')]
 
         for db, tblData in dbs.items():
             if db not in dumpFromDbs or not tblData:
@@ -699,7 +699,7 @@ class Entries(object):
             elif choice in ('q', 'Q'):
                 return
             else:
-                dumpFromTbls = choice.replace(" ", "").split(',')
+                dumpFromTbls = [safeSQLIdentificatorNaming(_.strip(), True) for _ in choice.split(',')]
 
             for table, columns in tblData.items():
                 if table not in dumpFromTbls:
@@ -741,7 +741,7 @@ class Entries(object):
         elif choice.lower() == 'q':
             return
         else:
-            dumpFromDbs = choice.replace(" ", "").split(',')
+            dumpFromDbs = [safeSQLIdentificatorNaming(_.strip()) for _ in choice.split(',')]
 
         for db, tablesList in tables.items():
             if db not in dumpFromDbs or not tablesList:
@@ -766,7 +766,7 @@ class Entries(object):
             elif choice.lower() == 'q':
                 return
             else:
-                dumpFromTbls = choice.replace(" ", "").split(',')
+                dumpFromTbls = [safeSQLIdentificatorNaming(_.strip(), True) for _ in choice.split(',')]
 
             for table in dumpFromTbls:
                 conf.tbl = table

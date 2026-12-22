@@ -437,9 +437,39 @@ class TestFirebirdTypes(_BaseEnumTest):
         dbmod.inject.getValue = lambda query, *a, **k: [["BO", "23"], ["I128", "26"], ["TZ", "29"]]
         columns = list(list(d.getColumns().values())[0].values())[0]
         self.assertEqual(columns, {"BO": "BOOLEAN", "I128": "INT128", "TZ": "TIMESTAMP WITH TIME ZONE"})
+class TestPreprocessField(_BaseEnumTest):
+    def test_table_name_containing_database_name(self):
+        from lib.core.agent import agent
+
+        set_dbms("Microsoft SQL Server")
+        saved, savedColumns = kb.dbms, kb.data.get("cachedColumns")
+        try:
+            kb.dbms = "Microsoft SQL Server"
+            conf.db = "app"
+            kb.data.cachedColumns = {"app": {"dbo.app_users": {"img": "image"}, "dbo.users": {"img": "image"}}}
+            for table in ("app.dbo.users", "app..users", "dbo.users", "app.dbo.app_users", "dbo.app_users", "app_users"):
+                self.assertEqual(agent.preprocessField(table, "img"), "CONVERT(VARBINARY(MAX),img)", table)
+        finally:
+            kb.dbms, kb.data.cachedColumns = saved, savedColumns
 
 
 class TestGetCount(_BaseEnumTest):
+    def test_count_current_db(self):
+        queries = []
+
+        def getValue(query, *args, **kwargs):
+            queries.append(query)
+            return "3" if "COUNT(" in query.upper() else "testdb"
+
+        conf.direct = True
+        for dbms, db, tbl, expected in (("MySQL", "CD", "users", "testdb.users"), ("MySQL", None, "foo.users", "foo.users"), ("Microsoft SQL Server", None, "dbo.users", "testdb.dbo.users"), ("Microsoft SQL Server", None, "foo.dbo.users", "foo.dbo.users")):
+            set_dbms(dbms)
+            d = self._fresh()
+            conf.db, conf.tbl = db, tbl
+            dbmod.inject.getValue = getValue
+            d.getCount()
+            self.assertTrue(queries[-1].endswith(" FROM %s" % expected), queries[-1])
+
     def test_count_single_table_mysql(self):
         set_dbms("MySQL")
         conf.direct = True

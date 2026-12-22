@@ -1084,8 +1084,11 @@ class Databases(object):
             logger.warning(warnMsg)
 
         elif "." in conf.tbl:
-            if not conf.db:
+            if not conf.db and not (Backend.getIdentifiedDbms() in (DBMS.MSSQL, DBMS.SYBASE) and conf.tbl.count('.') == 1):     # Note: owner/schema (e.g. dbo.users)
                 conf.db, conf.tbl = conf.tbl.split('.', 1)
+
+        if conf.db == CURRENT_DB:
+            conf.db = self.getCurrentDb()
 
         if conf.tbl is not None and conf.db is None and Backend.getIdentifiedDbms() not in (DBMS.SQLITE, DBMS.ACCESS, DBMS.FIREBIRD, DBMS.MCKOI, DBMS.EXTREMEDB):
             warnMsg = "missing database parameter. sqlmap is going to "
