@@ -1537,6 +1537,10 @@ def cleanQuery(query):
     'SELECT id FROM users'
     >>> cleanQuery("select a from selected where b='from'")
     "SELECT a FROM selected WHERE b='from'"
+    >>> cleanQuery("select `from` from `update`")
+    'SELECT `from` FROM `update`'
+    >>> cleanQuery("select [from] from dbo.[update]")
+    'SELECT [from] FROM dbo.[update]'
     """
 
     retVal = query
@@ -1556,7 +1560,7 @@ def cleanQuery(query):
                 # NOTE: the leading branch consumes whole quoted parts (hence keeping keyword-alike data
                 # and case sensitive quoted identifiers intact), while the keyword itself is switched only
                 # at word boundaries (e.g. 'selected' must not turn into 'SELECTed')
-                retVal = re.sub(r"(?i)('[^']*'|\"[^\"]*\")|\b%s\b" % candidate, lambda match: match.group(1) or candidate.upper(), retVal)
+                retVal = re.sub(r"(?i)('[^']*'|\"[^\"]*\"|`[^`]*`|\[[^\[\]()]*\])|\b%s\b" % candidate, lambda match: match.group(1) or candidate.upper(), retVal)
 
     return retVal
 

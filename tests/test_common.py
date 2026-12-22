@@ -1313,6 +1313,10 @@ class TestCommonStringHelpers(unittest.TestCase):
         self.assertEqual(cleanQuery("select id from users"), "SELECT id FROM users")
         # already-uppercase keywords stay; identifiers untouched
         self.assertEqual(cleanQuery("SELECT a FROM t"), "SELECT a FROM t")
+        # quoted identifiers can be case sensitive
+        for query in ("SELECT `from` FROM testdb.`update`", "SELECT [from] FROM testdb.dbo.[update]", 'SELECT "from" FROM public."update"'):
+            self.assertEqual(cleanQuery(query), query)
+        self.assertEqual(cleanQuery("SELECT ARRAY[(select 1)]"), "SELECT ARRAY[(SELECT 1)]")
 
     def test_json_minimize_canonical(self):
         from lib.core.common import jsonMinimize
