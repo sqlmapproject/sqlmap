@@ -1844,6 +1844,15 @@ class TestResumeFromHashDB(_InferenceCase):
         self.assertEqual(value, "fresh")
         self.assertGreater(count, 0)
 
+    def test_resumed_value_is_encoded(self):
+        # resumed value has to be the same as the originally retrieved one
+        hashDBWrite("SELECT cached", "a\nb\x1b")
+        kb.safeCharEncode = True
+        try:
+            self.assertEqual(self._bisect("ignored", expression="SELECT cached", length=4)[1], "a\\nb\\x1b")
+        finally:
+            kb.safeCharEncode = False
+
 
 class TestQueryOutputLength(_InferenceCase):
     def test_length_retrieved(self):
@@ -2067,6 +2076,30 @@ class TestInferenceProxy(unittest.TestCase):
         finally:
             restore_attrs(saved)
             restore_attrs(savedAgent)
+
+
+class TestValueParallelEncoding(unittest.TestCase):
+    def test_values_are_encoded(self):
+        saved = save_attrs(inject, "bisection", "initTechnique", "getTechniqueData", "isTechniqueAvailable", "_verifyInferredValue")
+        savedAgent = save_attrs(agent, "prefixQuery", "suffixQuery", "payload")
+        savedConf = dict((_, conf.get(_)) for _ in ("threads", "eta", "verbose", "hashDB"))
+        try:
+            inject.initTechnique = lambda *args: None
+            inject.getTechniqueData = lambda *args: AttribDict({"vector": "x"})
+            inject.isTechniqueAvailable = lambda *args: True
+            inject._verifyInferredValue = lambda *args: True
+            agent.prefixQuery = agent.suffixQuery = lambda value, *args, **kwargs: value
+            agent.payload = lambda *args, **kwargs: "x"
+            conf.threads, conf.eta, conf.verbose, conf.hashDB = 1, False, 0, None
+            getCurrentThreadData().lowCardHit = False
+            getCurrentThreadData().rawValue = None
+            inject.bisection = lambda *args, **kwargs: (1, "a\nb\x1b")
+            self.assertEqual(inject._threadedInferenceValues(lambda index: "q%d" % index, [0]), ["a\\nb\\x1b"])
+        finally:
+            restore_attrs(saved)
+            restore_attrs(savedAgent)
+            for key in savedConf:
+                conf[key] = savedConf[key]
 
 
 if __name__ == "__main__":

@@ -482,6 +482,8 @@ def _threadedInferenceValues(exprBuilder, indices, context=None, charsetType=Non
         setTechnique(savedTechnique)   # these run before the runThreads try/finally below, so restore here too
         raise
 
+    kb.safeCharEncode = False       # needed raw for the verification, encoded when stored
+
     results = [None] * len(indices)
     cursor = iter(xrange(len(indices)))
 
@@ -535,7 +537,7 @@ def _threadedInferenceValues(exprBuilder, indices, context=None, charsetType=Non
                 value = None
 
             with kb.locks.value:
-                results[slot] = value
+                results[slot] = safecharencode(value)   # Note: as done by getValue() (cf. kb.safeCharEncode)
 
             if etaProgress is not None:
                 with kb.locks.io:

@@ -667,7 +667,7 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
             infoMsg = "resumed: %s" % safecharencode(retVal)
             logger.info(infoMsg)
 
-            return 0, retVal
+            return 0, safecharencode(retVal) if kb.safeCharEncode else retVal
 
     if Backend.isDbms(DBMS.MCKOI):
         match = re.search(r"\ASELECT\b(.+)\bFROM\b(.+)\Z", expression, re.I)
