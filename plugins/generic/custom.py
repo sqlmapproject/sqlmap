@@ -186,7 +186,13 @@ class Custom(object):
             # User SQL is not a bundled procedure template: preserve literals and percent tokens.
             snippet = readCachedFileContent(filename)
             snippet = "\n".join(_ for _ in snippet.split("\n") if not re.match(r"\s*(--|#)", _))  # Note: only whole comment lines (literals stay intact)
-            queries = [_.strip() for _ in splitFields(snippet, delimiter=';' if zeroDepthSearch(snippet, ';') else '\n') if _.strip()]
+
+            if zeroDepthSearch(snippet, ';'):
+                queries = splitFields(cleanStatement(snippet), delimiter=';')  # Note: comments can contain ';'
+            else:
+                queries = splitFields(re.sub(r"(?i)\b(UNION|ALL|DISTINCT|EXCEPT|INTERSECT|MINUS)\s*\n\s*", r"\g<1> ", snippet), delimiter='\n')
+
+            queries = [_.strip() for _ in queries if _.strip()]
 
             if queries and all(query.lower().startswith(SQL_STATEMENTS["SQL SELECT statement"]) for query in queries):
                 for query in queries:

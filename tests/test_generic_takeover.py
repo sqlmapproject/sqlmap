@@ -297,6 +297,12 @@ class TestCustomSqlFile(_GenericBase):
     def test_sqlfile_newline_separated_selects(self):
         self.assertEqual(self._runSqlFile(u"SELECT 'a;b'\nSELECT 2\n"), ["SELECT 'a;b'", "SELECT 2"])
 
+    def test_sqlfile_comments_with_delimiters(self):
+        self.assertEqual(self._runSqlFile(u"SELECT 1; -- one; two\n/* x;y */ SELECT 2;"), ["SELECT 1", "SELECT 2"])
+
+    def test_sqlfile_multiline_union(self):
+        self.assertEqual(self._runSqlFile(u"SELECT 1 UNION ALL\nSELECT 2\nSELECT 3"), ["SELECT 1 UNION ALL SELECT 2", "SELECT 3"])
+
     def test_sqlfile_multiline_select(self):
         query = u"SELECT name\nFROM users"
         self.assertEqual(self._runSqlFile(query), [query])
