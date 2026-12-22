@@ -228,6 +228,16 @@ class TestLzReuse(_PredictBase):
         self.assertIsNone(inf._lzPrefixCandidate(["a", "b"], None))
         self.assertIsNone(inf._lzPrefixCandidate([u"\u4e2d\u6587", u"\u4e2d\u6587"], None))
 
+    def test_lz_condition_mssql_same_type(self):
+        # VARCHAR and NVARCHAR have different binary (hexadecimal) forms
+        set_dbms("Microsoft SQL Server")
+        try:
+            left, right = inf._lzMatchCondition("(SELECT s)", 1, 3, "abc").split("=")
+            self.assertNotIn("NVARCHAR", left)      # already casted inside the expression
+            self.assertIn("AS NVARCHAR(MAX)", right)
+        finally:
+            set_dbms("SQLite")
+
     def test_lz_condition_is_case_exact_sql(self):
         db = sqlite3.connect(":memory:")
         db.execute("CREATE TABLE v (id INT, s TEXT)")

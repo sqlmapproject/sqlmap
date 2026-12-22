@@ -410,6 +410,8 @@ def _lzMatchCondition(expressionUnescaped, start, span, literal):
             return None
 
         quoted = unescaper.escape("'%s'" % literal.replace("'", "''"))
+        if Backend.isDbms(DBMS.MSSQL):  # Note: same type (NVARCHAR) as of the (casted) expression because of the different binary form
+            quoted = root.cast.query % quoted
         substringExpr = substringQuery % (expressionUnescaped, start, span)
         return "(%s)=(%s)" % (hexQuery % substringExpr, hexQuery % quoted)
     except Exception:
