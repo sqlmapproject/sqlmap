@@ -6069,7 +6069,7 @@ def parseRequestFile(reqFile, checkParams=True):
 
                 # Note: Burp's entry header line (e.g. '16:20:47  https://www.target.com:443  [1.2.3.4]') is right above the request's separator
                 if not isinstance(match, six.string_types):
-                    _ = re.search(r"(?P<scheme>https?)://[^\s/]+:(?P<port>\d+)\s+\[[^\]]*\]\s*\Z", content[:match.start()].rstrip("=\r\n\t "), re.I)
+                    _ = re.search(r"(?P<scheme>https?)://[^\s/]+:(?P<port>\d+)\s+\[[^\]]*\]\s*\Z", content[max(0, match.start() - 2048):match.start()].rstrip("=\r\n\t "), re.I)  # Note: only the closest part, as otherwise it takes quadratic time
                     if _:
                         scheme, port = _.group("scheme"), _.group("port")
 

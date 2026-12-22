@@ -679,6 +679,25 @@ class TestParseRequestFileBurp(unittest.TestCase):
                 os.unlink(path)
             self.assertEqual([_[0].replace(":80/", "/") for _ in targets], ["http://www.target.com/vuln.php?id=1"])
 
+    def test_large_burp_log(self):
+        # Note: search for the entry header line used to take a quadratic time (i.e. minutes for the content used here)
+        separator = "=" * 54
+        entry = separator + "\r\n12:00:00  %s://www.target.com:%d  [127.0.0.1]\r\n" + separator + "\r\nGET /?id=%d HTTP/1.1\r\nHost: www.target.com\r\n\r\n\r\n" + separator + "\r\nHTTP/1.1 200 OK\r\n\r\n" + "foobar " * 1500 + "\r\n" + separator + "\r\n\r\n\r\n\r\n"
+        expected, content = [], []
+
+        for i in range(1000):
+            scheme, port = ("http", 8000 + i) if i % 2 else ("https", 443)
+            content.append(entry % (scheme, port, i))
+            expected.append("%s://www.target.com:%d/?id=%d" % (scheme, port, i))
+
+        path = _write_temp("".join(content), ".log")
+        try:
+            targets = list(parseRequestFile(path))
+        finally:
+            os.unlink(path)
+
+        self.assertEqual([_[0] for _ in targets], expected)
+
 
 class TestParseRequestFileWebScarab(unittest.TestCase):
     """_parseWebScarabLog via parseRequestFile."""
