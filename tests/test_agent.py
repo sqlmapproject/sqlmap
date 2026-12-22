@@ -742,6 +742,16 @@ class TestNullAndCastFieldNoCast(DbmsStateMixin, unittest.TestCase):
         conf.noCast = True
         self.assertEqual(agent.nullAndCastField("colname"), "colname")
 
+    def test_mssql_hex_not_trimmed(self):
+        saved = kb.dbmsVersion
+        set_dbms(DBMS.MSSQL)
+        try:
+            for version, expected in ((["2005"], "fn_varbintohexstr(CAST(img AS VARBINARY(8000)))"), (["2022"], "CONVERT(NVARCHAR(MAX),CAST(img AS VARBINARY(MAX)),1)"), (["Unknown"], "VARBINARY(8000)")):
+                kb.dbmsVersion = version
+                self.assertIn(expected, agent.hexConvertField("img"))
+        finally:
+            kb.dbmsVersion = saved
+
     def test_binary_field_with_hex_switch(self):
         # value is being decoded once in case of --hex, thus raw bytes have to be sent as hexadecimal text
         hexConvert, binaryFields, binaryField = conf.get("hexConvert"), conf.get("binaryFields"), kb.get("binaryField")

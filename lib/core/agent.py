@@ -510,6 +510,9 @@ class Agent(object):
 
         if "hex" in rootQuery and hasattr(rootQuery.hex, "query"):
             hexField = rootQuery.hex.query % field
+
+            if Backend.isDbms(DBMS.MSSQL) and isDBMSVersionAtLeast("2008"):  # Note: fn_varbintohexstr() is too slow (quadratic) for anything longer than 8000 bytes, hence those are trimmed there
+                hexField = "CONVERT(NVARCHAR(MAX),CAST(%s AS VARBINARY(MAX)),1)" % field
         else:
             warnMsg = "switch '--hex' is currently not supported on DBMS '%s'" % Backend.getIdentifiedDbms()
             singleTimeWarnMessage(warnMsg)
