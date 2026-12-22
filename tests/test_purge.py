@@ -48,6 +48,26 @@ class TestPurge(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
+    @unittest.skipUnless(hasattr(os, "symlink") and os.name != "nt", "symbolic links required")
+    def test_link_targets_untouched(self):
+        outside = tempfile.mkdtemp(prefix="sqlmap_purge_")
+        try:
+            path = os.path.join(outside, "important.txt")
+            with open(path, "w") as f:
+                f.write("important")
+            os.chmod(path, 0o644)
+            directory = os.path.join(self.tmp, "output")
+            os.mkdir(directory)
+            os.symlink(path, os.path.join(directory, "file"))
+            os.symlink(outside, os.path.join(directory, "directory"))
+            purge(directory)
+            self.assertFalse(os.path.exists(directory))
+            with open(path) as f:
+                self.assertEqual(f.read(), "important")
+            self.assertEqual(os.stat(path).st_mode & 0o777, 0o644)
+        finally:
+            shutil.rmtree(outside, ignore_errors=True)
+
     def test_overwrites_and_truncates_file_contents(self):
         # a couple of files + a nested subdir with a (non-empty) file
         plaintexts = {

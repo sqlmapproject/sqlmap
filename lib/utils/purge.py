@@ -35,7 +35,7 @@ def purge(directory):
 
     for rootpath, directories, filenames in os.walk(directory):
         dirpaths.extend(os.path.abspath(os.path.join(rootpath, _)) for _ in directories)
-        filepaths.extend(os.path.abspath(os.path.join(rootpath, _)) for _ in filenames)
+        filepaths.extend(os.path.abspath(os.path.join(rootpath, _)) for _ in filenames if not os.path.islink(os.path.join(rootpath, _)))  # Note: links are only removed (their targets are not ours)
 
     logger.debug("changing file attributes")
     for filepath in filepaths:
