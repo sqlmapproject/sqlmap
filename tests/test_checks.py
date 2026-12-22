@@ -592,6 +592,23 @@ class TestCheckWaf(_ChecksTestBase):
             conf.update(saved)
 
 
+class TestCheckFalsePositives(_ChecksTestBase):
+    def test_expressions(self):
+        def _evaluated(expression):
+            match = re.search(r"\A(\d+)(?:-(\d+))?=(\d+)\Z", expression)
+            return match is not None and int(match.group(1)) - int(match.group(2) or 0) == int(match.group(3))
+
+        conf.level = 3
+        injection = InjectionDict()
+        injection.place, injection.parameter = PLACE.GET, "q"
+        injection.data = {PAYLOAD.TECHNIQUE.BOOLEAN: AttribDict()}
+
+        # full-text search ignores repeated words, hence "57=57" and "57=58" always give a different page
+        for response, expected in ((_evaluated, True), (lambda expression: len(set(re.findall(r"\d+", expression))) == 1, False), (lambda expression: True, False)):
+            checks.checkBooleanExpression = response
+            self.assertEqual(checks.checkFalsePositives(injection), expected)
+
+
 class TestCheckInternet(_ChecksTestBase):
     def test_internet_available(self):
         self._patchGetPage(lambda *a, **kw: ("ok", None, checks.CHECK_INTERNET_CODE))

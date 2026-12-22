@@ -1100,6 +1100,10 @@ def checkFalsePositives(injection):
                 retVal = False
                 break
 
+            elif checkBooleanExpression("%d-%d%s%d" % (randInt1, randInt1, INFERENCE_EQUALS_CHAR, randInt1)):    # this must not be evaluated to True (e.g. full-text search ignoring repeated words)
+                retVal = False
+                break
+
             elif not checkBooleanExpression("%d%s%d" % (randInt2, INFERENCE_EQUALS_CHAR, randInt2)):    # this must be evaluated to True
                 retVal = False
                 break
