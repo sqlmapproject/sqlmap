@@ -1923,6 +1923,22 @@ class TestOpenFileStdin(unittest.TestCase):
                 self.assertEqual(f.read(), u"GET /?id=1 HTTP/1.1\nHost: www.target.com\n")
         finally:
             sys.stdin, kb.cache.content = saved, content
+class TestChunkSplitNonAscii(unittest.TestCase):
+    """Chunk sizes have to be in bytes, not characters"""
+
+    def test_sizes(self):
+        from lib.core.common import chunkSplitPostData
+        from lib.core.convert import getBytes, getUnicode
+
+        value = u'{"id": "1", "name": "\u010d\u0107\u017e \u4f60\u597d"}'
+        data, result = getBytes(chunkSplitPostData(value)), b""
+        while data:
+            head, data = data.split(b"\r\n", 1)
+            size = int(head.split(b";")[0], 16)
+            result += data[:size]
+            self.assertEqual(data[size:size + 2], b"\r\n")
+            data = data[size + 2:]
+        self.assertEqual(getUnicode(result), value)
 
 
 if __name__ == "__main__":

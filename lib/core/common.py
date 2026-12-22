@@ -6153,7 +6153,7 @@ def chunkSplitPostData(data):
         index += chunkSize
 
         # Append to list instead of recreating the string
-        retVal.append("%x;%s\r\n" % (chunkSize, salt))
+        retVal.append("%x;%s\r\n" % (len(getBytes(candidate)), salt))
         retVal.append("%s\r\n" % candidate)
 
     retVal.append("0\r\n\r\n")
