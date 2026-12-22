@@ -190,6 +190,27 @@ class TestBrokenPipe(unittest.TestCase):
         self.assertEqual(error, b"")
 
 
+class TestHomePath(unittest.TestCase):
+    def test_xdg_data_home(self):
+        if os.name != "posix":
+            self.skipTest("XDG directories are not used")
+        savedPaths, savedEnv = dict(C.paths), dict((_, os.environ.get(_)) for _ in ("HOME", "XDG_DATA_HOME"))
+        try:
+            os.environ["HOME"] = "/nonexistent"
+            for value, expected in (("/xdg", "/xdg/sqlmap"), ("", "/nonexistent/.local/share/sqlmap"), ("relative", "/nonexistent/.local/share/sqlmap")):
+                os.environ["XDG_DATA_HOME"] = value
+                C.setPaths(C.paths.SQLMAP_ROOT_PATH)
+                self.assertEqual(C.paths.SQLMAP_HOME_PATH, expected)
+        finally:
+            C.paths.clear()
+            C.paths.update(savedPaths)
+            for _ in savedEnv:
+                if savedEnv[_] is None:
+                    os.environ.pop(_, None)
+                else:
+                    os.environ[_] = savedEnv[_]
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
 

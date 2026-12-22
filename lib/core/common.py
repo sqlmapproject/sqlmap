@@ -1640,7 +1640,7 @@ def setPaths(rootPath):
         paths.SQLMAP_HOME_PATH = os.path.join(os.path.expandvars(os.path.expanduser("~")), ".sqlmap")
 
         if not os.path.isdir(paths.SQLMAP_HOME_PATH):
-            if "XDG_DATA_HOME" in os.environ:
+            if os.path.isabs(os.environ.get("XDG_DATA_HOME", "")):  # Note: empty and relative values have to be ignored (Reference: https://specifications.freedesktop.org/basedir-spec/latest/)
                 paths.SQLMAP_HOME_PATH = os.path.join(os.environ["XDG_DATA_HOME"], "sqlmap")
             else:
                 paths.SQLMAP_HOME_PATH = os.path.join(os.path.expandvars(os.path.expanduser("~")), ".local", "share", "sqlmap")
