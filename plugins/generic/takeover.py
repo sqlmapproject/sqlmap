@@ -362,7 +362,7 @@ class Takeover(Abstraction, Metasploit, ICMPsh, Registry):
 
     def uncPathRequest(self):
         errMsg = "'uncPathRequest' method must be defined "
-        errMsg += "into the specific DBMS plugin"
+        errMsg += "inside the specific DBMS plugin"
         raise SqlmapUndefinedMethod(errMsg)
 
     def _regInit(self):

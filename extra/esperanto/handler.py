@@ -231,7 +231,7 @@ def buildHandler():
             return self._unsupported("audit the security configuration", [])
 
         def search(self):
-            return self._unsupported("search the back-end (option '--search')")
+            return self._unsupported("search the back-end (switch '--search')")
 
         def _count(self, table, db):
             # COUNT(*) is DBMS-agnostic; None when the table can't be read (missing / not accessible)

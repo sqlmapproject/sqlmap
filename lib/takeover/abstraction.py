@@ -194,7 +194,7 @@ class Abstraction(Web, UDF, XP_cmdshell):
             return
 
         if Backend.isDbms(DBMS.MSSQL):
-            msg = "on Microsoft SQL Server 2005 and 2008, OPENROWSET function "
+            msg = "on Microsoft SQL Server 2005 and later, OPENROWSET function "
             msg += "is disabled by default. This function is needed to execute "
             msg += "statements as another DBMS user since you provided the "
             msg += "option '--dbms-cred'. If you are a DBA, you can enable it. "
