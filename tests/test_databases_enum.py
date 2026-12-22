@@ -17,6 +17,7 @@ the suite.
 """
 
 import os
+import re
 import sqlite3
 import subprocess
 import sys
@@ -427,6 +428,17 @@ class TestGetColumns(_BaseEnumTest):
         self.assertEqual(cols.get("id"), "int")
 
 
+class TestFirebirdTypes(_BaseEnumTest):
+    def test_recent_types(self):
+        set_dbms("Firebird")
+        conf.direct = True
+        d = self._fresh()
+        conf.db, conf.tbl = "Firebird_masterdb", "T1"
+        dbmod.inject.getValue = lambda query, *a, **k: [["BO", "23"], ["I128", "26"], ["TZ", "29"]]
+        columns = list(list(d.getColumns().values())[0].values())[0]
+        self.assertEqual(columns, {"BO": "BOOLEAN", "I128": "INT128", "TZ": "TIMESTAMP WITH TIME ZONE"})
+
+
 class TestGetCount(_BaseEnumTest):
     def test_count_single_table_mysql(self):
         set_dbms("MySQL")
@@ -800,6 +812,40 @@ class TestDatabasesInference(_DbBase):
         cols = result["public"]["users"]
         self.assertEqual(len(cols), 2)
         self.assertEqual(cols.get("id"), "integer")
+
+    def test_get_columns_inference_condition(self):
+        # '-C' has to be used in retrieval of column names (not just their number), otherwise the first N columns are being returned
+        for dbms in ("PostgreSQL", "MonetDB", "ClickHouse", "Snowflake", "Spanner", "Oracle", "H2"):
+            set_dbms(dbms)
+            self._inference()
+            d = self._fresh()
+            conf.db, conf.tbl, conf.col = "public", "users", "email"
+            seen = []
+
+            def gv(query, *a, **k):
+                seen.append(query)
+                return "1" if k.get("expected") == EXPECTED.INT else ["email"]
+
+            dbmod.inject.getValue = gv
+            d.getColumns(onlyColNames=True)
+            self.assertEqual(len(seen), 2)
+            for query in seen:
+                self.assertTrue(re.search(r"(?i)\bAND \((columns\.)?\w*name='email'\)", query), "%s: %s" % (dbms, query))
+                self.assertFalse(re.search(r"(?i)\)x WHERE .*email", query), "%s: %s" % (dbms, query))
+    def test_get_columns_inference_types(self):
+        for dbms, retrieved, expected in (("Cubrid", "VARCHAR", "VARCHAR"), ("Snowflake", "TEXT", "TEXT"), ("SAP HANA", "NVARCHAR", "NVARCHAR"), ("Altibase", "12", "VARCHAR"), ("Altibase", "-5", "BIGINT")):
+            set_dbms(dbms)
+            self._inference()
+            d = self._fresh()
+            conf.db, conf.tbl = "public", "users"
+
+            def gv(query, *a, **k):
+                if k.get("expected") == EXPECTED.INT:
+                    return "1"
+                return [retrieved] if re.search(r"(?i)name='email'", query) else ["email"]
+
+            dbmod.inject.getValue = gv
+            self.assertEqual([list(_.values()) for db in d.getColumns().values() for _ in db.values()], [[expected]], dbms)
 
     def test_get_columns_inference_dump_mode_collist(self):
         # dumpMode with an explicit conf.col list: in the inference branch the
