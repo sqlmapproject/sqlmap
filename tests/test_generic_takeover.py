@@ -786,12 +786,12 @@ class TestPostgreSQLCopyExec(_GenericBase):
 
         try:
             pmod.inject.goStacked = lambda query, **kwargs: queries.append(query)
-            pmod.inject.getValue = lambda query, **kwargs: [["a\tb"], ["c\\d"]]
+            pmod.inject.getValue = lambda query, **kwargs: [["a\tb\nc\\d"]]     # Note: rows are being aggregated by the query itself
             output = handler.copyExecCmd("echo 'x'")
         finally:
             pmod.inject.goStacked, pmod.inject.getValue = saved
 
-        self.assertEqual(output, os.linesep.join(("a\tb", "c\\d")))
+        self.assertEqual(output, "a\tb\nc\\d")
         self.assertIn("FROM PROGRAM 'echo ''x''' WITH (FORMAT csv, DELIMITER E'\\x01', QUOTE E'\\x02', NULL E'\\x03')", queries[0])
 
 
