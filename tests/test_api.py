@@ -250,6 +250,39 @@ class TestTask(unittest.TestCase):
         self.assertIs(opts, t.options)
         self.assertIn("level", opts)
 
+    def test_config_file_removed(self):
+        # configuration file holds cookies, credentials, etc. hence it must not outlive the scan
+        class _Process(object):
+            returncode = None
+
+            def __init__(self, args, **kwargs):
+                self.config = args[-1]
+
+            def poll(self):
+                return self.returncode
+
+            def wait(self):
+                self.returncode = -15
+                return self.returncode
+
+            terminate = kill = lambda self: None
+
+        original = api.Popen
+        api.Popen = _Process
+        try:
+            for finish in ("engine_stop", "engine_kill", "engine_has_terminated"):
+                task = api.Task("t1", "127.0.0.1")
+                task.engine_start()
+                path = task.process.config
+                self.assertFalse(task.engine_has_terminated())
+                self.assertTrue(os.path.isfile(path), finish)
+                if finish == "engine_has_terminated":
+                    task.process.returncode = 0
+                getattr(task, finish)()
+                self.assertFalse(os.path.exists(path), finish)
+        finally:
+            api.Popen = original
+
     def test_engine_paths_without_process(self):
         t = api.Task("abc123", "10.0.0.1")
         self.assertIsNone(t.engine_process())

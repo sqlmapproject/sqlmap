@@ -344,6 +344,7 @@ class Task(object):
     def __init__(self, taskid, remote_addr):
         self.remote_addr = remote_addr
         self.process = None
+        self.config_file = None
         self.output_directory = None
         self.options = None
         self._original_options = None
@@ -387,6 +388,8 @@ class Task(object):
         handle, configFile = tempfile.mkstemp(prefix=MKSTEMP_PREFIX.CONFIG, text=True)
         os.close(handle)
         saveConfig(self.options, configFile)
+        self.remove_config_file()
+        self.config_file = configFile
 
         if os.path.exists("sqlmap.py"):
             self.process = Popen([sys.executable or "python", "sqlmap.py", "--api", "-c", configFile], shell=False, close_fds=not IS_WIN)
@@ -397,10 +400,20 @@ class Task(object):
         else:
             self.process = Popen(["sqlmap", "--api", "-c", configFile], shell=False, close_fds=not IS_WIN)
 
+    def remove_config_file(self):
+        if self.config_file:
+            try:
+                os.remove(self.config_file)
+            except OSError:
+                pass
+            self.config_file = None
+
     def engine_stop(self):
         if self.process:
             self.process.terminate()
-            return self.process.wait()
+            retVal = self.process.wait()
+            self.remove_config_file()
+            return retVal
         else:
             return None
 
@@ -411,7 +424,9 @@ class Task(object):
         if self.process:
             try:
                 self.process.kill()
-                return self.process.wait()
+                retVal = self.process.wait()
+                self.remove_config_file()
+                return retVal
             except:
                 pass
         return None
@@ -424,7 +439,8 @@ class Task(object):
 
     def engine_get_returncode(self):
         if self.process:
-            self.process.poll()
+            if self.process.poll() is not None:
+                self.remove_config_file()   # Note: contains credentials, cookies, etc.
             return self.process.returncode
         else:
             return None
