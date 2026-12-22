@@ -884,6 +884,12 @@ class TestErrorUse(_ErrorCase):
         eu.Request.queryPage = staticmethod(oracle)
         self.assertEqual(eu.errorUse("SELECT name FROM users", dump=True), [])
 
+    def test_firebird_escaped_bytes(self):
+        # conversion error from string "...#xc5#xa1..."
+        set_dbms("Firebird")
+        self._install_page(self._wrap("#xc5#xa1#xc4#x91 #x41#x0a#xe6#x97#xa5"))
+        self.assertEqual(eu.errorUse("SELECT name"), u"\u0161\u0111 #x41\n\u65e5")
+
 
 # ===========================================================================
 # LDAP:  lib/techniques/ldap/inject.py

@@ -55,6 +55,7 @@ from lib.core.settings import PARTIAL_VALUE_MARKER
 from lib.core.settings import ROTATING_CHARS
 from lib.core.settings import SQL_SCALAR_REGEX
 from lib.core.settings import TURN_OFF_RESUME_INFO_LIMIT
+from lib.core.settings import UNICODE_ENCODING
 from lib.core.threads import getCurrentThreadData
 from lib.core.threads import runThreads
 from lib.core.unescaper import unescaper
@@ -183,6 +184,10 @@ def _oneShotErrorUse(expression, field=None, chunkTest=False):
                                 output = extractRegexResult(check, trimmed, re.IGNORECASE)
                             else:
                                 output = output.rstrip()
+
+                # Note: Firebird represents all control and non-ASCII bytes inside of its error message in form of #xNN (e.g. #xc5#xa1)
+                if output and Backend.isDbms(DBMS.FIREBIRD):
+                    output = re.sub(r"(?:#x[0189a-f][0-9a-f])+", lambda match: getUnicode(decodeHex(match.group(0).replace("#x", "")), conf.encoding or UNICODE_ENCODING), output)
 
                 if any(Backend.isDbms(dbms) for dbms in (DBMS.MYSQL, DBMS.MSSQL, DBMS.SYBASE, DBMS.ORACLE, DBMS.FIREBIRD)):
                     if offset == 1:
