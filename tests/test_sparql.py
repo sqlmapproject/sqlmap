@@ -17,6 +17,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _testutils import bootstrap
+from _testutils import compared
 bootstrap()
 
 import lib.techniques.sparql.inject as sparql
@@ -72,6 +73,8 @@ def _predicate(pred):
         return True
     if pred in ("1=2", "(1=2)"):
         return False
+    if re.match(r"^\d+>\d+$", pred):
+        return compared(pred)
     if "FILTER(!isIRI(?zo))" in pred:
         return False
     if pred == "EXISTS { ?zs ?zp ?zo }":

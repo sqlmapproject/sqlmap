@@ -47,11 +47,14 @@ from lib.core.enums import PLACE
 from lib.utils.nonsql import InconclusiveError
 from lib.utils.nonsql import resolveBit
 from lib.utils.nonsql import sqlErrorPresent
+from lib.utils.nonsql import stripReflection
 from lib.utils.nonsql import blockedStatus
+from lib.utils.nonsql import evaluated
 from lib.utils.nonsql import customPostOriginalValue
 from lib.utils.nonsql import customPostPayload
 from lib.utils.nonsql import ratio as _ratio
 from lib.utils.nonsql import userDecision
+from lib.utils.nonsql import twinOperands
 from lib.utils.nonsql import userOracleActive
 from lib.core.settings import SPARQL_CHAR_MAX
 from lib.core.settings import SPARQL_CHAR_MIN
@@ -187,7 +190,7 @@ def _send(place, parameter, value, raw=False):
         # probe decoded as 'A\'x'. An unusable sample must be a non-answer, never a cheap false.
         if not raw and (blockedStatus(code) or (code and code >= 400)):
             return None
-        return page or ""
+        return stripReflection(page, value) or ""
     except Exception as ex:
         logger.debug("SPARQL probe request failed: %s" % getUnicode(ex))
         return None
@@ -251,6 +254,16 @@ def _boolean(truthy, falsy):
     return None
 
 
+def _evaluated(place, parameter, template, falsePayload, wrap):
+    """Requires that a further (textually different) comparison acts the same"""
+
+    def twin():
+        first, second = twinOperands()
+        return _send(place, parameter, wrap("%s>%s" % (first, second))), _send(place, parameter, wrap("%s>%s" % (second, first)))
+
+    return evaluated(template, _send(place, parameter, falsePayload) or "", twin, _isError)
+
+
 def _detectBoolean(place, parameter):
     """Return (template, payload, boundary) for boolean-blind SPARQL injection, else (None, None, None)."""
 
@@ -261,7 +274,7 @@ def _detectBoolean(place, parameter):
         falsePayload = base + falseBreak
         template = _boolean(lambda p=truePayload: _send(place, parameter, p),
                             lambda p=falsePayload: _send(place, parameter, p))
-        if template:
+        if template and _evaluated(place, parameter, template, falsePayload, lambda _: _wrap(base, boundary, _)):
             return template, truePayload, boundary
     return None, None, None
 

@@ -16,6 +16,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _testutils import bootstrap
+from _testutils import compared
 bootstrap()
 
 import lib.techniques.xpath.inject as xpath
@@ -187,9 +188,9 @@ class TestBooleanDetection(unittest.TestCase):
             m = re.search(r"string-length\('ab'\)=(\d+)", value)
             if m:
                 return '{"count":7,"entries":[{...}]}' if int(m.group(1)) == 2 else '{"count":0,"entries":[],"error":null}'
-            if "true()" in value:
+            if "true()" in value or compared(value):
                 return '{"count":7,"entries":[{...}]}'
-            elif "false()" in value:
+            elif "false()" in value or compared(value) is False:
                 return '{"count":0,"entries":[],"error":null}'
             return "default"
 

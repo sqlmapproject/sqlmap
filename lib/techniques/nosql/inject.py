@@ -21,7 +21,9 @@ from lib.core.convert import getUnicode
 from lib.utils.nonsql import userDecision
 from lib.utils.nonsql import sqlErrorPresent
 from lib.utils.nonsql import blockedStatus
+from lib.utils.nonsql import evaluated
 from lib.utils.nonsql import ratio as _ratio
+from lib.utils.nonsql import twinOperands
 from lib.utils.nonsql import userOracleActive
 from lib.utils.nonsql import InconclusiveError
 from lib.utils.nonsql import INCONCLUSIVE_MARK
@@ -467,32 +469,44 @@ def _reproduced(sendFn):
         return None
     return p1
 
+def _proven(truthy, falsy, twin):
+    """Same as _boolean(), while requiring that a further (textually different) pair acts the same"""
+
+    template = _boolean(truthy, falsy)
+    return template if template and evaluated(template, falsy() or "", twin, _isError) else None
+
+def _provenBreakout(place, parameter, truePayload, falsePayload, template):
+    """Same as _proven() for payloads with a break-out, where `template` takes the operands of a comparison"""
+
+    def twin():
+        first, second = twinOperands()
+        return _fetchValue(place, parameter, template % (first, second)), _fetchValue(place, parameter, template % (second, first))
+
+    return _proven(lambda: _fetchValue(place, parameter, truePayload), lambda: _fetchValue(place, parameter, falsePayload), twin)
+
 def _detectMongo(place, parameter):
     # $ne (matches everything) vs $in [sentinel] (matches nothing); $gt '' (matches any string) is a
     # fallback always-true for apps that filter $ne but not the comparison operators
-    return _boolean(lambda: _fetch(place, parameter, "$ne", NOSQL_SENTINEL), lambda: _fetch(place, parameter, "$in", NOSQL_SENTINEL, isArray=True)) \
-        or _boolean(lambda: _fetch(place, parameter, "$gt", ""), lambda: _fetch(place, parameter, "$in", NOSQL_SENTINEL, isArray=True))
+    falsy = lambda: _fetch(place, parameter, "$in", NOSQL_SENTINEL, isArray=True)
+    return _proven(lambda: _fetch(place, parameter, "$ne", NOSQL_SENTINEL), falsy, lambda: (_fetch(place, parameter, "$nin", randomStr(10), isArray=True), _fetch(place, parameter, "$eq", randomStr(10)))) \
+        or _proven(lambda: _fetch(place, parameter, "$gt", ""), falsy, lambda value="!": (_fetch(place, parameter, "$gte", value + randomStr(5)), _fetch(place, parameter, "$lt", value + randomStr(5))))
 
 def _detectES(place, parameter):
     # '*' (matches everything) vs a literal sentinel (matches nothing) is a cheap FIRST-PASS trigger,
     # but on its own it is NOT proof of injection: many search APIs treat '*' as a wildcard by design.
-    template = _boolean(lambda: _fetchValue(place, parameter, '*'), lambda: _fetchValue(place, parameter, NOSQL_SENTINEL))
-    if not template:
-        return None
     # STRUCTURAL proof the value is parsed as a Lucene query_string (not used as a literal search term):
-    # boolean operators the parser evaluates - `(NOT <rand>)` matches all, `(<rand> AND NOT <rand>)`
+    # boolean operators the parser evaluates - `(NOT (<rand> AND <rand>))` matches all, `(<rand> AND (NOT <rand>))`
     # matches nothing - whereas a plain wildcard-search box treats both as a literal string (no divergence).
-    if not _confirm(place, parameter, "(NOT %s)" % NOSQL_SENTINEL, "(%s AND NOT %s)" % (NOSQL_SENTINEL, NOSQL_SENTINEL)):
-        return None
-    return template
+    twin = lambda: tuple(_fetchValue(place, parameter, template % (NOSQL_SENTINEL, randomStr(10, lowercase=True))) for template in ("(NOT (%s AND %s))", "(%s AND (NOT %s))"))
+    return _proven(lambda: _fetchValue(place, parameter, '*'), lambda: _fetchValue(place, parameter, NOSQL_SENTINEL), twin)
 
 def _detectCypher(place, parameter):
     # single-quote break-out: OR '1'='1' (true) vs OR '1'='2' (false)
-    return _boolean(lambda: _fetchValue(place, parameter, NOSQL_SENTINEL + "' OR '1'='1"), lambda: _fetchValue(place, parameter, NOSQL_SENTINEL + "' OR '1'='2"))
+    return _provenBreakout(place, parameter, NOSQL_SENTINEL + "' OR '1'='1", NOSQL_SENTINEL + "' OR '1'='2", NOSQL_SENTINEL + "' OR '%s'>'%s")
 
 def _detectAQL(place, parameter):
     # single-quote break-out: || '1'=='1 (true) vs || '1'=='2 (false)
-    return _boolean(lambda: _fetchValue(place, parameter, NOSQL_SENTINEL + "' || '1'=='1"), lambda: _fetchValue(place, parameter, NOSQL_SENTINEL + "' || '1'=='2"))
+    return _provenBreakout(place, parameter, NOSQL_SENTINEL + "' || '1'=='1", NOSQL_SENTINEL + "' || '1'=='2", NOSQL_SENTINEL + "' || '%s'>'%s")
 
 def _detectNumeric(place, parameter):
     # unquoted (numeric-context) boolean break-out for SQL-like back-ends: OR/AND (Cypher/N1QL) or
@@ -502,7 +516,7 @@ def _detectNumeric(place, parameter):
     if not value.isdigit():
         return None
 
-    template = _boolean(lambda: _fetchValue(place, parameter, "%s OR 1=1" % value), lambda: _fetchValue(place, parameter, "%s AND 1=2" % value))
+    template = _provenBreakout(place, parameter, "%s OR 1=1" % value, "%s AND 1=2" % value, "-1 OR %s>%s")
     if template:
         # CRITICAL: `OR 1=1`/`AND 1=2` is IDENTICAL to classic SQL injection, so a bare divergence here
         # is AMBIGUOUS - a plain SQL-injectable numeric parameter diverges exactly the same way. It is a
@@ -522,7 +536,7 @@ def _detectNumeric(place, parameter):
             return None
         return dbms, template, "%s OR 1=1" % value
 
-    template = _boolean(lambda: _fetchValue(place, parameter, "%s || 1==1" % value), lambda: _fetchValue(place, parameter, "%s && 1==2" % value))
+    template = _provenBreakout(place, parameter, "%s || 1==1" % value, "%s && 1==2" % value, "-1 || %s>%s")
     if template:
         # AQL `||`/`&&`/`==`; a PIPES_AS_CONCAT SQL engine can partly mimic `||`, so require a positive
         # AQL-specific primitive from the battery (functions SQL lacks: two-arg LIKE, CONTAINS, LENGTH, REGEX_TEST)

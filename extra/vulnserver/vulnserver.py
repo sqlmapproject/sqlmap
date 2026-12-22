@@ -255,7 +255,7 @@ def nosql_match(params):
 
     if record is None:
         return False
-    elif op == "$ne":
+    elif op in ("$ne", "$nin"):
         return record != value
     elif op == "$gt":
         return record > (value or "")
@@ -298,9 +298,10 @@ def _hql_atom(atom):
     if match:
         return match.group(1) == match.group(2)
 
-    match = re.match(r"^(\d+)\s*=\s*(\d+)$", atom)                               # numeric literal 1=1 / 1=2
+    match = re.match(r"^(\d+)\s*([=>])\s*(\d+)$", atom)                           # numeric literal 1=1 / 1=2 / 9>3
     if match:
-        return match.group(1) == match.group(2)
+        first, second = int(match.group(1)), int(match.group(3))
+        return first == second if match.group(2) == "=" else first > second
 
     match = re.match(r"^\w+\s*=\s*'([^']*)'$", atom)                             # outer: name = 'X'
     if match:
@@ -412,6 +413,9 @@ def _sparql_predicate(pred):
         return True
     if pred in ("1=2", "(1=2)"):
         return False
+    match = re.match(r"^\(?(\d+)>(\d+)\)?$", pred)
+    if match:
+        return int(match.group(1)) > int(match.group(2))
     if "FILTER(!isIRI(?zo))" in pred:               # the confirm contradiction (two FILTERs)
         return False
     if pred == "EXISTS { ?zs ?zp ?zo }":            # the confirm positive
@@ -553,9 +557,10 @@ def _odata_atom(entity, atom):
     match = re.match(r"^'([^']*)' eq '([^']*)'$", atom)
     if match:
         return match.group(1) == match.group(2)
-    match = re.match(r"^(\d+) eq (\d+)$", atom)
+    match = re.match(r"^(\d+) (eq|gt) (\d+)$", atom)
     if match:
-        return match.group(1) == match.group(2)
+        first, second = int(match.group(1)), int(match.group(3))
+        return first == second if match.group(2) == "eq" else first > second
     match = re.match(r"^(\w+) eq '([^']*)'$", atom)                      # <strprop> eq '<lit>'
     if match:
         if match.group(1) not in _ODATA_FIELDS:

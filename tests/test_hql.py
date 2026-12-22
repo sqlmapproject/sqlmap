@@ -17,6 +17,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _testutils import bootstrap
+from _testutils import compared
 bootstrap()
 
 import lib.techniques.hql.inject as hql
@@ -98,7 +99,7 @@ class TestDetection(unittest.TestCase):
     def test_boolean_detection(self):
         # TRUE payloads return rows, FALSE payloads return an empty (but stable) page
         def mock(place, parameter, value):
-            if "OR '1'='1" in value or "OR 1=1" in value:
+            if "OR '1'='1" in value or "OR 1=1" in value or compared(value):
                 return "<html><body><div>alice</div><div>bob</div></body></html>"
             return "<html><body></body></html>"
         hql._send = mock

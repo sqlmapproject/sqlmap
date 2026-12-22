@@ -14,6 +14,7 @@ stdlib unittest only (no pytest / no pip); works on Python 2.7 and 3.x.
 """
 
 import os
+import re
 import sys
 import warnings
 
@@ -181,6 +182,12 @@ class Rng(object):
 
     def blob(self, n):
         return bytes(bytearray(self.randint(0, 255) for _ in range(n)))
+
+
+def compared(value):
+    """Truth of a comparison of literals inside of a payload (e.g. "x' OR '43'>'34"), or None if there is not any"""
+    match = re.search(r"'?(\d+)'? ?(?:>|gt) ?'?(\d+)", value)
+    return int(match.group(1)) > int(match.group(2)) if match else None
 
 
 def _label_offset(label):

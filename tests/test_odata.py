@@ -77,6 +77,9 @@ def _atom(e, a):
     m = re.match(r"^'([^']*)' eq '([^']*)'$", a)
     if m:
         return m.group(1) == m.group(2)
+    m = re.match(r"^(\d+) gt (\d+)$", a)
+    if m:
+        return int(m.group(1)) > int(m.group(2))
     m = re.match(r"^(\d+) eq (\d+)$", a)
     if m:
         return m.group(1) == m.group(2)

@@ -18,6 +18,7 @@ import re
 from lib.core.common import escapePostHintValue
 from lib.core.common import extractRegexResult
 from lib.core.common import htmlUnescape
+from lib.core.common import randomStr
 from lib.core.common import urldecode
 from lib.core.common import urlencode
 from lib.core.convert import getUnicode
@@ -27,6 +28,7 @@ from lib.core.enums import POST_HINT
 from lib.core.settings import REFLECTED_VALUE_MARKER
 from lib.core.settings import UPPER_RATIO_BOUND
 from lib.parse.html import htmlParser
+from lib.utils.xrange import xrange
 
 # Minimum similarity margin by which a blind-extraction response must lean toward the confirmed TRUE
 # model over the FALSE model before a bit is accepted as true (else ambiguous -> false). Deliberately
@@ -100,6 +102,42 @@ def sqlErrorPresent(page):
     injectable parameter mis-reported as NoSQL / XPath / LDAP / HQL."""
     page = page or ""
     return bool(htmlParser(page)) or bool(_SQL_ERROR_REGEX.search(page))
+
+
+def twinOperands():
+    """Two different random numbers of equal length as (bigger, smaller) strings. A comparison built from
+    them and the one with swapped operands consist of the very same characters, hence only a back-end that
+    evaluates them can tell one from another. Digits 0-2 are skipped as those are used in detection payloads."""
+
+    values = set()
+    while len(values) != 2:
+        values.add(randomStr(4, alphabet="3456789"))
+    return tuple(sorted(values, reverse=True))
+
+
+def evaluated(truePage, falsePage, twin, isError, rounds=3):
+    """
+    Final proof that a found true/false divergence comes from the EVALUATION of the payloads and not from
+    their text (e.g. partially reflected value, any-word search, WAF rule matching '1=1', hash of the value).
+
+    `twin` is a 0-arg callable returning responses for a further (true, false) pair, having the same meaning,
+    but a different text. False one has to look like the known false page, while the true one has to differ
+    from it in the direction of the known true page.
+    """
+
+    gap = 1 - ratio(truePage, falsePage)
+    for _ in xrange(rounds):
+        twinTrue, twinFalse = twin()
+        if not (twinTrue or twinFalse) or any(_ is None or isError(_) for _ in (twinTrue, twinFalse)):
+            return False
+        if userOracleActive():
+            if not (userDecision(twinTrue) is True and userDecision(twinFalse) is False):
+                return False
+        elif ratio(twinTrue, twinFalse) >= UPPER_RATIO_BOUND:
+            return False
+        elif ratio(twinFalse, falsePage) - ratio(twinFalse, truePage) < gap / 2 or ratio(twinTrue, truePage) <= ratio(twinTrue, falsePage):
+            return False
+    return True
 
 
 # Visible placeholder for a single recovered cell/attribute whose extraction was INCONCLUSIVE (the

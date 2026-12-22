@@ -15,6 +15,7 @@ import time
 import unittest
 
 from _testutils import bootstrap
+from _testutils import compared
 bootstrap()
 
 import lib.techniques.nosql.inject as ni
@@ -40,9 +41,9 @@ NOMATCH = "<html><body>Invalid credentials; no rows</body></html>"
 
 
 def _mongo(place, parameter, op, value, isArray=False):
-    if op == "$ne":
+    if op in ("$ne", "$nin"):
         return MATCH
-    if op == "$in":
+    if op in ("$in", "$eq"):
         return NOMATCH
     if op == "$regex":
         try:
@@ -55,9 +56,9 @@ def _mongo(place, parameter, op, value, isArray=False):
 def _es(place, parameter, value):
     if value == "*":
         return MATCH
-    if "AND NOT" in value:                                      # Lucene (rand AND NOT rand) -> nothing
+    if " AND (NOT " in value:                                   # Lucene (rand AND (NOT rand)) -> nothing
         return NOMATCH
-    if value.startswith("(NOT ") and value.endswith(")"):       # Lucene (NOT rand) -> everything
+    if value.startswith("(NOT ") and value.endswith(")"):       # Lucene (NOT (rand AND rand)) -> everything
         return MATCH
     if value == ni.NOSQL_SENTINEL:
         return NOMATCH
@@ -97,9 +98,9 @@ class TestNoSqlMongo(unittest.TestCase):
         secret = "ab\ncd"
 
         def mongo_nl(place, parameter, op, value, isArray=False):
-            if op == "$ne":
+            if op in ("$ne", "$nin"):
                 return MATCH
-            if op == "$in":
+            if op in ("$in", "$eq"):
                 return NOMATCH
             if op == "$regex":
                 try:
@@ -165,6 +166,8 @@ class TestNoSqlElasticsearch(unittest.TestCase):
 
 
 def _cypher(place, parameter, value):
+    if compared(value) is not None:
+        return MATCH if compared(value) else NOMATCH
     m = re.search(r"STARTS WITH '([^']*)'", value)              # Cypher-only prefix predicate on 'ab'
     if m:
         return MATCH if "ab".startswith(m.group(1)) else NOMATCH
@@ -202,6 +205,8 @@ class TestNoSqlCypher(unittest.TestCase):
 
 
 def _aql(place, parameter, value):
+    if compared(value) is not None:
+        return MATCH if compared(value) else NOMATCH
     m = re.search(r"=~ '(\^[^']*)'", value)                     # the regex body inside =~ '...'
     if m:
         try:                                                    # ArangoDB =~ is a partial (unanchored) match
@@ -234,6 +239,8 @@ class TestNoSqlArango(unittest.TestCase):
 
 
 def _n1ql(place, parameter, value):
+    if compared(value) is not None:
+        return MATCH if compared(value) else NOMATCH
     m = re.search(r"REGEXP_CONTAINS\([^,]+, '([^']*)'\)", value)
     if m:
         try:                                                    # model the single-quoted string layer (collapse the doubled backslashes)
@@ -306,6 +313,8 @@ class TestNoSqlWhere(unittest.TestCase):
 
 
 def _jswhere(place, parameter, value):
+    if compared(value) is not None:
+        return MATCH if compared(value) else NOMATCH
     # emulate a content-bearing MongoDB $where (server-side JavaScript) endpoint
     if " OR " in value or " =~ " in value:                      # not valid JS -> consistent (non-diverging) error
         return "<error>"
@@ -579,6 +588,8 @@ class TestNoSqlRecords(unittest.TestCase):
 
 
 def _numeric(place, parameter, value):
+    if compared(value) is not None:
+        return MATCH if compared(value) else NOMATCH
     # numeric-context Neo4j: 'OR 1=1' is always-true (rows), 'AND 1=2' is false, PLUS the Cypher-only
     # STARTS WITH prefix predicate the detector now requires to attribute Neo4j (vs plain SQL)
     m = re.search(r"STARTS WITH '([^']*)'", value)
@@ -617,6 +628,8 @@ class TestNoSqlNumeric(unittest.TestCase):
 
 
 def _numericN1ql(place, parameter, value):
+    if compared(value) is not None:
+        return MATCH if compared(value) else NOMATCH
     # numeric-context Couchbase: OR/AND boolean plus the N1QL-only REGEXP_CONTAINS discriminator
     m = re.search(r"REGEXP_CONTAINS\('ab', '([^']*)'\)", value)
     if m:
@@ -647,6 +660,8 @@ class TestNoSqlNumericN1QL(unittest.TestCase):
 
 
 def _numericAql(place, parameter, value):
+    if compared(value) is not None:
+        return MATCH if compared(value) else NOMATCH
     # numeric-context ArangoDB: the ||/&& family diverges, PLUS the AQL-only two-arg LIKE(text, search)
     # function the detector now requires to attribute ArangoDB (SQL's LIKE is an operator, not a function)
     m = re.search(r"LIKE\('ab', '([^%]*)%'\)", value)
@@ -747,6 +762,8 @@ class TestNoSqlPartiQL(unittest.TestCase):
 
 
 def _numericDdb(place, parameter, value):
+    if compared(value) is not None:
+        return MATCH if compared(value) else NOMATCH
     # numeric-context DynamoDB: OR/AND boolean plus the PartiQL-only begins_with discriminator
     m = re.search(r"begins_with\('ab', '([^']*)'\)", value)
     if m:

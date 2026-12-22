@@ -27,9 +27,11 @@ from lib.utils.nonsql import resolveBit
 from lib.utils.nonsql import stripReflection
 from lib.utils.nonsql import sqlErrorPresent
 from lib.utils.nonsql import blockedStatus
+from lib.utils.nonsql import evaluated
 from lib.utils.nonsql import customPostOriginalValue
 from lib.utils.nonsql import customPostPayload
 from lib.utils.nonsql import ratio as _ratio
+from lib.utils.nonsql import twinOperands
 from lib.utils.nonsql import userOracleActive
 from lib.core.settings import UPPER_RATIO_BOUND
 from lib.core.settings import XPATH_CHAR_MAX
@@ -305,6 +307,16 @@ def _xpathConfirm(place, parameter, original, boundary):
     return False
 
 
+def _evaluated(place, parameter, template, falsePayload, wrap):
+    """Requires that a further (textually different) comparison acts the same"""
+
+    def twin():
+        first, second = twinOperands()
+        return _send(place, parameter, wrap("%s>%s" % (first, second))), _send(place, parameter, wrap("%s>%s" % (second, first)))
+
+    return evaluated(template, _send(place, parameter, falsePayload) or "", twin, _isError)
+
+
 def _detectBoolean(place, parameter):
     """Return (template, payload, boundary) for boolean-blind XPath injection.
     boundary is None for detection-only breakouts (wildcard, union)."""
@@ -324,7 +336,7 @@ def _detectBoolean(place, parameter):
             boundary = _BREAKOUT_BOUNDARY.get(breakout)
             # an extractable (boundary-carrying) break-out shares its syntax with SQL injection;
             # require an XPath-specific confirm before accepting it, else keep looking
-            if boundary and not _xpathConfirm(place, parameter, original, boundary):
+            if boundary and not (_evaluated(place, parameter, template, falseSpecific, lambda _: _makePayload(_extractionBase(original, boundary), boundary, _)) and _xpathConfirm(place, parameter, original, boundary)):
                 continue
             return template, truePayload, boundary
 

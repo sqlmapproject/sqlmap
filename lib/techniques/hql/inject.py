@@ -22,10 +22,13 @@ from lib.utils.nonsql import INCONCLUSIVE_MARK
 from lib.utils.nonsql import userDecision
 from lib.utils.nonsql import resolveBit
 from lib.utils.nonsql import sqlErrorPresent
+from lib.utils.nonsql import stripReflection
 from lib.utils.nonsql import blockedStatus
+from lib.utils.nonsql import evaluated
 from lib.utils.nonsql import customPostOriginalValue
 from lib.utils.nonsql import customPostPayload
 from lib.utils.nonsql import ratio as _ratio
+from lib.utils.nonsql import twinOperands
 from lib.utils.nonsql import userOracleActive
 from lib.core.settings import HQL_CHAR_MAX
 from lib.core.settings import HQL_CHAR_MIN
@@ -153,7 +156,7 @@ def _send(place, parameter, value, errorBody=False):
         # with HTTP 500.
         if blockedStatus(code) and not (errorBody and code >= 500):
             return None
-        return page or ""
+        return stripReflection(page, value) or ""
     except Exception as ex:
         logger.debug("HQL probe request failed: %s" % getUnicode(ex))
         return None
@@ -232,6 +235,16 @@ def _boolean(truthy, falsy):
     return None
 
 
+def _evaluated(place, parameter, template, falsePayload, wrap):
+    """Requires that a further (textually different) comparison acts the same"""
+
+    def twin():
+        first, second = twinOperands()
+        return _send(place, parameter, wrap("%s>%s" % (first, second))), _send(place, parameter, wrap("%s>%s" % (second, first)))
+
+    return evaluated(template, _send(place, parameter, falsePayload) or "", twin, _isError)
+
+
 def _detectBoolean(place, parameter):
     """Return (template, payload, boundary) for boolean-blind HQL injection."""
 
@@ -242,8 +255,9 @@ def _detectBoolean(place, parameter):
         falsePayload = original + false_bk
         template = _boolean(lambda p=truePayload: _send(place, parameter, p),
                             lambda p=falsePayload: _send(place, parameter, p))
-        if template:
-            return template, truePayload, Boundary(prefix, suffix, sentinel)
+        boundary = Boundary(prefix, suffix, sentinel)
+        if template and _evaluated(place, parameter, template, falsePayload, lambda _: _wrap(_base(boundary, original), boundary, _)):
+            return template, truePayload, boundary
 
     return None, None, None
 

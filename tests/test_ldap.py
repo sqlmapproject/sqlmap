@@ -270,7 +270,7 @@ class TestBooleanDetection(unittest.TestCase):
         '(objectClass=*)' tautology should succeed."""
         def fakeSend(place, param, value):
             # First breakout '*)' with (objectClass=*) succeeds
-            if value.startswith("x*)(objectClass=*"):
+            if value.startswith("x*)(") and value.endswith("(objectClass=*"):
                 return '{"count":15}'
             return '{"count":0}'
 
@@ -289,7 +289,7 @@ class TestBooleanDetection(unittest.TestCase):
 
         def spy(place, param, value):
             sent.append(value)
-            return '{"count":15}' if value.startswith("x*)(objectClass=*") else '{"count":0}'
+            return '{"count":15}' if value.startswith("x*)(") and value.endswith("(objectClass=*") else '{"count":0}'
 
         ldap._send = spy
         from lib.core.enums import PLACE
@@ -444,7 +444,7 @@ class TestBoundaries(unittest.TestCase):
     def test_detectBoolean_returns_prefix(self):
         """_detectBoolean must return the winning breakout prefix."""
         def fakeSend(place, param, value):
-            if value.startswith("x*)(objectClass=*"):
+            if value.startswith("x*)(") and value.endswith("(objectClass=*"):
                 return '{"count":15}'
             return '{"count":0}'
         ldap._send = fakeSend
@@ -459,10 +459,10 @@ class TestBoundaries(unittest.TestCase):
         def fakeSend(place, param, value):
             calls.append(value)
             # First breakout '*)' -- error
-            if value.startswith("x*)(objectClass=*"):
+            if value.startswith("x*)(") and value.endswith("(objectClass=*"):
                 return '{"error":"Bad search filter"}'
             # Second breakout ')' succeeds
-            if value.startswith("x)(objectClass=*"):
+            if value.startswith("x)(") and value.endswith("(objectClass=*"):
                 return '{"count":15}'
             return '{"count":0}'
         ldap._send = fakeSend

@@ -27,6 +27,7 @@ from lib.utils.nonsql import resolveBit
 from lib.utils.nonsql import stripReflection
 from lib.utils.nonsql import sqlErrorPresent
 from lib.utils.nonsql import blockedStatus
+from lib.utils.nonsql import evaluated
 from lib.utils.nonsql import customPostOriginalValue
 from lib.utils.nonsql import customPostPayload
 from lib.utils.nonsql import ratio as _ratio
@@ -295,7 +296,11 @@ def _detectBoolean(place, parameter):
             falsePayload = "%s%s(%s=%s" % (original, breakout, attr, SENTINEL)
             template = _boolean(lambda p=truePayload: _send(place, parameter, p),
                                 lambda p=falsePayload: _send(place, parameter, p))
-            if template:
+            # Note: further pair, consisting of the very same characters, so that reaction to the text itself is not taken as an evaluation
+            def twin(base=original + breakout, attr=attr):
+                value = randomStr(10, lowercase=True)
+                return _send(place, parameter, "%s(!(%s=%s))(objectClass=*" % (base, attr, value)), _send(place, parameter, "%s(!(objectClass=*))(%s=%s" % (base, attr, value))
+            if template and evaluated(template, _send(place, parameter, falsePayload) or "", twin, _isError):
                 return template, truePayload, breakout
 
     # NOTE: no bare `*`-vs-sentinel fallback. A wildcard returning more records is normal search
