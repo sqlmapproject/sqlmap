@@ -1186,7 +1186,7 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
             if charTbl is None:
                 charTbl = type(asciiTbl)(asciiTbl)
 
-            originalTbl = type(charTbl)(charTbl)
+            originalTbl = initialTbl = type(charTbl)(charTbl)
 
             if kb.disableShiftTable:
                 shiftTable = None
@@ -1350,7 +1350,7 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
                                     warnMsg += "Adjusting the expected response time to the cost of the query"
                                     logger.warning(warnMsg)
 
-                                    return getChar(idx, originalTbl, continuousOrder, expand, shiftTable, retried, restricted)
+                                    return getChar(idx, initialTbl, continuousOrder, expand, retried=retried, restricted=restricted)
 
                                 kb.disableShiftTable = True
                                 return None
@@ -1390,7 +1390,9 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
                                                 logger.debug(dbgMsg)
                                                 kb.adjustTimeDelay = ADJUST_TIME_DELAY.NO
 
-                                        return getChar(idx, originalTbl, continuousOrder, expand, shiftTable, (retried or 0) + 1)
+                                        # Note: from the initial charset, as falsely positive probes could have expanded the
+                                        # search beyond the actual character (i.e. originalTbl doesn't have to contain it)
+                                        return getChar(idx, initialTbl, continuousOrder, expand, retried=(retried or 0) + 1)
                                     else:
                                         errMsg = "unable to properly validate last character value ('%s').." % decodeIntToUnicode(retVal)
                                         logger.error(errMsg)

@@ -30,7 +30,10 @@ bootstrap()
 
 from lib.core.data import conf, kb, queries
 from lib.core.common import getCurrentThreadData
+from lib.core.enums import ADJUST_TIME_DELAY
 from lib.core.enums import DBMS
+from lib.core.enums import PAYLOAD
+from lib.core.settings import PAYLOAD_DELIMITER
 from lib.request.connect import Connect
 import lib.techniques.blind.inference as inf
 from plugins.dbms.sqlite import SQLiteMap
@@ -375,6 +378,42 @@ class TestCharComparisonHuffman(unittest.TestCase):
             membership = inf._charMembershipPayload(payload, found, [0, 32], "SELECT s FROM v", 1)
             self.assertIn(expected, membership, dbms)
             self.assertNotIn(forbidden, membership, dbms)
+
+
+class TestExpansionRecovery(_EngineCase):
+    """A burst of lagging responses reads as a run of TRUE answers in time-based blind, expanding the search
+    into the Unicode range. The re-extraction has to be able to come back to the (ASCII) character."""
+
+    def test_ascii_character_survives_lag_burst(self):
+        saved = dict((_, kb.get(_)) for _ in ("technique", "jitterSeen", "adjustTimeDelay", "responseTimeMode", "timeless"))
+        savedTechnique, savedData = getCurrentThreadData().technique, kb.injection.data
+        try:
+            kb.jitterSeen = False
+            kb.responseTimeMode = None
+            kb.timeless = None
+            kb.adjustTimeDelay = ADJUST_TIME_DELAY.DISABLE
+            kb.injection.data = {}
+            getCurrentThreadData().technique = PAYLOAD.TECHNIQUE.TIME
+            state = {"requests": 0}
+            template = "%s%s%s" % (PAYLOAD_DELIMITER, TEMPLATE, PAYLOAD_DELIMITER)
+            regex = re.compile(r"IDX=(\d+) CMP(!=|>|=)(\d+)")
+
+            def oracle(payload=None, *args, **kwargs):
+                state["requests"] += 1
+                if state["requests"] <= 8:      # everything lags, so everything looks delayed
+                    return True
+                idx, op, threshold = regex.search(payload).groups()
+                char = ord("abc"[int(idx) - 1]) if int(idx) <= 3 else 0
+                return {">": char > int(threshold), "=": char == int(threshold), "!=": char != int(threshold)}[op]
+
+            Connect.queryPage = staticmethod(oracle)
+            inf.Request.queryPage = staticmethod(oracle)
+            _, value = inf.bisection(template, "SELECT secret", length=3)
+            self.assertEqual(value, "abc")
+        finally:
+            for key in saved:
+                kb[key] = saved[key]
+            getCurrentThreadData().technique, kb.injection.data = savedTechnique, savedData
 
 
 if __name__ == "__main__":
