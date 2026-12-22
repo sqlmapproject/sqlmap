@@ -505,5 +505,55 @@ class TestCheckInternet(_ChecksTestBase):
         self.assertFalse(checks.checkInternet())
 
 
+class TestExtendTests(_ChecksTestBase):
+    _KB = ("reduceTests", "extendTests", "heuristicDbms", "heuristicExtendedDbms", "testMode", "endDetection", "forcedDbms", "dbms", "errorIsNone", "pageTemplate", "testType", "vulnHosts", "cache")
+    _CONF = ("tests", "boundaries", "dbms", "testFilter", "testSkip", "technique", "level", "risk", "uChar", "httpCollector")
+
+    def test_dbms_known_only_from_a_payload(self):
+        # neither the error messages nor the heuristics know the DBMS, just the successful payload does
+        savedKb = dict((_, kb.get(_)) for _ in self._KB)
+        savedConf = dict((_, conf.get(_)) for _ in self._CONF)
+        saved = save_attrs(checks, "getSortedInjectionTests", "getPageTemplate", "readInput", "checkFalsePositives", "checkSuhosinPatch", "checkFilteredChars")
+        savedAgent = save_attrs(checks.agent, "payload", "prefixQuery", "suffixQuery", "getComment")
+        requested = []
+
+        def _test(name, stype, level):
+            return AttribDict({"title": name, "stype": stype, "level": level, "risk": 1, "clause": [1], "where": [1], "vector": "x",
+                               "request": AttribDict({"payload": name}), "response": AttribDict({"time": "5"}), "details": AttribDict({"dbms": DBMS.MYSQL})})
+
+        def _queryPage(payload=None, *args, **kwargs):
+            requested.append(payload)
+            return payload == "first"
+
+        try:
+            for key in ("reduceTests", "extendTests", "heuristicDbms", "heuristicExtendedDbms", "forcedDbms", "dbms"):
+                kb[key] = None
+            kb.endDetection, kb.vulnHosts = False, set()
+            for key in ("dbms", "testFilter", "testSkip", "technique", "uChar", "httpCollector"):
+                conf[key] = None
+            conf.level, conf.risk = 1, 1
+            conf.boundaries = [AttribDict({"level": 1, "clause": [1], "where": [1], "ptype": 1, "prefix": "", "suffix": ""})]
+            kb.cache = AttribDict({"intBoundaries": None, "alphaBoundaries": None})
+            checks.getSortedInjectionTests = lambda: [_test("first", 5, 1), _test("second", 4, 5)]
+            checks.getPageTemplate = lambda *args: ("", False)
+            checks.readInput = lambda *args, **kwargs: True
+            checks.checkFalsePositives = lambda *args: True
+            checks.checkSuhosinPatch = checks.checkFilteredChars = lambda *args: None
+            checks.agent.payload = lambda *args, **kwargs: kwargs.get("newValue")
+            checks.agent.prefixQuery = checks.agent.suffixQuery = lambda value, *args, **kwargs: value
+            checks.agent.getComment = lambda *args: None
+            self._patchQueryPage(_queryPage)
+            checks.checkSqlInjection(PLACE.GET, "id", "1")
+            self.assertEqual(kb.extendTests, [DBMS.MYSQL])
+            self.assertIn("second", requested)
+        finally:
+            restore_attrs(saved)
+            restore_attrs(savedAgent)
+            for key in savedKb:
+                kb[key] = savedKb[key]
+            for key in savedConf:
+                conf[key] = savedConf[key]
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
