@@ -308,6 +308,18 @@ class TestStdDbOutAndLogRecorder(unittest.TestCase):
         self.assertEqual(rows[0][1], "INFO")
         self.assertEqual(rows[0][2], "hello world")
 
+    def test_non_ascii(self):
+        # Note: used to crash the whole scan on Python 2 (e.g. in case of a non-ASCII table name)
+        import logging
+        api.LogRecorder().emit(logging.LogRecord("sqlmap", logging.INFO, __file__, 1, u"table '%s'", (u"\u017d",), None))
+        self.assertEqual(self.db.execute("SELECT message FROM logs"), [(u"table '\u017d'",)])
+        std = api.StdDbOut("t1", messagetype="stderr")
+        sys.stderr = self._saved["stderr"]
+        std.write(u"\u017d")
+        self.assertEqual(self.db.execute("SELECT error FROM errors"), [(u"\u017d",)])
+        api.ReportErrorRecorder(self.db).emit(logging.LogRecord("sqlmap", logging.ERROR, __file__, 1, u"\u4e2d", None, None))
+        self.assertEqual(len(self.db.execute("SELECT error FROM errors")), 2)
+
 
 class TestStdDbOutMultiTarget(unittest.TestCase):
     """

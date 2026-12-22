@@ -34,6 +34,7 @@ from lib.core.convert import encodeBase64
 from lib.core.convert import encodeHex
 from lib.core.convert import getBytes
 from lib.core.convert import getText
+from lib.core.convert import getUnicode
 from lib.core.convert import jsonize
 from lib.core.data import conf
 from lib.core.data import kb
@@ -454,7 +455,7 @@ class StdDbOut(object):
             taskid = "%s-%s" % (self.taskid, kb.reportTaskId) if kb.get("reportTaskId") else self.taskid
             _storeData(conf.databaseCursor, taskid, value, status, content_type)
         else:
-            conf.databaseCursor.execute("INSERT INTO errors VALUES(NULL, ?, ?)", (self.taskid, str(value) if value else ""))
+            conf.databaseCursor.execute("INSERT INTO errors VALUES(NULL, ?, ?)", (self.taskid, getUnicode(value) if value else ""))
 
     def flush(self):
         pass
@@ -471,7 +472,7 @@ class LogRecorder(logging.StreamHandler):
         Record emitted events to IPC database for asynchronous I/O
         communication with the parent process
         """
-        conf.databaseCursor.execute("INSERT INTO logs VALUES(NULL, ?, ?, ?, ?)", (conf.taskid, time.strftime("%X"), record.levelname, str(record.msg % record.args if record.args else record.msg)))
+        conf.databaseCursor.execute("INSERT INTO logs VALUES(NULL, ?, ?, ?, ?)", (conf.taskid, time.strftime("%X"), record.levelname, getUnicode(record.msg % record.args if record.args else record.msg)))
 
 class ReportErrorRecorder(logging.Handler):
     def __init__(self, collector):
@@ -486,7 +487,7 @@ class ReportErrorRecorder(logging.Handler):
     def emit(self, record):
         try:
             taskid = kb.get("reportTaskId", REPORT_TASKID)
-            self.collector.execute("INSERT INTO errors VALUES(NULL, ?, ?)", (taskid, str(record.msg % record.args if record.args else record.msg)))
+            self.collector.execute("INSERT INTO errors VALUES(NULL, ?, ?)", (taskid, getUnicode(record.msg % record.args if record.args else record.msg)))
         except Exception:
             pass
 
