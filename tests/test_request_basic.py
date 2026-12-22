@@ -1028,6 +1028,10 @@ class TestEncodingDetectionCost(unittest.TestCase):
 
             self.assertEqual(basic.getHeuristicCharEncoding(page + b"\xc3\xa9"), "utf-8")
             self.assertEqual(len(calls), 2)
+
+            for payload in (b"1 AND 1=1", b"1 AND 1=2"):    # not recognized
+                self.assertIsNone(basic.getHeuristicCharEncoding(b"<p>\xa0\xa0\xa0luther</p>" + payload))
+            self.assertEqual(len(calls), 3)
         finally:
             basic.detect = saved
 
