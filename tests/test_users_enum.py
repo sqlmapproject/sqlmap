@@ -298,6 +298,13 @@ class TestUsersEnum(unittest.TestCase):
         self.assertIn("root", privileges)
         self.assertIn("root", areAdmins)
 
+    def test_get_roles_oracle_upper_case_user(self):
+        set_dbms("Oracle")
+        conf.user = "scott"
+        umod.inject.getValue = lambda query, *a, **k: [["SCOTT", "DBA"]] if "'SCOTT'" in query else None
+        kb.data.cachedUsersRoles = {}
+        self.assertEqual(Users().getRoles(), ({"SCOTT": ["DBA"]}, {"SCOTT"}))
+
     def test_get_roles_inband_only_block_falls_back(self):
         # e.g. SAP MaxDB / Sybase declare an inband roles query with an empty <blind/>
         set_dbms("SAP MaxDB")
@@ -406,6 +413,21 @@ class TestUsersPrivilegesInband(_UsersBase):
         privileges, areAdmins = users.getPrivileges()
         self.assertEqual(set(privileges["fbuser"]),
                          {FIREBIRD_PRIVS["S"], FIREBIRD_PRIVS["I"]})
+
+    def test_privileges_informix_letter_codes(self):
+        set_dbms("Informix")
+        from lib.core.dicts import INFORMIX_PRIVS
+        umod.inject.getValue = lambda query, *a, **k: [["informix", "D"], ["public", "C"]]
+        kb.data.cachedUsersPrivileges = {}
+        privileges, _ = Users().getPrivileges()
+        self.assertEqual(privileges, {"informix": [INFORMIX_PRIVS["D"]], "public": [INFORMIX_PRIVS["C"]]})
+
+    def test_privileges_hana(self):
+        set_dbms("SAP HANA")
+        umod.inject.getValue = lambda query, *a, **k: [["SYSTEM", "USER ADMIN"], ["SYSTEM", "CATALOG READ"]]
+        kb.data.cachedUsersPrivileges = {}
+        privileges, _ = Users().getPrivileges()
+        self.assertEqual(set(privileges["SYSTEM"]), {"USER ADMIN", "CATALOG READ"})
 
     def test_privileges_db2_grant_codes(self):
         # DB2: privilege string is "<name>,<grant-letters>"; each 'Y'/'G' letter at

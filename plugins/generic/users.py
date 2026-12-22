@@ -464,7 +464,7 @@ class Users(object):
 
                             # In MySQL >= 5.0 and Oracle we get the list
                             # of privileges as string
-                            elif Backend.isDbms(DBMS.ORACLE) or (Backend.isDbms(DBMS.MYSQL) and kb.data.has_information_schema) or Backend.getIdentifiedDbms() in (DBMS.VERTICA, DBMS.MIMERSQL, DBMS.CUBRID, DBMS.SNOWFLAKE, DBMS.CLICKHOUSE, DBMS.CRATEDB, DBMS.ALTIBASE, DBMS.HSQLDB, DBMS.MONETDB):
+                            elif Backend.isDbms(DBMS.ORACLE) or (Backend.isDbms(DBMS.MYSQL) and kb.data.has_information_schema) or Backend.getIdentifiedDbms() in (DBMS.VERTICA, DBMS.MIMERSQL, DBMS.CUBRID, DBMS.SNOWFLAKE, DBMS.CLICKHOUSE, DBMS.CRATEDB, DBMS.ALTIBASE, DBMS.HSQLDB, DBMS.MONETDB, DBMS.HANA):
                                 privileges.add(privilege)
 
                             # In MySQL < 5.0 we get Y if the privilege is
@@ -477,6 +477,11 @@ class Users(object):
                             elif Backend.isDbms(DBMS.FIREBIRD):
                                 if privilege.strip() in FIREBIRD_PRIVS:
                                     privileges.add(FIREBIRD_PRIVS[privilege.strip()])
+
+                            # In Informix we get one letter for the highest privilege
+                            elif Backend.isDbms(DBMS.INFORMIX):
+                                if privilege.strip() in INFORMIX_PRIVS:
+                                    privileges.add(INFORMIX_PRIVS[privilege.strip()])
 
                             # In DB2 we get Y or G if the privilege is
                             # True, N otherwise
@@ -608,7 +613,7 @@ class Users(object):
 
                     # In MySQL >= 5.0 and Oracle we get the list
                     # of privileges as string
-                    elif Backend.isDbms(DBMS.ORACLE) or (Backend.isDbms(DBMS.MYSQL) and kb.data.has_information_schema) or Backend.getIdentifiedDbms() in (DBMS.VERTICA, DBMS.MIMERSQL, DBMS.CUBRID, DBMS.SNOWFLAKE, DBMS.CLICKHOUSE, DBMS.CRATEDB, DBMS.ALTIBASE, DBMS.HSQLDB, DBMS.MONETDB):
+                    elif Backend.isDbms(DBMS.ORACLE) or (Backend.isDbms(DBMS.MYSQL) and kb.data.has_information_schema) or Backend.getIdentifiedDbms() in (DBMS.VERTICA, DBMS.MIMERSQL, DBMS.CUBRID, DBMS.SNOWFLAKE, DBMS.CLICKHOUSE, DBMS.CRATEDB, DBMS.ALTIBASE, DBMS.HSQLDB, DBMS.MONETDB, DBMS.HANA):
                         privileges.add(privilege)
 
                     # In MySQL < 5.0 we get Y if the privilege is
@@ -704,6 +709,9 @@ class Users(object):
             conf.user = self.getCurrentUser()
 
         logger.info(infoMsg)
+
+        if conf.user and Backend.isDbms(DBMS.ORACLE):
+            conf.user = conf.user.upper()
 
         # Set containing the list of DBMS administrators
         areAdmins = set()
