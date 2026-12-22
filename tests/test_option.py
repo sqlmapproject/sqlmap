@@ -54,8 +54,8 @@ import lib.core.option as option
 
 _SENTINEL = object()
 
-# scratchpad for the preprocess/postprocess/safe-req fixture files
-_SCRATCH = os.environ.get("CLAUDE_SCRATCH") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "_option_more_tmp")
+# temporary directory for the preprocess/postprocess/safe-req fixture files
+_SCRATCH = tempfile.mkdtemp(prefix="sqlmap-test-")
 
 # conf/kb fields that Backend.getIdentifiedDbms()/getOs() consult; any test that
 # might touch DBMS/OS forcing snapshots ALL of them so no fingerprint state leaks
