@@ -463,6 +463,12 @@ DUMP_DATA_PREPROCESS = {
     },
     DBMS.MYSQL: {
         "GEOMETRY": "ST_AsText(%s)"
+    },
+    DBMS.PRESTO: {      # Note: can't be casted to VARCHAR
+        "ARRAY": "JSON_FORMAT(CAST(%s AS JSON))",
+        "JSON": "JSON_FORMAT(CAST(%s AS JSON))",
+        "MAP": "JSON_FORMAT(CAST(%s AS JSON))",
+        "ROW": "JSON_FORMAT(CAST(%s AS JSON))"
     }
 }
 

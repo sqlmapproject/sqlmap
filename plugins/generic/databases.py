@@ -967,7 +967,7 @@ class Databases(object):
                                     if Backend.isDbms(DBMS.MYSQL):
                                         patterns.extend("%s%%" % _ for _ in MYSQL_BINARY_CAST_TYPE_PREFIXES)
                                     binaryCondition = " OR ".join("UPPER(%s) LIKE '%s'" % (typeMatch.group(1), _) for _ in patterns)
-                                    query = "SELECT (CASE %sWHEN %s THEN '1' ELSE '0' END) FROM %s" % ("".join("WHEN UPPER(%s)='%s' THEN '%s' " % (typeMatch.group(1), type_, chr(ord('A') + i)) for i, type_ in enumerate(preprocessed)), binaryCondition, typeMatch.group(2))
+                                    query = "SELECT (CASE %sWHEN %s THEN '1' ELSE '0' END) FROM %s" % ("".join(("WHEN UPPER(%s) LIKE '%s%%' THEN '%s' " if Backend.isDbms(DBMS.PRESTO) else "WHEN UPPER(%s)='%s' THEN '%s' ") % (typeMatch.group(1), type_, chr(ord('A') + i)) for i, type_ in enumerate(preprocessed)), binaryCondition, typeMatch.group(2))
                                 else:
                                     query = None  # unexpected shape - fall back to leaving the type unknown
 

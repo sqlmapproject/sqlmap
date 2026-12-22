@@ -746,8 +746,9 @@ class Agent(object):
         try:
             columns = kb.data.cachedColumns[safeSQLIdentificatorNaming(conf.db)][safeSQLIdentificatorNaming(table, True)]
             for name, type_ in columns.items():
-                if type_ and type_.upper() in DUMP_DATA_PREPROCESS.get(Backend.getDbms(), {}) and name == field:
-                    retVal = DUMP_DATA_PREPROCESS[Backend.getDbms()][type_.upper()] % name
+                type_ = type_.upper().split('(')[0] if type_ else type_  # e.g. array(integer)
+                if type_ and type_ in DUMP_DATA_PREPROCESS.get(Backend.getDbms(), {}) and name == field:
+                    retVal = DUMP_DATA_PREPROCESS[Backend.getDbms()][type_] % name
                     break
         except KeyError:
             pass

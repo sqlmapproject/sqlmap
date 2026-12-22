@@ -290,5 +290,12 @@ class TestOracleSubstring(unittest.TestCase):
             self.assertNotIn(b"SUBSTRC(", f.read())
 
 
+class TestPrestoCast(unittest.TestCase):
+    def test_not_trimmed(self):
+        # Note: VARCHAR(n) silently trims everything longer
+        tree = ET.parse(os.path.join(ROOT, "data", "xml", "queries.xml"))
+        self.assertEqual([_.find("cast").get("query") for _ in tree.getroot() if _.get("value") == "Presto"], ["CAST(%s AS VARCHAR)"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

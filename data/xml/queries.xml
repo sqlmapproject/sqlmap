@@ -1224,7 +1224,7 @@
    </dbms>
 
     <dbms value="Presto">
-        <cast query="CAST(%s AS VARCHAR(4000))"/>
+        <cast query="CAST(%s AS VARCHAR)"/>
         <length query="LENGTH(%s)"/>
         <isnull query="COALESCE(%s,' ')"/>
         <delimiter query="||"/>
