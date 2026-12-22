@@ -1762,6 +1762,19 @@ class TestSetHTTPHandlersProxyCredentials(unittest.TestCase):
     def test_non_ascii_proxy_cred(self):
         self.assertEqual(self._run("http://127.0.0.1:8080", u"k\xf6r:p\u20ac"), "k%C3%B6r:p%E2%82%AC@127.0.0.1:8080")
 
+    def test_socks_default_timeout(self):
+        # option '--timeout' (i.e. global default timeout) was ignored, hence silent proxy (or target behind it) resulted in a hang
+        from thirdparty.socks import socks
+
+        saved = socket.getdefaulttimeout()
+        socket.setdefaulttimeout(7)
+        try:
+            sock = socks.socksocket()
+            self.assertEqual(sock.gettimeout(), 7)
+            sock.close()
+        finally:
+            socket.setdefaulttimeout(saved)
+
 
 
 

@@ -315,7 +315,7 @@ class socksocket(_BaseSocket):
         self.proxy_sockname = None
         self.proxy_peername = None
 
-        self._timeout = None
+        self._timeout = socket.getdefaulttimeout()  # sqlmap: (global) default timeout has to be respected
 
     def _readall(self, file, count):
         """Receive EXACTLY the number of bytes requested from the file object.
