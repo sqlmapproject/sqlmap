@@ -30,6 +30,7 @@ import re
 import signal
 import socket
 import string
+import struct
 import subprocess
 import sys
 import tempfile
@@ -4135,8 +4136,9 @@ def decodeIntToUnicode(value):
                     retVal = getUnicode(raw, conf.encoding or UNICODE_ENCODING)
                 elif Backend.isDbms(DBMS.MSSQL):
                     # Reference: https://docs.microsoft.com/en-us/sql/relational-databases/collations/collation-and-unicode-support?view=sql-server-2017 and https://stackoverflow.com/a/14488478
-                    # supplementary codepoints (>0xFFFF, _SC collations) aren't 2-byte UTF-16; decode direct
-                    retVal = _unichr(value) if value > 0xFFFF else getUnicode(raw, "UTF-16-BE")
+                    # supplementary codepoints (>0xFFFF, _SC collations) aren't 2-byte UTF-16; decode direct (same
+                    # for halves of those with other collations, cf. joinSurrogates())
+                    retVal = _unichr(value) if value > 0xFFFF or 0xD800 <= value <= 0xDFFF else getUnicode(raw, "UTF-16-BE")
                 elif Backend.getIdentifiedDbms() in (DBMS.PGSQL, DBMS.SQLITE, DBMS.DB2, DBMS.PRESTO, DBMS.H2, DBMS.HSQLDB, DBMS.DERBY, DBMS.MONETDB, DBMS.VERTICA, DBMS.SPANNER):     # Note: cases with Unicode code points (e.g. https://web.archive.org/web/20220128025348/https://www.postgresqltutorial.com/postgresql-ascii/); Spanner via TO_CODE_POINTS
                     retVal = _unichr(value)
                 else:
@@ -4147,6 +4149,21 @@ def decodeIntToUnicode(value):
             retVal = INFERENCE_UNKNOWN_CHAR
 
     return retVal
+
+def joinSurrogates(value):
+    """
+    Joins UTF-16 surrogate pairs (e.g. as SUBSTRING() on Microsoft SQL Server returns them one by one)
+
+    >>> joinSurrogates(u"a" + _unichr(0xD83D) + _unichr(0xDE00)) == u"a\\U0001f600"
+    True
+    >>> joinSurrogates("foobar") == "foobar"
+    True
+    """
+
+    if isinstance(value, six.text_type):
+        value = re.sub(u"[\ud800-\udbff][\udc00-\udfff]", lambda match: struct.pack("<HH", *(ord(_) for _ in match.group(0))).decode("utf-16-le"), value)
+
+    return value
 
 def getDaysFromLastUpdate():
     """

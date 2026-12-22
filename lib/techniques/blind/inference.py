@@ -33,6 +33,7 @@ from lib.core.common import hashDBWrite
 from lib.core.common import incrementCounter
 from lib.core.common import isDigit
 from lib.core.common import isListLike
+from lib.core.common import joinSurrogates
 from lib.core.common import safeStringFormat
 from lib.core.common import singleTimeWarnMessage
 from lib.core.data import conf
@@ -1703,6 +1704,7 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
 
         if finalValue is not None:
             threadData.rawValue = finalValue  # as retrieved (i.e. comparable with the used expression)
+            finalValue = joinSurrogates(finalValue)
             finalValue = decodeDbmsHexValue(finalValue) if conf.hexConvert else finalValue
             if not rangeLimited:  # Note: --first/--last give a range-limited (non-complete) output; caching it unmarked would let a later resume serve the truncated value as the full one
                 hashDBWrite(expression, finalValue)

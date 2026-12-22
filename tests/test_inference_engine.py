@@ -21,6 +21,7 @@ character space.
 import os
 import re
 import sqlite3
+import struct
 import sys
 import unittest
 
@@ -483,6 +484,29 @@ class TestMssqlHexNumbers(_EngineCase):
         conf.hexConvert = True
         set_dbms("Microsoft SQL Server")
         self.assertEqual(self._extract("0x31003200", charsetType=CHARSET_TYPE.DIGITS)[0], "12")
+
+
+class TestMssqlSupplementaryCharacters(_EngineCase):
+    def test_surrogate_pairs_are_joined(self):
+        # SUBSTRING() (non _SC collations) works with UTF-16 code units, returning halves of e.g. emoji
+        set_dbms("Microsoft SQL Server")
+        kb.dbms, savedDbms = "Microsoft SQL Server", kb.get("dbms")
+        kb.disableShiftTable = False
+        secret = u"a\U0001f600b"
+        units = struct.unpack("<4H", secret.encode("utf-16-le"))
+
+        def oracle(payload=None, *args, **kwargs):
+            idx, op, threshold = _PARSE.search(payload).groups()
+            unit = units[int(idx) - 1] if int(idx) <= len(units) else 0
+            return (unit > int(threshold)) if op == ">" else (unit == int(threshold))
+
+        try:
+            Connect.queryPage = staticmethod(oracle)
+            inf.Request.queryPage = staticmethod(oracle)
+            getCurrentThreadData().shared.value = ""
+            self.assertEqual(inf.bisection(TEMPLATE, "SELECT secret", length=len(units))[1], secret)
+        finally:
+            kb.dbms = savedDbms
 
 
 if __name__ == "__main__":
