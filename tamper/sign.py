@@ -40,10 +40,11 @@ def tamper(payload, **kwargs):
     retVal = payload
 
     if payload:
-        match = re.search(r"(?i)(\b(AND|OR)\b\s+)([^><]+?)\s*(?<![<>!])>(?!=)\s*(\w+|'[^']+')", payload)
+        # Note: 'IF(' and 'WHEN (' are for time-based payloads, while the operand has to be a complete expression
+        matches = [_ for _ in re.finditer(r"(?i)(?=(\b(?:AND|OR)\s+|\bIF\(|\bWHEN\s+\(?)([^><]+?)\s*(?<![<>!])>(?!=)\s*(\w+\b(?!\()|'[^']+'))", payload) if _.group(2).count('(') == _.group(2).count(')')]
 
-        if match:
-            _ = "%sSIGN((%s)-(%s))=1" % (match.group(1), match.group(3), match.group(4))
-            retVal = retVal.replace(match.group(0), _)
+        if matches:
+            match = matches[-1]
+            retVal = "%s%s%s" % (payload[:match.end(1)], "SIGN((%s)-(%s))=1" % (match.group(2), match.group(3)), payload[match.end(3):])
 
     return retVal

@@ -219,6 +219,24 @@ class TestAlternativeQuoting(unittest.TestCase):
         self.assertEqual(oraclequote("1') AND 5=5 AND ('ab'='ab"), "1') AND 5=5 AND (q'[ab]'='ab")
         self.assertEqual(dollarquote("1 AND a='it''s'"), "1 AND a=$$it's$$")
         self.assertEqual(oraclequote("1 AND a='it''s'"), "1 AND a=q'[it's]'")
+class TestGreaterThanReplacement(unittest.TestCase):
+    """Operand has to be cut at its own parenthesis level (e.g. it is nested in case of time-based payloads)"""
+
+    PAYLOADS = (
+        ("1 AND 1=(SELECT 1 FROM (SELECT(SLEEP(1-(IF(ORD(MID((VERSION()),1,1))>64,0,1)))))a)", "ORD(MID((VERSION()),1,1))", ",0,1)))))a)"),
+        ("1 AND 2=(CASE WHEN (6168>6167) THEN 1 ELSE 2 END)", "6168", ") THEN 1 ELSE 2 END)"),
+        ("1 AND a=1 AND c>6167", "c", ""),
+        ("1' AND ORD(MID((SELECT a FROM b WHERE c=1 AND d=2),1,1))>64 AND 'x'='x", "ORD(MID((SELECT a FROM b WHERE c=1 AND d=2),1,1))", " AND 'x'='x"),
+    )
+
+    def test_operand(self):
+        for payload, operand, rest in self.PAYLOADS:
+            start = payload.index(operand + '>')
+            value = payload[start + len(operand) + 1:len(payload) - len(rest)]
+
+            for name, expected in (("greatest", "GREATEST(%s,%s+1)=%s" % (operand, value, operand)), ("least", "LEAST(%s,%s)!=%s" % (operand, value, operand)), ("sign", "SIGN((%s)-(%s))=1" % (operand, value))):
+                self.assertEqual(importlib.import_module("tamper.%s" % name).tamper("1 AND SUBSTR(a,1,1)>CHAR(49)"), "1 AND SUBSTR(a,1,1)>CHAR(49)")
+                self.assertEqual(importlib.import_module("tamper.%s" % name).tamper(payload), payload[:start] + expected + rest)
 
 
 if __name__ == "__main__":
