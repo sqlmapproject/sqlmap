@@ -107,7 +107,7 @@ def createApp(engine, tokens):
     def _json(value, status=200):
         headers = dict(SECURITY_HEADERS)
         headers["Content-Type"] = "application/json; charset=UTF-8"
-        return HTTPResponse(getBytes(jsonize(value)), status, headers)
+        return HTTPResponse(getBytes(jsonize(value), unsafe=False), status, headers)
 
     def _api(path):
         def decorator(function):

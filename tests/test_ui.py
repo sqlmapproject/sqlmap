@@ -322,6 +322,12 @@ class TestServer(unittest.TestCase):
         self.assertEqual(self._request("/api/parse", body, token)[0], 200)
         self.assertEqual(self._request("/api/parse", {"text": "foobar"}, token)[0], 400)
 
+    def test_escaped_bytes_do_not_break_response(self):
+        url = "http://www.target.com/?id=C:\\x64\\x22"
+        status, content, _ = self._request("/api/parse", {"text": url}, self.tokens.session)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(content)["options"]["url"], url)
+
     def test_foreign_connection(self):
         self.assertIsNone(self.tokens.login(self.tokens.single, False))
         self.assertIsNotNone(self.tokens.single)                            # Note: must not be spent by others

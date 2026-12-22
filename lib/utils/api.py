@@ -981,7 +981,7 @@ def _client(url, options=None):
         headers = {"Content-Type": "application/json"}
 
         if options is not None:
-            data = getBytes(jsonize(options))
+            data = getBytes(jsonize(options), unsafe=False)
         else:
             data = None
 
