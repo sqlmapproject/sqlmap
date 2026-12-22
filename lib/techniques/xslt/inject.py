@@ -67,7 +67,7 @@ from lib.utils.nonsql import customPostPayload
 from lib.utils.nonsql import skipParameter
 # NOT lib.core.common.urlencode: that one keeps '&', '=' and '%' safe by design, which is exactly what
 # has to be escaped here. Imported under a distinct name because _quote() below is the XPath literal.
-from thirdparty.six.moves.urllib.parse import quote as _urlquote
+from lib.utils.nonsql import quote as _urlquote
 
 SENTINEL = randomStr(length=10, lowercase=True)
 

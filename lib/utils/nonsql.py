@@ -22,6 +22,7 @@ from lib.core.common import randomStr
 from lib.core.common import removePostHintPrefix
 from lib.core.common import urldecode
 from lib.core.common import urlencode
+from lib.core.convert import getBytes
 from lib.core.convert import getUnicode
 from lib.core.data import conf
 from lib.core.data import kb
@@ -32,6 +33,7 @@ from lib.core.settings import UPPER_RATIO_BOUND
 from lib.core.threads import _SequenceMatcher
 from lib.parse.html import htmlParser
 from lib.utils.xrange import xrange
+from thirdparty.six.moves import urllib as _urllib
 
 # Minimum similarity margin by which a blind-extraction response must lean toward the confirmed TRUE
 # model over the FALSE model before a bit is accepted as true (else ambiguous -> false). Deliberately
@@ -59,6 +61,17 @@ def skipParameter(place, parameter):
     if any(_ in (conf.skip or ()) for _ in names):
         return True
     return bool(conf.paramExclude) and (any(re.search(conf.paramExclude, _, re.I) for _ in names) or re.search(r"\A(?:%s)\Z" % conf.paramExclude, place, re.I) is not None)
+
+
+def quote(value, safe=""):
+    """
+    URL encodes the whole value (Note: Python 2's own fails with KeyError in case of non-ASCII characters)
+
+    >>> quote(u"J\\xf6rg & co") == "J%C3%B6rg%20%26%20co"
+    True
+    """
+
+    return _urllib.parse.quote(getBytes(value, unsafe=False), safe=safe)
 
 
 def ratio(first, second):

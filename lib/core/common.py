@@ -3202,6 +3202,8 @@ def urldecode(value, encoding=None, unsafe="%%?&=;+%s" % CUSTOM_INJECTION_MARK_C
     True
     >>> urldecode(b'AND%201%3E%282%2B3%29%23', convall=False) == 'AND 1>(2%2B3)#'
     True
+    >>> urldecode(u'J%C3%B6rg', convall=True) == u'J\\xf6rg'
+    True
     """
 
     result = value
@@ -3210,6 +3212,7 @@ def urldecode(value, encoding=None, unsafe="%%?&=;+%s" % CUSTOM_INJECTION_MARK_C
         value = getUnicode(value)
 
         if convall:
+            value = getBytes(value, unsafe=False) if six.PY2 else value  # Note: otherwise, each decoded byte would become a character on its own
             result = _urllib.parse.unquote_plus(value) if spaceplus else _urllib.parse.unquote(value)
         else:
             result = value

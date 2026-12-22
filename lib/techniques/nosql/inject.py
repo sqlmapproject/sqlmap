@@ -25,6 +25,7 @@ from lib.utils.nonsql import blockedStatus
 from lib.utils.nonsql import customPostOriginalValue
 from lib.utils.nonsql import customPostPayload
 from lib.utils.nonsql import evaluated
+from lib.utils.nonsql import quote as _quote
 from lib.utils.nonsql import ratio as _ratio
 from lib.utils.nonsql import twinOperands
 from lib.utils.nonsql import userOracleActive
@@ -117,7 +118,7 @@ Vector.__new__.__defaults__ = (None, None, None, None, True, None, VALUE_TAIL)
 
 
 def _encode(value):
-    return _urllib.parse.quote(value, safe="")
+    return _quote(value)
 
 def _escape(value, meta):
     return "".join(UNKNOWN_CHAR_REGEX if _ == UNKNOWN_CHAR else ("\\" + _ if _ in meta else _) for _ in value)

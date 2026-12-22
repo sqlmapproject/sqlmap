@@ -31,7 +31,7 @@ from lib.utils.nonsql import blockedStatus
 from lib.utils.nonsql import customPostOriginalValue
 from lib.utils.nonsql import customPostPayload
 from lib.utils.nonsql import skipParameter
-from thirdparty.six.moves.urllib.parse import quote as _quote
+from lib.utils.nonsql import quote as _quote
 
 
 SSTI_PLACES = (PLACE.GET, PLACE.POST, PLACE.COOKIE, PLACE.CUSTOM_POST)

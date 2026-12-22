@@ -220,6 +220,31 @@ class TestOriginalValueIsNotDoubleEncoded(unittest.TestCase):
             conf.parameters = old
 
 
+class TestNonAsciiValue(unittest.TestCase):
+    """Python 2's own quote() fails with KeyError on non-ASCII characters, while its unquote() returns a character for each byte"""
+
+    def test_sent_value(self):
+        saved = conf.get("parameters"), conf.get("paramDict"), nosql.Request.getPage
+        sent = []
+
+        def getPage(*args, **kwargs):
+            sent.append(kwargs.get("get") or kwargs.get("post") or "".join(conf.parameters.values()))
+            return "x", None, 200
+
+        try:
+            nosql.Request.getPage = staticmethod(getPage)
+            for place, value in ((PLACE.GET, u"J\xf6rg"), (PLACE.POST, u"J%C3%B6rg")):
+                for engine in (hql, ldap, nosql, odata, sparql, ssti, xpath, xslt):
+                    conf.parameters, conf.paramDict = {place: u"name=%s" % value}, {place: {"name": value}}
+                    del sent[:]
+                    original = engine._originalValue(place, "name")
+                    self.assertEqual(original, u"J\xf6rg", (engine.__name__, place))
+                    (engine._fetchValue if engine is nosql else engine._send)(place, "name", original)
+                    self.assertEqual(sent, ["name=J%C3%B6rg"], (engine.__name__, place))
+        finally:
+            conf.parameters, conf.paramDict, nosql.Request.getPage = saved[0], saved[1], staticmethod(saved[2])
+
+
 class TestSkipParameter(unittest.TestCase):
     """Options '-p', '--skip' and '--param-exclude'"""
 
