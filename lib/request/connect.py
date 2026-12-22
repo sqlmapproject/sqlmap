@@ -596,7 +596,7 @@ class Connect(object):
             if HTTP_HEADER.COOKIE in headers:
                 cookie = headers[HTTP_HEADER.COOKIE]
 
-            if kb.authHeader:
+            if kb.authHeader and target:
                 headers[HTTP_HEADER.AUTHORIZATION] = kb.authHeader
 
             if kb.proxyAuthHeader:
@@ -922,6 +922,8 @@ class Connect(object):
                         kb.alwaysRefresh = readInput(msg, default='Y', boolean=True)
 
                     if kb.alwaysRefresh:
+                        origin = url
+
                         if re.search(r"\Ahttps?://", refresh, re.I):
                             url = refresh
                         else:
@@ -938,6 +940,10 @@ class Connect(object):
                         kwargs["url"] = url
                         kwargs["get"] = None
                         kwargs["post"] = None
+
+                        # Note: same rule as for HTTP redirects (credentials are not to be forwarded to a different host or over a downgraded connection)
+                        if not checkSameHost(origin, url) or origin.lower().startswith("https://") and url.lower().startswith("http://"):
+                            kwargs["cookie"] = kwargs["host"] = kwargs["auxHeaders"] = None
 
                         try:
                             return Connect._getPageProxy(**kwargs)

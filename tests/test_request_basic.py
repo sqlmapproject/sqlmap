@@ -530,5 +530,39 @@ class TestRefreshHeader(unittest.TestCase):
             self.assertEqual(visited, ["/test", expected] if expected else ["/test"], refresh)
 
 
+class TestRefreshCredentials(unittest.TestCase):
+    def setUp(self):
+        import test_authrefresh
+        self.env = test_authrefresh.TestAuthRefresh("setUp")
+        self.env.setUp()
+        conf.authRefresh = None
+
+    def tearDown(self):
+        self.env.tearDown()
+
+    def test_not_sent_to_other_host(self):
+        import io
+        from test_ntlm import _headers
+        from lib.core.common import getRequestHeader
+        from lib.core.convert import getText
+        from lib.request.connect import Connect
+        from thirdparty.six.moves import urllib as _urllib
+
+        visited = []
+
+        def urlopen(req, *args, **kwargs):
+            visited.append([getText(getRequestHeader(req, _) or "") for _ in ("Cookie", "Authorization")])
+            return _urllib.response.addinfourl(io.BytesIO(b"ok"), _headers("Refresh: 0; url=%s\r\n\r\n" % refresh if len(visited) == 1 else "X-Foo: bar\r\n\r\n"), req.get_full_url(), 200)
+
+        _urllib.request.urlopen = urlopen
+        kb.authHeader = "Basic Zm9vOmJhcg=="
+        secrets = ["sess=SECRET", kb.authHeader]
+
+        for refresh, expected in (("/landing", secrets), ("http://evil.test/", ["", ""])):
+            del visited[:]
+            Connect.getPage(url=conf.url, cookie="sess=SECRET")
+            self.assertEqual(visited, [secrets, expected])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
