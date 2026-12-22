@@ -1143,6 +1143,23 @@ class TestDatabasesInference(_DbBase):
         self.assertIn("shop", result)
         self.assertEqual(sorted(result["shop"]), ["items", "orders"])
 
+    def test_get_columns_inference_spanner_quoted_schema(self):
+        set_dbms("Spanner")
+        self._inference()
+        d = self._fresh()
+        conf.db, conf.tbl = "order", "users"
+        seen = []
+
+        def gv(query, *a, **k):
+            seen.append(query)
+            return "1" if k.get("expected") == EXPECTED.INT else ["email"]
+
+        dbmod.inject.getValue = gv
+        d.getColumns(onlyColNames=True)
+        self.assertEqual(len(seen), 2)
+        for query in seen:
+            self.assertTrue("CASE 'order' WHEN" in query, query)
+
 
 class TestDatabasesBruteForce(_DbBase):
     def test_get_columns_bruteforce_resume_does_not_mix_tables(self):

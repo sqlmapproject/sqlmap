@@ -787,7 +787,7 @@ class Databases(object):
                     query += condQuery
 
                 elif Backend.isDbms(DBMS.SPANNER):
-                    query = rootQuery.blind.count % (unsafeSQLIdentificatorNaming(tbl).replace("'", "''"), conf.db, conf.db)
+                    query = rootQuery.blind.count % (unsafeSQLIdentificatorNaming(tbl).replace("'", "''"), unsafeSQLIdentificatorNaming(conf.db), unsafeSQLIdentificatorNaming(conf.db))
                     query += condQuery
 
                 elif Backend.isDbms(DBMS.INFORMIX):
