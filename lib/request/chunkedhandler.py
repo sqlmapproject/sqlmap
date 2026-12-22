@@ -5,6 +5,7 @@ Copyright (c) 2006-2026 sqlmap developers (https://sqlmap.org)
 See the file 'LICENSE' for copying permission
 """
 
+from lib.core.common import getRequestHeader
 from lib.core.data import conf
 from lib.core.enums import HTTP_HEADER
 from thirdparty.six.moves import urllib as _urllib
@@ -25,13 +26,13 @@ class ChunkedHandler(_urllib.request.HTTPHandler):
 
         if request.data is not None:  # POST
             data = request.data
-            if not request.has_header(HTTP_HEADER.CONTENT_TYPE):
+            if not getRequestHeader(request, HTTP_HEADER.CONTENT_TYPE):  # Note: has_header() is case-sensitive ('Content-type')
                 request.add_unredirected_header(HTTP_HEADER.CONTENT_TYPE, "application/x-www-form-urlencoded")
             if conf.chunked:  # Content-Length must not accompany 'Transfer-Encoding: chunked'
                 for store in (request.headers, request.unredirected_hdrs):
                     for name in [_ for _ in store if _.lower() == HTTP_HEADER.CONTENT_LENGTH.lower()]:
                         del store[name]
-            elif not request.has_header(HTTP_HEADER.CONTENT_LENGTH):
+            elif not getRequestHeader(request, HTTP_HEADER.CONTENT_LENGTH):
                 request.add_unredirected_header(HTTP_HEADER.CONTENT_LENGTH, "%d" % len(data))
 
         sel_host = host
