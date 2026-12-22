@@ -9,6 +9,7 @@ request/response parsing used by sqlmap's --har-file feature.
 """
 
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -96,7 +97,7 @@ class TestEntry(unittest.TestCase):
         self.assertEqual(d["request"]["method"], "GET")
         self.assertEqual(d["response"]["status"], 200)
         self.assertEqual(d["time"], 1000000)
-        self.assertIn("startedDateTime", d)
+        self.assertTrue(re.search(r"T\d\d:\d\d:\d\d(\.\d+)?[+-]\d\d:\d\d\Z", d["startedDateTime"]), d["startedDateTime"])
 
 
 class TestRequest(unittest.TestCase):

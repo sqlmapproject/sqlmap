@@ -81,7 +81,7 @@ class Entry(object):
                 "receive": -1,
             },
             "time": int(1000 * (self.endTime - self.startTime)),
-            "startedDateTime": "%s%s" % (datetime.datetime.fromtimestamp(self.startTime).isoformat(), time.strftime("%z")) if self.startTime else None
+            "startedDateTime": "%s%s" % (datetime.datetime.fromtimestamp(self.startTime).isoformat(), re.sub(r"(\d\d)\Z", r":\g<1>", time.strftime("%z"))) if self.startTime else None
         }
         out.update(self.extendedArguments)
         return out
