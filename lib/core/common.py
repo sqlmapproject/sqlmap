@@ -6209,6 +6209,8 @@ def safeCompareStrings(a, b):
     if a is None or b is None:
         return a == b
 
+    a, b = getBytes(a, unsafe=False), getBytes(b, unsafe=False)  # Note: hmac.compare_digest() raises TypeError for non-ASCII strings
+
     if hasattr(hmac, "compare_digest"):
         return hmac.compare_digest(a, b)
 
@@ -6217,6 +6219,6 @@ def safeCompareStrings(a, b):
         return False
 
     result = 0
-    for x, y in zip(a, b):
-        result |= ord(x) ^ ord(y)
+    for x, y in zip(bytearray(a), bytearray(b)):
+        result |= x ^ y
     return result == 0

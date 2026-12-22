@@ -1944,6 +1944,16 @@ class TestAsciifyUrlIPv6(unittest.TestCase):
         from lib.core.common import asciifyUrl
 
         self.assertEqual(asciifyUrl(u"http://[::1]:8080/caf\u00e9?id=1"), "http://[::1]:8080/caf%C3%A9?id=1")
+class TestSafeCompareStringsNonAscii(unittest.TestCase):
+    """REST API credentials can be non-ASCII"""
+
+    def test_unicode(self):
+        from lib.core.common import safeCompareStrings
+
+        self.assertTrue(safeCompareStrings(u"p\u0161\u010d", u"p\u0161\u010d"))
+        self.assertFalse(safeCompareStrings(u"p\u0161\u010d", u"p\u0161c"))
+        self.assertFalse(safeCompareStrings("admin", u"\u0161"))
+        self.assertTrue(safeCompareStrings(b"abc", b"abc"))
 
 
 if __name__ == "__main__":
