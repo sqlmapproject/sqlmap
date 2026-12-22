@@ -691,6 +691,10 @@ class TestPrefixSuffixArgs(DbmsStateMixin, unittest.TestCase):
         out = agent.prefixQuery("1=1", prefix="X", clause=[2])
         self.assertEqual(out, "X1=1")
 
+        # used technique can be of a different kind (e.g. id=surname UNION ALL SELECT...) than the one setting the clause
+        out = agent.prefixQuery("UNION ALL SELECT 1", prefix="", clause=[2])
+        self.assertEqual(out, " UNION ALL SELECT 1")
+
     def test_suffix_appends_comment(self):
         set_dbms(DBMS.MYSQL)
         out = agent.suffixQuery("1=1", comment="-- -")

@@ -335,12 +335,12 @@ class Agent(object):
             query = ""
 
         # If the technique is stacked queries (<stype>) do not put a space
-        # after the prefix or it is in GROUP BY / ORDER BY (<clause>)
+        # after the prefix or it is in GROUP BY / ORDER BY (<clause>), except if starting with a word (e.g. UNION ALL...)
         elif getTechnique() == PAYLOAD.TECHNIQUE.STACKED:
             query = kb.injection.prefix
-        elif _isGroupOrderByClause(kb.injection.clause):
+        elif _isGroupOrderByClause(kb.injection.clause) and not expression[:1].isalpha():
             query = kb.injection.prefix
-        elif _isGroupOrderByClause(clause):
+        elif _isGroupOrderByClause(clause) and not expression[:1].isalpha():
             query = prefix
 
         # In any other case prepend with the full prefix
