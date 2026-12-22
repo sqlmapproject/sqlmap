@@ -5,10 +5,12 @@ Copyright (c) 2006-2026 sqlmap developers (https://sqlmap.org)
 See the file 'LICENSE' for copying permission
 """
 
+import csv
+import locale
 import os
-import subprocess
+import re
 import sys
-import tempfile
+import time
 
 try:
     import curses
@@ -16,918 +18,1172 @@ except ImportError:
     curses = None
 
 from lib.core.common import getSafeExString
-from lib.core.common import saveConfig
-from lib.core.data import paths
-from lib.core.defaults import defaults
-from lib.core.enums import MKSTEMP_PREFIX
+from lib.core.common import openFile
+from lib.core.compat import xrange
+from lib.core.convert import getConsoleLength
+from lib.core.convert import getUnicode
 from lib.core.exception import SqlmapMissingDependence
 from lib.core.exception import SqlmapSystemException
-from lib.core.settings import IS_WIN
-from thirdparty.six.moves import configparser as _configparser
+from lib.core.settings import CONSOLE_LOG_LEVEL
+from lib.core.settings import UNICODE_ENCODING
+from lib.core.settings import VERSION_STRING
+from lib.utils.ui import ADVISORY
+from lib.utils.ui import AUDIT_LABELS
+from lib.utils.ui import createReport
+from lib.utils.ui import DEFAULT_LIMIT
+from lib.utils.ui import Engine
+from lib.utils.ui import FACTS
+from lib.utils.ui import getHistory
+from lib.utils.ui import OVERVIEW_OPTIONS
+from lib.utils.ui import UIException
+from thirdparty import six
 
-# Options surfaced on the curated "Quick start" tab (by destination), in display order
-QUICK_START_DESTS = (
-    "url", "data", "cookie", "dbms", "level", "risk", "technique",
-    "getCurrentUser", "getCurrentDb", "getBanner", "isDba",
-    "getDbs", "getTables", "getColumns", "getPasswordHashes", "dumpTable",
-    "batch", "threads", "proxy", "tor",
+DEPTHS = (
+    ("Quick", {}, "usual payloads, URL and body parameters"),
+    ("Deep", {"level": 3, "risk": 2}, "more payloads, also cookies and headers"),
+    ("Everything", {"level": 5, "risk": 3}, "all payloads (careful: can modify data in UPDATE/DELETE)"),
 )
 
-# Short tab labels so the (sometimes verbose) option-group titles fit the top bar
-TAB_ALIASES = {
-    "Optimization": "Optimize",
-    "Enumeration": "Enumerate",
-    "Brute force": "Brute",
-    "User-defined function injection": "UDF",
-    "File system access": "Files",
-    "Operating system access": "OS",
-    "Windows registry access": "Registry",
-    "Miscellaneous": "Misc",
-}
+SPEEDS = (("Gentle", 1), ("Normal", 4), ("Fast", 10))
 
-# --- parser-backend compatibility (works for both optparse and argparse objects) ---
+TABS = ("Findings", "Data", "SQL", "Log")
 
-def _parserGroups(parser):
-    groups = getattr(parser, "option_groups", None)
-    if groups is None:
-        groups = [_ for _ in getattr(parser, "_action_groups", []) if getattr(_, "title", None) not in (None, "positional arguments", "optional arguments", "options")]
-    return groups or []
+SPINNER = "|/-\\"
 
-def _groupOptions(group):
-    for attr in ("option_list", "_group_actions"):
-        if hasattr(group, attr):
-            return getattr(group, attr)
-    return []
+# Number of seconds after which the end of a scan is worth a bell
+BELL_AFTER = 20
 
-def _groupTitle(group):
-    return getattr(group, "title", "") or ""
+MIN_WIDTH, MIN_HEIGHT = 60, 16
 
-def _groupDescription(group):
-    if hasattr(group, "get_description"):
-        return group.get_description() or ""
-    return getattr(group, "description", "") or ""
+PASTE_START, PASTE_END = "[200~", "\x1b[201~"
 
-def _optStrings(option):
-    if hasattr(option, "option_strings"):
-        return list(option.option_strings)
-    return list(getattr(option, "_short_opts", None) or []) + list(getattr(option, "_long_opts", None) or [])
+def cleanText(value):
+    """
+    Returns text safe to be displayed inside of a terminal (Note: values come from a potentially hostile target)
 
-def _optDest(option):
-    return getattr(option, "dest", None)
+    >>> cleanText(u"foo\\x1b[31mbar\\n") == u"foo [31mbar "
+    True
+    """
 
-def _optHelp(option):
-    return getattr(option, "help", "") or ""
+    return re.sub(u"[\x00-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2066-\u2069]", u" ", getUnicode(value))
 
-def _optTakesValue(option):
-    if hasattr(option, "takes_value"):
-        try:
-            return option.takes_value()
-        except Exception:
-            pass
-    return getattr(option, "nargs", 1) != 0
+def fitText(value, width):
+    """
+    Returns text cut (or padded) to the given display width
 
-def _optValueType(option):
-    kind = getattr(option, "type", None)
-    if kind in ("int", int):
-        return "int"
-    if kind in ("float", float):
-        return "float"
-    return "string"
+    >>> fitText(u"foobar", 4) == u"foo~"
+    True
+    >>> fitText(u"foo", 5) == u"foo  "
+    True
+    """
 
-class NcursesUI:
-    def __init__(self, stdscr, parser):
-        self.stdscr = stdscr
-        self.parser = parser
-        self.current_tab = 0
-        self.current_field = 0
-        self.scroll_offset = 0
-        self.tabs = []
-        self.fields = {}
-        self.running = False
-        self.process = None
+    value = cleanText(value)
 
-        # Initialize colors
-        self._init_colors()
+    if width <= 0:
+        return u""
 
-        # Setup curses
-        curses.curs_set(0)
-        self.stdscr.keypad(1)
+    if getConsoleLength(value) > width:
+        value = value[:width]
+        while value and getConsoleLength(value) > width - 1:
+            value = value[:-1]
+        value += u"~"
 
-        # Parse option groups
-        self._parse_options()
+    return value + u" " * (width - getConsoleLength(value))
 
-    def _init_colors(self):
-        """Cohesive palette: a flat 256-color scheme with a graceful 8-color fallback"""
-        curses.start_color()
-        try:
-            curses.use_default_colors()
-            default_bg = -1
-        except curses.error:
-            default_bg = curses.COLOR_BLACK
+def wrapText(value, width):
+    """
+    Returns list of lines not longer than the given width
 
-        if curses.COLORS >= 256:
-            accent, accent_fg, sel_bg = 75, 234, 237
-            text, muted, green, red = 252, 245, 114, 210
-            curses.init_pair(1, accent_fg, accent)     # header / footer bar
-            curses.init_pair(2, accent_fg, accent)     # active tab
-            curses.init_pair(3, muted, 236)            # inactive tab
-            curses.init_pair(4, accent, sel_bg)        # selected field row
-            curses.init_pair(5, muted, default_bg)     # help / description
-            curses.init_pair(6, red, default_bg)       # error / important
-            curses.init_pair(7, text, default_bg)      # label / value
-            curses.init_pair(8, green, default_bg)     # value that has been set
-            curses.init_pair(9, muted, sel_bg)         # help text on the highlighted row
+    >>> wrapText("foo bar foobar", 7) == ["foo bar", "foobar"]
+    True
+    """
+
+    retVal = []
+    width = max(1, width)
+
+    for line in getUnicode(value).splitlines() or [""]:
+        line = cleanText(line)
+        while len(line) > width:
+            index = line.rfind(" ", 0, width + 1)
+            index = index if index > width // 3 else width
+            retVal.append(line[:index])
+            line = line[index:].lstrip()
+        retVal.append(line)
+
+    return retVal
+
+class Field(object):
+    """
+    Single-line text editor
+    """
+
+    def __init__(self, value=""):
+        self.set(value)
+
+    def set(self, value):
+        self.value = getUnicode(value or "")
+        self.position = len(self.value)
+
+    def handle(self, kind, key):
+        if kind == "paste":
+            self.insert(key)
+        elif kind == "char" and key in ("\x7f", "\x08") or key == curses.KEY_BACKSPACE:
+            if self.position:
+                self.value = self.value[:self.position - 1] + self.value[self.position:]
+                self.position -= 1
+        elif kind == "char" and key == "\x15":                             # Ctrl+U
+            self.set("")
+        elif kind == "char" and key == "\x01" or key == curses.KEY_HOME:
+            self.position = 0
+        elif kind == "char" and key == "\x05" or key == curses.KEY_END:
+            self.position = len(self.value)
+        elif kind == "char" and key >= " ":
+            self.insert(key)
+        elif key == curses.KEY_DC:
+            self.value = self.value[:self.position] + self.value[self.position + 1:]
+        elif key == curses.KEY_LEFT and self.position:
+            self.position -= 1
+        elif key == curses.KEY_RIGHT and self.position < len(self.value):
+            self.position += 1
         else:
-            curses.init_pair(1, curses.COLOR_BLACK, curses.COLOR_CYAN)
-            curses.init_pair(2, curses.COLOR_BLACK, curses.COLOR_CYAN)
-            curses.init_pair(3, curses.COLOR_WHITE, curses.COLOR_BLUE)
-            curses.init_pair(4, curses.COLOR_BLACK, curses.COLOR_CYAN)
-            curses.init_pair(5, curses.COLOR_GREEN, default_bg)
-            curses.init_pair(6, curses.COLOR_RED, default_bg)
-            curses.init_pair(7, curses.COLOR_WHITE, default_bg)
-            curses.init_pair(8, curses.COLOR_GREEN, default_bg)
-            curses.init_pair(9, curses.COLOR_BLACK, curses.COLOR_CYAN)
+            return False
+        return True
 
-    def _parse_options(self):
-        """Parse command line options into tabs and fields"""
-        self.all_options = []
-        for group in _parserGroups(self.parser):
-            title = _groupTitle(group)
-            tab_data = {
-                'title': title,
-                'description': _groupDescription(group),
-                'options': []
-            }
+    def insert(self, text):
+        self.value = self.value[:self.position] + text + self.value[self.position:]
+        self.position += len(text)
 
-            for option in _groupOptions(group):
-                dest = _optDest(option)
-                if not dest:
-                    continue
-                field_data = {
-                    'dest': dest,
-                    'label': self._format_option_strings(option),
-                    'help': _optHelp(option),
-                    'type': _optValueType(option) if _optTakesValue(option) else 'bool',
-                    'value': '',
-                    'default': defaults.get(dest) if defaults.get(dest) else None
-                }
-                tab_data['options'].append(field_data)
-                self.fields[(title, dest)] = field_data
-                self.all_options.append(field_data)
+class Tui(object):
+    def __init__(self, stdscr, engine):
+        self.stdscr = stdscr
+        self.engine = engine
+        self.history = getHistory(8)
+        self.workspace = None
+        self.screen = "new"
+        self.quit = False
+        self.message = None
+        self.rung = []
+        self.spin = 0
+        self.prompt = None
+        self.resetNew()
+        self.resetWork()
+        self.optionsFilter = Field()
+        self.optionsIndex = 0
 
-            self.tabs.append(tab_data)
+        curses.curs_set(0)
+        stdscr.keypad(True)
+        stdscr.timeout(250)
+        self.initColors()
 
-        # curated "Quick start" tab; references the same field objects as the group tabs,
-        # so a value edited in either place stays in sync
-        seen = {}
-        for tab in self.tabs:
-            for option in tab['options']:
-                seen.setdefault(option['dest'], option)
-        quick = {
-            'title': 'Quick start',
-            'description': "The options people reach for most. Fill these in, then press F2 to run.",
-            'options': [seen[dest] for dest in QUICK_START_DESTS if dest in seen],
-        }
-        if quick['options']:
-            self.tabs.insert(0, quick)
+    def resetNew(self, text=""):
+        self.target = Field(text)
+        self.parsed = None
+        self.error = ""
+        self.manual = {}
+        self.parameter = 0
+        self.depth = 0
+        self.speed = 0
+        self.overview = True
+        self.row = 0
 
-    def _format_option_strings(self, option):
-        """Format option strings for display"""
-        return ', '.join(_optStrings(option))
+    def resetWork(self):
+        self.tab = 0
+        self.scroll = 0
+        self.open = set()
+        self.node = 0
+        self.table = None
+        self.focus = "tree"
+        self.cell = [0, 0]
+        self.where = {}
+        self.sql = Field()
+        self.run = None
+        self.treeFilter = ""
 
-    def _tab_title(self, tab):
-        return TAB_ALIASES.get(tab['title'], tab['title'])
+    def initColors(self):
+        self.attrs = dict((_, 0) for _ in ("accent", "good", "bad", "info"))
+        self.attrs.update({"muted": curses.A_DIM, "bold": curses.A_BOLD, "select": curses.A_REVERSE, None: 0})
 
-    def _draw_header(self):
-        """Draw the header bar"""
-        height, width = self.stdscr.getmaxyx()
-        self.stdscr.attron(curses.color_pair(1) | curses.A_BOLD)
-        self.stdscr.addstr(0, 0, " " * width)
-        self.stdscr.addstr(0, 1, "sqlmap")
-        self.stdscr.attroff(curses.A_BOLD)
-        right = "F2 Run  -  F10 Quit "
-        try:
-            self.stdscr.addstr(0, max(8, width - len(right)), right)
-        except:
-            pass
-        self.stdscr.attroff(curses.color_pair(1))
-
-    def _get_tab_bar_height(self):
-        """Calculate how many rows the tab bar uses"""
-        height, width = self.stdscr.getmaxyx()
-        y = 1
-        x = 0
-
-        for i, tab in enumerate(self.tabs):
-            tab_text = " %s " % self._tab_title(tab)
-            if x + len(tab_text) >= width:
-                y += 1
-                x = 0
-                if y >= 4:
-                    break
-            x += len(tab_text) + 1
-
-        return y
-
-    def _draw_tabs(self):
-        """Draw the tab bar"""
-        height, width = self.stdscr.getmaxyx()
-        y = 1
-        x = 0
-
-        for i, tab in enumerate(self.tabs):
-            tab_text = " %s " % self._tab_title(tab)
-            if x + len(tab_text) >= width:
-                y += 1
-                x = 0
-                if y >= 4:
-                    break
-
-            if i == self.current_tab:
-                self.stdscr.attron(curses.color_pair(2) | curses.A_BOLD)
-            else:
-                self.stdscr.attron(curses.color_pair(3))
-
+        if curses.has_colors():
             try:
-                self.stdscr.addstr(y, x, tab_text)
-            except:
+                curses.start_color()
+                curses.use_default_colors()                                # Note: respecting both dark and light terminals
+                extended = curses.COLORS >= 256
+                for index, (name, color, fallback) in enumerate((("accent", 172, curses.COLOR_YELLOW), ("good", 35, curses.COLOR_GREEN), ("bad", 167, curses.COLOR_RED), ("info", 32, curses.COLOR_CYAN))):
+                    curses.init_pair(index + 1, color if extended else fallback, -1)
+                    self.attrs[name] = curses.color_pair(index + 1)
+                if extended:
+                    curses.init_pair(5, 244, -1)
+                    self.attrs["muted"] = curses.color_pair(5)
+                    curses.init_pair(6, 16, 214)
+                    self.attrs["select"] = curses.color_pair(6)
+            except curses.error:
                 pass
 
-            if i == self.current_tab:
-                self.stdscr.attroff(curses.color_pair(2) | curses.A_BOLD)
-            else:
-                self.stdscr.attroff(curses.color_pair(3))
+        self.attrs["title"] = self.attrs["accent"] | curses.A_BOLD
 
-            x += len(tab_text) + 1
+    # --- input ---
 
-    def _build_command(self):
-        """Assemble the equivalent sqlmap command line from the current field values"""
-        parts = ["sqlmap.py"]
-        for opt in self.all_options:
-            flag = opt['label'].split(',')[0].strip() if opt['label'] else ""
-            if not flag:
-                continue
-            value = opt['value']
-            if opt['type'] == 'bool':
-                if value:
-                    parts.append(flag)
-            elif value not in (None, "") and str(value) != str(opt.get('default') or ""):
-                text = str(value)
-                if ' ' in text or '"' in text:
-                    text = '"%s"' % text.replace('"', '\\"')
-                parts.append("%s %s" % (flag, text))
-        return " ".join(parts)
+    def read(self):
+        """
+        Returns (kind, value) pair for the pressed key, where kind is one of: 'char', 'key' and 'paste'
+        """
 
-    def _draw_command(self):
-        """Live preview of the command being built, just above the footer"""
-        height, width = self.stdscr.getmaxyx()
-        cmd = "$ " + self._build_command()
-        if len(cmd) > width - 2:
-            cmd = cmd[:width - 5] + "..."
         try:
-            self.stdscr.attron(curses.color_pair(8) | curses.A_BOLD)
-            self.stdscr.addstr(height - 2, 1, cmd.ljust(width - 2)[:width - 2])
-            self.stdscr.attroff(curses.color_pair(8) | curses.A_BOLD)
+            if hasattr(self.stdscr, "get_wch"):
+                key = self.stdscr.get_wch()
+            else:
+                key = self.stdscr.getch()
+                if key == -1:
+                    return None, None
+                elif key < 256:
+                    data = six.int2byte(key)
+                    for _ in xrange(3 if key >= 0xf0 else 2 if key >= 0xe0 else 1 if key >= 0xc0 else 0):
+                        data += six.int2byte(self.stdscr.getch() & 0xff)
+                    key = data.decode(UNICODE_ENCODING, "replace")
         except curses.error:
-            pass
+            return None, None
 
-    def _draw_footer(self):
-        """Draw the footer with help text"""
-        height, width = self.stdscr.getmaxyx()
-        footer = " Tab/<-/-> Section   Up/Down Field   Enter/Space Edit   F2 Run   F3 Export   F4 Import   F10 Quit "
+        if not isinstance(key, six.string_types):
+            return "key", key
+        elif key == "\x1b":
+            return self.readEscape()
+
+        return "char", key
+
+    def readEscape(self):
+        text = u""
+        self.stdscr.timeout(25)
 
         try:
-            self.stdscr.attron(curses.color_pair(1))
-            self.stdscr.addstr(height - 1, 0, footer.ljust(width)[:width - 1])
-            self.stdscr.attroff(curses.color_pair(1))
-        except:
-            pass
+            while len(text) < len(PASTE_START):
+                kind, key = self._next()
+                if kind != "char":
+                    break
+                text += key
 
-    def _draw_current_tab(self):
-        """Draw the current tab content"""
-        height, width = self.stdscr.getmaxyx()
-        tab = self.tabs[self.current_tab]
+            if text == PASTE_START:
+                self.stdscr.timeout(1000)
+                text = u""
+                while not text.endswith(PASTE_END):
+                    kind, key = self._next()
+                    if kind is None:
+                        break
+                    text += key if kind == "char" else u""
+                return "paste", re.sub(r"\r\n?", "\n", text[:-len(PASTE_END)] if text.endswith(PASTE_END) else text)
+        finally:
+            self.stdscr.timeout(250)
 
-        # Calculate tab bar height
-        tab_bar_height = self._get_tab_bar_height()
-        start_y = tab_bar_height + 1
+        return ("escape", None) if not text else (None, None)
 
-        # Clear content area
-        for y in range(start_y, height - 1):
-            try:
-                self.stdscr.addstr(y, 0, " " * width)
-            except:
-                pass
+    def _next(self):
+        try:
+            key = self.stdscr.get_wch() if hasattr(self.stdscr, "get_wch") else self.stdscr.getch()
+        except curses.error:
+            return None, None
 
-        y = start_y
+        if isinstance(key, six.string_types):
+            return "char", key
+        elif key == -1:
+            return None, None
+        elif key < 256 and not hasattr(self.stdscr, "get_wch"):
+            return "char", six.unichr(key)
+        return "key", key
 
-        # Draw description if exists
-        if tab['description']:
-            desc_lines = self._wrap_text(tab['description'], width - 4)
-            for line in desc_lines[:2]:  # Limit to 2 lines
-                try:
-                    self.stdscr.attron(curses.color_pair(5))
-                    self.stdscr.addstr(y, 2, line)
-                    self.stdscr.attroff(curses.color_pair(5))
-                    y += 1
-                except:
-                    pass
-            y += 1
+    # --- output ---
 
-        # Draw options (leave height-2 for the command preview, height-1 for the footer)
-        visible_start = self.scroll_offset
-        visible_end = visible_start + (height - y - 3)
+    def put(self, y, x, text, attr=None, width=None):
+        height, columns = self.stdscr.getmaxyx()
 
-        for i, option in enumerate(tab['options'][visible_start:visible_end], visible_start):
-            if y >= height - 3:
-                break
-
-            is_selected = (i == self.current_field)
-
-            # full-width highlight bar for the selected row
-            if is_selected:
-                try:
-                    self.stdscr.attron(curses.color_pair(4))
-                    self.stdscr.addstr(y, 0, " " * (width - 1))
-                    self.stdscr.attroff(curses.color_pair(4))
-                except:
-                    pass
-
-            # label
-            label = option['label'][:25].ljust(25)
-            label_attr = curses.color_pair(4) | curses.A_BOLD if is_selected else curses.color_pair(7)
-            try:
-                self.stdscr.attron(label_attr)
-                self.stdscr.addstr(y, 2, label)
-                self.stdscr.attroff(label_attr)
-            except:
-                pass
-
-            # value (green once the user has set one, muted "(default)" otherwise)
-            has_value = option['value'] not in (None, "", False)
-            if option['type'] == 'bool':
-                value = option['value'] if option['value'] is not None else option.get('default')
-                value_str = "[x]" if value else "[ ]"
-                value_attr = curses.color_pair(8) if value else curses.color_pair(5)
-            elif has_value:
-                value_str = str(option['value'])
-                value_attr = curses.color_pair(8)
-            elif option['default'] not in (None, False):
-                value_str = "(%s)" % str(option['default'])
-                value_attr = curses.color_pair(5)
-            else:
-                value_str = ""
-                value_attr = curses.color_pair(5)
-
-            if is_selected:
-                value_attr = curses.color_pair(4) | curses.A_BOLD
-            try:
-                self.stdscr.attron(value_attr)
-                self.stdscr.addstr(y, 28, value_str[:30])
-                self.stdscr.attroff(value_attr)
-            except:
-                pass
-
-            # help text (always shown, including on the highlighted row so it stays readable)
-            if width > 65:
-                help_text = option['help'][:width - 62] if option['help'] else ""
-                help_attr = curses.color_pair(9) if is_selected else curses.color_pair(5)
-                try:
-                    self.stdscr.attron(help_attr)
-                    self.stdscr.addstr(y, 60, help_text.ljust(width - 61)[:width - 61])
-                    self.stdscr.attroff(help_attr)
-                except:
-                    pass
-
-            y += 1
-
-        # Draw scroll indicator
-        if len(tab['options']) > visible_end - visible_start:
-            try:
-                self.stdscr.attron(curses.color_pair(6))
-                self.stdscr.addstr(height - 3, width - 10, "[More...]")
-                self.stdscr.attroff(curses.color_pair(6))
-            except:
-                pass
-
-    def _wrap_text(self, text, width):
-        """Wrap text to fit within width"""
-        words = text.split()
-        lines = []
-        current_line = ""
-
-        for word in words:
-            if len(current_line) + len(word) + 1 <= width:
-                current_line += word + " "
-            else:
-                if current_line:
-                    lines.append(current_line.strip())
-                current_line = word + " "
-
-        if current_line:
-            lines.append(current_line.strip())
-
-        return lines
-
-    def _edit_field(self):
-        """Edit the current field"""
-        tab = self.tabs[self.current_tab]
-        if self.current_field >= len(tab['options']):
+        if not (0 <= y < height and 0 <= x < columns):
             return
 
-        option = tab['options'][self.current_field]
-
-        if option['type'] == 'bool':
-            # Toggle boolean
-            option['value'] = not option['value']
-        else:
-            # Text input (manual key loop so Esc can cancel and Enter can save)
-            height, width = self.stdscr.getmaxyx()
-            input_win = curses.newwin(5, width - 20, height // 2 - 2, 10)
-            input_win.keypad(True)
-            input_win.box()
-            input_win.attron(curses.color_pair(2))
-            input_win.addstr(0, 2, " Edit %s " % option['label'][:20])
-            input_win.attroff(curses.color_pair(2))
-            input_win.attron(curses.color_pair(5))
-            input_win.addstr(3, 2, "[Enter] save   [Esc] cancel")
-            input_win.attroff(curses.color_pair(5))
-
-            buffer = str(option['value']) if option['value'] not in (None, "") else ""
-            max_len = max(1, width - 34)
-            curses.noecho()
-            curses.curs_set(1)
-
-            while True:
-                shown = buffer[-max_len:]
-                input_win.addstr(2, 2, "Value: ")
-                input_win.addstr(2, 9, shown.ljust(max_len)[:max_len])
-                input_win.move(2, 9 + len(shown))
-                input_win.refresh()
-
-                ch = input_win.getch()
-                if ch == 27:                                    # Esc -> cancel, keep old value
-                    buffer = None
-                    break
-                elif ch in (curses.KEY_ENTER, 10, 13):          # Enter -> commit
-                    break
-                elif ch in (curses.KEY_BACKSPACE, 127, 8):
-                    buffer = buffer[:-1]
-                elif 32 <= ch <= 126:
-                    buffer += chr(ch)
-
-            curses.curs_set(0)
-
-            if buffer is not None:
-                if option['type'] == 'int':
-                    try:
-                        option['value'] = int(buffer) if buffer else None
-                    except ValueError:
-                        option['value'] = None
-                elif option['type'] == 'float':
-                    try:
-                        option['value'] = float(buffer) if buffer else None
-                    except ValueError:
-                        option['value'] = None
-                else:
-                    option['value'] = buffer if buffer else None
-
-            input_win.clear()
-            input_win.refresh()
-            del input_win
-
-    def _export_config(self):
-        """Export current configuration to a file"""
-        height, width = self.stdscr.getmaxyx()
-
-        # Create input window
-        input_win = curses.newwin(5, width - 20, height // 2 - 2, 10)
-        input_win.box()
-        input_win.attron(curses.color_pair(2))
-        input_win.addstr(0, 2, " Export Configuration ")
-        input_win.attroff(curses.color_pair(2))
-        input_win.addstr(2, 2, "File:")
-        input_win.refresh()
-
-        # Get input
-        curses.echo()
-        curses.curs_set(1)
+        text = fitText(text, min(width, columns - x)) if width is not None else fitText(text, min(columns - x, getConsoleLength(cleanText(text))))
 
         try:
-            filename = input_win.getstr(2, 8, width - 32).decode('utf-8').strip()
-
-            if filename:
-                # Collect all field values
-                config = {}
-                for tab in self.tabs:
-                    for option in tab['options']:
-                        dest = option['dest']
-                        value = option['value'] if option['value'] is not None else option.get('default')
-
-                        if option['type'] == 'bool':
-                            config[dest] = bool(value)
-                        elif option['type'] == 'int':
-                            config[dest] = int(value) if value else None
-                        elif option['type'] == 'float':
-                            config[dest] = float(value) if value else None
-                        else:
-                            config[dest] = value
-
-                # Set defaults for unset options
-                for field in self.all_options:
-                    if field['dest'] not in config or config[field['dest']] is None:
-                        config[field['dest']] = defaults.get(field['dest'], None)
-
-                # Save config
-                try:
-                    saveConfig(config, filename)
-
-                    # Show success message
-                    input_win.clear()
-                    input_win.box()
-                    input_win.attron(curses.color_pair(5))
-                    input_win.addstr(0, 2, " Export Successful ")
-                    input_win.attroff(curses.color_pair(5))
-                    input_win.addstr(2, 2, "Configuration exported to:")
-                    input_win.addstr(3, 2, filename[:width - 26])
-                    input_win.refresh()
-                    curses.napms(2000)
-                except Exception as ex:
-                    # Show error message
-                    input_win.clear()
-                    input_win.box()
-                    input_win.attron(curses.color_pair(6))
-                    input_win.addstr(0, 2, " Export Failed ")
-                    input_win.attroff(curses.color_pair(6))
-                    input_win.addstr(2, 2, str(getSafeExString(ex))[:width - 26])
-                    input_win.refresh()
-                    curses.napms(2000)
-        except:
+            self.stdscr.addstr(y, x, text.encode(UNICODE_ENCODING) if six.PY2 else text, self.attrs.get(attr, attr) or 0)
+        except curses.error:                                               # Note: writing to the bottom-right corner
             pass
 
-        curses.noecho()
-        curses.curs_set(0)
+    def putField(self, y, x, field, width, attr=None):
+        """
+        Displays text editor along with its cursor
+        """
 
-        # Clear input window
-        input_win.clear()
-        input_win.refresh()
-        del input_win
+        offset = max(0, field.position - width + 1)
+        text = re.sub(r"\n", u" ", field.value)
+        self.put(y, x, text[offset:offset + width], attr, width)
 
-    def _import_config(self):
-        """Import configuration from a file"""
+        current = text[field.position:field.position + 1] or " "
+        self.put(y, x + getConsoleLength(cleanText(text[offset:field.position])), current, curses.A_REVERSE)
+
+    def ring(self):
+        """
+        Notifies about the end of a longer scan (e.g. while being in some other window)
+        """
+
+        for workspace in self.engine.workspaces:
+            scan = workspace.jobs[0]
+            if scan.ended and scan not in self.rung:
+                self.rung.append(scan)
+                if scan.started and scan.ended - scan.started > BELL_AFTER and not scan.stopped:
+                    curses.beep()
+
+    def draw(self):
         height, width = self.stdscr.getmaxyx()
+        self.stdscr.erase()
 
-        # Create input window
-        input_win = curses.newwin(5, width - 20, height // 2 - 2, 10)
-        input_win.box()
-        input_win.attron(curses.color_pair(2))
-        input_win.addstr(0, 2, " Import Configuration ")
-        input_win.attroff(curses.color_pair(2))
-        input_win.addstr(2, 2, "File:")
-        input_win.refresh()
-
-        # Get input
-        curses.echo()
-        curses.curs_set(1)
-
-        try:
-            filename = input_win.getstr(2, 8, width - 32).decode('utf-8').strip()
-
-            if filename and os.path.isfile(filename):
-                try:
-                    # Read config file
-                    config = _configparser.ConfigParser()
-                    config.read(filename)
-
-                    imported_count = 0
-
-                    # Load values into fields
-                    for tab in self.tabs:
-                        for option in tab['options']:
-                            dest = option['dest']
-
-                            # Search for option in all sections
-                            for section in config.sections():
-                                if config.has_option(section, dest):
-                                    value = config.get(section, dest)
-
-                                    # Convert based on type
-                                    if option['type'] == 'bool':
-                                        option['value'] = value.lower() in ('true', '1', 'yes', 'on')
-                                    elif option['type'] == 'int':
-                                        try:
-                                            option['value'] = int(value) if value else None
-                                        except ValueError:
-                                            option['value'] = None
-                                    elif option['type'] == 'float':
-                                        try:
-                                            option['value'] = float(value) if value else None
-                                        except ValueError:
-                                            option['value'] = None
-                                    else:
-                                        option['value'] = value if value else None
-
-                                    imported_count += 1
-                                    break
-
-                    # Show success message
-                    input_win.clear()
-                    input_win.box()
-                    input_win.attron(curses.color_pair(5))
-                    input_win.addstr(0, 2, " Import Successful ")
-                    input_win.attroff(curses.color_pair(5))
-                    input_win.addstr(2, 2, "Imported %d options from:" % imported_count)
-                    input_win.addstr(3, 2, filename[:width - 26])
-                    input_win.refresh()
-                    curses.napms(2000)
-
-                except Exception as ex:
-                    # Show error message
-                    input_win.clear()
-                    input_win.box()
-                    input_win.attron(curses.color_pair(6))
-                    input_win.addstr(0, 2, " Import Failed ")
-                    input_win.attroff(curses.color_pair(6))
-                    input_win.addstr(2, 2, str(getSafeExString(ex))[:width - 26])
-                    input_win.refresh()
-                    curses.napms(2000)
-            elif filename:
-                # File not found
-                input_win.clear()
-                input_win.box()
-                input_win.attron(curses.color_pair(6))
-                input_win.addstr(0, 2, " File Not Found ")
-                input_win.attroff(curses.color_pair(6))
-                input_win.addstr(2, 2, "File does not exist:")
-                input_win.addstr(3, 2, filename[:width - 26])
-                input_win.refresh()
-                curses.napms(2000)
-        except:
-            pass
-
-        curses.noecho()
-        curses.curs_set(0)
-
-        # Clear input window
-        input_win.clear()
-        input_win.refresh()
-        del input_win
-
-    def _run_sqlmap(self):
-        """Run sqlmap with current configuration"""
-        config = {}
-
-        # Collect all field values
-        for tab in self.tabs:
-            for option in tab['options']:
-                dest = option['dest']
-                value = option['value'] if option['value'] is not None else option.get('default')
-
-                if option['type'] == 'bool':
-                    config[dest] = bool(value)
-                elif option['type'] == 'int':
-                    config[dest] = int(value) if value else None
-                elif option['type'] == 'float':
-                    config[dest] = float(value) if value else None
-                else:
-                    config[dest] = value
-
-        # Set defaults for unset options
-        for field in self.all_options:
-            if field['dest'] not in config or config[field['dest']] is None:
-                config[field['dest']] = defaults.get(field['dest'], None)
-
-        # Create temp config file
-        handle, configFile = tempfile.mkstemp(prefix=MKSTEMP_PREFIX.CONFIG, text=True)
-        os.close(handle)
-
-        saveConfig(config, configFile)
-
-        # Show console
-        self._show_console(configFile)
-
-    def _show_console(self, configFile):
-        """Show console output from sqlmap"""
-        height, width = self.stdscr.getmaxyx()
-
-        # Create console window
-        console_win = curses.newwin(height - 4, width - 4, 2, 2)
-        console_win.box()
-        console_win.attron(curses.color_pair(2))
-        console_win.addstr(0, 2, " sqlmap Console - Press Q to close ")
-        console_win.attroff(curses.color_pair(2))
-        console_win.refresh()
-
-        # Create output area
-        output_win = console_win.derwin(height - 8, width - 8, 2, 2)
-        output_win.scrollok(True)
-        output_win.idlok(True)
-
-        # Start sqlmap process
-        try:
-            process = subprocess.Popen(
-                [sys.executable or "python", os.path.join(paths.SQLMAP_ROOT_PATH, "sqlmap.py"), "-c", configFile],
-                shell=False,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                stdin=subprocess.PIPE,
-                bufsize=1,
-                close_fds=not IS_WIN
-            )
-
-            if not IS_WIN:
-                # Make it non-blocking
-                import fcntl
-                flags = fcntl.fcntl(process.stdout, fcntl.F_GETFL)
-                fcntl.fcntl(process.stdout, fcntl.F_SETFL, flags | os.O_NONBLOCK)
-
-            output_win.nodelay(True)
-            console_win.nodelay(True)
-
-            lines = []
-            current_line = ""
-
-            while True:
-                # Check for user input
-                try:
-                    key = console_win.getch()
-                    if key in (ord('q'), ord('Q')):
-                        # Kill process
-                        process.terminate()
-                        break
-                    elif key == curses.KEY_ENTER or key == 10:
-                        # Send newline to process
-                        if process.poll() is None:
-                            try:
-                                process.stdin.write(b'\n')
-                                process.stdin.flush()
-                            except:
-                                pass
-                except:
-                    pass
-
-                # Read output
-                try:
-                    chunk = process.stdout.read(1024)
-                    if chunk:
-                        current_line += chunk.decode('utf-8', errors='ignore')
-
-                        # Split into lines
-                        while '\n' in current_line:
-                            line, current_line = current_line.split('\n', 1)
-                            lines.append(line)
-
-                            # Keep only last N lines
-                            if len(lines) > 1000:
-                                lines = lines[-1000:]
-
-                            # Display lines
-                            output_win.clear()
-                            start_line = max(0, len(lines) - (height - 10))
-                            for i, l in enumerate(lines[start_line:]):
-                                try:
-                                    output_win.addstr(i, 0, l[:width-10])
-                                except:
-                                    pass
-                            output_win.refresh()
-                            console_win.refresh()
-                except:
-                    pass
-
-                # Check if process ended
-                if process.poll() is not None:
-                    # Read remaining output
-                    try:
-                        remaining = process.stdout.read()
-                        if remaining:
-                            current_line += remaining.decode('utf-8', errors='ignore')
-                            for line in current_line.split('\n'):
-                                if line:
-                                    lines.append(line)
-                    except:
-                        pass
-
-                    # Display final output
-                    output_win.clear()
-                    start_line = max(0, len(lines) - (height - 10))
-                    for i, l in enumerate(lines[start_line:]):
-                        try:
-                            output_win.addstr(i, 0, l[:width-10])
-                        except:
-                            pass
-
-                    output_win.addstr(height - 9, 0, "--- Process finished. Press Q to close ---")
-                    output_win.refresh()
-                    console_win.refresh()
-
-                    # Wait for Q
-                    console_win.nodelay(False)
-                    while True:
-                        key = console_win.getch()
-                        if key in (ord('q'), ord('Q')):
-                            break
-
-                    break
-
-                # Small delay
-                curses.napms(50)
-
-        except Exception as ex:
-            output_win.addstr(0, 0, "Error: %s" % getSafeExString(ex))
-            output_win.refresh()
-            console_win.nodelay(False)
-            console_win.getch()
-
-        finally:
-            # Clean up
-            try:
-                os.unlink(configFile)
-            except:
-                pass
-
-            console_win.nodelay(False)
-            output_win.nodelay(False)
-            del output_win
-            del console_win
-
-    def run(self):
-        """Main UI loop"""
-        while True:
-            self.stdscr.clear()
-
-            # Draw UI
-            self._draw_header()
-            self._draw_tabs()
-            self._draw_current_tab()
-            self._draw_command()
-            self._draw_footer()
-
+        if height < MIN_HEIGHT or width < MIN_WIDTH:
+            self.put(0, 0, "Please enlarge the terminal (at least %dx%d)" % (MIN_WIDTH, MIN_HEIGHT))
             self.stdscr.refresh()
+            return
 
-            # Get input
-            key = self.stdscr.getch()
+        self.drawHeader(width)
+        getattr(self, "draw%s" % self.screen.capitalize())(2, height - 3, width)
+        self.drawStatus(height - 2, width)
+        self.stdscr.refresh()
 
-            tab = self.tabs[self.current_tab]
+    def drawHeader(self, width):
+        self.put(0, 1, "sqlmap", "title")
+        self.put(0, 8, VERSION_STRING.split('/')[-1], "muted")
+        x = 10 + len(VERSION_STRING.split('/')[-1])
 
-            # Handle input
-            if key == curses.KEY_F10:  # F10 quits; Esc intentionally does NOT (it only cancels field edits)
+        if self.screen == "work":
+            title = self.workspace.title
+            self.put(0, x, title, "bold", min(getConsoleLength(title), width - x - 46))
+            if len(self.engine.workspaces) > 1:
+                self.put(0, x + getConsoleLength(title) + 1, "(%d/%d)" % (self.engine.workspaces.index(self.workspace) + 1, len(self.engine.workspaces)), "muted")
+            x = width - sum(len(_) + 5 for _ in TABS)
+            for index, name in enumerate(TABS):
+                self.put(0, x, " %d %s " % (index + 1, name), "select" if index == self.tab else "muted")
+                x += len(name) + 5
+        else:
+            self.put(0, x, "New scan" if self.screen == "new" else "All options", "bold")
+
+        self.put(1, 0, u"\u2500" * width if UTF8 else "-" * width, "muted")
+
+    def drawStatus(self, y, width):
+        current = self.workspace.current() if self.workspace and self.screen == "work" else None
+
+        if self.prompt:
+            label, field, _ = self.prompt
+            self.put(y, 1, "%s " % label, "accent")
+            self.putField(y, 2 + len(label), field, width - len(label) - 4)
+        elif self.message and time.time() < self.message[1]:
+            self.put(y, 1, self.message[0], "accent", width - 2)
+        elif current:
+            self.spin += 1
+            head = "%s %s  %ds  " % (SPINNER[self.spin % 4], fitText(current["label"], min(34, len(current["label"]))), current["elapsed"] or 0)
+            self.put(y, 1, head, "accent")
+            self.put(y, 1 + len(head), "retrieving: %s" % current["partial"] if current["partial"] else current["message"], None, width - len(head) - 2)
+
+        self.put(y + 1, 1, "Enter confirm   Esc cancel" if self.prompt else self.hints(bool(current)), "muted", width - 2)
+
+    def hints(self, busy):
+        if self.screen == "new":
+            return "F10 quit   F2 start   F3 all options   Up/Down move   Left/Right change%s" % ("   Esc back" if self.engine.workspaces else "")
+        elif self.screen == "options":
+            return "type to filter   Up/Down move   Enter change   Del clear   Esc done"
+
+        common = "F10 quit   %s   n new%s" % ("x stop" if busy else "Tab view", "   w next scan" if len(self.engine.workspaces) > 1 else "")
+
+        if self.tab == 0:
+            return "%s   Up/Down scroll%s" % (common, "   r continue" if self.scan().status == "stopped" else "   r scan deeper   s report" if self.failed() else "" if busy else "   p prove   s report")
+        elif self.tab == 1 and self.focus == "grid":
+            return "arrows move   g more rows   a all rows   f where   e export   Enter show value   Esc tables"
+        elif self.tab == 1:
+            return "%s   Enter open   g rows   c count   / filter" % common
+        elif self.tab == 2:
+            return "F10 quit   F1-F4 view   Enter run   !cmd OS command   <path read file"
+        return "%s   Up/Down scroll   Left/Right run   End follow" % common
+
+    def notify(self, message):
+        self.message = (message, time.time() + 4)
+
+    # --- new scan ---
+
+    def options(self):
+        retVal = dict(self.parsed["options"]) if self.parsed else {}
+        retVal.update(DEPTHS[self.depth][1])
+
+        if self.speed:
+            retVal["threads"] = SPEEDS[self.speed][1]
+        if self.overview:
+            retVal.update(OVERVIEW_OPTIONS)
+        if self.parameter and self.parsed:
+            retVal["testParameter"] = self.parsed["parameters"][self.parameter - 1]["name"]
+
+        retVal.update(self.manual)
+
+        return dict((key, value) for key, value in retVal.items() if value is not None)
+
+    def parse(self):
+        self.parsed, self.error, self.parameter = None, "", 0
+
+        if self.target.value.strip():
+            try:
+                self.parsed = self.engine.parse(self.target.value)
+            except UIException as ex:
+                self.error = getSafeExString(ex)
+
+    def rowsNew(self):
+        def _toggle(dest):
+            self.manual[dest] = None if self.options().get(dest) else True
+
+        def _cycle(name, count):
+            return lambda step: setattr(self, name, (getattr(self, name) + step) % count)
+
+        check = lambda value: "[x]" if value else "[ ]"
+        options = self.options()
+        parameters = self.parsed["parameters"] if self.parsed else []
+        rows = [("Target", None, None, None)]
+
+        if parameters:
+            rows.append(("Test", "< %s >" % (parameters[self.parameter - 1]["name"] if self.parameter else "all parameters"), ", ".join(_["name"] for _ in parameters), _cycle("parameter", len(parameters) + 1)))
+        elif self.parsed and self.parsed["url"] and not self.parsed["options"].get("data"):
+            rows.append(("Find forms", check(options.get("forms")), "no parameters in here, test forms on the page instead", lambda step: _toggle("forms")))
+
+        rows.extend((
+            ("Thoroughness", "< %s >" % DEPTHS[self.depth][0], DEPTHS[self.depth][2], _cycle("depth", len(DEPTHS))),
+            ("Speed", "< %s >" % SPEEDS[self.speed][0], "%d concurrent request%s" % (SPEEDS[self.speed][1], "s" if self.speed else ""), _cycle("speed", len(SPEEDS))),
+            ("As a browser", check(options.get("randomAgent")), "use User-Agent of a real browser", lambda step: _toggle("randomAgent")),
+            ("Through Tor", check(options.get("tor")), "", lambda step: _toggle("tor")),
+            ("Basic info", check(self.overview), "if vulnerable, get version, user and databases", lambda step: setattr(self, "overview", not self.overview)),
+            ("All options", "...", "%d changed" % len([_ for _ in self.manual if self.manual[_] is not None]) if any(_ is not None for _ in self.manual.values()) else "", lambda step: self.show("options")),
+            ("Start scan", "", "", lambda step: self.start()),
+        ))
+
+        return rows
+
+    def drawNew(self, top, bottom, width):
+        rows = self.rowsNew()
+        self.row = min(self.row, len(rows) + len(self.history) - 1)
+        y = top
+
+        for index, (label, value, hint, _) in enumerate(rows):
+            selected = index == self.row
+            if index == 0:
+                self.put(y, 2, label, "title" if selected else "bold")
+                lines = self.target.value.count("\n") + 1
+                if lines > 1 and not selected:
+                    self.put(y, 17, "%s (%d lines)" % (self.target.value.split("\n")[0], lines), None, width - 19)
+                elif selected:
+                    self.putField(y, 17, self.target, width - 19)
+                else:
+                    self.put(y, 17, self.target.value, None, width - 19)
+                y += 1
+                if self.parsed:
+                    kind = {"url": "URL", "curl": "cURL command", "request": "HTTP request", "command": "sqlmap command", "config": "configuration", "direct": "direct connection", "list": "%d targets" % self.parsed["count"]}[self.parsed["kind"]]
+                    self.put(y, 17, "%s: %s" % (kind, "%s %s" % (self.parsed["method"], self.parsed["url"]) if self.parsed["url"] else "ok"), "good", width - 19)
+                else:
+                    self.put(y, 17, self.error or "paste a URL, HTTP request, cURL or sqlmap command", "muted", width - 19)
+                y += 2
+            elif label == "Start scan":
+                y += 1
+                self.put(y, 2, "  Start scan  ", "select" if selected else "bold")
+                if not selected:
+                    self.put(y, 17, "F2", "muted")
+                y += 2
+            else:
+                self.put(y, 2, label, "title" if selected else None)
+                self.put(y, 17, value, "select" if selected else "bold")
+                self.put(y, 19 + len(value), hint, "muted", width - 21 - len(value))
+                y += 1
+
+        try:
+            command = self.engine.command(self.options())
+        except UIException as ex:
+            command = getSafeExString(ex)
+
+        for line in wrapText("$ %s" % command, width - 4)[:3]:
+            self.put(y, 2, line, "info")
+            y += 1
+
+        if self.history and y + 2 < bottom:
+            y += 1
+            self.put(y, 2, "Previous targets", "bold")
+            for index, item in enumerate(self.history[:bottom - y]):
+                y += 1
+                selected = self.row == len(rows) + index
+                self.put(y, 2, item["url"], "select" if selected else None, min(width - 24, getConsoleLength(item["url"])))
+                self.put(y, width - 20, "%d dumped" % item["dumps"] if item["dumps"] else "", "muted", 18)
+
+    def keyNew(self, kind, key):
+        rows = self.rowsNew()
+
+        if key == curses.KEY_F2:
+            self.start()
+        elif key == curses.KEY_F3:
+            self.show("options")
+        elif kind == "escape" and self.engine.workspaces:
+            self.workspace = self.workspace or self.engine.workspaces[-1]
+            self.show("work")
+        elif key == curses.KEY_DOWN or key == "\t":
+            self.row = (self.row + 1) % (len(rows) + len(self.history))
+        elif key == curses.KEY_UP or key == curses.KEY_BTAB:
+            self.row = (self.row - 1) % (len(rows) + len(self.history))
+        elif kind == "paste" or self.row == 0 and key not in ("\n", "\r", curses.KEY_ENTER):
+            if kind == "paste" and "\n" in key.strip():
+                self.target.set(key.strip("\n"))
+            else:
+                self.target.handle(kind, key.strip("\n") if kind == "paste" else key)
+            self.row = 0
+            self.parse()
+        elif key in ("\n", "\r", " ", curses.KEY_ENTER, curses.KEY_RIGHT, curses.KEY_LEFT):
+            if self.row == 0:
+                self.row = len(rows) - 1
+            elif self.row < len(rows):
+                if self.row < len(rows) - 2 or key not in (curses.KEY_LEFT, curses.KEY_RIGHT):
+                    rows[self.row][3](-1 if key == curses.KEY_LEFT else 1)
+            elif key not in (curses.KEY_LEFT, curses.KEY_RIGHT):
+                item = self.history[self.row - len(rows)]
+                self.resetNew(item["url"])
+                self.parse()
+                if item["data"]:
+                    self.manual["data"] = item["data"]
+                self.row = len(self.rowsNew()) - 1
+
+    def start(self):
+        self.workspace = self.engine.scan(self.options())
+        self.resetWork()
+        self.show("work")
+
+    def show(self, screen):
+        self.screen = screen
+        if screen == "options":
+            self.optionsFilter.set("")
+            self.optionsIndex = 0
+
+    # --- all options ---
+
+    def rowsOptions(self):
+        needle = self.optionsFilter.value.lower()
+        return [(group["title"], option) for group in self.engine.groups for option in group["options"] if needle in ("%s %s %s" % (option["label"], option["help"], group["title"])).lower()]
+
+    def drawOptions(self, top, bottom, width):
+        rows, values = self.rowsOptions(), self.options()
+        self.optionsIndex = max(0, min(self.optionsIndex, len(rows) - 1))
+        self.put(top, 2, "Filter", "title")
+        self.putField(top, 9, self.optionsFilter, width - 24)
+        self.put(top, width - 13, "%d options" % len(rows), "muted")
+
+        # Note: description of the selected option is displayed in full at the bottom
+        height = bottom - top - 5
+        lines, position, last = [], 0, None
+
+        for index, (title, option) in enumerate(rows):
+            if title != last:
+                lines.append((None, title))
+                last = title
+            if index == self.optionsIndex:
+                position = len(lines)
+            lines.append((index, option))
+
+        offset = max(0, min(position - height // 2, len(lines) - height))
+
+        for i, (index, item) in enumerate(lines[offset:offset + height]):
+            y = top + 2 + i
+            if index is None:
+                self.put(y, 2, item, "bold")
+                continue
+            value = values.get(item["dest"])
+            text = ("[x]" if value else "[ ]") if item["type"] == "bool" else (value if value is not None else item["default"] if item["default"] is not None else "")
+            selected = index == self.optionsIndex
+            self.put(y, 4, item["flag"], "select" if selected else "accent" if value is not None else None, 24)
+            self.put(y, 29, text, "bold" if value is not None else "muted", 20)
+            self.put(y, 50, item["help"], "muted", width - 52)
+
+        if rows:
+            for i, line in enumerate(wrapText(rows[self.optionsIndex][1]["help"], width - 4)[:2]):
+                self.put(bottom - 2 + i, 2, line, "info")
+        else:
+            self.put(top + 2, 2, "Nothing matches that", "muted")
+
+    def keyOptions(self, kind, key):
+        rows = self.rowsOptions()
+
+        if kind == "escape" or key == curses.KEY_F3:
+            self.show("new")
+        elif key in (curses.KEY_DOWN, curses.KEY_UP, curses.KEY_NPAGE, curses.KEY_PPAGE):
+            self.optionsIndex += {curses.KEY_DOWN: 1, curses.KEY_UP: -1, curses.KEY_NPAGE: 10, curses.KEY_PPAGE: -10}[key]
+            self.optionsIndex = max(0, min(self.optionsIndex, len(rows) - 1))
+        elif key in ("\n", "\r", curses.KEY_ENTER) and rows:
+            option = rows[self.optionsIndex][1]
+            value = self.options().get(option["dest"])
+            if option["type"] == "bool":
+                self.setOption(option["dest"], None if value else True)
+            else:
+                self.ask(option["flag"], "" if value is None else value, lambda text: self.setOption(option["dest"], text or None))
+        elif key == curses.KEY_DC and rows:
+            self.setOption(rows[self.optionsIndex][1]["dest"], None)
+        elif self.optionsFilter.handle(kind, key):
+            self.optionsIndex = 0
+
+    def setOption(self, dest, value):
+        if value is not None:
+            self.engine.command({dest: value})                             # Note: validation
+
+        self.manual[dest] = value
+
+        if dest in OVERVIEW_OPTIONS and value is None:
+            self.overview = False
+
+    def ask(self, label, value, callback):
+        self.prompt = (label, Field(value), callback)
+
+    def keyPrompt(self, kind, key):
+        _, field, callback = self.prompt
+
+        if kind == "escape":
+            self.prompt = None
+        elif key in ("\n", "\r", curses.KEY_ENTER):
+            self.prompt = None
+            callback(field.value.strip())
+        else:
+            field.handle(kind, key)
+
+    # --- workspace ---
+
+    def drawWork(self, top, bottom, width):
+        getattr(self, "draw%s" % TABS[self.tab].capitalize())(top, bottom, width)
+
+    def keyWork(self, kind, key):
+        tab = {curses.KEY_F1: 0, curses.KEY_F2: 1, curses.KEY_F3: 2, curses.KEY_F4: 3}.get(key)
+
+        if tab is None and self.tab != 2 and key in ("1", "2", "3", "4"):
+            tab = int(key) - 1
+        elif key == "\t":
+            tab = (self.tab + 1) % len(TABS)
+        elif key == curses.KEY_BTAB:
+            tab = (self.tab - 1) % len(TABS)
+
+        if tab is not None:
+            self.tab, self.scroll = tab, 0
+        elif getattr(self, "key%s" % TABS[self.tab].capitalize())(kind, key):
+            pass
+        elif key == "n" or kind == "escape":
+            if key == "n":
+                self.resetNew()
+                self.history = getHistory(8)
+            self.show("new")
+        elif key == "x":
+            self.workspace.stop()
+        elif key == "w":
+            index = self.engine.workspaces.index(self.workspace)
+            self.workspace = self.engine.workspaces[(index + 1) % len(self.engine.workspaces)]
+            self.resetWork()
+
+    def scan(self):
+        return self.workspace.jobs[0]
+
+    def failed(self):
+        model = self.workspace.model()
+        return self.scan().ended is not None and not self.usable(model)
+
+    def usable(self, model):
+        return any(_["injections"] for _ in model["targets"]) or bool(self.workspace.options.get("direct"))
+
+    def scrollKeys(self, key):
+        step = {curses.KEY_DOWN: 1, curses.KEY_UP: -1, curses.KEY_NPAGE: 15, curses.KEY_PPAGE: -15, "j": 1, "k": -1}.get(key)
+        if step:
+            self.scroll = max(0, self.scroll + step)
+            return True
+        return False
+
+    def drawLines(self, lines, top, bottom):
+        self.scroll = max(0, min(self.scroll, len(lines) - (bottom - top + 1)))
+        for i, segments in enumerate(lines[self.scroll:self.scroll + bottom - top + 1]):
+            x = 2
+            for text, attr in segments:
+                self.put(top + i, x, text, attr)
+                x += getConsoleLength(cleanText(text))
+
+    def drawFindings(self, top, bottom, width):
+        model, scan = self.workspace.model(), self.scan()
+        info = model["info"]
+        found = [_ for _ in model["targets"] if _["injections"]]
+        busy = scan.ended is None
+        lines = []
+
+        if len(found) > 1:
+            title = "%d vulnerable targets" % len(found)
+        elif found:
+            names = []
+            for injection in found[0]["injections"]:
+                name = injection.get("parameter") or injection.get("place") or "?"
+                if name not in names:
+                    names.append(name)
+            title = "%s is injectable" % ", ".join(names)
+        else:
+            title = "Looking for a way in..." if busy else "Stopped" if scan.stopped else "Connected" if self.usable(model) else "Nothing found"
+
+        lines.append([(title, "title")])
+
+        if len(model["targets"]) == 1:
+            lines.append([(model["targets"][0]["url"], "muted")])
+
+        lines.append([])
+
+        for label, name in FACTS:
+            if name in info:
+                value = {True: "yes", False: "no"}.get(info[name], info[name]) if isinstance(info[name], bool) else info[name]
+                lines.append([("%-15s" % label, "muted"), (value, "bold")])
+
+        if info:
+            lines.append([])
+
+        for index, target in enumerate(found):
+            if self.workspace.multiple:
+                lines.append([("[%s] " % "abcdefghij"[index] if index < 10 else "    ", "accent"), (target["url"], "bold")])
+            for injection in target["injections"]:
+                lines.append([("%s " % (injection.get("parameter") or "-"), "bad"), ("(%s)" % injection.get("place"), "muted")])
+                for technique in injection.get("data") or []:
+                    lines.append([("  %-22s" % technique.get("technique"), "bold"), (technique.get("title") or "", None)])
+                    lines.extend([[("    %s" % _, "accent")] for _ in wrapText(technique.get("payload") or "", width - 8)])
+                lines.append([])
+
+        if model["proof"]:
+            lines.append([("Proof of exploitation" if model["proof"]["proven"] else "Could not be fully proven", "good" if model["proof"]["proven"] else "bad")])
+            lines.extend([[("  %s" % _, None)] for line in model["proof"]["text"].split("\n") for _ in wrapText(line, width - 6) or [""]])
+            lines.append([])
+
+        if found and not busy:
+            lines.append([("How to fix it", "bold")])
+            for item in ADVISORY["fix"]:
+                lines.extend([[("%s %s" % ("  " if i else " -", _), None)] for i, _ in enumerate(wrapText(item, width - 8))])
+            lines.append([])
+
+        if model["audit"] and not busy:
+            lines.append([("What was tested", "bold")])
+            lines.extend([[("  %-22s" % _["name"], None), ("%-14s" % _["place"], "muted"), (AUDIT_LABELS[_["status"]], {"injectable": "bad", "clean": "good"}.get(_["status"], "muted"))] for _ in model["audit"]])
+            lines.append([])
+
+        if found and self.workspace.multiple:
+            lines.append([("Press a letter to explore the target", "muted")])
+        elif self.usable(model) and not busy:
+            lines.append([("Press 2 to browse the data, 3 to run SQL, p to prove it, s to save a report", "good")])
+        elif busy:
+            for item in scan.log(limit=bottom - top - len(lines)):
+                if item["level"] != CONSOLE_LOG_LEVEL:
+                    lines.append(self.logLine(item))
+        elif scan.stopped:
+            lines.append([("Press r to continue the scan", "good")])
+        else:
+            reason = [_["message"] for _ in model["warnings"] if _["id"] == scan.jobid]
+            lines.extend([[(_, None)] for _ in wrapText(reason[0] if reason else "None of the tested parameters looks injectable", width - 4)])
+            lines.extend([[], [("Press r to scan deeper, or Esc to change the options", "good")]])
+
+        self.drawLines(lines, top, bottom)
+
+    def keyFindings(self, kind, key):
+        if self.scrollKeys(key):
+            return True
+        elif key == "p" and any(_["injections"] for _ in self.workspace.model()["targets"]):
+            self.workspace.action("proof")
+            return True
+        elif key == "s" and self.scan().ended is not None:
+            self.ask("Save report to", "%s.html" % re.sub(r"[^\w.-]+", "_", self.workspace.title), self.saveReport)
+            return True
+        elif key == "r" and (self.failed() or self.scan().status == "stopped"):
+            options = dict(self.workspace.options)
+            if self.scan().stopped:                                        # Note: picking up where it was left off
+                options.pop("flushSession", None)
+                options.pop("freshQueries", None)
+            else:
+                options.update(DEPTHS[2 if options.get("level", 1) >= 3 else 1][1])
+            self.workspace = self.engine.scan(options)
+            self.resetWork()
+            return True
+        elif self.workspace.multiple and kind == "char" and key in "abcdefghij":
+            model = self.workspace.model()
+            found = [i for i, _ in enumerate(model["targets"]) if _["injections"]]
+            index = "abcdefghij".index(key)
+            if index < len(found):
+                self.workspace = self.engine.explore(self.workspace, found[index])
+                self.resetWork()
+            return True
+        return False
+
+    def save(self, filename, content):
+        filename = os.path.expanduser(filename)
+        if os.path.exists(filename):
+            raise UIException("file '%s' already exists" % filename)
+        try:
+            with openFile(filename, "w+") as f:
+                f.write(content)
+        except SqlmapSystemException as ex:
+            raise UIException(getSafeExString(ex))
+        return os.path.abspath(filename)
+
+    def saveReport(self, filename):
+        if filename:
+            self.notify("Report saved to '%s'" % self.save(filename, createReport(self.workspace)))
+
+    # Data
+
+    def nodes(self, model):
+        retVal = []
+        needle = self.treeFilter.lower()
+
+        for db in sorted(set(model["dbs"]) | set(model["tables"]), key=lambda _: _.lower()) or [""]:
+            tables = model["tables"].get(db)
+            names = [_ for _ in sorted(tables or {}, key=lambda _: _.lower()) if needle in _.lower()]
+            if needle and not names:
+                continue
+            retVal.append((db, None))
+            if db in self.open or needle:
+                retVal.extend((db, _) for _ in names)
+
+        return retVal
+
+    def drawData(self, top, bottom, width):
+        model = self.workspace.model()
+
+        if self.workspace.multiple or not self.usable(model):
+            self.put(top, 2, "Pick one of the targets in Findings first" if self.workspace.multiple else "Available once the target turns out to be injectable", "muted")
+            return
+
+        nodes = self.nodes(model)
+        self.node = max(0, min(self.node, len(nodes) - 1))
+        left = min(36, width // 3)
+        height = bottom - top + 1
+        offset = max(0, min(self.node - height // 2, len(nodes) - height))
+
+        if not nodes:
+            self.put(top, 1, "No match for '%s'" % self.treeFilter, "muted", left - 1)
+
+        for i, (db, name) in enumerate(nodes[offset:offset + height]):
+            selected = offset + i == self.node
+            tables = model["tables"].get(db)
+            if name is None:
+                text = "%s %s" % ("v" if db in self.open or self.treeFilter else ">", db or "(current database)")
+                count = len(tables) if tables is not None else ""
+            else:
+                text = "    %s" % name
+                count = tables[name]["count"] if tables[name]["count"] is not None else ""
+            attr = "select" if selected and self.focus == "tree" else "title" if selected else "bold" if name is None else None
+            self.put(top + i, 1, text, attr, left - 9)
+            self.put(top + i, left - 8, "%7s" % count, attr if selected else "muted", 7)
+
+        for y in xrange(top, bottom + 1):
+            self.put(y, left, u"\u2502" if UTF8 else "|", "muted")
+
+        self.drawGrid(model, top, bottom, left + 2, width)
+
+    def drawGrid(self, model, top, bottom, left, width):
+        info = model["tables"].get(self.table[0], {}).get(self.table[1]) if self.table else None
+
+        if not info:
+            for i, line in enumerate(wrapText("Open a database and pick a table. Only what you open gets retrieved from the target.", width - left - 2)):
+                self.put(top + i, left, line, "muted")
+            return
+
+        result = self.workspace.rows(self.table[0], self.table[1], limit=0)
+        columns = result["columns"] if result else sorted(info["columns"], key=lambda _: _.lower() != "id")
+        rows = result["rows"] if result else []
+        status = ", ".join(_ for _ in ("%s rows" % info["count"] if info["count"] is not None else "", "%d retrieved" % len(rows) if result else "", "where %s" % result["where"] if result and result["where"] else "") if _)
+
+        self.put(top, left, self.table[1], "title")
+        self.put(top, left + getConsoleLength(self.table[1]) + 2, status, "muted")
+
+        self.cell[0] = max(0, min(self.cell[0], len(rows) - 1))
+        self.cell[1] = max(0, min(self.cell[1], len(columns) - 1))
+
+        height = bottom - top - 3
+        offset = max(0, min(self.cell[0] - height // 2, len(rows) - height))
+        visible = rows[offset:offset + height]
+
+        if not columns:
+            self.put(top + 2, left, "Retrieving columns..." if self.workspace.current() else "Press Enter to retrieve columns", "muted")
+            return
+
+        widths = []
+        for index, name in enumerate(columns):
+            widths.append(min(48, max([getConsoleLength(cleanText(name)), len(info["columns"].get(name) or "") if not result else 0] + [getConsoleLength(cleanText(_[index])) if _[index] is not None else 4 for _ in visible])))
+
+        first = 0
+        while first < self.cell[1] and sum(_ + 2 for _ in widths[first:self.cell[1] + 1]) > width - left - 7:
+            first += 1
+
+        x = left + 6 if result else left
+        for index in xrange(first, len(columns)):
+            if x >= width - 1:
                 break
-            elif key == ord('\t') or key == curses.KEY_RIGHT:  # Tab or Right arrow
-                self.current_tab = (self.current_tab + 1) % len(self.tabs)
-                self.current_field = 0
-                self.scroll_offset = 0
-            elif key == curses.KEY_LEFT:  # Left arrow
-                self.current_tab = (self.current_tab - 1) % len(self.tabs)
-                self.current_field = 0
-                self.scroll_offset = 0
-            elif key == curses.KEY_UP:  # Up arrow
-                if self.current_field > 0:
-                    self.current_field -= 1
-                    # Adjust scroll if needed
-                    if self.current_field < self.scroll_offset:
-                        self.scroll_offset = self.current_field
-            elif key == curses.KEY_DOWN:  # Down arrow
-                if self.current_field < len(tab['options']) - 1:
-                    self.current_field += 1
-                    # Adjust scroll if needed
-                    height, width = self.stdscr.getmaxyx()
-                    visible_lines = height - 8
-                    if self.current_field >= self.scroll_offset + visible_lines:
-                        self.scroll_offset = self.current_field - visible_lines + 1
-            elif key == curses.KEY_ENTER or key == 10 or key == 13:  # Enter
-                self._edit_field()
-            elif key == curses.KEY_F2:  # F2 to run
-                self._run_sqlmap()
-            elif key == curses.KEY_F3:  # F3 to export
-                self._export_config()
-            elif key == curses.KEY_F4:  # F4 to import
-                self._import_config()
-            elif key == ord(' '):  # Space for boolean toggle
-                option = tab['options'][self.current_field]
-                if option['type'] == 'bool':
-                    option['value'] = not option['value']
+            size = min(widths[index], width - x - 1)
+            self.put(top + 1, x, columns[index], "bold", size)
+            self.put(top + 2, x, info["columns"].get(columns[index]) or "", "muted", size)
+            for i, row in enumerate(visible):
+                selected = self.focus == "grid" and offset + i == self.cell[0] and index == self.cell[1]
+                value = row[index]
+                self.put(top + 3 + i, x, "NULL" if value is None else value, "select" if selected else "muted" if value is None else "accent" if CRACKED_REGEX.search(value) else None, size)
+            x += widths[index] + 2
+
+        for i in xrange(len(visible)):
+            self.put(top + 3 + i, left, "%5d" % (result["first"] + offset + i), "muted")
+
+        if not result:
+            busy = any(_.status in ("queued", "running") and _.kind == "rows" for _ in self.workspace.jobs)
+            self.put(top + 4, left, "Retrieving rows..." if busy else "Press Enter to get first %d rows" % DEFAULT_LIMIT, "muted" if busy else "good")
+        elif info.get("next") and len(visible) < height:
+            self.put(top + 4 + len(visible), left, "Press g to get next %d rows" % DEFAULT_LIMIT, "good")
+
+    def getRows(self, everything=False):
+        db, table = self.table
+        info = self.workspace.model()["tables"].get(db, {}).get(table, {})
+        where = self.where.get(self.table)
+
+        if everything:
+            self.workspace.action("rows", db=db, table=table, where=where, limit=0)
+        elif info.get("loaded") and info.get("where") == where:
+            if info.get("next"):
+                self.workspace.action("rows", db=db, table=table, where=where, start=info["next"])
+            else:
+                self.notify("That is all there is")
+        else:
+            self.workspace.action("rows", db=db, table=table, where=where)
+
+    def setWhere(self, value):
+        self.where[self.table] = value or None
+        self.getRows()
+
+    def keyData(self, kind, key):
+        model = self.workspace.model()
+
+        if self.workspace.multiple or not self.usable(model):
+            return False
+
+        if self.focus == "grid" and self.table:
+            result = self.workspace.rows(self.table[0], self.table[1], limit=0)
+            steps = {curses.KEY_DOWN: (1, 0), curses.KEY_UP: (-1, 0), curses.KEY_NPAGE: (20, 0), curses.KEY_PPAGE: (-20, 0), curses.KEY_RIGHT: (0, 1), curses.KEY_LEFT: (0, -1), curses.KEY_HOME: (-10 ** 9, 0), curses.KEY_END: (10 ** 9, 0)}
+            if kind == "escape" or key == curses.KEY_LEFT and self.cell[1] == 0:
+                self.focus = "tree"
+                return True
+            elif key in steps:
+                self.cell = [self.cell[0] + steps[key][0], self.cell[1] + steps[key][1]]
+                return True
+            elif key in ("\n", "\r") and result and result["rows"]:
+                self.notify("%s: %s" % (result["columns"][self.cell[1]], result["rows"][self.cell[0]][self.cell[1]]))
+                return True
+        else:
+            nodes = self.nodes(model)
+            db, name = nodes[self.node] if self.node < len(nodes) else (None, None)
+
+            if key in (curses.KEY_DOWN, curses.KEY_UP, curses.KEY_NPAGE, curses.KEY_PPAGE):
+                self.node += {curses.KEY_DOWN: 1, curses.KEY_UP: -1, curses.KEY_NPAGE: 15, curses.KEY_PPAGE: -15}[key]
+                return True
+            elif key == "/":
+                self.ask("Filter", self.treeFilter, lambda value: setattr(self, "treeFilter", value))
+                return True
+            elif kind == "escape" and self.treeFilter:
+                self.treeFilter = ""
+                return True
+            elif not nodes:
+                return False
+            elif key == "c":
+                self.workspace.action("count", db=db)
+                return True
+            elif key == curses.KEY_RIGHT and name and self.table == (db, name):
+                self.focus = "grid"
+                return True
+            elif key in ("\n", "\r", " ", curses.KEY_ENTER, curses.KEY_RIGHT):
+                if name is None:
+                    if db in self.open and key != curses.KEY_RIGHT:
+                        self.open.discard(db)
+                    else:
+                        self.open.add(db)
+                        if db not in model["listed"]:
+                            self.workspace.action("tables", db=db)
+                elif self.table == (db, name):
+                    if model["tables"][db][name]["loaded"]:
+                        self.focus = "grid"
+                    elif model["tables"][db][name]["columns"]:
+                        self.getRows()
+                    else:
+                        self.workspace.action("columns", db=db, table=name)
+                else:
+                    self.table, self.cell = (db, name), [0, 0]
+                    if not model["tables"][db][name]["columns"]:
+                        self.workspace.action("columns", db=db, table=name)
+                return True
+            elif key == curses.KEY_LEFT:
+                self.open.discard(db)
+                if (db, None) in nodes:
+                    self.node = nodes.index((db, None))
+                return True
+
+            if key in ("g", "a", "f", "e") and name:
+                self.table = (db, name)
+
+        if key in ("g", "a", "f", "e") and self.table:
+            if key == "f":
+                self.ask("WHERE", self.where.get(self.table), self.setWhere)
+            elif key == "e":
+                self.ask("Export to", "%s.csv" % re.sub(r"[^\w.-]+", "_", ".".join(_ for _ in self.table if _)), self.export)
+            else:
+                self.getRows(key == "a")
+            return True
+
+        return False
+
+    def export(self, filename):
+        result = self.workspace.rows(self.table[0], self.table[1], limit=0)
+
+        if not result:
+            self.notify("Nothing to export yet")
+        elif filename:
+            stream = six.StringIO()
+            writer = csv.writer(stream)
+            for row in [result["columns"]] + result["rows"]:
+                writer.writerow([(_ or "").encode(UNICODE_ENCODING) if six.PY2 else (_ or "") for _ in row])
+            self.notify("Saved %d rows to '%s'" % (len(result["rows"]), self.save(filename, getUnicode(stream.getvalue()).replace("\r\n", "\n"))))
+
+    # SQL
+
+    def drawSql(self, top, bottom, width):
+        model = self.workspace.model()
+        self.put(top, 2, "SQL>", "title")
+        self.putField(top, 7, self.sql, width - 9)
+        lines = []
+
+        if self.workspace.multiple or not self.usable(model):
+            lines.append([("Available once the target turns out to be injectable", "muted")])
+
+        for item in reversed(model["history"]):
+            lines.append([({"sql": "SQL> ", "os": "OS> ", "file": "FILE> "}[item["kind"]], "accent"), (item["input"], "bold")])
+            output = item["output"]
+            if not output:
+                reason = [_["message"] for _ in model["warnings"] if _["id"] == item["id"]]
+                text = {"queued": "waiting...", "running": "running..."}.get(item["status"]) or (reason[0] if reason else "no output")
+                lines.extend([[("  %s" % _, "muted")] for _ in wrapText(text, width - 6)])
+            else:
+                for value in output if isinstance(output, list) else [output]:
+                    value = ", ".join(getUnicode(_) for _ in value) if isinstance(value, list) else value
+                    lines.extend([[("  %s" % _, None)] for _ in wrapText(value, width - 6)])
+            lines.append([])
+
+        self.drawLines(lines, top + 2, bottom)
+
+    def keySql(self, kind, key):
+        if kind == "escape":
+            return False
+        elif key in ("\n", "\r", curses.KEY_ENTER):
+            value = self.sql.value.strip()
+            if value:
+                action = {"!": "os", "<": "file"}.get(value[0], "sql")
+                self.workspace.action(action, value=value if action == "sql" else value[1:].strip())
+                self.sql.set("")
+                self.scroll = 0
+        elif key in (curses.KEY_UP, curses.KEY_DOWN, curses.KEY_NPAGE, curses.KEY_PPAGE):
+            self.scrollKeys(key)
+        else:
+            self.sql.handle(kind, key)
+        return True
+
+    # Log
+
+    def logLine(self, item):
+        level = "" if item["level"] == CONSOLE_LOG_LEVEL else item["level"]
+        return [("%s " % item["time"], "muted"), ("%-9s" % level, {"INFO": "good", "WARNING": "accent", "ERROR": "bad", "CRITICAL": "bad"}.get(level, "info")), (item["message"].replace("\n", " "), None)]
+
+    def drawLog(self, top, bottom, width):
+        jobs = self.workspace.jobs
+        index = min(self.run, len(jobs) - 1) if self.run is not None else len(jobs) - 1
+        job = jobs[index]
+
+        self.put(top, 2, "< %d/%d >" % (index + 1, len(jobs)), "accent")
+        self.put(top, 14, "%s  (%s)" % (job.label, job.status), "bold", width - 16)
+
+        lines = []
+        for item in job.log(limit=3000):
+            line = self.logLine(item)
+            for i, text in enumerate(wrapText(item["message"], width - 23)):
+                lines.append((line[:2] if i == 0 else [(" " * 18, None)]) + [(text, None)])
+
+        # Note: scrolling from the bottom
+        height = bottom - top - 1
+        self.scroll = max(0, min(self.scroll, len(lines) - height))
+        end = len(lines) - self.scroll
+
+        for i, segments in enumerate(lines[max(0, end - height):end]):
+            x = 2
+            for text, attr in segments:
+                self.put(top + 2 + i, x, text, attr)
+                x += len(text)
+
+    def keyLog(self, kind, key):
+        count = len(self.workspace.jobs)
+
+        if key in (curses.KEY_LEFT, curses.KEY_RIGHT):
+            index = min(self.run, count - 1) if self.run is not None else count - 1
+            self.run = max(0, min(count - 1, index + (1 if key == curses.KEY_RIGHT else -1)))
+            self.scroll = 0
+        elif key == curses.KEY_END:
+            self.run, self.scroll = None, 0
+        elif key in (curses.KEY_UP, curses.KEY_DOWN, curses.KEY_NPAGE, curses.KEY_PPAGE):
+            self.scroll = max(0, self.scroll - {curses.KEY_DOWN: 1, curses.KEY_UP: -1, curses.KEY_NPAGE: 15, curses.KEY_PPAGE: -15}[key])
+        else:
+            return False
+        return True
+
+    # --- main loop ---
+
+    def handle(self, kind, key):
+        try:
+            if key == curses.KEY_F10 or key == "\x11":                     # Ctrl+Q
+                self.quit = True
+            elif key == curses.KEY_RESIZE:
+                pass
+            elif self.prompt:
+                self.keyPrompt(kind, key)
+            else:
+                getattr(self, "key%s" % self.screen.capitalize())(kind, key)
+        except UIException as ex:
+            self.notify(getSafeExString(ex))
+
+    def loop(self):
+        while not self.quit:
+            self.ring()
+            self.draw()
+            kind, key = self.read()
+            if kind:
+                self.message = None
+                self.handle(kind, key)
+
+UTF8 = True
+
+# Note: successfully cracked hashes are presented as 'hash (password)'
+CRACKED_REGEX = re.compile(r"\A[0-9a-zA-Z*$./=:_-]{13,} \(.*\)\Z")
 
 def runTui(parser):
-    """Main entry point for ncurses TUI"""
-    # Check if ncurses is available
+    global UTF8
+
     if curses is None:
         raise SqlmapMissingDependence("missing 'curses' module (e.g. on Windows run 'pip install windows-curses')")
-    # ncurses waits ESCDELAY ms (default 1000) after Esc to disambiguate escape sequences, which
-    # makes Esc feel like it hangs for ~1s; shrink it so Esc reacts immediately
+
+    # Note: ncurses by default waits for a whole second after the Esc
     os.environ.setdefault("ESCDELAY", "25")
+
     try:
-        # Initialize and run
-        def main(stdscr):
-            if hasattr(curses, "set_escdelay"):
-                try:
-                    curses.set_escdelay(25)
-                except curses.error:
-                    pass
-            ui = NcursesUI(stdscr, parser)
-            ui.run()
+        locale.setlocale(locale.LC_ALL, "")
+    except locale.Error:
+        pass
 
-        curses.wrapper(main)
+    UTF8 = "UTF" in (locale.getpreferredencoding() or "").upper()
+    engine = Engine(parser)
 
-    except Exception as ex:
-        errMsg = "unable to create ncurses UI ('%s')" % getSafeExString(ex)
-        raise SqlmapSystemException(errMsg)
+    def _bracketedPaste(enabled):
+        sys.stdout.write("\x1b[?2004%s" % ('h' if enabled else 'l'))
+        sys.stdout.flush()
+
+    def _main(stdscr):
+        _bracketedPaste(True)
+        Tui(stdscr, engine).loop()
+
+    try:
+        curses.wrapper(_main)
+    except KeyboardInterrupt:
+        pass
+    except curses.error as ex:
+        raise SqlmapSystemException("unable to create ncurses UI ('%s')" % getSafeExString(ex))
+    finally:
+        engine.close()                                                     # Note: has to be the first one as writing to a closed terminal fails
+        _bracketedPaste(False)
