@@ -443,6 +443,23 @@ class TestGetColumns(_BaseEnumTest):
         self.assertEqual(len(cols), len(colnames))
         self.assertEqual(cols.get("id"), "int")
 
+    def test_columns_inference_types(self):
+        for dbms, typeColumn in (("Cubrid", "data_type"), ("SAP HANA", "DATA_TYPE_NAME"), ("Snowflake", "DATA_TYPE"), ("HSQLDB", "type_name")):
+            set_dbms(dbms)
+            self._enable_inference()
+            d = self._fresh()
+            conf.db, conf.tbl = "TESTDB", "USERS"
+
+            def gv(query, *a, **k):
+                if k.get("expected") == EXPECTED.INT:
+                    return "1"
+                elif query.startswith("SELECT %s FROM " % typeColumn) and "='FOO'" in query:
+                    return ["varchar"]
+                return ["FOO"]
+
+            dbmod.inject.getValue = gv
+            self.assertEqual([_ for tables in d.getColumns().values() for _ in tables.values()], [{"FOO": "varchar"}], msg=dbms)
+
 
 class TestFirebirdTypes(_BaseEnumTest):
     def test_recent_types(self):
