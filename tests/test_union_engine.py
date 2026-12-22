@@ -376,6 +376,22 @@ class TestOldSqlite(unittest.TestCase):
             kb.injection.place, kb.injection.parameter, kb.injection.dbms = savedInjection
 
 
+class TestMysqlJsonAggNoCast(unittest.TestCase):
+    def test_null_values_do_not_shift_columns(self):
+        # CONCAT_WS() skips NULL values
+        seen = []
+        saved = (uu.initTechnique, uu._oneShotUnionUse, conf.get("noCast"), kb.get("jsonAggMode"))
+        uu.initTechnique = lambda *args: None
+        uu._oneShotUnionUse = lambda expression, *args, **kwargs: seen.append(expression) or "%s1%s" % (kb.chars.start, kb.chars.stop)
+        set_dbms("MySQL")
+        conf.noCast = True
+        try:
+            uu.unionUse("SELECT id,name FROM users")
+            self.assertTrue("IFNULL(id,' '),IFNULL(name,' ')))" in seen[0], seen[0])
+        finally:
+            uu.initTechnique, uu._oneShotUnionUse, conf.noCast, kb.jsonAggMode = saved
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
 
