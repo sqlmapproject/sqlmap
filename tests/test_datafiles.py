@@ -116,6 +116,14 @@ class TestQueriesXmlCoverage(unittest.TestCase):
         self.assertIn("object_id(", columns)
         self.assertNotIn("sysobjects.name='%s'", columns)
 
+    def test_pgsql_table_comment_excludes_column_comments(self):
+        # pg_description holds comments of both the table (objsubid=0) and its columns under the same objoid
+        tree = ET.parse(os.path.join(ROOT, "data", "xml", "queries.xml"))
+        queries = [_.get("query") for _ in tree.iter("table_comment") if "FROM pg_description" in (_.get("query") or "")]
+        self.assertEqual(len(queries), 2)
+        for query in queries:
+            self.assertIn("objsubid=0", query)
+
 
 class TestErrorsXmlCompile(unittest.TestCase):
     def test_all_error_regexes_compile(self):
