@@ -76,7 +76,7 @@ def pivotDumpTable(table, colList, count=None, blind=True, alias=None):
 
     if conf.pivotColumn:
         for _ in colList:
-            if re.search(r"(.+\.)?%s" % re.escape(conf.pivotColumn), _, re.I):
+            if re.search(r"\A(.+\.)?%s\Z" % re.escape(conf.pivotColumn), unsafeSQLIdentificatorNaming(_), re.I):
                 infoMsg = "using column '%s' as a pivot " % conf.pivotColumn
                 infoMsg += "for retrieving row data"
                 logger.info(infoMsg)
@@ -179,7 +179,7 @@ def pivotDumpTable(table, colList, count=None, blind=True, alias=None):
 
                     pivotValue = safechardecode(value)
 
-                if conf.limitStart or conf.limitStop:
+                if kb.dumpTable and (conf.limitStart or conf.limitStop):  # Note: not used in case of enumeration of (e.g.) column names
                     if conf.limitStart and (i + 1) < conf.limitStart:
                         warnMsg = "skipping first %d pivot " % conf.limitStart
                         warnMsg += "point values"
