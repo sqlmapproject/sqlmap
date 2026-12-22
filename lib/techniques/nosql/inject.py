@@ -279,8 +279,7 @@ def _jsonLocateValues(body, key):
                 span = _jsonValueSpan(body, k + 1)
                 if span:
                     spans.append(span)
-                    i = span[1]                     # continue past the value to find other occurrences
-                    prevSig = "v"
+                    i, prevSig = k + 1, ":"         # continue inside the value to find other (also nested) occurrences
                     continue
             prevSig, i = c, end
             continue
@@ -295,8 +294,7 @@ def _jsonLocateValues(body, key):
                 span = _jsonValueSpan(body, k + 1)
                 if span:
                     spans.append(span)
-                    i = span[1]
-                    prevSig = "v"
+                    i, prevSig = k + 1, ":"
                     continue
             prevSig = "w"
             continue

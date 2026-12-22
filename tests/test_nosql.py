@@ -860,6 +860,13 @@ class TestNoSqlJsonRawReplace(unittest.TestCase):
         # key absent -> None so the caller SKIPS the probe rather than corrupt the body
         self.assertIsNone(ni._jsonRawReplace('{"other": "v"}', "name", "x"))
 
+    def test_same_key_nested_inside_is_ambiguous(self):
+        # e.g. Elasticsearch, where the whole 'query' object was replaced instead of the inner value
+        body = '{"query": {"query_string": {"query": "cats"}}}'
+        self.assertEqual(len(ni._jsonLocateValues(body, "query")), 2)
+        self.assertIsNone(ni._jsonRawReplace(body, "query", "*"))
+        self.assertIsNone(ni._jsonRawReplace("{query: {match: {query: 'cats'}}}", "query", "*"))
+
     def test_key_like_text_inside_string_is_not_matched(self):
         # the reviewer's reproduction: 'name: old' inside the "note" STRING must NOT be mutated - only
         # the real "name" property is replaced
