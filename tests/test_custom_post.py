@@ -23,6 +23,7 @@ from lib.core.enums import POST_HINT
 from lib.utils import nonsql
 from lib.techniques.hql import inject as hql
 from lib.techniques.ldap import inject as ldap
+from lib.techniques.nosql import inject as nosql
 from lib.techniques.odata import inject as odata
 from lib.techniques.sparql import inject as sparql
 from lib.techniques.ssti import inject as ssti
@@ -214,6 +215,20 @@ class TestSkipParameter(unittest.TestCase):
                 self.assertEqual(nonsql.skipParameter(place, parameter), expected, (testParameter, skip, paramExclude, parameter))
         finally:
             conf.testParameter, conf.skip, conf.paramExclude = saved
+
+
+class TestParameterDelimiter(unittest.TestCase):
+    def test_options(self):
+        # options '--param-del' and '--cookie-del'
+        saved = (conf.get("paramDel"), conf.get("cookieDel"), conf.get("parameters"), conf.get("paramDict"))
+        try:
+            for engine in (hql, ldap, nosql, odata, sparql, ssti, xpath, xslt):
+                conf.paramDel, conf.cookieDel = None, None
+                self.assertEqual((engine._delim(PLACE.GET), engine._delim(PLACE.COOKIE)), ('&', ';'), engine.__name__)
+                conf.paramDel, conf.cookieDel = ';', '|'
+                self.assertEqual((engine._delim(PLACE.GET), engine._delim(PLACE.COOKIE)), (';', '|'), engine.__name__)
+        finally:
+            conf.paramDel, conf.cookieDel, conf.parameters, conf.paramDict = saved
 
 
 if __name__ == "__main__":

@@ -91,7 +91,7 @@ Slot = namedtuple("Slot", ("place", "parameter", "context", "vendor", "payload")
 
 
 def _delim(place):
-    return conf.paramDel or (';' if place == PLACE.COOKIE else '&')
+    return (conf.cookieDel or ';') if place == PLACE.COOKIE else (conf.paramDel or '&')
 
 
 def _originalValue(place, parameter):

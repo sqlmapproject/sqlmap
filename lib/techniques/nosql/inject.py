@@ -319,8 +319,8 @@ def _jsonRawReplace(body, parameter, jsonValue):
     return body[:start] + json.dumps(jsonValue) + body[end:]
 
 def _delim(place):
-    # parameter delimiter for the place: ';' for cookies (per --cookie-del), '&' otherwise
-    return (conf.cookieDel or ';') if place == PLACE.COOKIE else '&'
+    # parameter delimiter for the place: ';' for cookies (per --cookie-del), '&' otherwise (per --param-del)
+    return (conf.cookieDel or ';') if place == PLACE.COOKIE else (conf.paramDel or '&')
 
 def _originalValue(place, parameter):
     if place == PLACE.CUSTOM_POST:

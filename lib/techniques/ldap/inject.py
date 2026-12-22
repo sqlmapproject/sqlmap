@@ -125,7 +125,7 @@ Slot.__new__.__defaults__ = (None, None, None, None, None, None, None, None)
 
 
 def _delim(place):
-    return (conf.cookieDel or ';') if place == PLACE.COOKIE else '&'
+    return (conf.cookieDel or ';') if place == PLACE.COOKIE else (conf.paramDel or '&')
 
 
 def _confParameters(place):
