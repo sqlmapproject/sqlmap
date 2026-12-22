@@ -250,7 +250,7 @@ def _setMultipleTargets():
             url, _, data, _, _ = target
             key = re.sub(r"(\w+=)[^%s ]*" % (conf.paramDel or DEFAULT_GET_POST_DELIMITER), r"\g<1>", "%s %s" % (url, data))
             if key not in seen:
-                kb.targets.add(target)
+                kb.targets.add(target[:3] + (conf.cookie or target[3],) + target[4:])  # Note: explicit command line value overrides the one from the log
                 seen.add(key)
 
     elif os.path.isdir(conf.logFile):
@@ -265,7 +265,7 @@ def _setMultipleTargets():
                 url, _, data, _, _ = target
                 key = re.sub(r"(\w+=)[^%s ]*" % (conf.paramDel or DEFAULT_GET_POST_DELIMITER), r"\g<1>", "%s %s" % (url, data))
                 if key not in seen:
-                    kb.targets.add(target)
+                    kb.targets.add(target[:3] + (conf.cookie or target[3],) + target[4:])
                     seen.add(key)
 
     else:

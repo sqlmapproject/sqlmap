@@ -9,6 +9,7 @@ Bookkeeping of (already) tested targets in multi-target runs (lib/controller/con
 
 import os
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -16,6 +17,7 @@ from _testutils import bootstrap
 bootstrap()
 
 import lib.controller.controller as controller
+import lib.core.option as option
 from lib.core.data import conf
 from lib.core.data import kb
 from lib.core.enums import PLACE
@@ -24,7 +26,7 @@ from thirdparty.six.moves.urllib.parse import urlsplit
 
 class TestMultipleTargets(unittest.TestCase):
     STUBS = ("initTargetEnv", "parseTargetUrl", "setupTargetEnv", "checkConnection", "checkWaf", "checkJWT", "heuristicCheckSqlInjection")
-    CONF = ("url", "method", "data", "cookie", "httpHeaders", "hostname", "port", "path", "parameters", "paramDict", "testParameter", "paramFilter", "skip", "rParam", "technique", "smart", "level", "multipleTargets", "scope")
+    CONF = ("url", "method", "data", "cookie", "httpHeaders", "hostname", "port", "path", "parameters", "paramDict", "testParameter", "paramFilter", "skip", "rParam", "technique", "smart", "level", "multipleTargets", "scope", "agent", "randomAgent", "mobile", "referer", "host")
     KB = ("targets", "testedParams", "vulnHosts", "injections", "processUserMarks", "postHint")
 
     def setUp(self):
@@ -38,7 +40,7 @@ class TestMultipleTargets(unittest.TestCase):
         conf.update(self._conf)
         kb.update(self._kb)
 
-    def _run(self, *urls):
+    def _run(self, *urls, **options):
         tested = []
 
         def _parse():
@@ -52,8 +54,9 @@ class TestMultipleTargets(unittest.TestCase):
         controller.parseTargetUrl = _parse
         controller.heuristicCheckSqlInjection = lambda place, parameter: tested.append(conf.url)
 
-        conf.update({"url": None, "httpHeaders": [], "testParameter": [], "paramFilter": [], "skip": [], "rParam": [], "technique": [], "smart": True, "level": 1, "multipleTargets": True, "scope": '.'})
-        kb.update({"targets": [(_, None, None, None, None) for _ in urls], "testedParams": set(), "vulnHosts": set(), "injections": [], "processUserMarks": None, "postHint": None})
+        conf.update({"url": None, "httpHeaders": options.pop("httpHeaders", []), "testParameter": [], "paramFilter": [], "skip": [], "rParam": [], "technique": [], "smart": True, "level": 1, "multipleTargets": True, "scope": '.'})
+        conf.update(options)
+        kb.update({"targets": [_ if isinstance(_, tuple) else (_, None, None, None, None) for _ in urls], "testedParams": set(), "vulnHosts": set(), "injections": [], "processUserMarks": None, "postHint": None})
         controller.start()
 
         return tested
@@ -61,6 +64,28 @@ class TestMultipleTargets(unittest.TestCase):
     def test_same_host_different_port(self):
         urls = ["http://t:81/?id=1", "http://t:82/?id=1"]
         self.assertEqual(self._run(*urls), urls)
+
+    def test_explicit_headers_override_target_ones(self):
+        target = ("http://t:81/?id=1", None, None, None, (("User-Agent", "file"), ("Referer", "file"), ("Host", "file")))
+        headers = [("User-Agent", "user"), ("Referer", "user"), ("Host", "user")]
+        for custom, expected in (({"agent": "user"}, ("user", "file", "file")), ({"referer": "user", "host": "user"}, ("file", "user", "user"))):
+            options = dict({"agent": None, "randomAgent": None, "mobile": None, "referer": None, "host": None}, **custom)
+            self._run(target, httpHeaders=list(headers), **options)
+            self.assertEqual(tuple(dict(conf.httpHeaders)[_] for _ in ("User-Agent", "Referer", "Host")), expected)
+
+    def test_explicit_cookie_overrides_logged_one(self):
+        handle, path = tempfile.mkstemp()
+        os.write(handle, b"GET /?id=1 HTTP/1.1\r\nHost: t\r\nCookie: a=log\r\n\r\n")
+        os.close(handle)
+        saved = conf.logFile
+        try:
+            for cookie, expected in ((None, "a=log"), ("a=user", "a=user")):
+                conf.logFile, conf.cookie, conf.scope, kb.targets = path, cookie, None, set()
+                option._setMultipleTargets()
+                self.assertEqual([_[3] for _ in kb.targets], [expected])
+        finally:
+            conf.logFile = saved
+            os.remove(path)
 
     def test_same_target_once(self):
         self.assertEqual(self._run("http://t:81/?id=1", "http://t:81/?id=2"), ["http://t:81/?id=1"])

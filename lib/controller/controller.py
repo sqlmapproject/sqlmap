@@ -414,11 +414,10 @@ def start():
             conf.httpHeaders = list(initialHeaders)
             conf.httpHeaders.extend(targetHeaders or [])
 
-            if conf.randomAgent or conf.mobile:
-                for header, value in initialHeaders:
-                    if header.upper() == HTTP_HEADER.USER_AGENT.upper():
-                        conf.httpHeaders.append((header, value))
-                        break
+            # Note: explicit command line values override the ones from the target (e.g. request file)
+            for option, header in ((conf.agent or conf.randomAgent or conf.mobile, HTTP_HEADER.USER_AGENT), (conf.referer, HTTP_HEADER.REFERER), (conf.host, HTTP_HEADER.HOST)):
+                if option:
+                    conf.httpHeaders.extend([_ for _ in initialHeaders if _[0].upper() == header.upper()][-1:])
 
             if conf.data:
                 # Note: explicitly URL encode __ ASP(.NET) parameters (e.g. to avoid problems with Base64 encoded '+' character) - standard procedure in web browsers
