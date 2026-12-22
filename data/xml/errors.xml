@@ -84,6 +84,7 @@
 
     <dbms value="Oracle">
         <error regexp="\bORA-\d{5}"/>
+        <error regexp="\bDPY-\d{4}: "/>
         <error regexp="Oracle error"/>
         <error regexp="Oracle.*?Driver"/>
         <error regexp="Warning.*?\W(oci|ora)_"/>

@@ -152,6 +152,10 @@ class TestHtmlParserForks(unittest.TestCase):
             kb.cache.parsedDbms.clear()
             self.assertEqual(htmlParser(page), dbms)
 
+    def test_oracledb_driver_error(self):
+        # unbalanced quotes are being reported by the (thin) driver itself (i.e. without ORA- code)
+        self.assertEqual(htmlParser("<b>DPY-2041: missing ending quote (')</b>"), DBMS.ORACLE)
+
 
 if __name__ == "__main__":
     unittest.main()
