@@ -373,7 +373,7 @@ class TestDetectionMocked(unittest.TestCase):
         xxe._send = self._send
 
     def test_internal_reflected_positive(self):
-        xxe._send = lambda body: "Hello, %s! (parsed)" % xxe.SENTINEL
+        xxe._send = lambda body: "Hello, %s! (parsed)" % (xxe.SENTINEL if re.search(r">\s*&\w+;", body) else "")
         payload, _ = xxe._tryInternal("<u><n>luther</n></u>", "u", baseline="Hello, luther!")
         self.assertIsNotNone(payload)
 
@@ -464,7 +464,7 @@ class TestDetectionMocked(unittest.TestCase):
         self.assertIsNone(xxe._tryInternal(xml, "u", baseline="Hello, luther!", index=0)[0])
 
     def test_error_based_positive(self):
-        xxe._send = lambda body: 'XML error: failed to load external entity "file:///%s/nonexistent"' % xxe.SENTINEL
+        xxe._send = lambda body: ('XML error: failed to load external entity "file:///%s/nonexistent"' % xxe.SENTINEL) if "\n%xxe;" in body else "ok"
         payload, page = xxe._tryError("<u><n>x</n></u>", "u")
         self.assertIsNotNone(payload)
         self.assertIsNotNone(xxe._fingerprint(page))
@@ -474,6 +474,44 @@ class TestDetectionMocked(unittest.TestCase):
         payload, _ = xxe._tryError("<u><n>x</n></u>", "u")
         self.assertIsNone(payload)
 
+    def test_unparsed_request_rejected(self):
+        # pages repeating (parts of) the declaration, without any entity being referenced/expanded
+        xml = "<u><n>luther</n></u>"
+        fileRead = conf.get("fileRead")
+        conf.fileRead = "/etc/hostname"
+
+        def decoded(body):
+            return body.decode("utf-16") if isinstance(body, bytes) and body[:2] in (b"\xff\xfe", b"\xfe\xff") else body
+
+        def refusal(body):
+            match = re.search(r"""<!ENTITY %? ?(\w+) (?:SYSTEM |PUBLIC "[^"]+" )?"([^"]*)""", decoded(body))
+            return "EntitiesForbidden(name='%s', system_id='%s', public_id=None)" % match.groups() if match else "ok"
+
+        def stripped(regex):
+            return lambda body: "You sent: %s" % re.sub(regex, "", decoded(body))
+
+        try:
+            for mock in (refusal, stripped(r"[^\w /:]"), stripped(r"[<>&!%]")):
+                xxe._send = mock
+                self.assertIsNone(xxe._tryInternal(xml, "u", baseline="")[0])
+                self.assertIsNone(xxe._tryError(xml, "u")[0])
+                self.assertIsNone(xxe._tryLocalDtd(xml, "u")[0])
+                self.assertIsNone(xxe._tryEvasions(xml, "u", baseline="")[0])
+                self.assertIsNone(xxe._tryErrorExfil(xml, "u")[0])
+        finally:
+            conf.fileRead = fileRead
+
+    def test_time_based_tarpit_rejected(self):
+        _timed, timeout, retries = xxe._timed, conf.timeout, conf.retries
+        conf.timeout, conf.retries = 30, 0
+        try:
+            xxe._timed = lambda body, timeout: 12 if "http://" in body else 0.1
+            self.assertIsNone(xxe._tryTimeBlind("<u><n>x</n></u>", "u"))
+            xxe._timed = lambda body, timeout: 12 if "http://192.0.2.1/" in body else 0.1
+            self.assertIsNotNone(xxe._tryTimeBlind("<u><n>x</n></u>", "u"))
+        finally:
+            xxe._timed, conf.timeout, conf.retries = _timed, timeout, retries
+
     def test_error_exfil_extraction_base64(self):
         import base64
         from lib.core.convert import getText
@@ -482,7 +520,7 @@ class TestDetectionMocked(unittest.TestCase):
         def mock(body):
             m = re.search(r'file:///(\w+)/&#x25;file;', body) or re.search(r'file:///(\w+)/%file;', body)
             marker = m.group(1) if m else "zzz"
-            return 'failed to load "file:///%s/%s"' % (marker, secret)
+            return 'failed to load "file:///%s/%s"' % (marker, secret) if "\n%local_dtd;" in body else "ok"
 
         xxe._send = mock
         conf.fileRead = "/etc/passwd"
