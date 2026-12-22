@@ -606,7 +606,7 @@ def unionUse(expression, unpack=True, dump=False):
 
                             else:
                                 warnMsg = "some of the entries are going to be missing, because they "
-                                warnMsg += "could not be retrieved%s" % (" (e.g. because of switch '--no-cast' and NULL values)" if conf.noCast else "")
+                                warnMsg += "could not be retrieved%s" % (" (e.g. because of switch '--no-cast' and NULL values)" if conf.noCast else ". You are advised to retrieve fewer columns at once (option '-C')" if dump else "")
                                 singleTimeWarnMessage(warnMsg)
 
                     runThreads(numThreads, unionThread)
