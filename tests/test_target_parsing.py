@@ -306,6 +306,16 @@ class TestSetRequestParams(_TargetTestBase):
         self.assertFalse(thread.is_alive())
         self.assertEqual(conf.parameters[PLACE.CUSTOM_POST], '{"id":"\\\\g<1>*","name":"x*"}')
 
+    def test_same_names_are_all_testable(self):
+        for data in ('{"a": {"id": 1}, "b": {"id": 2}}', "<r><id>1</id><id>2</id></r>"):
+            self._fresh()
+            conf.method = HTTPMETHOD.POST
+            conf.batch = True
+            conf.data = data
+            _setRequestParams()
+            self.assertEqual(sorted(_.split('*')[0][-1] for _ in conf.paramDict[PLACE.CUSTOM_POST].values()), ['1', '2'])
+            self.assertEqual(set(_.split(' ')[-1] for _ in conf.paramDict[PLACE.CUSTOM_POST]), set(("id",)))  # Note: used by e.g. option '--skip'
+
     def test_cookie_parameters_split(self):
         self._fresh()
         conf.parameters = {PLACE.GET: "id=1"}

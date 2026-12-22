@@ -382,6 +382,8 @@ def _setRequestParams():
                             for ending, _ in hintNames:
                                 if parts[i].endswith(ending):
                                     name = "%s %s" % (kb.postHint, _)
+                                    if name in conf.paramDict[place]:  # Note: same name can be found multiple times (e.g. {"a": {"id": 1}, "b": {"id": 2}})
+                                        name = "%s #%d %s" % (kb.postHint, i + 1, _)
                                     break
                         if name is None:
                             name = "%s#%s%s" % (("%s " % kb.postHint) if kb.postHint else "", i + 1, kb.customInjectionMark)
