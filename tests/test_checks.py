@@ -669,7 +669,7 @@ class TestExtendTests(_ChecksTestBase):
                 conf[key] = savedConf[key]
 
 
-class TestCheckFalsePositives(_ChecksTestBase):
+class TestCheckFalsePositivesFallback(_ChecksTestBase):
     def test_time_based_without_boolean(self):
         # page for an invalid statement is the same as for a True one, while the time-based channel is just fine
         def _oracle(expression):
