@@ -37,6 +37,7 @@ class _Request(_Packet):
     get_icmp_type = lambda self: 8
     get_data_as_string = lambda self: b"C:\\caf\x82>"
 
+@unittest.skipIf(os.name == "nt", "icmpsh master can only run on Posix systems")
 class TestIcmpshMaster(unittest.TestCase):
     def test_exchange(self):
         sent = []
