@@ -892,7 +892,7 @@ class Databases(object):
                         field = None
                     elif Backend.isDbms(DBMS.MSSQL):
                         query = rootQuery.blind.query % (conf.db, conf.db, conf.db, conf.db, safeSQLIdentificatorNaming(tbl, True), conf.db, index, conf.db, conf.db, conf.db, conf.db, safeSQLIdentificatorNaming(tbl, True), conf.db, conf.db)
-                        query += condQuery.replace("[DB]", conf.db)
+                        query = query.replace(" ORDER BY ", "%s ORDER BY " % condQuery.replace("[DB]", conf.db))
                         field = condition.replace("[DB]", conf.db)
                     elif Backend.isDbms(DBMS.FIREBIRD):
                         query = rootQuery.blind.query % unsafeSQLIdentificatorNaming(tbl)
@@ -944,9 +944,9 @@ class Databases(object):
                         # bytes get hex-extracted instead of mangled/truncated - issues #8/#582/#2827). Rather than
                         # extract the whole type string char-by-char, wrap the type query into a single-bit check and
                         # extract just that (~10x fewer requests). Skipped where query2 doesn't yield a type name:
-                        # MSSQL (returns the column name), Firebird/Informix (numeric type codes), and PostgreSQL
+                        # Firebird/Informix (numeric type codes), and PostgreSQL
                         # (its bytea already renders fine, so it's excluded from auto-hexing anyway).
-                        binaryProbe = onlyColNames and dumpMode and not Backend.getIdentifiedDbms() in (DBMS.MSSQL, DBMS.PGSQL, DBMS.FIREBIRD, DBMS.INFORMIX, DBMS.ALTIBASE)
+                        binaryProbe = onlyColNames and dumpMode and not Backend.getIdentifiedDbms() in (DBMS.PGSQL, DBMS.FIREBIRD, DBMS.INFORMIX, DBMS.ALTIBASE)
 
                         if not onlyColNames or binaryProbe:
                             query = None
@@ -969,7 +969,7 @@ class Databases(object):
                                 typeMatch = re.match(r"(?is)\s*SELECT\s+(.+?)\s+FROM\s+(.+)", query)
                                 if typeMatch:
                                     binaryCondition = " OR ".join("UPPER(%s) LIKE '%%%s%%'" % (typeMatch.group(1), _) for _ in BINARY_FIELDS_TYPE_KEYWORDS)
-                                    query = "SELECT (CASE WHEN %s THEN 1 ELSE 0 END) FROM %s" % (binaryCondition, typeMatch.group(2))
+                                    query = "SELECT (CASE WHEN %s THEN '1' ELSE '0' END) FROM %s" % (binaryCondition, typeMatch.group(2))
                                 else:
                                     query = None  # unexpected shape - fall back to leaving the type unknown
 

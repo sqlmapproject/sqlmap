@@ -846,6 +846,26 @@ class TestDatabasesInference(_DbBase):
 
             dbmod.inject.getValue = gv
             self.assertEqual([list(_.values()) for db in d.getColumns().values() for _ in db.values()], [[expected]], dbms)
+    def test_get_columns_inference_mssql_condition(self):
+        # -C condition has to be placed before the ORDER BY clause(s)
+        set_dbms("Microsoft SQL Server")
+        self._inference()
+        d = self._fresh()
+        conf.db = "app"
+        conf.tbl = "dbo.users"
+        conf.col = "id"
+        queries_ = []
+
+        def gv(query, *a, **k):
+            queries_.append(query)
+            return "1" if k.get("expected") == EXPECTED.INT else ["id"]
+
+        dbmod.inject.getValue = gv
+        d.getColumns()
+        names = [_ for _ in queries_ if "ORDER BY" in _]
+        self.assertTrue(names)
+        for query in names:
+            self.assertEqual(query.count("='id') ORDER BY"), 2, query)
 
     def test_get_columns_inference_dump_mode_collist(self):
         # dumpMode with an explicit conf.col list: in the inference branch the
@@ -870,6 +890,26 @@ class TestDatabasesInference(_DbBase):
         self.assertEqual(len(cols), 2)
         self.assertIn("id", cols)
         self.assertIsNone(cols.get("id"))
+
+    def test_get_columns_inference_mssql_binary_probe(self):
+        # MSSQL can't measure/extract an integer CASE result, hence the probe has to yield strings
+        set_dbms("Microsoft SQL Server")
+        self._inference()
+        d = self._fresh()
+        conf.db = "app"
+        conf.tbl = "dbo.users"
+        queries_ = []
+
+        def gv(query, *a, **k):
+            queries_.append(query)
+            if k.get("expected") == EXPECTED.INT:
+                return "1"
+            return "1" if "CASE WHEN" in query else ["img"]
+
+        dbmod.inject.getValue = gv
+        result = d.getColumns(onlyColNames=True, dumpMode=True)
+        self.assertTrue(any("THEN '1' ELSE '0' END" in _ for _ in queries_), queries_)
+        self.assertNotIn(list(result["app"].values())[0]["img"], (None, ""))
 
     def test_get_count_over_cached_tables_inference(self):
         # getCount with no conf.tbl: it calls getTables() then per-table _tableGetCount.
