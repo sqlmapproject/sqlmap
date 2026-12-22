@@ -734,5 +734,37 @@ class TestPermanentRedirect(unittest.TestCase):
         self.assertEqual(result.redcode, 308)
 
 
+class TestKeepAliveTimeout(unittest.TestCase):
+    def test_timed_out_request_is_not_repeated(self):
+        import errno
+        import socket
+        from lib.request.keepalive import HTTPKeepAliveHandler
+        from thirdparty.six.moves import urllib as _urllib
+
+        sent = []
+
+        class _Connection(object):
+            def getresponse(self):
+                raise self.error
+
+            def close(self):
+                pass
+
+        # Note: reused connection gives up with the given error (while fresh one is always refused)
+        for error, expected in ((socket.timeout("timed out"), 1), (socket.error(errno.ETIMEDOUT, "Connection timed out"), 2), (socket.error(errno.ECONNRESET, "Connection reset"), 2)):
+            del sent[:]
+            handler = HTTPKeepAliveHandler()
+            handler._send_request = lambda conn, req: sent.append(req)
+            handler._get_connection = lambda host: fresh
+            reused, fresh = _Connection(), _Connection()
+            reused.error, fresh.error = error, socket.error(errno.ECONNREFUSED, "refused")
+            handler._give_back("http://example.test", reused, 1)
+            req = _urllib.request.Request("http://example.test/", b"x")
+            if hasattr(req, "get_host"):
+                req.get_host()  # Note: Python 2 parses the host lazily
+            self.assertRaises(_urllib.error.URLError, handler.do_open, req)
+            self.assertEqual(len(sent), expected)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

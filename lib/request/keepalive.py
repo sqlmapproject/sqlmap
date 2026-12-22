@@ -5,6 +5,7 @@ Copyright (c) 2006-2026 sqlmap developers (https://sqlmap.org)
 See the file 'LICENSE' for copying permission
 """
 
+import errno
 import socket
 import threading
 import time
@@ -106,11 +107,14 @@ class _KeepAliveHandler(object):
                     response = conn.getresponse()
                     if response is None or getattr(response, "version", 0) == 9:
                         raise _http_client.HTTPException("stale connection")
-                except (socket.error, _http_client.HTTPException):
+                except (socket.error, _http_client.HTTPException) as ex:
                     try:
                         conn.close()
                     except Exception:
                         pass
+                    # Note: (local) timeout means a slow response (e.g. time-based payload), not a stale connection. Sending it again would execute it twice
+                    if "timed out" in str(ex) and getattr(ex, "errno", None) != errno.ETIMEDOUT:
+                        raise ex
                     conn = None
                     reused = False
 
