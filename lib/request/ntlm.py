@@ -353,12 +353,19 @@ class _AbstractNtlmAuthHandler(object):
             infourl = _urllib.response.addinfourl(resp, resp.msg, req.get_full_url())
             infourl.code = resp.status
             infourl.msg = resp.reason
-            return infourl
         except socket.error as ex:
             raise _urllib.error.URLError(ex)
 
+        if resp.status == self.status:              # Note: rejected credentials
+            raise _urllib.error.HTTPError(req.get_full_url(), resp.status, resp.reason, resp.msg, infourl)
+        elif not 200 <= resp.status < 300:          # e.g. redirect (Note: HTTPErrorProcessor has already finished with the original response)
+            return self.parent.error("http", req, infourl, resp.status, resp.reason, resp.msg)
+
+        return infourl
+
 class HTTPNtlmAuthHandler(_AbstractNtlmAuthHandler, _urllib.request.BaseHandler):
     auth_header = "Authorization"
+    status = 401
 
     def http_error_401(self, req, fp, code, msg, headers):
         fp.close()
@@ -366,6 +373,7 @@ class HTTPNtlmAuthHandler(_AbstractNtlmAuthHandler, _urllib.request.BaseHandler)
 
 class ProxyNtlmAuthHandler(_AbstractNtlmAuthHandler, _urllib.request.BaseHandler):
     auth_header = "Proxy-authorization"
+    status = 407
 
     def http_error_407(self, req, fp, code, msg, headers):
         fp.close()

@@ -179,5 +179,73 @@ class TestNtlmProxiedHttps(unittest.TestCase):
         self.assertIsNone(self._run(url="https://example.test/protected")[1][0].tunnel)
 
 
+class TestNtlmFinalStatus(unittest.TestCase):
+    def _run(self, status=200, url="http://example.test/protected", proxy=None):
+        class _Response(object):
+            def __init__(self, status, headers):
+                self.status = self.code = status
+                self.reason = "reason"
+                self.msg = headers
+
+            def read(self, *args, **kwargs):
+                return b""
+
+            def readline(self, *args, **kwargs):
+                return b""
+
+            def close(self):
+                pass
+
+            def getheader(self, name, default=None):
+                return (ntlm._headerValues(self.msg, name) or [default])[0]
+
+        class _Connection(object):
+            def __init__(self, host, *args, **kwargs):
+                self.host, self.tunnel, self.sent = host, None, []
+                self.responses = [_Response(401, _headers("WWW-Authenticate: NTLM %s\r\n\r\n" % _challenge_message())), _Response(status, _headers("Location: /next\r\n\r\n"))]
+                connections.append(self)
+
+            def set_tunnel(self, host, headers=None):
+                self.tunnel = (host, headers)
+
+            def request(self, method, selector, data, headers):
+                self.sent.append(headers)
+
+            def getresponse(self):
+                return self.responses.pop(0)
+
+        class _Parent(object):
+            def error(self, *args):
+                return ("error",) + args[3:4]
+
+        connections = []
+        handler = ntlm.HTTPNtlmAuthHandler()
+        handler.parent = _Parent()
+        handler.add_password(None, "%s/" % url[:url.find('/', 8)], "DOMAIN\\user", "pass")
+        req = _urllib.request.Request(url)
+        if hasattr(req, "get_host"):
+            req.get_host()  # Note: Python 2 parses the host lazily
+        if proxy:
+            req.add_unredirected_header("Proxy-authorization", "Basic Zm9vOmJhcg==")
+            req.set_proxy(proxy, "https")
+
+        original = ntlm._http_client.HTTPConnection, ntlm._http_client.HTTPSConnection
+        ntlm._http_client.HTTPConnection = ntlm._http_client.HTTPSConnection = _Connection
+        try:
+            return handler.http_error_401(req, io.BytesIO(b""), 401, "Unauthorized", _headers("WWW-Authenticate: NTLM\r\n\r\n")), connections
+        finally:
+            ntlm._http_client.HTTPConnection, ntlm._http_client.HTTPSConnection = original
+
+    def test_rejected_credentials(self):
+        with self.assertRaises(_urllib.error.HTTPError) as context:
+            self._run(401)
+        self.assertEqual(context.exception.code, 401)
+
+    def test_status_is_processed(self):
+        self.assertEqual(self._run(200)[0].code, 200)
+        self.assertEqual(self._run(302)[0], ("error", 302))
+        self.assertEqual(self._run(500)[0], ("error", 500))
+
+
 if __name__ == "__main__":
     unittest.main()
