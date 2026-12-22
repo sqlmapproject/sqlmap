@@ -465,6 +465,21 @@ class TestLimitQuery(DbmsStateMixin, unittest.TestCase):
         self.assertIn("TOP", out.upper(), msg=out)
         self.assertIn("NOT IN", out.upper(), msg=out)
 
+    def test_mssql_aliased_unique_field(self):
+        # alias of the (unique) field is allowed only inside of the SELECT list
+        set_dbms(DBMS.MSSQL)
+        field = "s.name+'.'+o.name AS table_name"
+        saved = kb.dbmsVersion
+        try:
+            for version in ("2008", "2019"):
+                kb.dbmsVersion = [version]
+                for uniqueField in (field, None):
+                    out = agent.limitQuery(2, "SELECT %s FROM o INNER JOIN s ON o.uid=s.id WHERE o.xtype='U'" % field, field, uniqueField)
+                    self.assertEqual(out.count("AS table_name"), 1, msg=out)
+                    self.assertTrue(out.index("AS table_name") < out.index(" FROM "), msg=out)
+        finally:
+            kb.dbmsVersion = saved
+
 
 class TestLimitConditionUserLimit(DbmsStateMixin, unittest.TestCase):
     """A user LIMIT in --sql-query must be parsed AND stripped for the 'append LIMIT/OFFSET'

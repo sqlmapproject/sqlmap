@@ -1280,6 +1280,7 @@ class Agent(object):
 
         elif Backend.getIdentifiedDbms() in (DBMS.MSSQL, DBMS.SYBASE):
             forgeNotIn = True
+            field, uniqueField = (re.sub(r"(?i) AS \w+\Z", "", _) if isinstance(_, six.string_types) else _ for _ in (field, uniqueField))  # Note: alias (e.g. TYPE_NAME(...) AS type_name) is not allowed inside of ORDER BY and WHERE clauses
 
             index = maskNested(limitedQuery).find(" ORDER BY ")
             if index >= 0:
