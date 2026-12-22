@@ -369,6 +369,32 @@ class TestSqliteDump(_FileDumpCase):
         finally:
             conn.close()
 
+    def test_conflicting_identifiers(self):
+        # SQLite's identifiers are case-insensitive, while those starting with 'sqlite_' are reserved
+        def _dump(db, table, value):
+            self.d.dbTableValues(_PlainOrderedDict([
+                ("__infos__", {"count": 1, "db": db, "table": table}),
+                ("Name", {"length": 4, "values": [value]}),
+                ("name", {"length": 4, "values": [value.upper()]}),
+            ]))
+
+        conf.dumpFormat = DUMP_FORMAT.SQLITE
+        conf.dumpFile = os.path.join(self.tmp, "all.sqlite3")
+        _dump("db1", "users", "foo")
+        _dump("db1", "Users", "bar")
+        _dump("db2", "users", "baz")
+        _dump("db1", "sqlite_sequence", "seq")
+        _dump("db1", "users", "foo")
+
+        import sqlite3
+        conn = sqlite3.connect(conf.dumpFile)
+        try:
+            names = [_[0] for _ in conn.execute("SELECT name FROM sqlite_master ORDER BY name")]
+            self.assertEqual(len(names), 4)
+            self.assertEqual(sorted(conn.execute('SELECT * FROM "%s"' % _).fetchall() for _ in names), [[("bar", "BAR")], [("baz", "BAZ")], [("foo", "FOO")], [("seq", "SEQ")]])
+        finally:
+            conn.close()
+
     def test_non_roundtrip_numbers_stay_text(self):
         # Values that look numeric but would be silently rewritten by SQLite's INTEGER/REAL
         # affinity (leading zeros, sign prefix, 64-bit overflow, trailing-zero/exponent floats)

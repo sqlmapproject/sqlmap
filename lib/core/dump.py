@@ -614,9 +614,23 @@ class Dump(object):
                                 colType = None
                                 break
 
-                    cols.append((unsafeSQLIdentificatorNaming(column), colType if colType else Replication.TEXT))
+                    # Note: identifiers are case-insensitive in SQLite (e.g. 'Name' and 'name' of a PostgreSQL table)
+                    name = unsafeSQLIdentificatorNaming(column)
+                    while name.lower() in (_[0].lower() for _ in cols):
+                        name += UNSAFE_DUMP_FILEPATH_REPLACEMENT
 
-            rtable = replication.createTable(table, cols)
+                    cols.append((name, colType if colType else Replication.TEXT))
+
+            name = unsafeSQLIdentificatorNaming(table)
+            if name.lower().startswith("sqlite_"):  # Note: reserved for internal use (e.g. 'sqlite_sequence')
+                name = "%s%s" % (UNSAFE_DUMP_FILEPATH_REPLACEMENT, name)
+
+            # Note: preventing overwrite of some other table (e.g. from other database in case of --dump-file)
+            while self._dumpFiles.get((replication.dbpath, name.lower()), (db, table)) != (db, table):
+                name += UNSAFE_DUMP_FILEPATH_REPLACEMENT
+
+            self._dumpFiles[(replication.dbpath, name.lower())] = (db, table)
+            rtable = replication.createTable(name, cols)
         elif conf.dumpFormat == DUMP_FORMAT.HTML and not appendToFile:
             dataToDumpFile(dumpFP, "<!DOCTYPE html>\n<html>\n<head>\n")
             dataToDumpFile(dumpFP, "<meta http-equiv=\"Content-type\" content=\"text/html;charset=%s\">\n" % UNICODE_ENCODING)
