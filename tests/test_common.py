@@ -789,6 +789,10 @@ class TestFindPageForms(unittest.TestCase):
         forms = findPageForms(html, "http://www.site.com")
         self.assertEqual(forms, set([("http://www.site.com/input.php", "POST", "id=1", None, None)]))
 
+    def test_order_of_appearance(self):
+        html = "".join('<form action="/%d.php" method="POST"><input name="id" value="1"></form>' % _ for _ in range(10))
+        self.assertEqual([_[0] for _ in findPageForms(html, "http://www.site.com")], ["http://www.site.com/%d.php" % _ for _ in range(10)])
+
     def test_get_form_discovered(self):
         html = ('<html><form action="/search" method="GET">'
                 '<input type="text" name="q" value="x">'
