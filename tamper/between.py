@@ -57,7 +57,7 @@ def tamper(payload, **kwargs):
             retVal = re.sub(r"\s*(?<![<])>(?!=)\s*(\d+|'[^']+'|\w+\(\d+\))", r" NOT BETWEEN 0 AND \g<1>", retVal)
 
         if retVal == payload:
-            match = re.search(r"(?i)(\b(AND|OR)\b\s+)(?!.*\b(AND|OR)\b)([^=]+?)\s*(?<![<>!])=(?!=)\s*([\w.()]+)(?![\w.()])(?!\s*(?:[+*'\"]|\|\||-(?!-)|/(?!\*)))", payload)  # Note: avoiding compound operators (e.g. >=, !=)
+            match = re.search(r"(?i)(\b(AND|OR)\b\s+)(?!.*\b(AND|OR)\b)([^=]+?)\s*(?<![<>!])=(?!=)\s*((?:BINARY\s+|(?!BINARY\s))[\w.()]+)(?![\w.()])(?!\s*(?:[+*'\"]|\|\||-(?!-)|/(?!\*)))", payload)  # Note: avoiding compound operators (e.g. >=, !=)
 
             if match and match.group(5).count('(') == match.group(5).count(')'):  # Note: e.g. 'BENCHMARK(5000000,MD5(..))' can't be cut at its comma
                 _ = "%s %s BETWEEN %s AND %s" % (match.group(2), match.group(4), match.group(5), match.group(5))

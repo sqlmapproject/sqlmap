@@ -346,6 +346,8 @@ class TestBetweenOperand(unittest.TestCase):
         self.assertEqual(tamper("1 AND (SELECT a FROM b JOIN c ON b.id=foo.dbo.c.id WHERE d=1)=1"), "1 AND (SELECT a FROM b JOIN c ON b.id BETWEEN foo.dbo.c.id AND foo.dbo.c.id WHERE d=1)=1")
         self.assertEqual(tamper("1 AND A=B-- wXyZ"), "1 AND A BETWEEN B AND B-- wXyZ")
 
+        self.assertEqual(tamper("1 AND A=BINARY 0x41"), "1 AND A BETWEEN BINARY 0x41 AND BINARY 0x41")
+
         for payload in ("1 AND A=CHAR(65)+CHAR(66)", "1 AND A=CHR(65)||CHR(66)", "1 AND A=N'foo'"):
             self.assertEqual(tamper(payload), payload)
 
@@ -395,6 +397,11 @@ class TestKeywordInsideIdentifier(unittest.TestCase):
 
             for _ in ("`user name`", "[date of order]", "'select one'", "`order by items`", "\"from\""):
                 self.assertTrue((_.upper() if name == "lowercase" else _) in result, "%s: %s" % (name, result))
+
+        # names of tables can be case-sensitive (MySQL)
+        for name in ("uppercase", "randomcase"):
+            result = importlib.import_module("tamper.%s" % name).tamper("(select super_priv from mysql.user where user=0x41)=0x59")
+            self.assertTrue(" mysql.user " in result and "select" not in result and " user=" not in result, result)
 
         # part of a dictionary view name
         self.assertTrue("v$version" in importlib.import_module("tamper.multiplespaces").tamper("SELECT banner FROM v$version WHERE ROWNUM=1"))
