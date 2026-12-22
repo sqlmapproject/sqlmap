@@ -125,7 +125,7 @@ class TestMineParametersJitterProbe(unittest.TestCase):
         # e.g. WordPress, where each and every candidate got 'found' (reflected)
         def respond(get):
             search = "".join(_[2:] for _ in get.split("&") if _.startswith("q="))
-            return BASE + "<a href='?%s&p=2'>next</a><a href='?%s&p=3'>last</a><b>%s</b>" % (get, get, search), None, 200
+            return BASE * 10 + "<a href='?%s&p=2'>next</a><a href='?%s&p=3'>last</a><b>%s</b>" % (get, get, search), None, 200
 
         self.assertEqual(self._mine(respond), ["q"])
 

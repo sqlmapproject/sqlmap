@@ -73,12 +73,10 @@ class TestLoadTamper(unittest.TestCase):
         # the loaded function is the real tamper transform
         self.assertEqual(fn(payload="1 AND A>B"), "1 AND A NOT BETWEEN 0 AND B")
 
-    def test_missing_returns_none_or_raises(self):
-        # a non-existent script must not silently yield a bogus callable
-        try:
-            self.assertIsNone(loadTamper("no_such_tamper_script_xyz"))
-        except Exception:
-            pass   # an import error is also acceptable; what matters is no fake function
+    def test_missing_returns_none(self):
+        # Note: name can come from a session file (e.g. removed script or a manipulated name)
+        for name in ("no_such_tamper_script_xyz", "json", "../sqlmap", "../lib/core/data", ""):
+            self.assertIsNone(loadTamper(name))
 
 
 class TestPostgresBlindBinary(unittest.TestCase):
