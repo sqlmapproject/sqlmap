@@ -170,6 +170,7 @@ def checkSqlInjection(place, parameter, value):
     paramType = conf.method if conf.method not in (None, HTTPMETHOD.GET, HTTPMETHOD.POST) else place
     tests = getSortedInjectionTests()
     seenPayload = set()
+    checkedDbms = False
 
     kb.data.setdefault("randomInt", str(randomInt(10)))
     kb.data.setdefault("randomStr", str(randomStr(10)))
@@ -186,7 +187,9 @@ def checkSqlInjection(place, parameter, value):
                 # or via DBMS-specific payload) and boolean-based blind has been identified
                 # then attempt to identify with a simple DBMS specific boolean-based
                 # test what the DBMS may be
-                if not injection.dbms and PAYLOAD.TECHNIQUE.BOOLEAN in injection.data:
+                if not checkedDbms and not injection.dbms and PAYLOAD.TECHNIQUE.BOOLEAN in injection.data:
+                    checkedDbms = True  # Note: only once per injection as (inconclusive) checks are not worth repeating before each of the remaining tests
+
                     if not Backend.getIdentifiedDbms() and kb.heuristicDbms is None and not kb.droppingRequests:
                         kb.heuristicDbms = heuristicCheckDbms(injection)
 
