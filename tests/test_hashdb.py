@@ -173,5 +173,41 @@ class TestKeyHashing(_HashDBCase):
         self.assertEqual(len(hashes), len(keys), msg="hashKey produced collisions across distinct keys")
 
 
+class TestUnusableSessionFile(unittest.TestCase):
+    def test_no_traceback_on_exit(self):
+        # session file that can't be opened is first noticed during the final flush (i.e. outside of the main exception handling)
+        import shutil
+        import subprocess
+        import threading
+
+        from thirdparty.six.moves import BaseHTTPServer
+
+        class Handler(BaseHTTPServer.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"static")
+
+            def log_message(self, *args):
+                pass
+
+        server = BaseHTTPServer.HTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever)
+        thread.daemon = True
+        thread.start()
+
+        directory = tempfile.mkdtemp()
+        os.makedirs(os.path.join(directory, "127.0.0.1", "session.sqlite"))
+        try:
+            process = subprocess.Popen([sys.executable, "-B", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "sqlmap.py"), "-u", "http://127.0.0.1:%d/?id=1" % server.server_address[1], "--batch", "--technique=B", "--output-dir=%s" % directory], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            output = process.communicate(b"")[0]
+        finally:
+            server.shutdown()
+            server.server_close()
+            shutil.rmtree(directory, ignore_errors=True)
+        self.assertIn(b"error occurred while opening a session file", output)
+        self.assertNotIn(b"Traceback", output)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

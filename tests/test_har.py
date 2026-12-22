@@ -9,7 +9,9 @@ request/response parsing used by sqlmap's --har-file feature.
 """
 
 import os
+import subprocess
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -66,6 +68,20 @@ class TestHTTPCollectorFactory(unittest.TestCase):
         f = H.HTTPCollectorFactory(harFile=True)
         c = f.create()
         self.assertIsInstance(c, H.HTTPCollector)
+
+
+class TestEarlyExit(unittest.TestCase):
+    def test_no_collector(self):
+        # an error in the (early) initialization phase, i.e. before the collector gets created
+        handle, path = tempfile.mkstemp(suffix=".har")
+        os.close(handle)
+        try:
+            process = subprocess.Popen([sys.executable, "-B", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "sqlmap.py"), "-u", "http://127.0.0.1:1/?id=1", "--batch", "--har=%s" % path, "--tamper=nonexisting"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            output = process.communicate(b"")[0]
+        finally:
+            os.remove(path)
+        self.assertIn(b"does not exist", output)
+        self.assertNotIn(b"Traceback", output)
 
 
 class TestEntry(unittest.TestCase):

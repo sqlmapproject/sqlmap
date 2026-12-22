@@ -673,10 +673,14 @@ def main():
         conf.timeLimit = None
 
         if conf.get("hashDB"):
-            conf.hashDB.flush()
-            conf.hashDB.close()         # NOTE: because of PyPy
+            try:
+                conf.hashDB.flush()
+            except Exception as ex:     # e.g. session file that can't be opened
+                logger.critical(getSafeExString(ex))
+            finally:
+                conf.hashDB.close()         # NOTE: because of PyPy
 
-        if conf.get("harFile"):
+        if conf.get("harFile") and conf.get("httpCollector"):    # Note: collector is missing in case of an error in the (early) initialization phase
             try:
                 with openFile(conf.harFile, "w+") as f:
                     json.dump(conf.httpCollector.obtain(), fp=f, indent=4, separators=(',', ': '))
