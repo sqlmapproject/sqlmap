@@ -1048,6 +1048,32 @@ class TestNoSqlRegexpEscaping(unittest.TestCase):
         self.assertEqual(ni._quoted(ni._javaEscape("O'B") + ni._klass(ord('&'), ord("'"))), "O\\\\x27B[&-\\\\x27]")
 
 
+class TestNoSqlWhereDetection(unittest.TestCase):
+    def setUp(self):
+        self._fv, self._timeSec = ni._timedResponse, ni.conf.timeSec
+        ni.conf.timeSec = 5
+        ni.conf.parameters = {ni.PLACE.GET: "q=1"}
+        ni.conf.paramDict = {ni.PLACE.GET: {"q": "1"}}
+
+    def tearDown(self):
+        ni._timedResponse, ni.conf.timeSec = self._fv, self._timeSec
+
+    def test_evaluated_delay(self):
+        ni._timedResponse = lambda place, parameter, payload: (5.1 if "&&(true)" in payload else 0.1, True)
+        self.assertIsNotNone(ni._detectWhere("GET", "q"))
+
+    def test_occasionally_slow_server(self):
+        # response times that do not depend on the payload
+        times = [0.1, 6, 6, 0.1] + [0.1, 6] * 10
+        ni._timedResponse = lambda place, parameter, payload: (times.pop(0), True)
+        self.assertIsNone(ni._detectWhere("GET", "q"))
+
+    def test_slow_on_payload_text(self):
+        # e.g. WAF tarpit
+        ni._timedResponse = lambda place, parameter, payload: (6 if "function" in payload else 0.1, True)
+        self.assertIsNone(ni._detectWhere("GET", "q"))
+
+
 if __name__ == "__main__":
     unittest.main()
 

@@ -726,8 +726,9 @@ def _whereDelay(condition):
     return "%s' || (function(d){if(typeof __c=='undefined'){__c=0;}if(__c<1&&(%s)){__c=1;var t=new Date().getTime();while(new Date().getTime()-t<%d){}}return false})(this) || '1'=='2" % (NOSQL_SENTINEL, condition, int(conf.timeSec * 1000))
 
 def _detectWhere(place, parameter):
-    # An unconditional-delay payload must run ~conf.timeSec slower than the baseline - and do so TWICE,
-    # from USABLE responses, to reject a one-off jitter spike - while a non-delaying control stays fast.
+    # An unconditional-delay payload must run ~conf.timeSec slower than the baseline - and do so repeatedly,
+    # from USABLE responses, to reject jitter spikes - while the same payload with a false condition stays
+    # fast. Those are interleaved, as otherwise an occasionally slow server passes the test by a chance.
     # Every measurement is (elapsed, usable): a delayed BLOCKED/failed response (WAF/5xx) is NOT a valid
     # slow sample, so a soft-blocking WAF can no longer establish a time-based $where finding.
     baseDt, baseUsable = _timedResponse(place, parameter, _originalValue(place, parameter) or "1")
@@ -737,13 +738,13 @@ def _detectWhere(place, parameter):
 
     def slow():
         dt, usable = _timedResponse(place, parameter, _whereDelay("true"))
-        return usable and dt > threshold
+        return usable and dt > threshold and dt >= conf.timeSec * 0.95     # Note: delay itself lasts for (at least) conf.timeSec
 
-    def fastControl():
-        dt, usable = _timedResponse(place, parameter, "%s' || '1'=='2" % NOSQL_SENTINEL)
+    def fast():
+        dt, usable = _timedResponse(place, parameter, _whereDelay("false"))
         return usable and dt <= threshold
 
-    if slow() and slow() and fastControl():
+    if all(slow() and fast() for _ in xrange(3)):
         return threshold
     return None
 
