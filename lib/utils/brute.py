@@ -99,7 +99,7 @@ def tableExists(tableFile, regex=None):
     infoMsg = "checking table existence using items from '%s'" % tableFile
     logger.info(infoMsg)
 
-    tables = getFileItems(tableFile, lowercase=Backend.getIdentifiedDbms() in (DBMS.ACCESS,), unique=True)
+    tables = getFileItems(tableFile, lowercase=Backend.getIdentifiedDbms() in (DBMS.ACCESS, DBMS.PGSQL, DBMS.MONETDB, DBMS.CRATEDB), unique=True)
     tables.extend(_addPageTextWords())
     tables = filterListValue(tables, regex)
 

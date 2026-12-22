@@ -48,6 +48,16 @@ class TestIdentifierQuoting(unittest.TestCase):
         for name, expected in (("users", "dbo.users"), ("handbook", "dbo.handbook"), ("dbo_log", "dbo.dbo_log"), ("dbo.users", "dbo.users"), ("[dbo].users", "dbo.users"), ("sales.handbook", "sales.handbook"), ("order details", "dbo.[order details]"), ("dbo.order details", "dbo.[order details]")):
             self.assertEqual(safeSQLIdentificatorNaming(name, True), expected)
             self.assertEqual(safeSQLIdentificatorNaming(expected, True), expected)
+    def test_mixed_case_quoting(self):
+        # unquoted names are being folded to lowercase, hence (e.g.) PostgreSQL table "OrderItem" is otherwise unreachable
+        for dbms in (DBMS.PGSQL, DBMS.MONETDB, DBMS.CRATEDB):
+            set_dbms(dbms)
+            self.assertEqual(safeSQLIdentificatorNaming("OrderItem", True), '"OrderItem"')
+            self.assertEqual(safeSQLIdentificatorNaming('"OrderItem"', True), '"OrderItem"')
+            self.assertEqual(unsafeSQLIdentificatorNaming('"OrderItem"'), "OrderItem")
+            self.assertEqual(safeSQLIdentificatorNaming("order_item", True), "order_item")
+        set_dbms(DBMS.MYSQL)
+        self.assertEqual(safeSQLIdentificatorNaming("OrderItem", True), "OrderItem")
 
     def test_oracle_uppercases_on_unsafe(self):
         # documented dialect quirk: Oracle unsafe-naming upper-cases identifiers
