@@ -930,5 +930,11 @@ class TestHostHeader(unittest.TestCase):
         self.assertEqual(calls, [("example.test", b"vhost' AND 1=1"), ("example.test", "example.test")])
 
 
+class TestHeaderWhitespace(unittest.TestCase):
+    def test_surrounding_whitespace_is_stripped(self):
+        headers = _request_header_list("GET", "/", "example.test", [("X-Foo", " bar "), ("X-Bar", "a b\t")], b"")
+        self.assertEqual(headers[-2:], [(b"x-foo", b"bar"), (b"x-bar", b"a b")])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

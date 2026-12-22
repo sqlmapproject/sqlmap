@@ -707,7 +707,7 @@ def _normalize_request_headers(headers, body):
     connection_tokens = set()
     for key, value in _iter_header_items(headers):
         name = _as_bytes(key).lower()
-        val = _as_bytes(value)
+        val = _as_bytes(value).strip(b" \t")  # Note: surrounding whitespace is not part of the value (while being a protocol error in HTTP/2)
         if name.startswith(b":"):
             raise H2ProtocolError("callers may not inject HTTP/2 pseudo-fields")
         _validate_regular_name(name)
