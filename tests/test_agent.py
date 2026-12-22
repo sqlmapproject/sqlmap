@@ -819,6 +819,21 @@ class TestAgentWhereQuery(unittest.TestCase):
             "SELECT a FROM t WHERE id>0 ORDER BY a",
         )
 
+    def test_or_condition_not_mixed_with_and(self):
+        set_dbms(DBMS.MYSQL)
+        conf.dumpWhere = "id=1 OR id=2"
+        self.assertEqual(self.agent.whereQuery("SELECT MIN(id) FROM t WHERE id>'3'"), "SELECT MIN(id) FROM t WHERE id>'3' AND (id=1 OR id=2)")
+        conf.dumpWhere = "name='a OR ORDER BY b' OR id=2 ORDER BY id"
+        self.assertEqual(self.agent.whereQuery("SELECT a FROM t"), "SELECT a FROM t WHERE (name='a OR ORDER BY b' OR id=2) ORDER BY id")
+
+    def test_backslash_kept_verbatim(self):
+        conf.dumpWhere = "path='C:\\temp\\dir'"
+        set_dbms(DBMS.MYSQL)
+        conf.tbl = "users"
+        self.assertEqual(self.agent.whereQuery("SELECT COUNT(*) FROM (SELECT * FROM users)x"), "SELECT COUNT(*) FROM (SELECT * FROM users WHERE path='C:\\temp\\dir')x")
+        set_dbms(DBMS.ORACLE)
+        self.assertIn("FROM t qq WHERE path='C:\\temp\\dir' ORDER BY ROWNUM) WHERE CAP=1", self.agent.whereQuery("SELECT a FROM (SELECT qq.*,ROWNUM CAP FROM t qq ORDER BY ROWNUM) WHERE CAP=1"))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

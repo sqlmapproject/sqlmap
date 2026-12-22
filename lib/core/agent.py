@@ -1420,8 +1420,14 @@ class Agent(object):
 
     def whereQuery(self, query):
         if conf.dumpWhere and query:
+            condition = conf.dumpWhere
+
+            # Note: result can be chained with other conditions (e.g. pivot's "WHERE id>'3' AND ...")
+            if re.search(r"(?i)\bX?OR\b|\|\|", condition):
+                condition = re.sub(r"(?is)\A(.+?)(\s+ORDER\s+BY\s[^'()]+)?\Z", lambda match: "(%s)%s" % (match.group(1), match.group(2) or ""), condition)
+
             if Backend.isDbms(DBMS.ORACLE) and re.search(r"qq ORDER BY \w+\)", query, re.I) is not None:
-                prefix, suffix = re.sub(r"(?i)(qq)( ORDER BY \w+\))", lambda match: "%s WHERE %s%s" % (match.group(1), conf.dumpWhere, match.group(2)), query), ""
+                prefix, suffix = re.sub(r"(?i)(qq)( ORDER BY \w+\))", lambda match: "%s WHERE %s%s" % (match.group(1), condition, match.group(2)), query), ""
             else:
                 # Note: require a genuine trailing clause (ORDER BY / LIMIT word-bounded), so a
                 # column/identifier merely starting with "order"/"limit" (e.g. order_id) is not
@@ -1434,11 +1440,11 @@ class Agent(object):
                     prefix, suffix = query, ""
 
             if conf.tbl and "%s)" % conf.tbl.upper() in prefix.upper():
-                prefix = re.sub(r"(?i)%s\)" % re.escape(conf.tbl), lambda _: "%s WHERE %s)" % (conf.tbl, conf.dumpWhere), prefix)
+                prefix = re.sub(r"(?i)%s\)" % re.escape(conf.tbl), lambda match: "%s WHERE %s)" % (conf.tbl, condition), prefix)
             elif re.search(r"(?i)\bWHERE\b", prefix):
-                prefix += " AND %s" % conf.dumpWhere
+                prefix += " AND %s" % condition
             else:
-                prefix += " WHERE %s" % conf.dumpWhere
+                prefix += " WHERE %s" % condition
 
             query = prefix
             if suffix and not all(re.search(r"ORDER BY", _, re.I) is not None for _ in (query, suffix)):
