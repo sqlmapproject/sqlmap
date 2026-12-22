@@ -79,7 +79,7 @@ class Filesystem(GenericFilesystem):
             singleTimeWarnMessage(warnMsg)
 
             with open(localFile, "rb") as f:
-                content = "'%s'" % f.read().decode("latin-1")
+                content = "'%s'" % f.read().decode("latin-1").replace("'", "''")
 
         inject.getValue("writefile('%s',%s)" % (remoteFile, content), expected=EXPECTED.INT, charsetType=CHARSET_TYPE.DIGITS)
 

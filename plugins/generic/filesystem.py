@@ -84,7 +84,7 @@ class Filesystem(object):
             remoteFileSize = inject.getValue(lengthQuery, resumeValue=False, expected=EXPECTED.INT, charsetType=CHARSET_TYPE.DIGITS)
             sameFile = None
 
-            if isNumPosStrValue(remoteFileSize):
+            if isNumPosStrValue(remoteFileSize) or localFileSize == 0 and getUnicode(remoteFileSize) == "0":
                 remoteFileSize = int(remoteFileSize)
                 localFile = getUnicode(localFile, encoding=sys.getfilesystemencoding() or UNICODE_ENCODING)
                 sameFile = False
@@ -169,7 +169,7 @@ class Filesystem(object):
 
         if not retVal:
             if encoding == "hex":
-                content = "0x%s" % content
+                content = "0x%s" % content if content else "''"  # Note: a bare '0x' is not a valid literal
             elif encoding == "base64":
                 content = "'%s'" % content
 
@@ -309,7 +309,7 @@ class Filesystem(object):
 
         self.checkDbmsOs()
 
-        if localFile.endswith('_'):
+        if localFile.endswith('_') and localFile != conf.fileWrite:  # Note: own (cloaked) files only
             localFile = getUnicode(decloakToTemp(localFile))
 
         if conf.direct or isStackingAvailable():

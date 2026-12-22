@@ -24,6 +24,7 @@ logic fails the test. No live target / network / DBMS involved.
 """
 
 import os
+import shutil
 import re
 import sys
 import tempfile
@@ -786,6 +787,60 @@ class TestUDF(_FsBase):
             self.assertEqual(t.udfRemoteFile, "libsxyz.dll")
         finally:
             kb.os = _os
+
+
+class TestSpecialFiles(_FsBase):
+    import plugins.generic.filesystem as module
+
+    def _path(self, name, content):
+        path = os.path.join(tempfile.mkdtemp(), name)
+        with open(path, "wb") as f:
+            f.write(content)
+        self.addCleanup(shutil.rmtree, os.path.dirname(path))
+        return path
+
+    def test_trailing_underscore_is_not_decloaked(self):
+        set_dbms("MySQL")
+        path = self._path("notes_", b"data")
+        calls = []
+
+        class FS(self.module.Filesystem):
+            def checkDbmsOs(self):
+                pass
+
+            def cleanup(self, *a, **k):
+                pass
+
+            def stackedWriteFile(self, localFile, *a, **k):
+                calls.append(localFile)
+
+        conf.fileWrite = path
+        FS().writeFile(path, "/tmp/notes")
+        self.assertEqual(calls, [path])
+
+    def test_empty_file(self):
+        set_dbms("MySQL")
+        path = self._path("empty", b"")
+        fs = self.module.Filesystem()
+        self.assertEqual(fs.fileEncode(path, "hex", True), ["''"])
+        self.assertEqual(fs.fileEncode(path, "hex", False), ["''"])
+        self.patch(self.module.inject, "getValue", lambda q, *a, **k: "0")
+        self.assertIs(fs._checkFileLength(path, "/tmp/empty"), True)
+        self.patch(self.module.inject, "getValue", lambda q, *a, **k: None)
+        self.assertIs(fs._checkFileLength(path, "/tmp/empty"), False)
+
+    def test_sqlite_textual_quotes(self):
+        from plugins.dbms.sqlite import SQLiteMap
+        import plugins.dbms.sqlite.filesystem as smod
+        set_dbms("SQLite")
+        path = self._path("quotes", b"it's 'quoted'")
+        queries = []
+        handler = SQLiteMap()
+        handler._checkFunction = lambda name: name != "unhex"
+        handler.askCheckWrittenFile = lambda *a, **k: True
+        self.patch(smod.inject, "getValue", lambda q, *a, **k: queries.append(q))
+        handler.nonStackedWriteFile(path, "/tmp/quotes", "text")
+        self.assertEqual(queries, ["writefile('/tmp/quotes','it''s ''quoted''')"])
 
 
 if __name__ == "__main__":
