@@ -511,6 +511,7 @@ class TestSafeSQLIdentificatorNaming(unittest.TestCase):
         # fields are replaced textually inside the query, where column 'S' would hit the "SELECT" itself
         for dbms, expected in ((DBMS.SQLITE, "`S`"), (DBMS.PGSQL, '"S"'), (DBMS.MSSQL, "[S]")):
             self.assertEqual(self._run(dbms, "S"), expected)
+            self.assertEqual(self._run(dbms, expected), expected)  # Note: already safe names can go through it again (e.g. -C "[S]")
             self.assertEqual(self._run(dbms, "s"), "s")
 
     def test_oracle_keyword_quoted(self):

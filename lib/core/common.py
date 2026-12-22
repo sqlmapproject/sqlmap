@@ -4791,7 +4791,7 @@ def safeSQLIdentificatorNaming(name, isTable=False):
 
         # Note: SQL 92 has restrictions for identifiers starting with underscore (e.g. http://www.frontbase.com/documentation/FBUsers_4.pdf)
         # Note: column named like a part of "SELECT" (e.g. 'S') has to be quoted, as otherwise (textual) replacing of fields inside the query hits the "SELECT" itself
-        ambiguous = not isTable and retVal != "" and retVal in "SELECT"
+        ambiguous = not isTable and retVal != "" and re.sub(r"\A\[(.*)\]\Z", r"\1", retVal) in "SELECT"
 
         if _:
             pass
