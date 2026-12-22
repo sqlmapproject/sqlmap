@@ -29,7 +29,9 @@ bootstrap()
 
 from lib.core.common import Backend
 from lib.core.data import conf, kb
+from lib.core.datatype import AttribDict
 from lib.core.enums import EXPECTED
+from lib.core.enums import PAYLOAD
 from lib.core.exception import SqlmapUnsupportedFeatureException
 from lib.request import inject
 
@@ -504,6 +506,33 @@ class TestSybaseEnum(_EnumBaseB):
         users = self.handler.getUsers()
         self.assertIn("sa", users)
         self.assertIn("guest", users)
+
+    def test_get_password_hashes(self):
+        # raw bytes of the hash can't survive a VARCHAR conversion, hence they are retrieved in hexadecimal form
+        import plugins.generic.users as users
+        original = users.pivotDumpTable
+        queried = []
+
+        self._pivot({"name": ["sa", "nopass"], "password": ["c0070f96", " "]}, {"name": ["sa", "nopass"]}, {"name": ["sa", "nopass"], "password": ["c0070f96", " "]})
+
+        def fake(table, *args, **kwargs):
+            queried.append(table)
+            return self.em.pivotDumpTable(table, *args, **kwargs)
+
+        users.pivotDumpTable = fake
+        try:
+            for direct in (True, False):
+                kb.data.cachedUsersPasswords = {}
+                conf.direct = direct
+                kb.injection.data = {} if direct else {PAYLOAD.TECHNIQUE.BOOLEAN: AttribDict({"title": "x", "where": 1})}
+                self.handler.getPasswordHashes()
+                self.assertEqual(kb.data.cachedUsersPasswords, {"sa": ["0xc0070f96"], "nopass": ["NULL"]})
+        finally:
+            users.pivotDumpTable = original
+            kb.data.cachedUsersPasswords = {}
+
+        self.assertEqual(len(queried), 2)
+        self.assertTrue(all("BINTOSTR(password)" in _ for _ in queried))
 
     def test_get_dbs(self):
         self._pivot({"name": ["master", "model"]})

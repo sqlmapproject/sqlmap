@@ -622,7 +622,7 @@
             <blind/>
         </users>
         <passwords>
-            <inband query="SELECT name,password FROM master..syslogins" condition="name"/>
+            <inband query="SELECT name,BINTOSTR(password) AS password FROM master..syslogins" condition="name"/>
             <blind/>
         </passwords>
         <privileges/>
