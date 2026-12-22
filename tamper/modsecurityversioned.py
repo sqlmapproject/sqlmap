@@ -46,6 +46,12 @@ def tamper(payload, **kwargs):
                 payload = payload[:payload.find(comment)]
                 break
         if ' ' in payload:
-            retVal = "%s /*!30%s%s*/%s" % (payload[:payload.find(' ')], randomInt(3), payload[payload.find(' ') + 1:], postfix)
+            prefix, query = payload.split(' ', 1)
+
+            for quote in ('\'', '"'):
+                if query.count(quote) % 2:      # Note: string being closed by the original statement (e.g. 1' AND 'a'='a) can't be inside of the comment
+                    query, postfix = query[:query.rindex(quote)], query[query.rindex(quote):] + postfix
+
+            retVal = "%s /*!30%s%s*/%s" % (prefix, randomInt(3), query, postfix)
 
     return retVal

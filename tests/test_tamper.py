@@ -436,5 +436,18 @@ class TestSpaceInsideOriginalValue(unittest.TestCase):
             self.assertEqual(tamper("1 AND 'a b'='a c'").count(' '), 2, name)
 
 
+class TestModsecurityVersionedQuoted(unittest.TestCase):
+    """Last string of the quoted payload is closed by the original statement, hence it can't be inside of the comment"""
+
+    def test_quoted(self):
+        import re
+
+        for name in ("modsecurityversioned", "modsecurityzeroversioned"):
+            tamper = importlib.import_module("tamper.%s" % name).tamper
+
+            for payload, expected in (("1' AND 5=5 AND 'a b'='a b", "1' /*!AND 5=5 AND 'a b'=*/'a b"), ("1\") AND 5=5 AND (\"a\"=\"a", "1\") /*!AND 5=5 AND (\"a\"=*/\"a"), ("1' AND 'a'='a'-- -", "1' /*!AND 'a'='a'*/-- -"), ("1 AND 'a'='a'", "1 /*!AND 'a'='a'*/")):
+                self.assertEqual(re.sub(r"!\d{5}", "!", tamper(payload)), expected)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
