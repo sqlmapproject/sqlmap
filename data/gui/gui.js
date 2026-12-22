@@ -527,7 +527,7 @@ function updateLog() {
 /* ------------------------------------------------------------------- shell */
 
 function drawTop() {
-  const dark = document.documentElement.dataset.theme ? document.documentElement.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+  const dark = document.documentElement.dataset.theme === "dark";
   paint($("top"), [S.state.workspaces, S.view, S.version, dark], () => [
     h("div", { class: "brand" }, h("b", {}, "sqlmap"), h("span", {}, S.version)),
     h("nav", { class: "tabs", "aria-label": "Scans" }, h("div", { class: "tab" + (S.view === null ? " on" : "") }, h("button", { onclick: () => show(null) }, "+ New scan")),
