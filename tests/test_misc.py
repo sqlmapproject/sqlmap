@@ -131,6 +131,27 @@ class TestDirectStatements(unittest.TestCase):
         finally:
             dmod.hashDBRetrieve, dmod.hashDBWrite, conf.dbmsConnector, conf.direct = saved
 
+    def test_null_values_while_dumping(self):
+        # has to be distinguishable from a string 'NULL' (e.g. in case of --dump-format=JSONL)
+        import lib.request.direct as dmod
+        import lib.request.inject as inject
+        from lib.core.data import conf
+
+        class Connector(object):
+            def select(self, query):
+                return [(None,), (u"NULL",)] if "SELECT a FROM" in query else [(u"1", None), (u"2", u"NULL")]
+
+        saved = (dmod.hashDBRetrieve, dmod.hashDBWrite, conf.get("dbmsConnector"), conf.get("direct"))
+        dmod.hashDBRetrieve = dmod.hashDBWrite = lambda *args: None
+        conf.dbmsConnector, conf.direct = Connector(), "mysql://root@127.0.0.1:3306/test"
+
+        try:
+            self.assertEqual([list(_) for _ in inject.getValue("SELECT a,b FROM c", dump=True)], [["1", " "], ["2", "NULL"]])
+            self.assertEqual(inject.getValue("SELECT a FROM c", dump=True), [" ", "NULL"])
+            self.assertEqual([list(_) for _ in inject.getValue("SELECT a,b FROM c")], [["1", "NULL"], ["2", "NULL"]])
+        finally:
+            dmod.hashDBRetrieve, dmod.hashDBWrite, conf.dbmsConnector, conf.direct = saved
+
 
 class TestArrayHelpers(unittest.TestCase):
     def test_unArrayizeValue(self):

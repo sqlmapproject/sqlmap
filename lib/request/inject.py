@@ -689,7 +689,7 @@ def getValue(expression, blind=True, union=True, error=True, time=True, fromUser
                 forgeCaseExpression = agent.forgeCaseStatement(expression)
 
         if conf.direct:
-            value = direct(forgeCaseExpression if expected == EXPECTED.BOOL else expression)
+            value = direct(forgeCaseExpression if expected == EXPECTED.BOOL else expression, dump=dump)
 
         elif any(isTechniqueAvailable(_) for _ in getPublicTypeMembers(PAYLOAD.TECHNIQUE, onlyValues=True)):
             query = cleanQuery(expression)

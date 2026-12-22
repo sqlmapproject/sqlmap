@@ -47,7 +47,7 @@ def _hexifyBinary(value):
         return getUnicode(json.dumps(value, default=lambda _: getUnicode(_hexifyBinary(_))))
     return value
 
-def direct(query, content=True, resume=True):
+def direct(query, content=True, resume=True, dump=False):
     select = True
     query = agent.payloadDirect(query)
     query = agent.adjustLateValues(query)
@@ -106,6 +106,9 @@ def direct(query, content=True, resume=True):
         if output and isListLike(output):
             if len(output[0]) == 1:
                 output = [_[0] for _ in output]
+
+            if dump:    # Note: the same form as with all other techniques (cf. DUMP_REPLACEMENTS), making it distinguishable from a string 'NULL'
+                output = [tuple(" " if _ is None else _ for _ in row) if isListLike(row) else (" " if row is None else row) for row in output]
 
         retVal = getUnicode(output, noneToNull=True)
         return safecharencode(retVal) if kb.safeCharEncode else retVal
