@@ -14,7 +14,9 @@ their input (the page must be unicode for tag stripping to engage - a real
 gotcha pinned below).
 """
 
+import itertools
 import os
+import re
 import sys
 import unittest
 
@@ -23,7 +25,8 @@ from _testutils import bootstrap
 bootstrap()
 
 from lib.core.common import (getFilteredPageContent, getPageWordSet,
-                             extractTextTagContent, parseSqliteTableSchema)
+                             extractTextTagContent, parseSqliteTableSchema,
+                             removeDynamicContent)
 from lib.core.data import conf
 from lib.core.data import kb
 
@@ -45,6 +48,28 @@ class TestFilteredPageContent(unittest.TestCase):
         # GOTCHA: tag stripping only engages for unicode input (charset-identified pages)
         raw = b"<b>x</b>"
         self.assertEqual(getFilteredPageContent(raw), raw)
+
+
+class TestRemoveDynamicContent(unittest.TestCase):
+    def setUp(self):
+        self.addCleanup(setattr, kb, "dynamicMarkings", kb.dynamicMarkings)
+
+    def test_border_markings(self):
+        # Note: reference are regular expressions as (previously) used for these kind of markings
+        for marking in (u"a", u"ab", u"aa", u"a\\", u"\n", u"."):
+            for parts in itertools.product((u"a", u"b", u"\\", u"\n", u""), repeat=5):
+                page = u"".join(parts)
+
+                kb.dynamicMarkings = [(None, marking)]
+                self.assertEqual(removeDynamicContent(page), re.sub(r"(?s)^.+?%s" % re.escape(marking), lambda _: marking, page))
+
+                kb.dynamicMarkings = [(marking, None)]
+                self.assertEqual(removeDynamicContent(page), re.sub(r"(?s)%s.+$" % re.escape(marking), lambda _: marking, page))
+
+    def test_all_markings(self):
+        kb.dynamicMarkings = [(None, u"<body>"), (u"id=", u";"), (u"</body>", None)]
+        self.assertEqual(removeDynamicContent(u"12:30<body>foo id=1; bar id=2;</body>took 0.1s"), u"<body>foo id=; bar id=;</body>")
+        self.assertEqual(removeDynamicContent(u"foobar"), u"foobar")
 
 
 class TestPageWordSet(unittest.TestCase):

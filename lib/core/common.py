@@ -3598,6 +3598,10 @@ def removeDynamicContent(page):
 
             if prefix is None and suffix is None:
                 continue
+            elif type(prefix or suffix) is type(page) and not (prefix and suffix):  # Note: border markings can be (very) long, hence avoiding (slow) regular expressions
+                index = page.find(prefix or suffix, 0 if prefix else 1)
+                if index != -1:
+                    page = page[index:] if suffix else page[:index + len(prefix)]
             elif prefix is None:
                 page = re.sub(r"(?s)^.+?%s" % re.escape(suffix), suffix.replace('\\', r'\\'), page)
             elif suffix is None:
