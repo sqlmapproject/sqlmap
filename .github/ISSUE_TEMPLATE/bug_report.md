@@ -21,7 +21,7 @@ A clear and concise description of what you expected to happen.
 If applicable, add screenshots to help explain your problem.
 
 **Running environment:**
- - sqlmap version [e.g. 1.7.2.12#dev]
+ - sqlmap version [e.g. 2.0.1.5#dev]
  - Installation method [e.g. pip]
  - Operating system: [e.g. Microsoft Windows 11]
  - Python version [e.g. 3.11.2]

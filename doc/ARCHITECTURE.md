@@ -24,7 +24,7 @@ non-ASCII byte is unavoidable. Compatibility shims live in `lib/core/compat.py` 
 `main()` (sqlmap.py) does, in order: `dirtyPatches()` (monkey-patches stdlib for
 quirks/security - see below), `setPaths()`, `init()` (option parsing + environment
 setup), then dispatches to `start()` for a normal scan, or to the self-tests
-(`--smoke-test` / `--vuln-test` / `--api-test`) in `lib/core/testing.py`.
+(`--smoke-test` / `--vuln-test` / `--fp-test` / `--payload-lint` / `--api-test`) in `lib/core/testing.py`.
 
 ---
 
@@ -40,7 +40,7 @@ both `AttribDict` (attribute-accessible dicts; missing keys read back as `None`)
 
 The configuration pipeline (`lib/`):
 
-- `parse/cmdline.py` - argparse definition of every CLI option.
+- `parse/cmdline.py` - optparse (or argparse, where optparse is missing) definition of every CLI option.
 - `core/optiondict.py` - option name -> type map (used for config-file/API coercion).
 - `core/defaults.py` - default values.
 - `core/option.py` - the heavy lifter: `_setConfAttributes()`, `_setKnowledgeBaseAttributes()`,
@@ -234,8 +234,9 @@ Two complementary layers:
   makes a `getFileType(__file__)` doctest see `binary`).
 - **In-tree self-tests** (`lib/core/testing.py`, hidden switches): `--smoke-test`
   (doctests + regex sanity over the whole tree), `--vuln-test` (end-to-end scans against
-  the bundled `extra/vulnserver`), `--api-test` (live REST round-trip). The CI workflow
-  (`.github/workflows/tests.yml`) runs all of these.
+  the bundled `extra/vulnserver`), `--payload-lint` (offline sanity check of the enumeration payloads),
+  `--fp-test` (false-positive traps), `--api-test` (live REST round-trip). The CI workflow
+  (`.github/workflows/tests.yml`) runs all of these except `--fp-test`.
 
 ---
 

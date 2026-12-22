@@ -38,15 +38,16 @@
 * Added the switch `--proof`. It proves the exploitation of each injection point that it finds.
 * Added the option `--report-json`. It writes the results of the run to a JSON file.
 * Added the switch `--procs`. It retrieves the stored procedures and their source code.
-* Added the option `--exclude`. It gives the databases that sqlmap must not enumerate.
 * Added the switch `--links`. It enumerates the database links (Microsoft SQL Server linked servers and Oracle database links).
 * Added the switch `--audit`. It audits the security configuration of MySQL, PostgreSQL, Microsoft SQL Server, and Oracle.
+* Added the switch `--browser`. It uses a headless browser to pass the anti-bot challenges. sqlmap solves the Anubis challenges on its own.
 * Added the option `--auth-refresh`. It runs a script that refreshes the authentication when the target answers with HTTP 401.
 * The option `-l` now also reads HAR logs (e.g. from ZAP or a browser).
 * The option `-T` now also limits the `--graphql` dumps.
 * Added JSONL as a dump format.
 * Added the use of sqlmap as a library.
 * Added experimental support for gRPC-Web (text) requests.
+* Added the switch `--skip-xmlencode`. It stops the safe encoding of the payloads in SOAP/XML data.
 * Improved the crawler. It now finds the endpoints in JavaScript files.
 
 ## Back-end DBMS
@@ -78,8 +79,9 @@
 * Added the decoding of Brotli and Zstandard responses. It uses only the standard library.
 * Added Kerberos and Negotiate authentication. It uses only the standard library.
 * Added NTLM authentication. This removed a deprecated third-party library.
+* The option `-d` now works for many DBMSes without a third-party driver. sqlmap has its own small clients for them, and it uses them when the driver is missing.
 * Rewrote the Keep-Alive handler. This removed the third-party package `keepalive`.
-* Removed the third-party packages `multipart`, `odict`, and `prettyprint`.
+* Removed the third-party packages `beautifulsoup`, `multipart`, `odict`, and `prettyprint`.
 * Replaced SocksiPy with PySocks.
 
 ## Security
@@ -124,6 +126,8 @@
 
 ## Changed behavior
 
+* The option `-X` now sets the HTTP method, the same as `--method`. Its old function (the identifiers that sqlmap must not enumerate) is now in the option `--exclude`.
+* Removed the switches `--keep-alive` and `--predict-output`. sqlmap now does both on its own.
 * The user interfaces `--gui` and `--tui` are rewritten. `--gui` is now a web page that is served locally. It asks for a token.
 * The switch `--proof` now also writes the proof to the file `proof.md`, in Markdown.
 * The names of the databases, tables, and columns now keep their letter case. On Oracle, IBM DB2, Firebird, H2, and others, sqlmap still turns a name like `-T users` into upper case, but a quoted one (e.g. `-T '"MyTable"'`) is used as it is.
