@@ -454,6 +454,12 @@ class TestUnionPartialDump(_UnionLimitCase):
         value = uu.unionUse("SELECT name FROM users", dump=True)
         self.assertEqual([uu.unArrayizeValue(v) for v in value], ["b", "c", "d"])
 
+    def test_offset_past_the_last_row(self):
+        # must not end up with the first row
+        conf.limitStart = 2
+        self._install_row_oracle([("solo",)])
+        self.assertEqual(uu.unionUse("SELECT name FROM users", dump=True), [])
+
 
 class TestOneShotUnionUseLimited(_UnionLimitCase):
     """_oneShotUnionUse called directly with the `limited` flag set (the per-row caller's mode)."""
@@ -780,6 +786,16 @@ class TestErrorUse(_ErrorCase):
         Request.queryPage = staticmethod(oracle)
         eu.Request.queryPage = staticmethod(oracle)
         # a "0" count is truthy-but-not-positive -> empty-table sentinel (returns [])
+        self.assertEqual(eu.errorUse("SELECT name FROM users", dump=True), [])
+
+    def test_offset_past_the_last_row(self):
+        # must not end up with the first row
+        conf.limitStart = 2
+
+        def oracle(payload=None, content=False, raise404=False, **kwargs):
+            return (self._wrap("1" if "COUNT" in payload.upper() else "solo"), {}, 200) if content else None
+        Request.queryPage = staticmethod(oracle)
+        eu.Request.queryPage = staticmethod(oracle)
         self.assertEqual(eu.errorUse("SELECT name FROM users", dump=True), [])
 
 

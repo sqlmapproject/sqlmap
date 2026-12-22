@@ -473,6 +473,9 @@ def unionUse(expression, unpack=True, dump=False):
                     value = []  # for empty tables
                 return value
 
+            if startLimit and startLimit >= stopLimit:  # Note: nothing left past the offset
+                return []
+
             if isNumPosStrValue(count) and int(count) > 1:
                 threadData = getCurrentThreadData()
 

@@ -368,6 +368,9 @@ def errorUse(expression, dump=False):
                     value = []  # for empty tables
                 return value
 
+            if startLimit and startLimit >= stopLimit:  # Note: nothing left past the offset
+                return []
+
             if isNumPosStrValue(count) and int(count) > 1:
                 # NOTE: the ORDER BY clause is deliberately NOT stripped here. This path fetches each column
                 # of a row in a separate LIMIT/OFFSET query, so dropping ORDER BY would let the per-column
