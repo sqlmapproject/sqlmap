@@ -6,6 +6,7 @@ See the file 'LICENSE' for copying permission
 """
 
 import binascii
+import json
 import re
 import time
 
@@ -42,6 +43,8 @@ def _hexifyBinary(value):
         value = value.tobytes()
     if isinstance(value, (bytes, bytearray)):
         return getUnicode(binascii.hexlify(value)).upper()
+    elif isinstance(value, (list, dict)):  # Note: e.g. PostgreSQL array and JSON(B) values (otherwise mistaken for a row)
+        return getUnicode(json.dumps(value, default=lambda _: getUnicode(_hexifyBinary(_))))
     return value
 
 def direct(query, content=True):
@@ -69,8 +72,7 @@ def direct(query, content=True):
         if conf.binaryFields:
             for field in conf.binaryFields:
                 field = field.strip()
-                if re.search(r"\b%s\b" % re.escape(field), query):
-                    query = re.sub(r"\b%s\b" % re.escape(field), agent.hexConvertField(field), query)
+                query = re.sub(r"(?<!\.)(?<!FROM )\b%s\b(?!\.)" % re.escape(field), agent.hexConvertField(field), query)  # Note: table (or database) could have the same name
 
     logger.log(CUSTOM_LOGGING.PAYLOAD, query)
 

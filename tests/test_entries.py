@@ -452,6 +452,18 @@ class TestEntriesDumpTable(_GenericBase):
         del dumped[:]
         e.dumpFoundColumn({"`my-db`": {"`my table`": {"id": None}, "foo": {"id": None}}, "testdb": {"users": {"id": None}}}, None, '1')
         self.assertEqual(dumped, [("`my-db`", "`my table`")])
+    def test_direct_start_stop(self):
+        set_dbms("MySQL")
+        rows = [["1", "luther"], ["2", "fluffy"], ["3", "wu"]]
+        emod.inject.getValue = lambda *a, **k: rows
+        self.addCleanup(conf.__setitem__, "limitStart", conf.get("limitStart"))
+        self.addCleanup(conf.__setitem__, "limitStop", conf.get("limitStop"))
+        for start, stop, expected in ((None, None, ["1", "2", "3"]), (2, 2, ["2"]), (2, None, ["2", "3"]), (None, 1, ["1"]), (9, None, [])):
+            conf.db, conf.tbl, conf.col = "testdb", "users", None
+            conf.limitStart, conf.limitStop = start, stop
+            del conf.dumper.tableValues[:]
+            self._entries().dumpTable()
+            self.assertEqual(list(conf.dumper.tableValues[-1]["id"]["values"]) if conf.dumper.tableValues else [], expected)
 
     def test_exclude_all_columns_skips(self):
         set_dbms("MySQL")

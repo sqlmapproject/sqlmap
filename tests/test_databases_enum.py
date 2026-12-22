@@ -451,6 +451,44 @@ class TestPreprocessField(_BaseEnumTest):
                 self.assertEqual(agent.preprocessField(table, "img"), "CONVERT(VARBINARY(MAX),img)", table)
         finally:
             kb.dbms, kb.data.cachedColumns = saved, savedColumns
+class TestDirectBinaryFields(_BaseEnumTest):
+    def test_table_named_as_binary_column(self):
+        from lib.request.direct import direct
+        saved, conf.binaryFields = conf.get("binaryFields"), ["photo"]
+        try:
+            set_dbms("MySQL")
+            queries_ = []
+
+            class _Connector(object):
+                def select(self, query):
+                    queries_.append(query)
+                    return []
+
+            savedConnector, conf.dbmsConnector = conf.get("dbmsConnector"), _Connector()
+            conf.direct = True
+            try:
+                direct("SELECT id,photo FROM app.photo ORDER BY id")
+                direct("SELECT id,photo FROM photo ORDER BY id")
+            finally:
+                conf.dbmsConnector = savedConnector
+            self.assertEqual(queries_, ["SELECT id,HEX(photo) FROM app.photo ORDER BY id", "SELECT id,HEX(photo) FROM photo ORDER BY id"])
+        finally:
+            conf.binaryFields = saved
+class TestDirectStructuredValues(_BaseEnumTest):
+    def test_array_and_json(self):
+        from lib.request.direct import direct
+
+        class _Connector(object):
+            def select(self, query):
+                return [(1, [1, None, u"a,b"], {u"a": [1]}), (2, [], None)]
+
+        set_dbms("PostgreSQL")
+        saved, conf.dbmsConnector = conf.get("dbmsConnector"), _Connector()
+        conf.direct = True
+        try:
+            self.assertEqual([list(row) for row in direct("SELECT id,arr,j FROM t")], [[u"1", u'[1, null, "a,b"]', u'{"a": [1]}'], [u"2", u"[]", u"NULL"]])
+        finally:
+            conf.dbmsConnector = saved
 
 
 class TestGetCount(_BaseEnumTest):

@@ -9,6 +9,7 @@ import re
 
 from lib.core.agent import agent
 from lib.core.bigarray import BigArray
+from lib.core.common import arrayizeValue
 from lib.core.common import Backend
 from lib.core.common import clearConsoleLine
 from lib.core.common import getLimitRange
@@ -317,6 +318,10 @@ class Entries(object):
                     if not entries and query and not kb.dumpKeyboardInterrupt:
                         try:
                             entries = inject.getValue(query, blind=False, time=False, dump=True)
+
+                            if conf.direct and not isNoneValue(entries):  # Note: in all other cases '--start' / '--stop' are being handled by the (injection) techniques
+                                entries = arrayizeValue(entries)
+                                entries = [entries[_] for _ in getLimitRange(len(entries))]
                         except KeyboardInterrupt:
                             entries = None
                             kb.dumpKeyboardInterrupt = True
