@@ -678,6 +678,44 @@ class TestWebBackdoor(unittest.TestCase):
         self.assertEqual(urls, ["http://127.0.0.1/tmpb.php?cmd=cd%20%2Ftmp%20%26%26%20echo%20%27a%2Bb%27%20%23%2541%5Cx41"])
 
 
+class TestWebInit(_GenericBase):
+    def test_asp_backdoor_file_path(self):
+        import lib.takeover.web as wmod
+
+        page = 'sqlmap file uploader <input type=hidden name=scriptsdir value="C:\\inetpub\\Scripts">'
+        patches = {
+            "getManualDirectories": lambda: ["C:/inetpub/wwwroot"],
+            "getAutoDirectories": lambda: [],
+            "readInput": lambda message, default=None, **kwargs: default,
+        }
+        saved = dict((_, getattr(wmod, _)) for _ in patches)
+        saved_conf = dict((_, conf.get(_)) for _ in ("url", "scheme", "hostname", "port", "ipv6"))
+        saved_paths, saved_getPage = kb.absFilePaths, wmod.Request.getPage
+
+        handler = wmod.Web()
+        handler.checkDbmsOs = lambda *args: None
+        handler._webFileInject = handler.webUpload = lambda *args, **kwargs: True
+        handler.webBackdoorRunCmd = lambda cmd: cmd
+
+        try:
+            for name in patches:
+                setattr(wmod, name, patches[name])
+            wmod.Request.getPage = staticmethod(lambda **kwargs: (page, None, None))
+            conf.url, conf.scheme, conf.hostname, conf.port, conf.ipv6 = "http://127.0.0.1/vuln.asp", "http", "127.0.0.1", 80, False
+            kb.absFilePaths = set(["C:/inetpub/wwwroot/vuln.asp"])
+            self._force_os(OS.WINDOWS)
+            handler.webInit()
+        finally:
+            for name in saved:
+                setattr(wmod, name, saved[name])
+            conf.update(saved_conf)
+            kb.absFilePaths, wmod.Request.getPage = saved_paths, saved_getPage
+
+        name = handler.webBackdoorUrl.split('/')[-1]
+        self.assertEqual(handler.webBackdoorFilePath, "C:/inetpub/Scripts/%s" % name)
+        self.assertTrue(handler.webRunCmdFilePath.startswith("C:/inetpub/Scripts/tmpe"))
+
+
 if __name__ == "__main__":
     unittest.main()
 

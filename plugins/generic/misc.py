@@ -127,6 +127,11 @@ class Miscellaneous(object):
             self.delRemoteFile(self.webStagerFilePath)
             self.delRemoteFile(self.webBackdoorFilePath)
 
+            if self.webRunCmdFilePath:  # Note: can't be deleted by itself while being run
+                warnMsg = "remember that the file '%s' can only be " % self.webRunCmdFilePath
+                warnMsg += "deleted manually"
+                logger.warning(warnMsg)
+
         if (not isStackingAvailable() or kb.udfFail) and not conf.direct:
             return
 
