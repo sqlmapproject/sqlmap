@@ -134,5 +134,17 @@ class TestBoundaryEntries(unittest.TestCase):
                 self.assertIn(b.ptype, (2, 3), msg="single-quote prefix %r must be ptype 2/3, got %r" % (b.prefix, b.ptype))
 
 
+class TestInlineQueries(unittest.TestCase):
+    def test_usable_as_subquery(self):
+        # parameter's value can be a part (e.g. column name) of the statement, where a bare "SELECT ..." is a syntax error
+        dbmses, enclosed = set(), set()
+        for test in conf.tests:
+            if test.stype == PAYLOAD.TECHNIQUE.QUERY:
+                dbmses.add(str(test.get("details", {}).get("dbms")))
+                if all(_.startswith('(') and _.endswith(')') for _ in (test.vector, test.request.payload)):
+                    enclosed.add(str(test.get("details", {}).get("dbms")))
+        self.assertEqual(dbmses, enclosed)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
