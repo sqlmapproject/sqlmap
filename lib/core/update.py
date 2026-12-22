@@ -59,7 +59,8 @@ def update():
             output = getText(output)
 
         if success:
-            logger.info("%s the latest revision '%s'" % ("already at" if "already up-to-date" in output else "updated to", extractRegexResult(r"\binstalled sqlmap-(?P<result>\d+\.\d+\.\d+)", output) or extractRegexResult(r"\((?P<result>\d+\.\d+\.\d+)\)", output)))
+            version = extractRegexResult(r"\binstalled sqlmap-(?P<result>\d+(\.\d+)+)", output)
+            logger.info("%s the latest revision '%s'" % ("updated to" if version else "already at", version or extractRegexResult(r"\((?P<result>\d+(\.\d+)+)\)", output) or VERSION))
         else:
             logger.error("update could not be completed ('%s')" % re.sub(r"[^a-z0-9:/\\]+", " ", output).strip())
 
@@ -151,7 +152,7 @@ def update():
         if success:
             logger.info("%s the latest revision '%s'" % ("already at" if "Already" in output else "updated to", getRevisionNumber()))
         else:
-            if "Not a git repository" in output:
+            if "not a git repository" in output.lower():
                 errMsg = "not a valid git repository. Please check out the 'sqlmapproject/sqlmap' repository "
                 errMsg += "from GitHub (e.g. 'git clone --depth 1 %s sqlmap')" % GIT_REPOSITORY
                 logger.error(errMsg)

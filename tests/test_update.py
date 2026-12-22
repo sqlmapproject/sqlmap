@@ -76,5 +76,39 @@ class TestZipballUpdate(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(paths.SQLMAP_ROOT_PATH, "lib", "old.py")))
 
 
+class TestCommandUpdate(unittest.TestCase):
+    def _run(self, output, returncode, type_):
+        class _Process(object):
+            def __init__(self, *args, **kwargs):
+                self.returncode = returncode
+
+            def communicate(self):
+                return output, None
+
+        messages = []
+        saved = (conf.get("updateAll"), update.TYPE, update.subprocess.Popen, update.logger.info, update.logger.error, update.os.path.exists)
+
+        try:
+            conf.updateAll, update.TYPE, update.subprocess.Popen, update.os.path.exists = True, type_, _Process, lambda path: True
+            update.logger.info = update.logger.error = lambda message, *args: messages.append(message)
+            update.update()
+        finally:
+            conf.updateAll, update.TYPE, update.subprocess.Popen, update.logger.info, update.logger.error, update.os.path.exists = saved
+
+        return messages
+
+    def test_pip_messages(self):
+        for output, expected in (
+            (b"Successfully uninstalled sqlmap-1.10.12\nSuccessfully installed sqlmap-2.0\n", "updated to the latest revision '2.0'"),
+            (b"Requirement already satisfied: sqlmap in /usr/lib/python3/dist-packages (2.0)\n", "already at the latest revision '2.0'"),
+            (b"Requirement already up-to-date: sqlmap in /usr/lib/python2.7/dist-packages (1.10.12)\n", "already at the latest revision '1.10.12'"),
+        ):
+            self.assertIn(expected, self._run(output, 0, "pip"))
+
+    def test_git_not_a_repository(self):
+        messages = self._run(b"fatal: not a git repository (or any of the parent directories): .git\n", 128, "dev")
+        self.assertTrue(any(_.startswith("not a valid git repository") for _ in messages), messages)
+
+
 if __name__ == "__main__":
     unittest.main()
