@@ -48,6 +48,7 @@ class _EnumBaseMSSQL(unittest.TestCase):
         self._gv = self.module.inject.getValue
         self._cachedTables = kb.data.get("cachedTables")
         self._cachedColumns = kb.data.get("cachedColumns")
+        self._hintValue = kb.hintValue
         conf.direct = True
         kb.data.cachedTables = {}
         kb.data.cachedColumns = {}
@@ -58,6 +59,7 @@ class _EnumBaseMSSQL(unittest.TestCase):
         self.module.inject.getValue = self._gv
         kb.data.cachedTables = self._cachedTables
         kb.data.cachedColumns = self._cachedColumns
+        kb.hintValue = self._hintValue
 
 
 class TestMSSQLServerEnum(_EnumBaseMSSQL):
@@ -114,6 +116,67 @@ class TestMSSQLServerEnum(_EnumBaseMSSQL):
         self.assertEqual(sorted(tables.keys()), ["appdb", "salesdb"])
         self.assertEqual(tables["appdb"], ["dbo.accounts", "dbo.sessions", "dbo.users"])
         self.assertEqual(tables["salesdb"], ["dbo.invoices", "dbo.orders"])
+
+    def _schemaAware(self, query, *args, **kwargs):
+        # 'sysobjects.uid' is a schema id (SQL Server 2005+), hence joining it with 'sysusers' misses the tables of user-defined schemas
+        self.queries.append(query)
+        return [["dbo.users"], ["Sales.Order Details"]] if "sys.schemas" in query else [["dbo.users"]]
+
+    def test_get_tables_user_defined_schema(self):
+        self.queries = []
+        conf.db = "appdb"
+        self.module.inject.getValue = self._schemaAware
+        self._handler().getTables()
+        self.assertEqual(kb.data.cachedTables, {"appdb": ["Sales.[Order Details]", "dbo.users"]})
+
+    def test_search_user_defined_schema(self):
+        self.queries = []
+        saved = dict((_, conf.get(_)) for _ in ("tbl", "col", "exclude", "excludeSysDbs", "dumper"))
+        savedVersion = kb.dbmsVersion
+        found = []
+
+        class _Dumper(object):
+            def dbTables(self, tables):
+                found.append(tables)
+
+            def dbColumns(self, columns, colConsider, dbs):
+                found.append(dbs)
+
+        try:
+            handler = self._handler()
+            handler.likeOrExact = lambda what: ("2", "='%s'")
+            handler.dumpFoundTables = handler.dumpFoundColumn = lambda *args: None
+            kb.dbmsVersion = ["2022"]
+            conf.exclude = conf.excludeSysDbs = None
+            conf.dumper = _Dumper()
+            conf.db, conf.tbl, conf.col = "appdb", "users", None
+            self.module.inject.getValue = self._schemaAware
+            handler.searchTable()
+            self.assertEqual(found.pop(), {"appdb": ["dbo.users", "Sales.[Order Details]"]})
+            self.assertIn("appdb..sysobjects.name='users'", self.queries[-1])
+            conf.db, conf.tbl, conf.col = "appdb", None, "id"
+            handler.searchColumn()
+            self.assertEqual(found.pop(), {"appdb": {"dbo.users": {"id": None}, "Sales.[Order Details]": {"id": None}}})
+
+            # rows have to be ordered by the value itself (i.e. not by '1'), as the same clause is being used in retrieval of its length
+            conf.direct = False
+            conf.db, conf.tbl, conf.col = "appdb", None, "id"
+            self.module.inject.getValue = lambda query, *args, **kwargs: 2 if kwargs.get("expected") == EXPECTED.INT else (self.queries.append(query), "dbo.users" if "OFFSET 0" in query else "Sales.Order Details")[1]
+            handler.searchColumn()
+            self.assertEqual(found.pop(), {"appdb": {"dbo.users": {"id": None}, "Sales.[Order Details]": {"id": None}}})
+            self.assertIn(" ORDER BY appdb.sys.schemas.name+'.'+appdb..sysobjects.name OFFSET 1 ROWS", self.queries[-1])
+            conf.direct = True
+            self.module.inject.getValue = self._schemaAware
+
+            # no schemas in SQL Server 2000
+            kb.dbmsVersion = ["2000"]
+            conf.db, conf.tbl, conf.col = "appdb", "users", None
+            handler.searchTable()
+            self.assertNotIn("sys.schemas", self.queries[-1])
+        finally:
+            kb.dbmsVersion = savedVersion
+            for key in saved:
+                conf[key] = saved[key]
 
 
 # ---------------------------------------------------------------------------

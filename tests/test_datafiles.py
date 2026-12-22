@@ -83,7 +83,8 @@ class TestQueriesXmlCoverage(unittest.TestCase):
         # Regression: safeSQLIdentificatorNaming() prepends DEFAULT_MSSQL_SCHEMA ('dbo.') to any MSSQL or
         # Sybase table name that has no dot in it. A <tables> query that projects the bare name therefore
         # makes every table owned by anyone but dbo unreachable: --columns/--count/--dump all end up asking
-        # for 'db.dbo.<table>'. Both dialects must join sysusers and project '<owner>.<table>'.
+        # for 'db.dbo.<table>'. Both dialects must resolve the owner and project '<owner>.<table>'.
+        # Note: since SQL Server 2005 the 'sysobjects.uid' is an id of the schema (i.e. not of the user)
         tree = ET.parse(os.path.join(ROOT, "data", "xml", "queries.xml"))
         seen = 0
         for dbms in tree.findall(".//dbms"):
@@ -94,7 +95,7 @@ class TestQueriesXmlCoverage(unittest.TestCase):
                 if not query:
                     continue
                 seen += 1
-                self.assertIn("sysusers", query, msg="%s <tables> does not resolve the table owner" % dbms.get("value"))
+                self.assertIn("sys.schemas" if dbms.get("value") == "Microsoft SQL Server" else "sysusers", query, msg="%s <tables> does not resolve the table owner" % dbms.get("value"))
                 self.assertIn("+'.'+", query, msg="%s <tables> does not qualify the table with its owner" % dbms.get("value"))
         self.assertEqual(seen, 2)
 
