@@ -199,7 +199,7 @@ class TestGetDbs(_BaseEnumTest):
         self._enable_inference()
         d = self._fresh()
 
-        names = ["alpha", "beta", "gamma"]
+        names = ["alpha", "beta", "default"]     # Note: same as with inband techniques, reserved word has to stay unquoted
         state = {"i": 0}
 
         def gv(query, *a, **k):

@@ -174,7 +174,7 @@ class Databases(object):
                     db = unArrayizeValue(inject.getValue(query, union=False, error=False))
 
                     if not isNoneValue(db):
-                        kb.data.cachedDbs.append(safeSQLIdentificatorNaming(db))
+                        kb.data.cachedDbs.append(db)
 
         if not kb.data.cachedDbs and Backend.isDbms(DBMS.MSSQL):
             if any(isTechniqueAvailable(_) for _ in (PAYLOAD.TECHNIQUE.UNION, PAYLOAD.TECHNIQUE.ERROR, PAYLOAD.TECHNIQUE.QUERY)) or conf.direct:
