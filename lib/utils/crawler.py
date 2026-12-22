@@ -166,6 +166,7 @@ def crawl(target, post=None, cookie=None):
 
     try:
         visited = set()
+        scraped = set()
         threadData = getCurrentThreadData()
         threadData.shared.value = OrderedSet()
         threadData.shared.formsFound = False
@@ -292,6 +293,11 @@ def crawl(target, post=None, cookie=None):
                                     url = _urllib.parse.urldefrag(_urllib.parse.urljoin(linkBase, htmlUnescape(href)))[0]
                                 except ValueError:                  # for non-valid links
                                     continue
+
+                                if url in scraped:                  # Note: same (e.g. menu) links are usually repeated on each page
+                                    continue
+
+                                scraped.add(url)
 
                                 if not _inScope(url, target):
                                     continue

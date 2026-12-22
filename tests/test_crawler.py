@@ -25,6 +25,7 @@ from lib.core.data import conf, kb
 from lib.core.datatype import OrderedSet
 from lib.core.threads import getCurrentThreadData
 from lib.request.connect import Connect
+from lib.utils import crawler
 from lib.utils.crawler import crawl, normalizeCrawlingResults
 
 
@@ -100,6 +101,28 @@ class TestCrawlLinks(unittest.TestCase):
         crawl("http://www.target.com/")
         found = set(_[0].rsplit("/", 1)[-1] for _ in kb.targets)
         self.assertEqual(found, set(("quoted.php?id=1", "unquoted.php?id=2", "spaced.php?id=3", "multiline.php?id=4", "image.php?id=5", "entity.php?a=1&id=6")))
+
+    def test_repeated_links(self):
+        menu = u"".join('<a href="/menu%d.php?id=1">menu</a><img src="/logo.png">' % i for i in range(5))
+        requested, checked = [], []
+
+        def getPage(**kwargs):
+            url = kwargs.get("url")
+            requested.append(url)
+            return (menu + u"<a href='%s'>next</a>" % url.replace("id=1", "next=1") if "menu" in url or url.endswith("com/") else "", None, 200)
+
+        self.addCleanup(setattr, crawler, "checkSameHost", crawler.checkSameHost)
+        original = crawler.checkSameHost
+        crawler.checkSameHost = lambda *args: checked.append(args[0]) or original(*args)
+
+        Connect.getPage = staticmethod(getPage)
+        conf.crawlDepth, conf.batch = 3, True
+        crawl("http://www.target.com/")
+        expected = set("menu%d.php?%s=1" % (i, name) for i in range(5) for name in ("id", "next"))
+        self.assertEqual(set(_[0].rsplit("/", 1)[-1] for _ in kb.targets), expected)
+        self.assertTrue(expected <= set(_.rsplit("/", 1)[-1] for _ in requested))
+        self.assertEqual(len(requested), len(set(requested)))
+        self.assertEqual(checked.count("http://www.target.com/menu1.php?id=1"), 1)
 
     def test_invalid_links(self):
         pages = {
