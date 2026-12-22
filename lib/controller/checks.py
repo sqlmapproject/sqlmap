@@ -106,6 +106,7 @@ from lib.core.settings import NULL_CONNECTION_LENGTH_TOLERANCE_HIGH
 from lib.core.settings import NULL_CONNECTION_LENGTH_TOLERANCE_LOW
 from lib.core.settings import NULL_CONNECTION_SKIP_READ_MIN_LENGTH
 from lib.core.settings import PRECONNECT_INCOMPATIBLE_SERVERS
+from lib.core.settings import REFLECTED_VALUE_MARKER
 from lib.core.settings import SINGLE_QUOTE_MARKER
 from lib.core.settings import SLEEP_TIME_MARKER
 from lib.core.settings import SUHOSIN_MAX_VALUE_LENGTH
@@ -635,6 +636,12 @@ def checkSqlInjection(place, parameter, value):
                                         errorSet = set(getFilteredPageContent(threadData.lastErrorPage[1], True, "\n").split("\n"))
                                     else:
                                         errorSet = set()
+
+                                    # Note: original value being reflected (e.g. "ID: 1") is the only difference in case of reflected payload
+                                    if originalSet != trueSet and where == PAYLOAD.WHERE.ORIGINAL and value and REFLECTED_VALUE_MARKER in truePage:
+                                        _ = set(getFilteredPageContent(removeDynamicContent(truePage.replace(REFLECTED_VALUE_MARKER, value)), True, "\n").split("\n"))
+                                        if _ == originalSet:
+                                            trueSet = _
 
                                     if originalSet == trueSet != falseSet:
                                         candidates = trueSet - falseSet - errorSet

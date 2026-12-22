@@ -21,6 +21,7 @@ bootstrap()
 import lib.controller.checks as checks
 from lib.core.agent import agent
 from lib.core.common import getCurrentThreadData
+from lib.core.common import removeReflectiveValues
 from lib.core.convert import getUnicode
 from lib.core.data import conf, kb
 from lib.core.enums import PAYLOAD, PLACE
@@ -183,6 +184,14 @@ class TestDetection(unittest.TestCase):
         self._detect("1", "SELECT id, name FROM users WHERE id=%s", lambda rows, error: (PAGE % ("<b>luther</b>" if rows or error else ""), 200))
         self.assertIsNone(kb.heuristicDbms)
         self.assertIsNone(kb.heuristicExtendedDbms)
+
+    def test_reflected_value(self):
+        # reflected value (i.e. "ID: 1" vs "ID: <payload>") used to hide the small difference
+        conf.technique = [PAYLOAD.TECHNIQUE.BOOLEAN]
+        kb.reflectiveMechanism = True
+        injection = self._detect("1", "SELECT id, name FROM users WHERE id=%s", lambda rows, error: (removeReflectiveValues(getUnicode(PAGE % ("<pre>ID: %s<br>First name: %s</pre>" % (self.requests[-1], rows[0][1]) if rows else "")), self.requests[-1]), 200))
+        self.assertIn(PAYLOAD.TECHNIQUE.BOOLEAN, injection.data)
+        self.assertFalse(injection.notes)
 
 
 if __name__ == "__main__":
