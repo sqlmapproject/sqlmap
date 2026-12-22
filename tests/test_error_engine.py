@@ -114,6 +114,18 @@ class TestOneShotErrorUse(unittest.TestCase):
         eu.Request.queryPage = staticmethod(oracle)
         self.assertIsNone(eu._oneShotErrorUse("SELECT CONCAT(user())"))
 
+    def test_long_value_of_column_with_count_in_name(self):
+        secret = "0123456789" * 3
+        kb.errorChunkLength = 13
+        for field in ("DISCOUNT", "CASEID", "COUNT(*)"):
+            def oracle(payload=None, content=False, raise404=True, **kwargs):
+                match = re.search(r"MID\(.+?,(\d+),(\d+)\)", payload)
+                value = secret[int(match.group(1)) - 1:][:int(match.group(2))] if match else "3"
+                return ("XPATH syntax error: '%s%s%s'" % (kb.chars.start, value, kb.chars.stop), {}, 200) if content else True
+
+            eu.Request.queryPage = staticmethod(oracle)
+            self.assertEqual(eu._oneShotErrorUse("SELECT %s FROM users" % field, field), "3" if field == "COUNT(*)" else secret)
+
 
 class TestErrorChunkLengthHex(unittest.TestCase):
     """Regression: the error-chunk-length search measures the channel's CHARACTER capacity, which is
