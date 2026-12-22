@@ -51,6 +51,7 @@ from lib.core.replication import Replication
 from lib.core.settings import DUMP_FILE_BUFFER_SIZE
 from lib.core.settings import HTML_DUMP_CSS_STYLE
 from lib.core.settings import IS_WIN
+from lib.core.settings import MAX_DUMP_FILEPATH_NAME_LENGTH
 from lib.core.settings import METADB_SUFFIX
 from lib.core.settings import MIN_BINARY_DISK_DUMP_SIZE
 from lib.core.settings import SQLITE_INT_MAX
@@ -460,8 +461,14 @@ class Dump(object):
             db = "All"
         table = tableValues["__infos__"]["table"]
 
-        safeDb = re.sub(r"[^\w]", UNSAFE_DUMP_FILEPATH_REPLACEMENT, unsafeSQLIdentificatorNaming(db))
-        safeTable = re.sub(r"[^\w]", UNSAFE_DUMP_FILEPATH_REPLACEMENT, unsafeSQLIdentificatorNaming(table))
+        def _safeName(name):
+            retVal = re.sub(r"[^\w]", UNSAFE_DUMP_FILEPATH_REPLACEMENT, unsafeSQLIdentificatorNaming(name))
+            if len(getBytes(retVal)) > MAX_DUMP_FILEPATH_NAME_LENGTH:
+                retVal = "%s-%s" % (getBytes(retVal)[:MAX_DUMP_FILEPATH_NAME_LENGTH - 9].decode(UNICODE_ENCODING, "ignore"), hashlib.md5(getBytes(name)).hexdigest()[:8])
+            return retVal
+
+        safeDb = _safeName(db)
+        safeTable = _safeName(table)
 
         self._reportData(tableValues, CONTENT_TYPE.DUMP_TABLE)
 

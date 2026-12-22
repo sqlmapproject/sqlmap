@@ -301,6 +301,17 @@ class TestCsvDump(_FileDumpCase):
         row = [l for l in content.splitlines() if l.strip()][1]
         self.assertEqual(row.split(","), ["NULL", "<blank>", "x"])
 
+    def test_long_names(self):
+        # name longer than what a file system allows must not abort the whole dump
+        conf.dumpFormat = DUMP_FORMAT.CSV
+        for suffix in ("a", "b"):
+            self.d.dbTableValues(_PlainOrderedDict([
+                ("__infos__", {"count": 1, "db": u"\u4e2d" * 128, "table": u"\u6587" * 127 + suffix}),
+                ("id", {"length": 2, "values": ["1"]}),
+            ]))
+        directory = os.path.join(self.tmp, os.listdir(self.tmp)[0])
+        self.assertEqual(len(os.listdir(directory)), 2)
+
     def test_custom_delimiter(self):
         conf.csvDel = ";"
         content = self._dump(self._sample(), DUMP_FORMAT.CSV, "csv")
