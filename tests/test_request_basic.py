@@ -473,6 +473,21 @@ class TestCsrfTokenEncoding(unittest.TestCase):
     def tearDown(self):
         self.env.tearDown()
 
+    def test_second_order_request_in_waf_check(self):
+        # its response has to be compared with the original (second-order) one
+        from lib.core.settings import IPS_WAF_CHECK_PAYLOAD
+        from lib.request.connect import Connect
+
+        saved = kb.get("secondReq")
+        kb.secondReq = ("http://127.0.0.1/second", "GET", None, None, ())
+        try:
+            conf.csrfToken = None
+            Connect.queryPage(value="id=1&x=%s" % IPS_WAF_CHECK_PAYLOAD, place="GET", content=True)
+        finally:
+            kb.secondReq = saved
+
+        self.assertEqual(self.sent[-1]["url"], "http://127.0.0.1/second")
+
     def test_custom_post(self):
         from lib.core.enums import PLACE, POST_HINT
         from lib.request.connect import Connect

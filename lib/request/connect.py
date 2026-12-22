@@ -107,7 +107,6 @@ from lib.core.settings import EVALCODE_ENCODED_PREFIX
 from lib.core.settings import HTTP_ACCEPT_ENCODING_HEADER_VALUE
 from lib.core.settings import HTTP_ZSTD_AVAILABLE
 from lib.core.settings import HTTP_ACCEPT_HEADER_VALUE
-from lib.core.settings import IPS_WAF_CHECK_PAYLOAD
 from lib.core.settings import IS_WIN
 from lib.core.settings import JAVASCRIPT_HREF_REGEX
 from lib.core.settings import LARGE_READ_TRIM_MARKER
@@ -1983,7 +1982,7 @@ class Connect(object):
         if not ignoreSecondOrder:
             if conf.secondUrl:
                 page, headers, code = Connect.getPage(url=conf.secondUrl, cookie=cookie, ua=ua, silent=silent, auxHeaders=auxHeaders, response=response, raise404=False, ignoreTimeout=timeBasedCompare, refreshing=True)
-            elif kb.secondReq and IPS_WAF_CHECK_PAYLOAD not in _urllib.parse.unquote(value or ""):
+            elif kb.secondReq:
                 def _(value):
                     if kb.customInjectionMark in (value or ""):
                         if payload is None:
