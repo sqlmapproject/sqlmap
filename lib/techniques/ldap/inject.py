@@ -41,6 +41,7 @@ from lib.core.settings import LDAP_ERROR_SIGNATURES
 from lib.core.settings import LDAP_FINGERPRINT_ATTRIBUTES
 from lib.core.settings import LDAP_MAX_LENGTH
 from lib.core.settings import LDAP_MAX_RECORDS
+from lib.core.settings import REFLECTED_VALUE_MARKER
 from lib.core.settings import UPPER_RATIO_BOUND
 from lib.request.connect import Connect as Request
 from lib.utils.xrange import xrange
@@ -326,10 +327,11 @@ def _detectAuthBypass(place, parameter):
     if not _isPasswordParam(parameter):
         return None
 
-    starPage = _send(place, parameter, "*")
-    sentinelPage = _send(place, parameter, SENTINEL)
+    # Note: one more plain character shows if the page differs anyway (e.g. nonces or a length validation), while
+    # both characters are left out everywhere as _send() replaces the (e.g. reflected) value inside its own page only
+    starPage, plainPage, sentinelPage = (re.sub(r"%s|[*0]" % REFLECTED_VALUE_MARKER, "", _send(place, parameter, _) or "") for _ in ("*", "0", SENTINEL))
 
-    if starPage and sentinelPage and _ratio(starPage, sentinelPage) < UPPER_RATIO_BOUND:
+    if starPage and sentinelPage and _ratio(starPage, sentinelPage) < UPPER_RATIO_BOUND <= _ratio(plainPage, sentinelPage):
         return "*"
 
     return None

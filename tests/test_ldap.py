@@ -478,6 +478,21 @@ class TestAuthBypassRestriction(unittest.TestCase):
         self.assertTrue(ldap._isPasswordParam("token"))
         self.assertTrue(ldap._isPasswordParam("auth_token"))
 
+    def test_auth_bypass_needs_wildcard(self):
+        """Difference has to be caused by the wildcard itself."""
+        self.addCleanup(setattr, ldap, "_send", ldap._send)
+        style = "/* comment */ " * 20
+        volatile = iter(range(100))
+        for respond, expected in (
+            (lambda value: "Welcome to the mailbox, it has 12 new messages" if value == "*" else "Wrong password", "*"),
+            (lambda value: "Wrong password", None),
+            (lambda value: ldap.stripReflection(style + "Wrong password", value), None),
+            (lambda value: "Password is too short" if len(value) < 3 else "Wrong", None),
+            (lambda value: "Wrong password " + chr(97 + next(volatile)) * 30, None),
+        ):
+            ldap._send = lambda place, parameter, value: respond(value)
+            self.assertEqual(ldap._detectAuthBypass("POST", "password"), expected)
+
     def test_auth_bypass_search_like(self):
         """Search parameter 'q' is NOT reported as auth bypass."""
         self.assertFalse(ldap._isPasswordParam("q"))
