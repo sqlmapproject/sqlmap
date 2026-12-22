@@ -19,7 +19,7 @@ from lib.core.enums import OS
 from thirdparty import six
 
 # sqlmap version (<major>.<minor>.<month>.<monthly commit>)
-VERSION = "1.10.12.195"
+VERSION = "1.10.12.196"
 TYPE = "dev" if VERSION.count('.') > 2 and VERSION.split('.')[-1] != '0' else "stable"
 TYPE_COLORS = {"dev": 33, "stable": 90, "pip": 34}
 VERSION_STRING = "sqlmap/%s#%s" % ('.'.join(VERSION.split('.')[:-1]) if VERSION.count('.') > 2 and VERSION.split('.')[-1] == '0' else VERSION, TYPE)
@@ -558,6 +558,9 @@ BROWSER_CHALLENGE_REGEX = r"(?i)<title>\s*(?:Just a moment\.\.\.|Vercel Security
 
 # Maximum time (in seconds) for a (headless) browser to pass the anti-bot challenge
 BROWSER_CHALLENGE_TIMEOUT = 30
+
+# Maximum number of (leading zero) bits in Anubis proof-of-work challenges being solved (Note: each one doubles the work, while the value comes from the target)
+MAX_ANUBIS_PROOF_OF_WORK_BITS = 24
 
 # Chrome/Chromium (based) browser executables (in order of preference) used with switch '--browser'
 BROWSER_CANDIDATES = ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "chrome", "msedge", "microsoft-edge", "brave-browser", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/Applications/Chromium.app/Contents/MacOS/Chromium", "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge", "%ProgramFiles%\\Google\\Chrome\\Application\\chrome.exe", "%ProgramFiles(x86)%\\Google\\Chrome\\Application\\chrome.exe", "%LocalAppData%\\Google\\Chrome\\Application\\chrome.exe", "%ProgramFiles(x86)%\\Microsoft\\Edge\\Application\\msedge.exe", "%ProgramFiles%\\Microsoft\\Edge\\Application\\msedge.exe")

@@ -345,5 +345,40 @@ class TestGetPage(unittest.TestCase):
         self.assertTrue(kb.browserSolved and not kb.browserFailed)
 
 
+class TestMaliciousChallenge(unittest.TestCase):
+    PAGE = '<script id="anubis_challenge" type="application/json">{"rules":{"algorithm":"%s","difficulty":%d},"challenge":{"randomData":"00ff","id":"1"}}</script><script id="preact_info" type="application/json">%s</script>'
+
+    def setUp(self):
+        self.dropSetCookie, conf.dropSetCookie = conf.get("dropSetCookie"), False
+        self.sleep = time.sleep
+
+    def tearDown(self):
+        conf.dropSetCookie = self.dropSetCookie
+        time.sleep = self.sleep
+
+    def test_difficulty_is_capped(self):
+        for algorithm, difficulty in (("fast", 15), ("slow", 15), ("sha256", 60)):
+            context = antibot.hashlib.sha256
+            antibot.hashlib.sha256 = None           # Note: such proof-of-work must not even be started
+            try:
+                self.assertFalse(antibot.solveAnubis(self.PAGE % (algorithm, difficulty, "null"), "http://example.test/"))
+                self.assertRaises(ValueError, antibot.anubisProofOfWork, "00ff", 60)
+            finally:
+                antibot.hashlib.sha256 = context
+
+    def test_preact(self):
+        delays = []
+
+        def sleep(delay):
+            delays.append(delay)
+            raise ValueError
+
+        time.sleep = sleep
+        self.assertFalse(antibot.solveAnubis(self.PAGE % ("preact", 1, '["redir"]'), "http://example.test/"))
+        self.assertFalse(antibot.solveAnubis(self.PAGE % ("preact", 1, '{"redir":"/","challenge":"x","difficulty":1000000}'), "http://example.test/"))
+        self.assertEqual(len(delays), 1)
+        self.assertLessEqual(delays[0], 60)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -35,6 +35,7 @@ from lib.core.settings import BROWSER_CHALLENGE_REGEX
 from lib.core.settings import BROWSER_CHALLENGE_TIMEOUT
 from lib.core.settings import DEFAULT_COOKIE_DELIMITER
 from lib.core.settings import IS_WIN
+from lib.core.settings import MAX_ANUBIS_PROOF_OF_WORK_BITS
 from lib.request.websocket import WebSocket
 from lib.request.websocket import WebSocketException
 from thirdparty.six.moves import http_cookiejar as _http_cookiejar
@@ -63,8 +64,8 @@ def anubisProofOfWork(randomData, bits, raw=False):
     (42, '00ebbd2e622cc5a6c39c48707ddfd0bd679515e63fd28cbb0426e68448af0714')
     """
 
-    if bits > 32:       # Note: infeasible (genuine ones are way below), would never end
-        raise ValueError("infeasible difficulty")
+    if bits > MAX_ANUBIS_PROOF_OF_WORK_BITS:
+        raise ValueError("too high difficulty")
 
     data = decodeHex(randomData) if raw else getBytes(randomData)
     fmt = "<I" if raw and ord(data[-1:]) >= 128 else ">I"
@@ -146,7 +147,7 @@ def solveAnubis(page, url):
         singleTimeLogMessage(infoMsg)
 
         try:
-            time.sleep(int(info.get("difficulty") or 0) * 0.08 + 0.1)  # Note: server rejects responses that are faster than 'difficulty' * 80ms
+            time.sleep(min(int(info.get("difficulty") or 0) * 0.08 + 0.1, BROWSER_CHALLENGE_TIMEOUT))  # Note: server rejects responses that are faster than 'difficulty' * 80ms
             target = _urllib.parse.urljoin(url, "%s&result=%s" % (info["redir"], hashlib.sha256(getBytes(info["challenge"])).hexdigest()))
         except Exception as ex:
             singleTimeWarnMessage("target sent a malformed Anubis challenge ('%s')" % getUnicode(ex))
