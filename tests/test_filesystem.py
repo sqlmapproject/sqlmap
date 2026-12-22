@@ -504,7 +504,7 @@ class TestMSSQLFilesystem(_FsBase):
         # >500 chars of base64 so the splitter actually wraps lines
         content = b"Z" * 600
         fs._stackedWriteFileCertutilExe("C:\\T", "local", content,
-                                        "C:\\out.bin", "binary")
+                                        "C:\\my out.bin", "binary")
 
         b64 = encodeBase64(content, binary=False)
         # uploaded text == base64 rejoined on newline at 500-char boundaries
@@ -514,7 +514,7 @@ class TestMSSQLFilesystem(_FsBase):
         # certutil -decode command targeting the remote file
         self.assertEqual(len(cmds), 1)
         self.assertIn("certutil -f -decode", cmds[0])
-        self.assertIn("C:\\out.bin", cmds[0])
+        self.assertIn("\"C:\\my out.bin\"", cmds[0])
 
 
 # --------------------------------------------------------------------------- #

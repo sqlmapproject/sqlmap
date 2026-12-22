@@ -229,8 +229,8 @@ class Filesystem(GenericFilesystem):
 
             commands = (
                 "cd \"%s\"" % tmpPath,
-                "ren %s %s" % (chunkName, remoteFileName),
-                "move /Y %s %s" % (remoteFileName, remoteFile)
+                "ren %s \"%s\"" % (chunkName, remoteFileName),
+                "move /Y \"%s\" \"%s\"" % (remoteFileName, remoteFile)
             )
 
             self.execCmd(" & ".join(command for command in commands))
@@ -247,10 +247,10 @@ class Filesystem(GenericFilesystem):
 
                 if i == 0:
                     debugMsg = "renaming chunk "
-                    copyCmd = "ren %s %s" % (chunkName, remoteFileName)
+                    copyCmd = "ren %s \"%s\"" % (chunkName, remoteFileName)
                 else:
                     debugMsg = "appending chunk "
-                    copyCmd = "copy /B /Y %s+%s %s" % (remoteFileName, chunkName, remoteFileName)
+                    copyCmd = "copy /B /Y \"%s\"+%s \"%s\"" % (remoteFileName, chunkName, remoteFileName)
 
                 debugMsg += "%s\\%s to %s file %s\\%s" % (tmpPath, chunkName, fileType, tmpPath, remoteFileName)
                 logger.debug(debugMsg)
@@ -267,7 +267,7 @@ class Filesystem(GenericFilesystem):
 
             commands = (
                 "cd \"%s\"" % tmpPath,
-                "move /Y %s %s" % (remoteFileName, remoteFile)
+                "move /Y \"%s\" \"%s\"" % (remoteFileName, remoteFile)
             )
 
             self.execCmd(" & ".join(command for command in commands))
@@ -380,7 +380,7 @@ class Filesystem(GenericFilesystem):
 
         commands = (
             "cd \"%s\"" % tmpPath,
-            "certutil -f -decode %s %s" % (randFile, remoteFile),
+            "certutil -f -decode %s \"%s\"" % (randFile, remoteFile),
             "del /F /Q %s" % randFile
         )
 

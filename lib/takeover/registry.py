@@ -6,9 +6,12 @@ See the file 'LICENSE' for copying permission
 """
 
 import os
+import re
 
 from lib.core.common import openFile
+from lib.core.common import posixToNtSlashes
 from lib.core.common import randomStr
+from lib.core.convert import getUnicode
 from lib.core.data import conf
 from lib.core.data import logger
 from lib.core.enums import REGISTRY_OPERATION
@@ -23,6 +26,9 @@ class Registry(object):
         self._regValue = regValue
         self._regType = regType
         self._regData = regData
+
+        if re.search(r"\A[^\"]*\s[^\"]*\Z", getUnicode(regData or "")):
+            self._regData = "\"%s\"" % re.sub(r"(\\+)\Z", r"\1\1", regData)
 
         self._randStr = randomStr(lowercase=True)
         self._batPathRemote = "%s/tmpr%s.bat" % (conf.tmpPath, self._randStr)
@@ -79,7 +85,7 @@ class Registry(object):
 
         logger.debug("reading registry key '%s' value '%s'" % (regKey, regValue))
 
-        data = self.evalCmd(self._batPathRemote)
+        data = self.evalCmd("call \"%s\"" % posixToNtSlashes(self._batPathRemote))
 
         if data and not parse:
             pattern = '    '
@@ -101,7 +107,7 @@ class Registry(object):
         debugMsg += "to registry key '%s'" % self._regKey
         logger.debug(debugMsg)
 
-        self.execCmd(cmd=self._batPathRemote)
+        self.execCmd(cmd="call \"%s\"" % posixToNtSlashes(self._batPathRemote))
         self.delRemoteFile(self._batPathRemote)
 
     def delRegKey(self, regKey, regValue):
@@ -114,5 +120,5 @@ class Registry(object):
         debugMsg += "from registry key '%s'" % self._regKey
         logger.debug(debugMsg)
 
-        self.execCmd(cmd=self._batPathRemote)
+        self.execCmd(cmd="call \"%s\"" % posixToNtSlashes(self._batPathRemote))
         self.delRemoteFile(self._batPathRemote)

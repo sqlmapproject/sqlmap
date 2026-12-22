@@ -410,15 +410,15 @@ class TestMisc(_GenericBase):
         self._force_os(OS.LINUX)
         m = _TestMisc()
         m.delRemoteFile("/tmp/foo")
-        self.assertEqual(m.execCmdCalls[-1], ("rm -f /tmp/foo", True))
+        self.assertEqual(m.execCmdCalls[-1], ("rm -f \"/tmp/foo\"", True))
 
     def test_del_remote_file_windows(self):
         set_dbms("MySQL")
         self._force_os(OS.WINDOWS)
         m = _TestMisc()
-        m.delRemoteFile("C:/tmp/foo")
+        m.delRemoteFile("C:/Program Files/foo")
         cmd, silent = m.execCmdCalls[-1]
-        self.assertTrue(cmd.startswith("del /F /Q"))
+        self.assertEqual(cmd, "del /F /Q \"C:\\Program Files\\foo\"")
         self.assertTrue(silent)
 
     def test_del_remote_file_empty_noop(self):
@@ -714,6 +714,36 @@ class TestWebInit(_GenericBase):
         name = handler.webBackdoorUrl.split('/')[-1]
         self.assertEqual(handler.webBackdoorFilePath, "C:/inetpub/Scripts/%s" % name)
         self.assertTrue(handler.webRunCmdFilePath.startswith("C:/inetpub/Scripts/tmpe"))
+
+
+class TestRegistry(_GenericBase):
+    def test_paths_and_data_with_spaces(self):
+        from lib.takeover.registry import Registry
+
+        calls, batches = [], []
+        saved = (conf.tmpPath, conf.outputPath)
+        conf.tmpPath, conf.outputPath = "C:/Program Files/MSSQL/Log", tempfile.mkdtemp()
+
+        def _writeFile(local, remote, *args, **kwargs):
+            with open(local) as f:
+                batches.append(f.read())
+
+        try:
+            handler = Registry()
+            handler.writeFile = _writeFile
+            handler.execCmd = lambda cmd: calls.append(cmd)
+            handler.delRemoteFile = lambda filename: None
+
+            for data in ("C:\\Program Files\\", "plain", 1):
+                handler.addRegKey("HKLM\\Foo", "bar", "REG_SZ", data)
+        finally:
+            os.rmdir(conf.outputPath)
+            conf.tmpPath, conf.outputPath = saved
+
+        self.assertTrue(calls[0].startswith("call \"C:\\Program Files\\MSSQL\\Log\\tmpr"), calls[0])
+        self.assertIn("/d \"C:\\Program Files\\\\\" /f", batches[0])
+        self.assertIn("/d plain /f", batches[1])
+        self.assertIn("/d 1 /f", batches[2])
 
 
 if __name__ == "__main__":

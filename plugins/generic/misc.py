@@ -101,9 +101,9 @@ class Miscellaneous(object):
 
         if Backend.isOs(OS.WINDOWS):
             filename = posixToNtSlashes(filename)
-            cmd = "del /F /Q %s" % filename
+            cmd = "del /F /Q \"%s\"" % filename
         else:
-            cmd = "rm -f %s" % filename
+            cmd = "rm -f \"%s\"" % filename
 
         self.execCmd(cmd, silent=True)
 
