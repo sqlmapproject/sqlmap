@@ -647,6 +647,8 @@ def _extractSlots(schema):
             nested = {}
             if returnObj and returnObj.get("kind") == "OBJECT":
                 for rf in (returnObj.get("fields") or []):
+                    if _requiresArgs(rf):
+                        continue
                     rfChain = _unwrapType(rf.get("type", {}))
                     rfName = _leafName(rfChain)
                     rfObj = typeByName.get(rfName) if rfName else None
@@ -752,12 +754,19 @@ def _inputSlots(op, rootName, fieldName, allArgs, argName, typeObj,
                         returnKind, returnType, returnSel, typeByName, slots, _depth + 1, _seen)
 
 
+def _requiresArgs(field):
+    # Field having a required argument can't be selected on its own (i.e. whole document would be rejected)
+    return any((_.get("type") or {}).get("kind") == "NON_NULL" and _.get("defaultValue") is None for _ in (field.get("args") or []))
+
+
 def _scalarFields(objType, typeByName, depth=0):
     # Return scalar/leaf field names reachable from `objType` (for selection set)
     if not objType or depth > 3:
         return []
     names = []
     for fld in (objType.get("fields") or []):
+        if _requiresArgs(fld):
+            continue
         fType = typeByName.get(_leafName(_unwrapType(fld.get("type", {}))))
         if not fType or fType.get("kind") in ("SCALAR", "ENUM"):
             names.append(fld["name"])

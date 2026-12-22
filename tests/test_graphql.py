@@ -787,6 +787,22 @@ class TestGraphqlMakeOracle(unittest.TestCase):
         self.assertEqual(truthBatch(["1=1", "1=2", "1=1"]), [True, False, True])
 
 
+class TestGraphqlSelection(unittest.TestCase):
+    def test_field_with_required_argument_is_not_selected(self):
+        string, obj = {"kind": "SCALAR", "name": "String"}, {"kind": "OBJECT", "name": "User"}
+        size = [{"name": "size", "defaultValue": None, "type": {"kind": "NON_NULL", "name": None, "ofType": {"kind": "SCALAR", "name": "Int"}}}]
+        optional = [{"name": "size", "defaultValue": None, "type": {"kind": "SCALAR", "name": "Int"}}]
+        schema = {"queryType": {"name": "Query"}, "types": [
+            {"kind": "OBJECT", "name": "Query", "fields": [{"name": "user", "type": obj, "args": [{"name": "name", "type": string}]}]},
+            {"kind": "OBJECT", "name": "User", "fields": [{"name": "nick", "type": string, "args": []}, {"name": "icon", "type": string, "args": optional}, {"name": "avatar", "type": string, "args": size}, {"name": "friend", "type": obj, "args": size}]}]}
+        self.assertEqual(gi._extractSlots(schema)[0].returnSel, "{ nick icon }")
+
+    def test_introspection_reaches_nested_list_type(self):
+        # [String!]! consists of 4 levels
+        from lib.core.settings import GRAPHQL_INTROSPECTION_QUERY
+        self.assertTrue(all(_.count("kind name") == 4 for _ in re.findall(r"(?m)^ {8}type \{.+", GRAPHQL_INTROSPECTION_QUERY)))
+
+
 class TestVulnserverGraphqlParser(unittest.TestCase):
     """The vulnserver's selection parser must survive aliased batches and bracketed payloads"""
 
