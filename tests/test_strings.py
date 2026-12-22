@@ -99,6 +99,21 @@ class TestMiscStrings(unittest.TestCase):
         finally:
             reset_dbms()
 
+    def test_decodeIntToUnicode_code_points(self):
+        try:
+            for dbms in ("PostgreSQL", "CrateDB", "ClickHouse", "MimerSQL", "SAP HANA", "Raima Database Manager"):
+                set_dbms(dbms)
+                self.assertEqual(decodeIntToUnicode(0x20AC), u"\u20ac")
+        finally:
+            reset_dbms()
+
+    def test_clickhouse_character_functions(self):
+        # Note: ClickHouse's substring() and length() work with bytes, while characters are being inferred
+        from lib.core.data import queries
+        for name in ("inference", "substring", "bitchar", "bitmap"):
+            self.assertIn("substringUTF8(", getattr(queries["ClickHouse"], name).query)
+        self.assertEqual(queries["ClickHouse"].length.query, "lengthUTF8(%s)")
+
     def test_decodeIntToUnicode(self):
         from lib.core.common import Backend
         from lib.core.data import kb

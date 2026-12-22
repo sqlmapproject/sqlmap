@@ -1432,7 +1432,7 @@
 
     <dbms value="ClickHouse">
         <cast query="CAST(%s AS Nullable(String))"/>
-        <length query="length(%s)"/>
+        <length query="lengthUTF8(%s)"/>
         <hex query="hex(%s)"/>
         <isnull query="ifNull(%s, ' ')"/>
         <delimiter query="||"/>
@@ -1444,12 +1444,12 @@
         <order query="ORDER BY %s ASC"/>
         <count query="COUNT(%s)"/>
         <comment query="--" query2="//"/>
-        <substring query="substring(%s,%d,%d)"/>
+        <substring query="substringUTF8(%s,%d,%d)"/>
         <concatenate query="%s||%s"/>
         <case query="SELECT (CASE WHEN (%s) THEN '1' ELSE '0' END)"/>
-        <inference query="substring((%s),%d,1)>'%c'" />
-        <bitmap query="MOD(FLOOR(reinterpretAsUInt8(substring((%s), CAST(1+FLOOR((%s-%s)/%s) AS Int32), 1)) / POWER(2, MOD((%s-%s),%s))), 2)=1"/>
-        <bitchar query="MOD(FLOOR(reinterpretAsUInt8(substring((%s),%s,1)) / POWER(2,%s)),2)=1"/>
+        <inference query="substringUTF8((%s),%d,1)>'%c'" />
+        <bitmap query="MOD(FLOOR(reinterpretAsUInt8(substringUTF8((%s), CAST(1+FLOOR((%s-%s)/%s) AS Int32), 1)) / POWER(2, MOD((%s-%s),%s))), 2)=1"/>
+        <bitchar query="MOD(FLOOR(reinterpretAsUInt8(substringUTF8((%s),%s,1)) / POWER(2,%s)),2)=1"/>
         <bitcol query="MOD(FLOOR(%s / POWER(2,%s)),2)=1"/>
         <banner query="select version()"/>
         <current_user query="currentUser()"/>
