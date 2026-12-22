@@ -6300,11 +6300,13 @@ def removePostHintPrefix(value):
 
     >>> removePostHintPrefix("JSON id")
     'id'
+    >>> removePostHintPrefix("JSON #2 id")
+    'id'
     >>> removePostHintPrefix("id")
     'id'
     """
 
-    return re.sub(r"\A(%s) " % '|'.join(re.escape(__) for __ in getPublicTypeMembers(POST_HINT, onlyValues=True)), "", value)
+    return re.sub(r"\A(%s) (#\d+ )?" % '|'.join(re.escape(__) for __ in getPublicTypeMembers(POST_HINT, onlyValues=True)), "", value)
 
 
 def chunkSplitPostData(data):
