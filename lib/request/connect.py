@@ -1622,16 +1622,17 @@ class Connect(object):
                         conf.httpHeaders[i] = (conf.httpHeaders[i][0], token.value)
 
         if conf.rParam:
-            def _randomizeParameter(paramString, randomParameter):
+            def _randomizeParameter(paramString, randomParameter, delimiter=conf.paramDel):
                 retVal = paramString
-                # Note: anchor to a real parameter boundary (start, or the '&'/';' delimiter with any
+                delimiter = re.escape(delimiter or "&;")
+                # Note: anchor to a real parameter boundary (start, or the ('&'/';' by default) delimiter with any
                 # following space), like _adjustParameter, so randomizing 'id' does not match inside a
                 # longer name such as 'user-id'/'session-id'; the captured prefix is kept on replace
-                match = re.search(r"(?:\A|[&;]\s*)%s=(?P<value>[^&;]*)" % re.escape(randomParameter), paramString)
+                match = re.search(r"(?:\A|[%s]\s*)%s=(?P<value>[^%s]*)" % (delimiter, re.escape(randomParameter), delimiter), paramString)
                 if match:
                     origValue = match.group("value")
                     newValue = randomizeParameterValue(origValue) if randomParameter not in kb.randomPool else random.sample(kb.randomPool[randomParameter], 1)[0]
-                    retVal = re.sub(r"(\A|[&;]\s*)%s=[^&;]*" % re.escape(randomParameter), lambda m: "%s%s=%s" % (m.group(1), randomParameter, newValue), paramString)
+                    retVal = re.sub(r"(\A|[%s]\s*)%s=[^%s]*" % (delimiter, re.escape(randomParameter), delimiter), lambda m: "%s%s=%s" % (m.group(1), randomParameter, newValue), paramString)
                 else:
                     match = re.search(r"(\A|\b)(%s\b[^\w]+)(?P<value>\w+)" % re.escape(randomParameter), paramString)
                     if match:
@@ -1648,7 +1649,7 @@ class Connect(object):
                         elif item in (PLACE.POST, PLACE.CUSTOM_POST) and post:
                             post = _randomizeParameter(post, randomParameter)
                         elif item == PLACE.COOKIE and cookie:
-                            cookie = _randomizeParameter(cookie, randomParameter)
+                            cookie = _randomizeParameter(cookie, randomParameter, conf.cookieDel)
                         elif item == PLACE.URI and uri:
                             uri = _randomizeParameter(uri, randomParameter)
 

@@ -595,5 +595,42 @@ class TestHostHeader(unittest.TestCase):
         self.assertEqual(hosts, ["vhost.test", "second.test:8080", "second.test:8080"])
 
 
+class TestRandomizeDelimiter(unittest.TestCase):
+    def setUp(self):
+        import test_authrefresh
+        from lib.request.connect import Connect
+        self.env = test_authrefresh.TestAuthRefresh("setUp")
+        self.env.setUp()
+        conf.authRefresh = None
+        self.sent = []
+
+        def getPage(**kwargs):
+            self.sent.append(kwargs)
+            return self.page, {}, 200
+
+        self.page = ""
+        Connect.getPage = staticmethod(getPage)
+
+    def tearDown(self):
+        self.env.tearDown()
+
+    def test_param_del(self):
+        import re
+        from lib.core.enums import PLACE
+        from lib.request.connect import Connect
+
+        conf.rParam = ["b"]
+        conf.skipUrlEncode = True
+        for delimiter, body in (('|', "b=22|id=1|cc=3"), (None, "b=22&id=1&cc=3")):
+            conf.paramDel = delimiter
+            conf.parameters = {PLACE.POST: body}
+            conf.paramDict = {PLACE.POST: {"id": "1"}}
+            for _ in range(5):
+                Connect.queryPage(value=body, place=PLACE.POST, content=True)
+                delimiter = re.escape(delimiter or '&')
+                self.assertTrue(re.search(r"\Ab=\d\d%sid=1%scc=3\Z" % (delimiter, delimiter), self.sent[-1]["post"]), self.sent[-1]["post"])
+                delimiter = conf.paramDel
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
