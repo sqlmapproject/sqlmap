@@ -9,6 +9,7 @@ enum helpers, DBMS alias/version checks, column prioritization.
 """
 
 import os
+import subprocess
 import sys
 import unittest
 
@@ -19,6 +20,16 @@ bootstrap()
 from lib.core import common as C
 from lib.core.settings import NULL
 from lib.core.enums import DBMS
+
+
+class TestClosedStreams(unittest.TestCase):
+    def test_closed(self):
+        if os.name != "posix":
+            self.skipTest("POSIX shell needed")
+        for redirection in ("<&-", ">&-", "<&- >&- 2>&-"):
+            process = subprocess.Popen("exec '%s' -B sqlmap.py --version %s" % (sys.executable, redirection), shell=True, cwd=C.paths.SQLMAP_ROOT_PATH, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            error = process.communicate()[1]
+            self.assertEqual((process.returncode, error), (0, b""), redirection)
 
 
 class TestStats(unittest.TestCase):
