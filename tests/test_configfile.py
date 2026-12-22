@@ -90,6 +90,17 @@ class TestConfigFileContract(unittest.TestCase):
                              if not re.search(r"\bconf\.%s\b" % option, sources) and '"%s"' % option not in sources))
         self.assertEqual(orphans, [], "configure nothing: %s" % ", ".join(orphans))
 
+    def test_every_documented_switch_is_known(self):
+        """The other direction: a documented switch missing from optDict is silently dropped by '--save'
+        and rejected by the REST API (hidden ones are added directly to the 'parser')."""
+
+        with open(os.path.join(ROOT, "lib", "parse", "cmdline.py")) as f:
+            documented = re.findall(r'(?<!parser)\.add_argument\([^\n]*dest="(\w+)"', f.read())
+
+        self.assertGreater(len(documented), 100)
+        known = set(option for options in optDict.values() for option in options)
+        self.assertEqual(sorted(set(documented) - known - set(("header", "mnemonics", "gui", "shell", "tui"))), [])
+
 
 class TestConfigFileRoundTrip(unittest.TestCase):
     """'--save' writes through the same optDict families, and the library facade serializes its kwargs

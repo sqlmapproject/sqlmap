@@ -97,6 +97,7 @@ optDict = {
         "paramFilter": "string",
         "dbms": "string",
         "dbmsCred": "string",
+        "esperanto": "boolean",
         "os": "string",
         "invalidBignum": "boolean",
         "invalidLogical": "boolean",
