@@ -21,6 +21,17 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _testutils import bootstrap
+from lib.request.websocket import (
+    WebSocket,
+    WebSocketConnectionClosedException,
+    WebSocketException,
+    WebSocketTimeoutException,
+    _GUID,
+    OPCODE_TEXT,
+    OPCODE_CONTINUATION,
+    OPCODE_PING,
+    OPCODE_CLOSE,
+)
 bootstrap()
 
 from lib.request.websocket import (
@@ -308,6 +319,35 @@ class TestProxy(unittest.TestCase):
         finally:
             W.socket.create_connection = original
             env.tearDown()
+
+
+class TestFrameSize(unittest.TestCase):
+    def test_declared_size_is_capped(self):
+        ws = _client(b"\x81\x7f" + struct.pack("!Q", 1 << 40))
+        ws._recvSome = lambda: self.fail("frame of such size must not be read")
+        self.assertRaises(WebSocketException, ws.recv)
+
+    def test_fragments_are_capped(self):
+        import lib.request.websocket as W
+
+        original = W.MAX_CONNECTION_TOTAL_SIZE if hasattr(W, "MAX_CONNECTION_TOTAL_SIZE") else None
+        W.MAX_CONNECTION_TOTAL_SIZE = 1000
+        ws = _client()
+        frames = [_serverFrame("x" * 100, fin=0)] * 50
+        ws._recvSome = lambda: frames.pop() if frames else b""
+        try:
+            with self.assertRaises(WebSocketException) as context:
+                ws.recv()
+            self.assertIn("oversized", str(context.exception))
+        finally:
+            W.MAX_CONNECTION_TOTAL_SIZE = original
+
+    def test_large_frame(self):
+        frame = _serverFrame("x\n" * 150000 + "y")
+        chunks = [frame[_:_ + 8192] for _ in range(0, len(frame), 8192)][::-1]
+        ws = _client()
+        ws._recvSome = lambda: chunks.pop()
+        self.assertEqual(ws.recv(), "x\n" * 150000 + "y")
 
 
 if __name__ == "__main__":

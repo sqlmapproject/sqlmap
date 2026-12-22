@@ -19,8 +19,9 @@ import struct
 
 from lib.core.convert import getBytes
 from lib.core.convert import getText
-from lib.request.http2 import _connect_socket
+from lib.core.settings import MAX_CONNECTION_TOTAL_SIZE
 from lib.request.http2 import H2Error
+from lib.request.http2 import _connect_socket
 from thirdparty.six.moves import urllib as _urllib
 
 _GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"    # RFC 6455 magic value for the accept key
@@ -186,6 +187,8 @@ class WebSocket(object):
 
             data += payload
             receivedFragment = True
+            if len(data) > MAX_CONNECTION_TOTAL_SIZE:
+                raise WebSocketException("oversized WebSocket message")
             if fin:
                 break
 
@@ -212,13 +215,17 @@ class WebSocket(object):
         return fin, opcode, payload
 
     def _readStrict(self, count):
-        while len(self._buffer) < count:
+        if count > MAX_CONNECTION_TOTAL_SIZE:
+            raise WebSocketException("oversized WebSocket frame")
+
+        data = bytearray(self._buffer)      # Note: appending to (immutable) bytes is quadratic in case of large frames
+        while len(data) < count:
             chunk = self._recvSome()
             if not chunk:
                 raise WebSocketConnectionClosedException("WebSocket connection closed")
-            self._buffer += chunk
+            data += chunk
 
-        result, self._buffer = self._buffer[:count], self._buffer[count:]
+        result, self._buffer = bytes(data[:count]), bytes(data[count:])
         return result
 
     def _recvSome(self):
