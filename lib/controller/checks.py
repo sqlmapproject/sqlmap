@@ -121,6 +121,7 @@ from lib.request.comparison import comparison
 from lib.request.inject import checkBooleanExpression
 from lib.request.templates import getPageTemplate
 from lib.utils.dialect import dialectCheckDbms
+from lib.utils.nonsql import blockedStatus
 from lib.techniques.union.test import unionTest
 from lib.techniques.union.use import configUnion
 from thirdparty import six
@@ -1693,7 +1694,14 @@ def checkWaf():
     kb.checkWafMode = True
 
     try:
-        retVal = (Request.queryPage(place=place, value=value, getRatioValue=True, noteResponseTime=False, silent=True, raise404=False, disableTampering=True)[1] or 0) < IPS_WAF_CHECK_RATIO
+        def _differs(value):
+            return (Request.queryPage(place=place, value=value, getRatioValue=True, noteResponseTime=False, silent=True, raise404=False, disableTampering=True)[1] or 0) < IPS_WAF_CHECK_RATIO
+
+        retVal = _differs(value)
+
+        # Note: target can differ for a harmless value too (e.g. API refusing any unknown parameter or a repeated change request)
+        if retVal and not kb.identifiedWafs and _differs(value.replace(payload, str(randomInt()))) and not blockedStatus(getCurrentThreadData().lastCode):
+            retVal = False
     except SqlmapConnectionException:
         retVal = True
     finally:

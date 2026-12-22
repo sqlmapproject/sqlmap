@@ -532,7 +532,24 @@ class TestCheckWaf(_ChecksTestBase):
         self._patchQueryPage(lambda *a, **kw: ("ok", 0.9, 200))
         self.assertFalse(checks.checkWaf())
 
+    def test_not_detected_when_harmless_value_differs_too(self):
+        # e.g. API refusing any unknown parameter, while after a block (e.g. ban) nothing can be told
+        checks.readInput = lambda *a, **kw: True
+        import lib.utils.wafbypass as wafbypass
+        self.addCleanup(setattr, wafbypass, "neutralizeFingerprint", wafbypass.neutralizeFingerprint)
+        wafbypass.neutralizeFingerprint = lambda: None
+
+        for harmless, code, expected in ((0.1, 400, False), (0.1, 403, True), (0.9, 200, True)):
+            def _fn(*args, **kwargs):
+                attack = "UNION" in kwargs["value"]
+                getCurrentThreadData().lastCode = 400 if attack else code
+                return None, 0.1 if attack else harmless
+
+            self._patchQueryPage(_fn)
+            self.assertEqual(checks.checkWaf(), expected)
+
     def test_detected_on_low_ratio(self):
+        getCurrentThreadData().lastCode = 403
         self._patchQueryPage(lambda *a, **kw: ("blocked", 0.1, 403))
         checks.readInput = lambda *a, **kw: True   # continue + accept bypass
         import lib.utils.wafbypass as wafbypass
