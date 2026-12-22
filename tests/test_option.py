@@ -1147,8 +1147,9 @@ class TestCleanupOptionsExtra(unittest.TestCase):
 
     def test_unknown_encoding_raises(self):
         with self._ctx():
-            conf.encoding = "definitely-not-an-encoding"
-            self.assertRaises(SqlmapValueException, option._cleanupOptions)
+            for encoding in ("definitely-not-an-encoding", u"\xe4"):
+                conf.encoding = encoding
+                self.assertRaises(SqlmapValueException, option._cleanupOptions)
 
 
 class TestBasicOptionValidationExtra(unittest.TestCase):
@@ -1757,6 +1758,9 @@ class TestSetHTTPHandlersProxyCredentials(unittest.TestCase):
         for port in ("0", "65536", "abc", ""):
             with self.assertRaises(SqlmapSyntaxException):
                 self._run("http://127.0.0.1:%s" % port)
+
+    def test_non_ascii_proxy_cred(self):
+        self.assertEqual(self._run("http://127.0.0.1:8080", u"k\xf6r:p\u20ac"), "k%C3%B6r:p%E2%82%AC@127.0.0.1:8080")
 
 
 

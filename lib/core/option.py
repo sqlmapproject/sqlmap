@@ -64,6 +64,7 @@ from lib.core.common import urldecode
 from lib.core.compat import cmp
 from lib.core.compat import round
 from lib.core.compat import xrange
+from lib.core.convert import getBytes
 from lib.core.convert import getUnicode
 from lib.core.data import conf
 from lib.core.data import kb
@@ -1394,7 +1395,7 @@ def _setHTTPHandlers():
                 if conf.proxyCred:
                     # Reference: https://stackoverflow.com/questions/34079/how-to-specify-an-authenticated-proxy-for-a-python-http-connection
                     # Note: (raw) credentials have to be URL-encoded, as urllib decodes them (e.g. '%41' would become 'A')
-                    proxyString = "%s@" % ':'.join(_urllib.parse.quote(_, safe="") for _ in conf.proxyCred.split(':', 1))
+                    proxyString = "%s@" % ':'.join(_urllib.parse.quote(getBytes(_), safe="") for _ in conf.proxyCred.split(':', 1))
                 elif match:
                     # Note: credentials from the proxy URL itself (kept URL-encoded, as urllib decodes them on its own)
                     proxyString = "%s:%s@" % (match.group(1), match.group(2))
@@ -1913,7 +1914,7 @@ def _cleanupOptions():
     if conf.encoding:
         try:
             codecs.lookup(conf.encoding)
-        except LookupError:
+        except (LookupError, ValueError):   # Note: ValueError in case of non-ASCII name on Python 2
             errMsg = "unknown encoding '%s'" % conf.encoding
             raise SqlmapValueException(errMsg)
 
