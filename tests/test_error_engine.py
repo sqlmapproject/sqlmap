@@ -238,6 +238,27 @@ class TestErrorChunkLengthHex(unittest.TestCase):
             self.assertGreater(plain, MIN_ERROR_CHUNK_LENGTH)      # the channel holds more than the floor
 
 
+class TestErrorMultipleRows(unittest.TestCase):
+    def test_case_expression_in_query_with_table(self):
+        # Note: only the count has to be queried here to see that the query is not being treated as a scalar one
+        saved = (eu.initTechnique, eu._oneShotErrorUse, eu._errorFields, getCurrentThreadData().technique, kb.injection.data, conf.get("threads"), kb.get("threadContinue"))
+        queries = []
+        eu.initTechnique = lambda technique: None
+        eu._oneShotErrorUse = lambda expression, *args, **kwargs: queries.append(expression) or "2"
+        eu._errorFields = lambda expression, fields, fieldsList, num=None, *args, **kwargs: [str(num)]
+        try:
+            setTechnique(PAYLOAD.TECHNIQUE.ERROR)
+            kb.injection.data = {PAYLOAD.TECHNIQUE.ERROR: _make_vector()}
+            conf.threads, kb.threadContinue = 1, True
+            set_dbms("MySQL")
+            self.assertEqual(list(eu.errorUse("SELECT name FROM (SELECT (CASE WHEN id>2 THEN 1 ELSE 2 END) AS name FROM users) x")), ["0", "1"])
+            self.assertIn("COUNT(*)", queries[0])
+            self.assertEqual(eu.errorUse("SELECT (CASE WHEN (SELECT COUNT(*) FROM users)>2 THEN 1 ELSE 0 END)"), "None")
+        finally:
+            eu.initTechnique, eu._oneShotErrorUse, eu._errorFields, technique, kb.injection.data, conf.threads, kb.threadContinue = saved
+            setTechnique(technique)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
 
