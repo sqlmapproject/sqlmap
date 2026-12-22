@@ -6058,7 +6058,7 @@ def parseRequestFile(reqFile, checkParams=True):
         for match in reqResList:
             request = match if isinstance(match, six.string_types) else match.group(1)
             request = re.sub(r"\A[^\w]+", "", request)
-            schemePort = re.search(r"(http[\w]*)\:\/\/.*?\:([\d]+).+?={10,}", request, re.I | re.S)
+            schemePort = re.search(r"(http[\w]*)\:\/\/.*?\:([\d]+).+?={10,}", request[:request.rfind("=" * 10) + 10], re.I | re.S)  # Note: only up to the last separator, as otherwise it takes cubic time (e.g. in case of JSON body with URLs)
 
             if schemePort:
                 scheme = schemePort.group(1)

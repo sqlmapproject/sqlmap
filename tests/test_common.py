@@ -698,6 +698,27 @@ class TestParseRequestFileBurp(unittest.TestCase):
 
         self.assertEqual([_[0] for _ in targets], expected)
 
+    def test_urls_inside_body(self):
+        # Note: used to take a cubic time (i.e. minutes for the content used here)
+        body = json.dumps([{"url": "http://www.site.com/item/%d" % i, "price:": ":%d" % i} for i in range(2000)])
+        path = _write_temp("POST /import HTTP/1.1\nHost: www.target.com\nContent-Type: application/json\n\n%s\n" % body, ".req")
+        try:
+            targets = list(parseRequestFile(path))
+        finally:
+            os.unlink(path)
+
+        self.assertEqual([_[:3] for _ in targets], [("http://www.target.com:80/import", HTTPMETHOD.POST, body)])
+
+    def test_scheme_and_port_from_header(self):
+        for body in ("", "\n\nhttp://www.site.com:81/"):
+            path = _write_temp("12:00:00  https://www.target.com:8443  [127.0.0.1]\n======================================================\nPOST /?id=1 HTTP/1.1\nHost: www.target.com%s\n" % body, ".req")
+            try:
+                targets = list(parseRequestFile(path))
+            finally:
+                os.unlink(path)
+
+            self.assertEqual([_[0] for _ in targets], ["https://www.target.com:8443/?id=1"])
+
 
 class TestParseRequestFileWebScarab(unittest.TestCase):
     """_parseWebScarabLog via parseRequestFile."""
