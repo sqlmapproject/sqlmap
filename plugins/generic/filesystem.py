@@ -62,9 +62,9 @@ class Filesystem(object):
 
         elif Backend.isDbms(DBMS.MSSQL):
             self.createSupportTbl(self.fileTblName, self.tblField, "VARBINARY(MAX)")
-            inject.goStacked("INSERT INTO %s(%s) SELECT %s FROM OPENROWSET(BULK '%s', SINGLE_BLOB) AS %s(%s)" % (self.fileTblName, self.tblField, self.tblField, remoteFile, self.fileTblName, self.tblField))
+            inject.goStacked(agent.runAsDBMSUser("INSERT INTO %s(%s) SELECT (SELECT %s FROM OPENROWSET(BULK '%s', SINGLE_BLOB) AS %s(%s))" % (self.getFullTblName(self.fileTblName), self.tblField, self.tblField, remoteFile, self.fileTblName, self.tblField)))
 
-            lengthQuery = "SELECT DATALENGTH(%s) FROM %s" % (self.tblField, self.fileTblName)
+            lengthQuery = "SELECT ISNULL(DATALENGTH(%s),0) FROM %s" % (self.tblField, self.fileTblName)  # Note: there is no row (instead of NULL) if the file is missing
 
         try:
             localFileSize = os.path.getsize(localFile)

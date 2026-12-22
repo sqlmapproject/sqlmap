@@ -8,6 +8,7 @@ See the file 'LICENSE' for copying permission
 import ntpath
 import re
 
+from lib.core.agent import agent
 from lib.core.common import Backend
 from lib.core.common import hashDBWrite
 from lib.core.common import isStackingAvailable
@@ -107,6 +108,19 @@ class Miscellaneous(object):
 
         self.execCmd(cmd, silent=True)
 
+    def getFullTblName(self, tblName):
+        """
+        Returns name of the support table usable inside of a statement run as another DBMS user
+        """
+
+        # Note: provided user (with --dbms-cred) can have a different default database and/or schema
+        if conf.dbmsCred and Backend.isDbms(DBMS.MSSQL):
+            prefix = unArrayizeValue(inject.getValue("QUOTENAME(DB_NAME())+'.'+QUOTENAME(SCHEMA_NAME())", safeCharEncode=False))
+            if prefix:
+                tblName = "%s.%s" % (prefix, tblName)
+
+        return tblName
+
     def createSupportTbl(self, tblName, tblField, tblType):
         inject.goStacked("DROP TABLE %s" % tblName, silent=True)
 
@@ -158,6 +172,7 @@ class Miscellaneous(object):
 
         if not onlyFileTbl:
             inject.goStacked("DROP TABLE %s" % self.cmdTblName, silent=True)
+            self.envInitialized = False  # Note: support table has to be recreated for a next command (e.g. --os-cmd with --reg-read)
 
             if kb.get("plExecFunc"):
                 inject.goStacked("DROP FUNCTION %s(text)" % kb.plExecFunc, silent=True)
@@ -183,7 +198,7 @@ class Miscellaneous(object):
                         dropStr = "EXEC master..sp_executesql N'DROP PROCEDURE %s'" % udf.split('.')[-1]
 
                     logger.debug("removing UDF '%s'" % udf)
-                    inject.goStacked(dropStr, silent=True)
+                    inject.goStacked(agent.runAsDBMSUser(dropStr) if Backend.isDbms(DBMS.MSSQL) else dropStr, silent=True)
 
             logger.info("database management system cleanup finished")
 

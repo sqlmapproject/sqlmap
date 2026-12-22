@@ -174,8 +174,9 @@ class TestGenericFilesystem(_FsBase):
         self.assertIs(same, False)
 
     def test_checkFileLength_mssql_openrowset_stacked(self):
-        # MSSQL path issues an OPENROWSET BULK INSERT then DATALENGTH probe.
-        # createSupportTbl lives in the misc mixin; stub it on a subclass so the
+        # MSSQL path issues an OPENROWSET SINGLE_BLOB insert then DATALENGTH probe.
+        # createSupportTbl lives in the misc mixin; stub it (and getFullTblName,
+        # which is normally provided by the same mixin) on a subclass so the
         # OPENROWSET-building branch runs in isolation.
         set_dbms("Microsoft SQL Server")
         path = os.path.join(
@@ -188,6 +189,9 @@ class TestGenericFilesystem(_FsBase):
             def createSupportTbl(self, *a, **k):
                 pass
 
+            def getFullTblName(self, tblName):
+                return tblName
+
         self.patch(self.module.inject, "goStacked",
                    lambda q, *a, **k: stacked.append(q))
         self.patch(self.module.inject, "getValue", lambda q, *a, **k: "4")
@@ -197,9 +201,10 @@ class TestGenericFilesystem(_FsBase):
         finally:
             os.remove(path)
         tbl, fld = fs.fileTblName, fs.tblField
-        # createSupportTbl DROP+CREATE, then the OPENROWSET insert
-        insert = ("INSERT INTO %s(%s) SELECT %s FROM OPENROWSET(BULK "
-                  "'C:\\boot.ini', SINGLE_BLOB) AS %s(%s)"
+        # createSupportTbl DROP+CREATE, then the OPENROWSET insert (a nested
+        # SELECT so a missing file yields no row rather than a NULL)
+        insert = ("INSERT INTO %s(%s) SELECT (SELECT %s FROM OPENROWSET(BULK "
+                  "'C:\\boot.ini', SINGLE_BLOB) AS %s(%s))"
                   % (tbl, fld, fld, tbl, fld))
         self.assertIn(insert, stacked)
         self.assertIs(same, True)
@@ -399,11 +404,13 @@ class TestMSSQLFilesystem(_FsBase):
 
         result = fs.stackedReadFile("C:\\secret.txt")
 
-        # the BULK INSERT statement loading the file into the support table
-        bulk = [q for q in stacked if q.startswith("BULK INSERT ")]
+        # the OPENROWSET SINGLE_BLOB statement loading the file into the support
+        # table (BULK INSERT is only used on versions without OPENROWSET(BULK ...),
+        # as it converts UTF-16 files and drops trailing NUL byte(s))
+        bulk = [q for q in stacked if "OPENROWSET(BULK " in q]
         self.assertEqual(len(bulk), 1)
-        self.assertIn("FROM 'C:\\secret.txt'", bulk[0])
-        self.assertIn("CODEPAGE='RAW'", bulk[0])
+        self.assertIn("'C:\\secret.txt', SINGLE_BLOB", bulk[0])
+        self.assertNotIn("BULK INSERT ", "".join(stacked))
         # the bin->hex conversion routine must reference the 0..F charset
         binhex = [q for q in stacked if "0123456789ABCDEF" in q]
         self.assertEqual(len(binhex), 1)
@@ -477,20 +484,24 @@ class TestMSSQLFilesystem(_FsBase):
         self.assertIn("powershell -ExecutionPolicy ByPass -File", cmds[0])
 
     def test_stackedWriteFilePS_script_decodes_to_remote(self):
-        # Assert the PS script body contains the FromBase64String + Set-Content
-        # targeting the exact remote file path.
+        # Assert the PS script body decodes base64 and writes the bytes with
+        # WriteAllBytes (Set-Content does not create an empty file, and the
+        # remote path is now passed as $args[0] so it also handles odd names).
         fs = self._handler()
         script = {}
+        cmds = []
 
         def grab(content, path, name):
             if name.endswith(".ps1"):
                 script["body"] = content
 
         self.patch(fs, "xpCmdshellWriteFile", grab)
-        self.patch(fs, "execCmd", lambda cmd: None)
+        self.patch(fs, "execCmd", lambda cmd: cmds.append(cmd))
         fs._stackedWriteFilePS("C:\\T", b"abc", "C:\\target.dll", "binary")
         self.assertIn("[System.Convert]::FromBase64String($Base64)", script["body"])
-        self.assertIn('Set-Content -Path "C:\\target.dll"', script["body"])
+        self.assertIn("[System.IO.File]::WriteAllBytes($args[0], $Content)", script["body"])
+        # the remote path is handed to the script as an argument, not embedded
+        self.assertIn('"C:\\target.dll"', cmds[0])
 
     # -- _stackedWriteFileCertutilExe (certutil base64) -------------------- #
     def test_stackedWriteFileCertutil_splits_b64_and_decodes(self):
