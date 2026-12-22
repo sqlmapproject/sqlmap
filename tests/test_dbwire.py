@@ -821,5 +821,79 @@ class HelperTest(unittest.TestCase):
             self.assertTrue(callable(getattr(module, "connect", None)), name)
 
 
+class TestNativeConnectorErrors(unittest.TestCase):
+    def test_mysql_data_and_integrity_errors(self):
+        # (remote) errors like duplicate entry must be reported, instead of being handled as a broken connection
+        import plugins.dbms.mysql.connector as module
+
+        class _Cursor(object):
+            def execute(self, query):
+                raise self.error("foobar")
+
+        class _Connection(object):
+            commits = 0
+
+            def commit(self):
+                self.commits += 1
+
+        saved = getattr(module, "pymysql", None)
+        module.pymysql = dbwire
+        try:
+            connector = module.Connector()
+            connector.cursor, connector.connector = _Cursor(), _Connection()
+            for error in (dbwire.OperationalError, dbwire.ProgrammingError, dbwire.DataError, dbwire.IntegrityError):
+                connector.cursor.error = error
+                self.assertFalse(connector.execute("INSERT INTO foo VALUES (1)"))
+            self.assertEqual(connector.connector.commits, 4)
+        finally:
+            if saved is None:
+                del module.pymysql
+            else:
+                module.pymysql = saved
+class TestNativeConnectorsRemoteErrors(unittest.TestCase):
+    def test_data_and_integrity_errors(self):
+        # (remote) errors like duplicate key must be reported, instead of crashing or being handled as a broken connection
+        import importlib
+
+        class _Cursor(object):
+            def execute(self, query, *args):
+                raise self.error("foobar")
+
+        class _Connection(object):
+            def commit(self):
+                pass
+
+        for name, driver in (("cratedb", "psycopg2"), ("db2", "ibm_db_dbi"), ("firebird", "firebirdsql"), ("informix", "ibm_db_dbi"), ("monetdb", "pymonetdb"), ("mssqlserver", "pymssql"), ("sybase", "pymssql"), ("vertica", "vertica_python")):
+            module = importlib.import_module("plugins.dbms.%s.connector" % name)
+            missing = object()
+            saved = getattr(module, driver, missing)
+            setattr(module, driver, dbwire)
+            try:
+                connector = module.Connector()
+                connector.cursor, connector.connector = _Cursor(), _Connection()
+                for error in (dbwire.OperationalError, dbwire.DataError, dbwire.IntegrityError):
+                    connector.cursor.error = error
+                    self.assertFalse(connector.execute("INSERT INTO foo VALUES (1)"), name)
+            finally:
+                if saved is missing:
+                    delattr(module, driver)
+                else:
+                    setattr(module, driver, saved)
+
+    def test_sqlite_integrity_error(self):
+        import sqlite3
+
+        from plugins.dbms.sqlite.connector import Connector
+
+        connector = Connector()
+        connector._Connector__sqlite = sqlite3
+        connector.connector = sqlite3.connect(":memory:")
+        connector.cursor = connector.connector.cursor()
+        connector.execute("CREATE TABLE foo(id INTEGER PRIMARY KEY)")
+        for _ in range(2):
+            connector.execute("INSERT INTO foo VALUES (1)")
+        connector.connector.close()
+
+
 if __name__ == "__main__":
     unittest.main()

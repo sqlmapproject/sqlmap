@@ -53,7 +53,7 @@ class Connector(GenericConnector):
         try:
             self.cursor.execute(query)
             retVal = True
-        except (pymysql.OperationalError, pymysql.ProgrammingError) as ex:
+        except (pymysql.OperationalError, pymysql.ProgrammingError, pymysql.DataError, pymysql.IntegrityError) as ex:
             logger.log(logging.WARN if conf.dbmsHandler else logging.DEBUG, "(remote) %s" % getSafeExString(ex))
         except pymysql.InternalError as ex:
             raise SqlmapConnectionException(getSafeExString(ex))

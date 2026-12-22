@@ -69,7 +69,7 @@ class Connector(GenericConnector):
                 except pymssql.OperationalError:
                     pass
             retVal = True
-        except (pymssql.OperationalError, pymssql.ProgrammingError) as ex:
+        except (pymssql.OperationalError, pymssql.ProgrammingError, pymssql.DataError, pymssql.IntegrityError) as ex:
             logger.log(logging.WARN if conf.dbmsHandler else logging.DEBUG, "(remote) '%s'" % getSafeExString(ex).replace("\n", " "))
         except pymssql.InternalError as ex:
             raise SqlmapConnectionException(getSafeExString(ex))

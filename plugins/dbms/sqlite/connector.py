@@ -76,7 +76,7 @@ class Connector(GenericConnector):
     def execute(self, query):
         try:
             self.cursor.execute(getText(query))
-        except self.__sqlite.OperationalError as ex:
+        except (self.__sqlite.OperationalError, self.__sqlite.DataError, self.__sqlite.IntegrityError) as ex:
             logger.log(logging.WARN if conf.dbmsHandler else logging.DEBUG, "(remote) '%s'" % getSafeExString(ex))
         except self.__sqlite.DatabaseError as ex:
             raise SqlmapConnectionException(getSafeExString(ex))

@@ -47,7 +47,7 @@ class Connector(GenericConnector):
     def execute(self, query, commit=True):
         try:
             self.cursor.execute(query)
-        except (vertica_python.OperationalError, vertica_python.ProgrammingError) as ex:
+        except (vertica_python.OperationalError, vertica_python.ProgrammingError, vertica_python.DataError, vertica_python.IntegrityError) as ex:
             logger.log(logging.WARN if conf.dbmsHandler else logging.DEBUG, "(remote) %s" % getSafeExString(ex))
         except vertica_python.InternalError as ex:
             raise SqlmapConnectionException(getSafeExString(ex))
