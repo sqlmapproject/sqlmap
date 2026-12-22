@@ -564,5 +564,36 @@ class TestRefreshCredentials(unittest.TestCase):
             self.assertEqual(visited, [secrets, expected])
 
 
+class TestHostHeader(unittest.TestCase):
+    def setUp(self):
+        import test_authrefresh
+        self.env = test_authrefresh.TestAuthRefresh("setUp")
+        self.env.setUp()
+        conf.authRefresh = None
+
+    def tearDown(self):
+        self.env.tearDown()
+
+    def test_other_host(self):
+        from lib.core.common import getRequestHeader
+        from lib.core.convert import getText
+        from lib.request.connect import Connect
+        from thirdparty.six.moves import urllib as _urllib
+
+        hosts = []
+
+        def urlopen(req, *args, **kwargs):
+            hosts.append(getText(getRequestHeader(req, "Host")))
+            raise _urllib.error.HTTPError(req.get_full_url(), 404, "Not Found", {}, None)
+
+        _urllib.request.urlopen = urlopen
+        conf.ignoreCode = [404]
+        conf.httpHeaders = [("Host", "vhost.test")]
+        Connect.getPage(url=conf.url)
+        Connect.getPage(url="http://second.test:8080/result")
+        Connect.getPage(url="http://second.test:8080/result", host="vhost.test")
+        self.assertEqual(hosts, ["vhost.test", "second.test:8080", "second.test:8080"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
