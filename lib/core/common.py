@@ -4605,7 +4605,7 @@ def removeReflectiveValues(content, payload, suppressWarning=False):
             if preserve:
                 content = content.replace(preserve, REPLACEMENT_MARKER)
 
-            if regex != payload:
+            if regex not in (payload, REFLECTED_REPLACEMENT_REGEX):  # Note: payload without a single alphanumeric character (e.g. '*') would match everything
                 if all(part.lower() in content.lower() for part in filterNone(regex.split(REFLECTED_REPLACEMENT_REGEX))[1:]):  # fast optimization check
                     parts = regex.split(REFLECTED_REPLACEMENT_REGEX)
 

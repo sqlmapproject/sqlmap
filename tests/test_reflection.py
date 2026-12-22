@@ -88,6 +88,12 @@ class RemoveReflectiveValuesBlindSpotTest(unittest.TestCase):
     """These document where the scan-wide heuristic does NOTHING. They are the reason a second,
     deterministic guard exists - not bugs to be 'fixed' here."""
 
+    def test_payload_without_alphanumerics(self):
+        # nothing to anchor on, while everything else has to stay
+        content = u"<html>\n<b>first * line</b>\n<i>LDAP error (filter)</i>\n</html>"
+        for payload in (u"*", u"%2A", u"*)(", u"')"):
+            self.assertEqual(removeReflectiveValues(content, payload, suppressWarning=True), content)
+
     def setUp(self):
         _reset()
 
