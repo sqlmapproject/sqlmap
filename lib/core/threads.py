@@ -188,15 +188,9 @@ def runThreads(numThreads, threadFunction, cleanupFunction=None, forwardExceptio
             threads.append(thread)
 
         # And wait for them to all finish
-        while True:
-            alive = False
-            for thread in threads:
-                if thread.is_alive():
-                    alive = True
-                    break
-            if not alive:
-                break
-            time.sleep(0.1)
+        for thread in threads:
+            while thread.is_alive():
+                thread.join(0.1)  # Note: (interruptible) without the blind sleep, as this is being run even for a single value
 
     except (KeyboardInterrupt, SqlmapUserQuitException) as ex:
         print()
@@ -213,15 +207,9 @@ def runThreads(numThreads, threadFunction, cleanupFunction=None, forwardExceptio
         if numThreads > 1:
             logger.info("waiting for threads to finish%s" % (" (Ctrl+C was pressed)" if isinstance(ex, KeyboardInterrupt) else ""))
         try:
-            while True:
-                alive = False
-                for thread in threads:
-                    if thread.is_alive():
-                        alive = True
-                        break
-                if not alive:
-                    break
-                time.sleep(0.1)
+            for thread in threads:
+                while thread.is_alive():
+                    thread.join(0.1)
 
         except KeyboardInterrupt:
             kb.multipleCtrlC = True
