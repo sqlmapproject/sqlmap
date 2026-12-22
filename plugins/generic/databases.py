@@ -674,6 +674,13 @@ class Databases(object):
                         for columnData in ([values] if isListLike(values) and values and not isListLike(values[0]) else arrayizeValue(values)):
                             if isListLike(columnData) and len(columnData) > 1 and not isNoneValue(columnData):
                                 types[getUnicode(unArrayizeValue(columnData[0])).lower()] = unArrayizeValue(columnData[1])
+
+                    missing = [unsafeSQLIdentificatorNaming(_) for _ in colList if unsafeSQLIdentificatorNaming(_).lower() not in types]
+                    if missing and (types or isNoneValue(values)):
+                        warnMsg = "unable to find column(s) '%s' in the definition " % ", ".join(missing)
+                        warnMsg += "of table '%s' (please check the spelling)" % unsafeSQLIdentificatorNaming(tbl)
+                        logger.warning(warnMsg)
+
                     values = [filterNone((_, types.get(unsafeSQLIdentificatorNaming(_).lower()))) for _ in colList]
                 else:
                     infoMsg += "for table '%s' " % unsafeSQLIdentificatorNaming(tbl)

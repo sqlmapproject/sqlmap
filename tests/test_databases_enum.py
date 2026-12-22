@@ -1062,6 +1062,24 @@ class TestDatabasesInference(_DbBase):
                 self.assertEqual([cols["id"], cols["photo"]], expected, msg=dbms)
                 self.assertEqual(len(cols), 2)
 
+    def test_get_columns_dump_mode_misspelled(self):
+        # table full of NULL values used to be the only sign of a misspelled column name
+        set_dbms("MySQL")
+        conf.direct = True
+        messages = []
+        saved = dbmod.logger.warning
+        dbmod.logger.warning = lambda message, *a, **k: messages.append(message)
+        try:
+            for retrieved, expected in (([["ID", "int"]], ["phto"]), ([["ID", "int"], ["phto", "blob"]], [])):
+                del messages[:]
+                d = self._fresh()
+                conf.db, conf.tbl, conf.col = "testdb", "users", "id,phto"
+                dbmod.inject.getValue = lambda *a, **k: retrieved
+                d.getColumns(onlyColNames=True, dumpMode=True)
+                self.assertEqual([re.search(r"column\(s\) '(.+?)'", _).group(1) for _ in messages], expected)
+        finally:
+            dbmod.logger.warning = saved
+
     def test_get_columns_inference_mysql_binary_probe(self):
         # BIT and spatial values are being lost (i.e. NULL) if not recognized as binary, same as in case of BLOB
         set_dbms("MySQL")
