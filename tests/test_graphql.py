@@ -544,7 +544,21 @@ class TestGraphqlDialects(unittest.TestCase):
 
     def test_mysql_uses_sleep_delay(self):
         d = gi.DIALECTS["MySQL"]
-        self.assertEqual(d.delay("1=1", 5), "IF((1=1),SLEEP(5),0)")
+        self.assertIn("IF((1=1),SLEEP(5),0)", d.delay("1=1", 5))
+
+    def test_postgresql_delay_is_boolean(self):
+        # "argument of OR must be type boolean, not type integer"
+        self.assertTrue(gi.DIALECTS["PostgreSQL"].delay("1=1", 5).endswith("END)=1"))
+
+    def test_count_is_textual(self):
+        # PostgreSQL and Microsoft SQL Server refuse SUBSTRING()/LEN() on a number
+        exprs = []
+        gi._inferCount(lambda expr: exprs.append(expr) or "1", "FROM users", "x")
+        self.assertIn("CAST(COUNT(*) AS CHAR", exprs[0])
+
+    def test_non_ascii_ordinal(self):
+        self.assertNotIn("ASCII(", gi.DIALECTS["MySQL"].ordinal("x", 3))
+        self.assertIn("NVARCHAR", gi.DIALECTS["Microsoft SQL Server"].row(["a"], "dbo.t", 0))
 
     def test_sqlite_has_no_delay(self):
         self.assertIsNone(gi.DIALECTS["SQLite"].delay)
@@ -721,10 +735,10 @@ class TestGraphqlDumpTable(unittest.TestCase):
         colFrom = d.columnFrom("users")
         responses = {
             # columns are enumerated by ordinal position (COUNT + per-index), like rows
-            "(SELECT COUNT(*) %s)" % colFrom: "2",
+            "(SELECT CAST(COUNT(*) AS CHAR(10)) %s)" % colFrom: "2",
             "(SELECT %s %s %s)" % (d.columnCol, colFrom, d.paginate(d.columnCol, 0)): "id",
             "(SELECT %s %s %s)" % (d.columnCol, colFrom, d.paginate(d.columnCol, 1)): "name",
-            "(SELECT COUNT(*) FROM %s)" % d.fromIdent("users"): "2",
+            "(SELECT CAST(COUNT(*) AS CHAR(10)) FROM %s)" % d.fromIdent("users"): "2",
             d.row(["id", "name"], "users", 0): "1~~~null",
             d.row(["id", "name"], "users", 1): "2~~~luther",
         }

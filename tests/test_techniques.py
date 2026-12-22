@@ -1284,12 +1284,12 @@ def _make_sql_truth(secret, dialect):
         if m:
             op, n, L = m.group(2), int(m.group(3)), len(secret)
             return (L >= n) if op == ">=" else (L > n) if op == ">" else (L == n)
-        m = re.search(r"\((?:ASCII|UNICODE)\((?:SUBSTRING|SUBSTR)\(\((.+?)\),(\d+),1\)\)\s*&\s*(\d+)\)>0", cond)
+        m = re.search(r"\((?:ASCII|UNICODE|ORD\(CONVERT)\((?:SUBSTRING|SUBSTR)\(\((.+?)\),(\d+),1\)(?: USING ucs2\))?\)\s*&\s*(\d+)\)>0", cond)
         if m:
             pos, bit = int(m.group(2)), int(m.group(3))
             c = ord(secret[pos - 1]) if pos - 1 < len(secret) else 0
             return (c & bit) > 0
-        m = re.search(r"(?:ASCII|UNICODE)\((?:SUBSTRING|SUBSTR)\(\((.+?)\),(\d+),1\)\)\s*(>=|>|=)\s*(\d+)", cond)
+        m = re.search(r"(?:ASCII|UNICODE|ORD\(CONVERT)\(?(?:SUBSTRING|SUBSTR)\(\((.+?)\),(\d+),1\)(?: USING ucs2\))?\)\s*(>=|>|=)\s*(\d+)", cond)
         if m:
             pos, op, n = int(m.group(2)), m.group(3), int(m.group(4))
             c = ord(secret[pos - 1]) if pos - 1 < len(secret) else 0
@@ -1372,10 +1372,10 @@ class TestGraphqlDumpTable(unittest.TestCase):
         d = self.DIALECT
         colFrom = d.columnFrom("users")
         responses = {
-            "(SELECT COUNT(*) %s)" % colFrom: "2",
+            "(SELECT CAST(COUNT(*) AS CHAR(10)) %s)" % colFrom: "2",
             "(SELECT %s %s %s)" % (d.columnCol, colFrom, d.paginate(d.columnCol, 0)): "id",
             "(SELECT %s %s %s)" % (d.columnCol, colFrom, d.paginate(d.columnCol, 1)): "name",
-            "(SELECT COUNT(*) FROM %s)" % d.fromIdent("users"): "2",
+            "(SELECT CAST(COUNT(*) AS CHAR(10)) FROM %s)" % d.fromIdent("users"): "2",
             d.row(["id", "name"], "users", 0): gql.COL_SEP.join(("1", "alice")),
             d.row(["id", "name"], "users", 1): gql.COL_SEP.join(("2", "bob")),
         }
