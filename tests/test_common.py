@@ -1905,6 +1905,24 @@ class TestReadInputSingleAnswer(unittest.TestCase):
             self.assertEqual(readInput("your choice", default="1"), "3")
         finally:
             conf.answers = saved
+class TestOpenFileStdin(unittest.TestCase):
+    """'-r -' (and alike) has to work on Python 2 too, where STDIN gives bytes"""
+
+    def test_dash(self):
+        from lib.core.common import openFile
+
+        class _Stdin(object):
+            def read(self):
+                return "GET /?id=1 HTTP/1.1\nHost: www.target.com\n"
+
+        saved, content = sys.stdin, kb.cache.content
+        try:
+            kb.cache.content = {}
+            sys.stdin = _Stdin()
+            with openFile("-") as f:
+                self.assertEqual(f.read(), u"GET /?id=1 HTTP/1.1\nHost: www.target.com\n")
+        finally:
+            sys.stdin, kb.cache.content = saved, content
 
 
 if __name__ == "__main__":

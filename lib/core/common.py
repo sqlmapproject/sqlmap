@@ -4076,7 +4076,7 @@ def openFile(filename, mode='r', encoding=UNICODE_ENCODING, errors="reversible",
 
     if filename == STDIN_PIPE_DASH:
         if filename not in kb.cache.content:
-            kb.cache.content[filename] = sys.stdin.read()
+            kb.cache.content[filename] = getUnicode(sys.stdin.read())
 
         return contextlib.closing(io.StringIO(readCachedFileContent(filename)))
     else:
