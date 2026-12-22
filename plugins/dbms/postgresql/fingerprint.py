@@ -151,7 +151,7 @@ class Fingerprint(GenericFingerprint):
                 Backend.setVersion(">= 12.0")
             elif inject.checkBooleanExpression("SHA256(NULL) IS NULL"):
                 Backend.setVersion(">= 11.0")
-            elif inject.checkBooleanExpression("XMLTABLE(NULL) IS NULL"):
+            elif inject.checkBooleanExpression("REGEXP_MATCH(NULL,NULL) IS NULL"):
                 Backend.setVersionList([">= 10.0", "< 11.0"])
             elif inject.checkBooleanExpression("SIND(0)=0"):
                 Backend.setVersionList([">= 9.6.0", "< 10.0"])

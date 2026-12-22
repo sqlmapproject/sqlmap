@@ -190,6 +190,48 @@ class TestFingerprint(unittest.TestCase):
         finally:
             conf.extensiveFp = False
 
+    def test_firebird_recent_versions(self):
+        for version, unsupported in (("3.0", ("HEX_ENCODE", "QUARTER")), ("4.0", ("QUARTER",)), ("5.0", ())):
+            set_dbms("Firebird")
+            conf.extensiveFp = True
+            kb.dbmsVersion = None
+            self._inject.checkBooleanExpression = lambda expression, *args, **kwargs: not any(_ in expression for _ in unsupported)
+            self._inject.getValue = lambda *args, **kwargs: None
+            self.assertTrue(_handler_cls("plugins.dbms.firebird")().checkDbms())
+            self.assertEqual(kb.dbmsVersion, [version])
+    def test_sybase_16(self):
+        import re
+
+        banner = "Adaptive Server Enterprise/16.0 SP03 PL02/EBF 27413 SMP/P/x86_64/SLES 11.1/ase160sp03pl02x/3034/64-bit/FBO/Fri Oct 6 05:21:53 2017"
+
+        def oracle(expression, *args, **kwargs):
+            patterns = re.findall(r"LIKE '([^']+)'", expression)
+            return not patterns or any(re.search(re.escape(_.strip('%')).replace(r"\%", '%').replace('%', ".*"), banner) for _ in patterns)
+
+        set_dbms("Sybase")
+        conf.extensiveFp = True
+        kb.dbmsVersion = None
+        self._inject.checkBooleanExpression = oracle
+        self._inject.getValue = lambda query, *args, **kwargs: banner[:1] if "SUBSTRING" in query else None
+        self.assertTrue(_handler_cls("plugins.dbms.sybase")().checkDbms())
+        self.assertEqual(kb.dbmsVersion, ["16"])
+    def test_postgresql_10(self):
+        unsupported = ("[1,2,3][2]", "JSON_QUERY(", "RANDOM_NORMAL(", "REGEXP_COUNT(", "TRIM_ARRAY(", "anycompatible", "SINH(", "SHA256(", "XMLTABLE(NULL)")  # Note: XMLTABLE() without PASSING/COLUMNS is a syntax error
+        set_dbms("PostgreSQL")
+        conf.extensiveFp = True
+        kb.dbmsVersion = None
+        self._inject.checkBooleanExpression = lambda expression, *args, **kwargs: not any(_ in expression for _ in unsupported)
+        self._inject.getValue = lambda *args, **kwargs: None
+        self.assertTrue(_handler_cls("plugins.dbms.postgresql")().checkDbms())
+        self.assertEqual(kb.dbmsVersion, [">= 10.0", "< 11.0"])
+    def test_presto_oldest(self):
+        set_dbms("Presto")
+        conf.extensiveFp = True
+        kb.dbmsVersion = None
+        self._inject.checkBooleanExpression = lambda expression, *args, **kwargs: any(_ in expression for _ in ("TO_BASE64URL", "TO_HEX"))
+        self._inject.getValue = lambda *args, **kwargs: None
+        self.assertTrue(_handler_cls("plugins.dbms.presto")().checkDbms())
+        self.assertEqual(kb.dbmsVersion, ["< 0.70"])
 
 def _make(name, modpath, pkg):
     def _t(self):
