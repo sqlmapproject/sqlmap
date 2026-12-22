@@ -124,7 +124,7 @@ class TestSanitize(unittest.TestCase):
             "conf": {"string": "x", "regexp": None},          # internal -> must be dropped
             "data": {"1": {"title": "boolean", "payload": "id=1 AND 1=1", "vector": "AND [INFERENCE]",
                            "comment": "", "where": 1, "matchRatio": 0.74, "trueCode": 200,
-                           "falseCode": 200, "templatePayload": None},
+                           "falseCode": 200, "trueLength": None, "templatePayload": None},
                      "6": {"title": "union", "payload": "id=1 UNION ...", "vector": "...", "comment": ""}},
         }
         injection["ptype"] = 1

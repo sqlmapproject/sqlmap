@@ -132,7 +132,7 @@ def _storeData(cursor, taskid, value, status=CONTENT_STATUS.IN_PROGRESS, content
 # Internal detection/plumbing fields that are meaningless to API/report consumers and are stripped
 # from the assembled output (the underlying kb/session structures keep them; only the output is cleaned)
 INJECTION_INTERNAL_FIELDS = ("conf", "prefix", "suffix", "ptype", "clause")            # detection/construction internals, irrelevant to a result consumer
-TECHNIQUE_INTERNAL_FIELDS = ("matchRatio", "trueCode", "falseCode", "templatePayload", "where")  # per-technique internals
+TECHNIQUE_INTERNAL_FIELDS = ("matchRatio", "trueCode", "falseCode", "trueLength", "templatePayload", "where")  # per-technique internals
 
 def _cleanIdentifier(name):
     """
@@ -587,6 +587,11 @@ def security_headers(json_header=True):
 ##############################
 # HTTP Status Code functions #
 ##############################
+
+@return_error(400)  # Bad Request (e.g. malformed JSON in the request body)
+def error400(error=None):
+    security_headers()
+    return jsonize({"success": False, "message": "Invalid JSON options"})
 
 @return_error(401)  # Access Denied
 def error401(error=None):

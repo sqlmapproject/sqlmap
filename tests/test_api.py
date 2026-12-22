@@ -36,7 +36,7 @@ from lib.core.enums import CONTENT_STATUS, CONTENT_TYPE
 from thirdparty.bottle.bottle import default_app
 
 
-def _wsgi_call(method, path, body=None, headers=None, remote_addr="127.0.0.1"):
+def _wsgi_call(method, path, body=None, headers=None, remote_addr="127.0.0.1", data=None):
     """
     Drive the module's bottle routes through the WSGI interface in-process.
     Returns (status_code_int, parsed_json_or_None, raw_text).
@@ -56,6 +56,8 @@ def _wsgi_call(method, path, body=None, headers=None, remote_addr="127.0.0.1"):
 
     if body is not None:
         data = json.dumps(body).encode("utf-8")
+
+    if data is not None:
         environ["CONTENT_TYPE"] = "application/json"
         environ["CONTENT_LENGTH"] = str(len(data))
         environ["wsgi.input"] = io.BytesIO(data)
@@ -500,6 +502,13 @@ class TestOptionRoutes(_ApiServerCase):
         code, parsed, _ = _wsgi_call("POST", "/option/%s/set" % taskid, {"reportJson": "x"})
         self.assertFalse(parsed["success"])
         self.assertIn("Unsupported option", parsed["message"])
+
+    def test_malformed_json(self):
+        taskid = self._new_task()
+        for path in ("/option/%s/get", "/option/%s/set", "/scan/%s/start"):
+            code, parsed, _ = _wsgi_call("POST", path % taskid, data=b"{bad")
+            self.assertEqual(code, 400)
+            self.assertEqual(parsed, {"success": False, "message": "Invalid JSON options"})
 
     def test_option_get_unknown_option(self):
         taskid = self._new_task()

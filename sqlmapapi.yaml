@@ -6,9 +6,8 @@ info:
     OpenAPI/Swagger specification for sqlmapapi.py, the sqlmap REST API server.
 
     This specification describes the API surface implemented by `lib/utils/api.py`.
-    The API is expected to be protected with HTTP Basic authentication when started
-    with `--username` and `--password`; hardened builds should require credentials
-    for server/client usage.
+    The API is protected with HTTP Basic authentication. The server refuses to start
+    without `--username` and `--password`, and the client needs the same values.
 
     Notes for implementers:
       * Most sqlmap options are represented as dynamic JSON object properties.
@@ -63,7 +62,7 @@ paths:
                 success:
                   value:
                     success: true
-                    version: "1.10.6.51#dev"
+                    version: "2.0.1.5#dev"
                     api_version: 2
         "401":
           $ref: "#/components/responses/Unauthorized"
@@ -263,6 +262,8 @@ paths:
                   value:
                     success: false
                     message: "Unknown option 'doesNotExist'"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
 
@@ -276,6 +277,7 @@ paths:
         object and are used when the scan is started.
 
         Unsupported, read-only, and unknown options are rejected with `success: false`.
+        The option `tamper` accepts only the names of the scripts shipped with sqlmap (no paths).
       parameters:
         - $ref: "#/components/parameters/TaskId"
       requestBody:
@@ -316,6 +318,8 @@ paths:
                   value:
                     success: false
                     message: "Unknown option 'doesNotExist'"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
 
@@ -329,6 +333,7 @@ paths:
         The response contains the spawned engine process ID.
 
         Unsupported, read-only, and unknown options are rejected with `success: false`.
+        The option `tamper` accepts only the names of the scripts shipped with sqlmap (no paths).
         Starting a scan for an already running task returns `success: false`.
       parameters:
         - $ref: "#/components/parameters/TaskId"
@@ -372,6 +377,8 @@ paths:
                   value:
                     success: false
                     message: Invalid JSON options
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
 
@@ -380,7 +387,9 @@ paths:
       tags: [Scans]
       operationId: stopScan
       summary: Stop a scan
-      description: Terminates the running scan process for the task and waits for process exit.
+      description: |
+        Terminates the running scan process for the task and waits for process exit.
+        If there is no running scan, the message is `Invalid task ID`.
       parameters:
         - $ref: "#/components/parameters/TaskId"
       responses:
@@ -394,7 +403,9 @@ paths:
       tags: [Scans]
       operationId: killScan
       summary: Kill a scan
-      description: Force-kills the running scan process for the task and waits for process exit.
+      description: |
+        Force-kills the running scan process for the task and waits for process exit.
+        If there is no running scan, the message is `Invalid task ID`.
       parameters:
         - $ref: "#/components/parameters/TaskId"
       responses:
@@ -609,7 +620,7 @@ components:
       scheme: basic
       description: |
         HTTP Basic authentication using the `--username` and `--password` values
-        supplied to sqlmapapi.py. Hardened builds should require both values.
+        supplied to sqlmapapi.py. Both values are required.
 
   parameters:
     TaskId:
@@ -632,6 +643,17 @@ components:
         example: "0123456789abcdef0123456789abcdef"
 
   responses:
+    BadRequest:
+      description: Malformed JSON in the request body.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          examples:
+            invalidJson:
+              value:
+                success: false
+                message: Invalid JSON options
     Unauthorized:
       description: Missing or invalid HTTP Basic credentials. The response body is empty.
     AdminList:
@@ -716,7 +738,7 @@ components:
         version:
           type: string
           description: sqlmap version string without the `sqlmap/` prefix.
-          example: "1.10.6.51#dev"
+          example: "2.0.1.5#dev"
         api_version:
           type: integer
           description: >-
@@ -888,7 +910,7 @@ components:
             JSON-decoded scan output value; its shape depends on the content type. Internal
             plumbing is stripped: TECHNIQUES is a list of injection points whose "data" is a list of
             techniques each named via a "technique" field (matchRatio/trueCode/falseCode/
-            templatePayload/where/conf are not exposed); DUMP_TABLE is
+            trueLength/templatePayload/where/conf are not exposed); DUMP_TABLE is
             {db, table, count, columns: {column: [values]}} (the internal __infos__ wrapper and
             per-column length are not exposed).
       additionalProperties: true
