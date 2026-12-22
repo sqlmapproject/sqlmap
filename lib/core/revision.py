@@ -52,7 +52,7 @@ def getRevisionNumber():
 
     if not retVal:
         try:
-            process = subprocess.Popen(["git", "rev-parse", "--verify", "HEAD"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            process = subprocess.Popen(["git", "rev-parse", "--verify", "HEAD"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=os.path.dirname(os.path.abspath(__file__)))
             stdout, _ = process.communicate()
             match = re.search(r"(?i)[0-9a-f]{40}", getText(stdout or ""))
             retVal = match.group(0) if match else None

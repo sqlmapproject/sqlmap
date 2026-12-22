@@ -110,5 +110,25 @@ class TestCommandUpdate(unittest.TestCase):
         self.assertTrue(any(_.startswith("not a valid git repository") for _ in messages), messages)
 
 
+class TestRevisionNumber(unittest.TestCase):
+    def test_not_taken_from_working_directory(self):
+        import lib.core.revision as revision
+
+        calls = []
+        saved = (revision.os.path.exists, revision.subprocess.Popen)
+
+        def _popen(*args, **kwargs):
+            calls.append(kwargs.get("cwd"))
+            raise OSError
+
+        try:
+            revision.os.path.exists, revision.subprocess.Popen = lambda path: False, _popen
+            self.assertEqual(revision.getRevisionNumber(), None)
+        finally:
+            revision.os.path.exists, revision.subprocess.Popen = saved
+
+        self.assertEqual(calls, [os.path.dirname(os.path.abspath(revision.__file__))])
+
+
 if __name__ == "__main__":
     unittest.main()
