@@ -1231,7 +1231,7 @@ class Agent(object):
                 original = query.split("SELECT ", 1)[1].split(" FROM", 1)[0]
                 for part in original.split(','):
                     if re.search(r"\b%s\b" % re.escape(field), part):
-                        _ = re.sub(r"SELECT.+?FROM", "SELECT %s AS z,row_number() over() AS y FROM" % part, query, count=1)
+                        _ = re.sub(r"SELECT.+?FROM", lambda _: "SELECT %s AS z,row_number() over() AS y FROM" % part, query, count=1)
                         replacement = "SELECT x.z FROM (%s)x WHERE x.y-1=%d" % (_, num)
                         limitedQuery = replacement
                         break
@@ -1435,7 +1435,7 @@ class Agent(object):
     def whereQuery(self, query):
         if conf.dumpWhere and query:
             if Backend.isDbms(DBMS.ORACLE) and re.search(r"qq ORDER BY \w+\)", query, re.I) is not None:
-                prefix, suffix = re.sub(r"(?i)(qq)( ORDER BY \w+\))", r"\g<1> WHERE %s\g<2>" % conf.dumpWhere, query), ""
+                prefix, suffix = re.sub(r"(?i)(qq)( ORDER BY \w+\))", lambda match: "%s WHERE %s%s" % (match.group(1), conf.dumpWhere, match.group(2)), query), ""
             else:
                 # Note: require a genuine trailing clause (ORDER BY / LIMIT word-bounded), so a
                 # column/identifier merely starting with "order"/"limit" (e.g. order_id) is not
@@ -1448,7 +1448,7 @@ class Agent(object):
                     prefix, suffix = query, ""
 
             if conf.tbl and "%s)" % conf.tbl.upper() in prefix.upper():
-                prefix = re.sub(r"(?i)%s\)" % re.escape(conf.tbl), "%s WHERE %s)" % (conf.tbl, conf.dumpWhere), prefix)
+                prefix = re.sub(r"(?i)%s\)" % re.escape(conf.tbl), lambda _: "%s WHERE %s)" % (conf.tbl, conf.dumpWhere), prefix)
             elif re.search(r"(?i)\bWHERE\b", prefix):
                 prefix += " AND %s" % conf.dumpWhere
             else:

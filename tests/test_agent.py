@@ -513,6 +513,16 @@ class TestWhereQuery(DbmsStateMixin, unittest.TestCase):
         out = agent.whereQuery("SELECT a FROM t WHERE b=1")
         self.assertIn("AND id>10", out, msg=out)
 
+    def test_backslashes(self):
+        conf.dumpWhere = "path LIKE 'C:\\Users\\1%'"
+        conf.tbl = "t"
+        set_dbms(DBMS.MSSQL)
+        self.assertEqual(agent.whereQuery("SELECT MIN(a) FROM (SELECT a FROM t)"), "SELECT MIN(a) FROM (SELECT a FROM t WHERE %s)" % conf.dumpWhere)
+        set_dbms(DBMS.ORACLE)
+        self.assertIn("FROM t qq WHERE %s ORDER BY ROWNUM)" % conf.dumpWhere, agent.whereQuery("SELECT a FROM (SELECT qq.*,ROWNUM AS CAP FROM t qq ORDER BY ROWNUM) WHERE CAP=1"))
+        set_dbms(DBMS.MONETDB)
+        self.assertIn("SELECT a||'\\d' AS z", agent.limitQuery(0, "SELECT a||'\\d' FROM t", "a"))
+
     def test_order_by_suffix_preserved(self):
         set_dbms(DBMS.MYSQL)
         conf.dumpWhere = "id>10"

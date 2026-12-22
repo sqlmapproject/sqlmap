@@ -242,6 +242,11 @@ class TestForgeHeadersCookieMerge(unittest.TestCase):
         # before the fix the domain cookie was skipped for the apex host, leaving 'sid=OLD'
         self.assertEqual(headers.get(HTTP_HEADER.COOKIE), "sid=NEW")
 
+        # delimiter being special inside of a regex character class
+        conf.cookieDel = "\\"
+        conf.httpHeaders = [(HTTP_HEADER.COOKIE, "sid=OLD\\a=1")]
+        self.assertEqual(forgeHeaders().get(HTTP_HEADER.COOKIE), "sid=NEW\\a=1")
+
 
 class TestInvalidRefresh(unittest.TestCase):
     def test_ignored(self):
