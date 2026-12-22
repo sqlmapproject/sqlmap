@@ -1829,7 +1829,10 @@ def crackHashFile(hashFile):
     attack_dict = {}
 
     check = None
-    for line in getFileItems(conf.hashFile):
+    for line in getFileItems(conf.hashFile, commentPrefix=None):
+        if line.startswith('#'):  # Note: only whole comment lines (salts can contain '#')
+            continue
+
         if check is None and not attack_dict and ':' in line:
             check = any(re.search(_, line) for _ in getPublicTypeMembers(HASH, True))
 

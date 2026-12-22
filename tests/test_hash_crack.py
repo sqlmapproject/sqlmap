@@ -221,6 +221,15 @@ class TestCrackHashFile(_CrackBase):
                         msg="bare line was not assigned a dummy user: %r" % key)
         self.assertEqual(value, [MD5_HASH])
 
+    def test_hash_sign_in_salt(self):
+        line = "%s:a#b" % MD5_HASH
+        path = os.path.join(SCRATCH, "salted.txt")
+        with open(path, "w") as f:
+            f.write("# comment\n%s\n" % line)
+        conf.hashFile = path
+        H.crackHashFile(path)
+        self.assertEqual(list(self._captured.values()), [[line]])
+
 
 class TestFinalize(_CrackBase):
     def test_larger_number_of_results(self):
