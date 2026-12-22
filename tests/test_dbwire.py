@@ -918,6 +918,36 @@ class TestNativeConnectorsRemoteErrors(unittest.TestCase):
             connector.execute("INSERT INTO foo VALUES (1)")
         connector.connector.close()
 
+    def test_connect_errors_of_drivers(self):
+        # errors which are not derived from DB-API's one (e.g. pymysql without 'cryptography', localized message of a server in psycopg2)
+        import importlib
+
+        from lib.core.exception import SqlmapConnectionException
+
+        for name, driver, error in (("mysql", "pymysql", RuntimeError("'cryptography' package is required")), ("cratedb", "psycopg2", UnicodeDecodeError("utf8", b"\xe9", 0, 1, "foobar")), ("postgresql", "psycopg2", UnicodeDecodeError("utf8", b"\xe9", 0, 1, "foobar"))):
+            module = importlib.import_module("plugins.dbms.%s.connector" % name)
+
+            class _Driver(object):
+                OperationalError, InternalError, ProgrammingError = dbwire.OperationalError, dbwire.InternalError, dbwire.ProgrammingError
+
+                @staticmethod
+                def connect(**kwargs):
+                    raise error
+
+            missing = object()
+            saved = getattr(module, driver, missing)
+            setattr(module, driver, _Driver)
+            try:
+                connector = module.Connector()
+                connector.initConnection = lambda: None
+                connector.hostname = connector.port = connector.user = connector.password = connector.db = None
+                self.assertRaises(SqlmapConnectionException, connector.connect)
+            finally:
+                if saved is missing:
+                    delattr(module, driver)
+                else:
+                    setattr(module, driver, saved)
+
 
 if __name__ == "__main__":
     unittest.main()
