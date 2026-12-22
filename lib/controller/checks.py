@@ -1586,7 +1586,7 @@ def checkWaf():
     Reference: https://seclists.org/nmap-dev/2011/q2/att-1005/http-waf-detect.nse
     """
 
-    if any((conf.string, conf.notString, conf.regexp, conf.dummy, conf.offline, conf.skipWaf)):
+    if any((conf.string, conf.notString, conf.regexp, conf.code, conf.lengths, conf.dummy, conf.offline, conf.skipWaf)):
         return None
 
     if kb.originalCode == _http_client.NOT_FOUND:

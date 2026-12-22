@@ -478,6 +478,17 @@ class TestCheckWaf(_ChecksTestBase):
         conf.string = "x"
         self.assertIsNone(checks.checkWaf())
 
+    def test_skips_when_ratio_is_not_a_similarity(self):
+        # '--code' and '--lengths' turn the page ratio into a plain match / no match
+        self._patchQueryPage(lambda *a, **kw: self.fail("requested"))
+        for option in ("code", "lengths"):
+            saved = conf.get(option)
+            try:
+                conf[option] = 500
+                self.assertIsNone(checks.checkWaf(), msg=option)
+            finally:
+                conf[option] = saved
+
     def test_not_detected_on_high_ratio(self):
         # queryPage()[1] is the ratio; high ratio -> not blocked
         self._patchQueryPage(lambda *a, **kw: ("ok", 0.9, 200))
