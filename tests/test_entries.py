@@ -566,6 +566,37 @@ class TestEntriesDumpTable(_GenericBase):
             self.assertEqual(len(queries), 1, msg=dbms)
             self.assertEqual(list(conf.dumper.tableValues[-1]["id"]["values"]), ["1", "10"], msg=dbms)
 
+    def _mssql_error_dump(self, count):
+        set_dbms("Microsoft SQL Server")
+        queries = []
+
+        def gv(query, *a, **k):
+            queries.append(query)
+            if k.get("expected") == EXPECTED.BOOL:
+                return "DISTINCT" not in query          # i.e. no unique column
+            return count if k.get("expected") == EXPECTED.INT or "COUNT(*)" in query else "x"
+
+        saved, emod.isTechniqueAvailable = emod.isTechniqueAvailable, lambda technique: technique == emod.PAYLOAD.TECHNIQUE.ERROR
+        emod.inject.getValue = gv
+        conf.db, conf.tbl, conf.col, conf.direct = "testdb", "users", None, False
+        try:
+            self._entries(tbl="dbo.users").dumpTable()
+        finally:
+            emod.isTechniqueAvailable = saved
+
+        return queries
+
+    def test_mssql_error_empty_table(self):
+        self._mssql_error_dump("0")
+        self.assertEqual(conf.dumper.tableValues, [])
+
+    def test_mssql_error_stable_order(self):
+        queries = [_ for _ in self._mssql_error_dump("2") if _.startswith("SELECT ") and "ROW_NUMBER()" in _]
+        self.assertEqual(len(queries), 4)
+        for query in queries:
+            self.assertIn("(ORDER BY id,name)", query)
+        self.assertEqual(conf.dumper.tableValues[-1]["__infos__"]["count"], 2)
+
     def test_exclude_all_columns_skips(self):
         set_dbms("MySQL")
         e = self._entries(cols=("secret",))

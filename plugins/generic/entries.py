@@ -261,6 +261,8 @@ class Entries(object):
                         query = rootQuery.blind.query % (agent.preprocessField(tbl, column), tbl if not conf.db else ("%s.%s" % (conf.db, tbl)), order, index)
                     elif Backend.isDbms(DBMS.SQLITE):
                         query = rootQuery.blind.query % (agent.preprocessField(tbl, column), tbl, index)
+                    elif Backend.isDbms(DBMS.MSSQL):
+                        query = rootQuery.blind.query3 % (column, column, order, "%s.%s" % (conf.db, tbl) if conf.db else tbl, index)
                     elif Backend.isDbms(DBMS.EXTREMEDB):
                         query = rootQuery.blind.query % (agent.preprocessField(tbl, column), tbl, order, index)
                     elif Backend.isDbms(DBMS.FIREBIRD):
@@ -336,8 +338,7 @@ class Entries(object):
                                         for index in indexRange:
                                             row = []
                                             for column in colList:
-                                                query = rootQuery.blind.query3 % (column, column, prioritySortColumns(colList)[0], table, index)
-                                                query = agent.whereQuery(query)
+                                                query = cellQuery(column, index)
                                                 value = inject.getValue(query, blind=False, time=False, dump=True) or ""
                                                 row.append(value)
 
@@ -351,6 +352,8 @@ class Entries(object):
                                         clearConsoleLine()
                                         warnMsg = "Ctrl+C detected in dumping phase"
                                         logger.warning(warnMsg)
+
+                            query = None    # Note: otherwise, (e.g.) number of entries is being used as a content of an empty table
 
                             if isNoneValue(entries) and not kb.dumpKeyboardInterrupt:
                                 try:
@@ -508,8 +511,7 @@ class Entries(object):
 
                                 for index in indexRange:
                                     for column in colList:
-                                        query = rootQuery.blind.query3 % (column, column, prioritySortColumns(colList)[0], table, index)
-                                        query = agent.whereQuery(query)
+                                        query = cellQuery(column, index)
 
                                         value = inject.getValue(query, union=False, error=False, dump=True) or ""
 
