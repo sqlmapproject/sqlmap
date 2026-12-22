@@ -2352,6 +2352,30 @@ def safeStringFormat(format_, params):
 
     return retVal
 
+def _removeMarkup(page, replacement, onlyText=False):
+    """
+    Replaces scripts, styles and comments (and tags in case of onlyText) inside the given page
+
+    >>> _removeMarkup("a<script>b</script>c<!-- d -->e<b>f", ' ') == "a c e<b>f"
+    True
+    >>> _removeMarkup("a<script>b</script>c<!-- d<b>e", ' ', onlyText=True) == "a c e"
+    True
+    """
+
+    # Note: openers without a closer are skipped, as searching for it (from each one of them) takes quadratic time
+    index = page.rfind('>') + 1
+    head, tail = page[:index], page[index:]
+
+    for opener, closer in (("script", "</script>"), ("!--", "-->"), ("style", "</style>")):
+        last = 0
+        for match in re.finditer(r"(?i)%s" % closer, head):
+            last = match.start()
+        head = head[:last] + re.sub(r"(?i)<(?=%s)" % opener, "<\0", head[last:])
+
+    head = re.sub(r"(?si)<script.+?</script>|<!--.+?-->|<style.+?</style>%s" % (r"|<[^>]+>|\t|\n|\r" if onlyText else ""), replacement, head).replace("<\0", "<")
+
+    return head + (re.sub(r"[\t\n\r]", replacement, tail) if onlyText else tail)
+
 def getFilteredPageContent(page, onlyText=True, split=" "):
     """
     Returns filtered page content without script, style and/or comments
@@ -2365,7 +2389,7 @@ def getFilteredPageContent(page, onlyText=True, split=" "):
 
     # only if the page's charset has been successfully identified
     if isinstance(page, six.text_type):
-        retVal = re.sub(r"(?si)<script.+?</script>|<!--.+?-->|<style.+?</style>%s" % (r"|<[^>]+>|\t|\n|\r" if onlyText else ""), split, page)
+        retVal = _removeMarkup(page, split, onlyText)
         retVal = re.sub(r"%s{2,}" % split, split, retVal)
         retVal = htmlUnescape(retVal.strip().strip(split))
 
@@ -3384,7 +3408,7 @@ def extractStructuralTokens(page):
     if REFLECTED_VALUE_MARKER in page:
         page = re.sub(r"(?i)<[^>]*%s[^>]*>" % REFLECTED_VALUE_MARKER, " ", page)
 
-    page = re.sub(r"(?si)<script.+?</script>|<!--.+?-->|<style.+?</style>", " ", page)
+    page = _removeMarkup(page, " ")
 
     retVal = set()
 
@@ -5175,7 +5199,7 @@ def findPageForms(content, url, raiseException=False, addToTargets=False):
         data = data.rstrip(DEFAULT_GET_POST_DELIMITER)
         retVal.add((url, HTTPMETHOD.POST, data, conf.cookie, None))
 
-    for match in re.finditer(r"(?s)(\w+)\.open\(['\"]POST['\"],\s*['\"]([^'\"]+)['\"]\).*?\1\.send\(([^)]+)\)", content):
+    for match in re.finditer(r"(?s)\b(\w+)\.open\(['\"]POST['\"],\s*['\"]([^'\"]+)['\"]\).*?\1\.send\(([^)]+)\)", content):
         try:
             url = _urllib.parse.urljoin(response.geturl(), htmlUnescape(match.group(2)))
         except ValueError:

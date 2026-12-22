@@ -26,6 +26,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -77,6 +78,7 @@ from lib.core.common import (
     flattenValue,
     Format,
     getCharset,
+    extractStructuralTokens,
     getFilteredPageContent,
     getHeader,
     getLimitRange,
@@ -1715,6 +1717,15 @@ class TestCommonRegexAndPage(unittest.TestCase):
 
     def test_get_filtered_page_content_nonstring_passthrough(self):
         self.assertEqual(getFilteredPageContent(None), None)
+
+    def test_unclosed_markup_is_linear(self):
+        # Note: used to take a quadratic time (i.e. minutes for the content used here)
+        start = time.time()
+        for part in ("<!--", "<script ", "<style>", "<"):
+            page = u"<b>foo</b>%s" % (part * (500000 // len(part)))
+            self.assertTrue(getFilteredPageContent(page).startswith("foo"))
+            self.assertTrue("tag:b" in extractStructuralTokens(page))
+        self.assertTrue(time.time() - start < 30)
 
     def test_extract_error_message_oracle(self):
         page = (u"<html><title>Test</title>\n<b>Warning</b>: oci_parse() "
