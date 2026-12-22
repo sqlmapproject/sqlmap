@@ -40,6 +40,10 @@ class TestCheckCharEncoding(unittest.TestCase):
     def test_unknown_is_none(self):
         self.assertIsNone(checkCharEncoding("boguscharset123", False))
 
+    def test_non_text_codecs_are_none(self):
+        for name in ("undefined", "zlib", "bz2", "hex", "base64", "uu"):
+            self.assertIsNone(checkCharEncoding(name, False), msg=name)
+
     def test_none_is_none(self):
         self.assertIsNone(checkCharEncoding(None, False))
 

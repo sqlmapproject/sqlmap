@@ -257,13 +257,29 @@ def checkCharEncoding(encoding, warn=True):
     if encoding:
         try:
             six.text_type(getBytes(randomStr()), encoding)
-        except (UnicodeError, LookupError):   # UnicodeError: non-text codecs (e.g. "undefined")
+        except Exception:   # non-text codecs (e.g. UnicodeError in case of "undefined" or zlib.error/TypeError/... in case of Python 2's "zlib"/"hex"/...)
             if warn:
                 warnMsg = "invalid web page charset '%s'" % encoding
                 singleTimeLogMessage(warnMsg, logging.WARN, encoding)
             encoding = None
 
     return encoding
+
+@cachedmethod
+def isAsciiCompatible(encoding):
+    """
+    Checks if ASCII bytes have the same meaning in a given encoding (e.g. not the case for UTF-16)
+
+    >>> isAsciiCompatible("windows-1252")
+    True
+    >>> isAsciiCompatible("utf-16")
+    False
+    """
+
+    try:
+        return six.text_type(b"<a>1+1=2", encoding) == u"<a>1+1=2"
+    except (UnicodeError, LookupError):
+        return False
 
 @lockedmethod
 def getHeuristicCharEncoding(page):
@@ -365,6 +381,9 @@ def decodePage(page, contentEncoding, contentType, percentDecode=True):
 
         metaCharset = checkCharEncoding(extractRegexResult(META_CHARSET_REGEX, page))
 
+        if metaCharset and not isAsciiCompatible(metaCharset):  # Note: can't be true as it has just been read as ASCII
+            metaCharset = None
+
         if (any((httpCharset, metaCharset)) and (not all((httpCharset, metaCharset)) or isinstance(page, six.binary_type) and not _NON_PRINTABLE_BYTES_REGEX.search(page))) or (httpCharset == metaCharset and all((httpCharset, metaCharset))):
             kb.pageEncoding = httpCharset or metaCharset  # Reference: https://bytes.com/topic/html-css/answers/154758-http-equiv-vs-true-header-has-precedence
             debugMsg = "declared web page charset '%s'" % kb.pageEncoding
@@ -373,6 +392,11 @@ def decodePage(page, contentEncoding, contentType, percentDecode=True):
             kb.pageEncoding = None
     else:
         kb.pageEncoding = conf.encoding
+
+    # Note: everything else (e.g. usage of kb.pageEncoding for conversion of internal values) presumes ASCII-compatible encoding
+    if kb.pageEncoding and isinstance(page, six.binary_type) and not isAsciiCompatible(kb.pageEncoding):
+        page = getBytes(getUnicode(page, kb.pageEncoding), UNICODE_ENCODING, unsafe=False)
+        kb.pageEncoding = UNICODE_ENCODING
 
     # can't do for all responses because we need to support binary files too
     if isinstance(page, six.binary_type) and "text/" in contentType:
@@ -399,6 +423,9 @@ def decodePage(page, contentEncoding, contentType, percentDecode=True):
                     page = page[3:]
 
             page = getUnicode(page, kb.pageEncoding)
+
+            if kb.pageEncoding and not isAsciiCompatible(kb.pageEncoding):  # e.g. UTF-16 recognized by heuristics
+                kb.pageEncoding = UNICODE_ENCODING
 
             # e.g. &#8217;&#8230;&#8482;
             if "&#" in page:

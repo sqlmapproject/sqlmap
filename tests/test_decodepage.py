@@ -26,6 +26,7 @@ bootstrap()
 
 from lib.request.basic import decodePage
 from lib.core.common import extractRegexResult
+from lib.core.convert import getUnicode
 from lib.core.data import conf, kb
 from lib.core.exception import SqlmapCompressionException
 from lib.core.settings import META_CHARSET_REGEX
@@ -79,6 +80,38 @@ class TestCharset(unittest.TestCase):
         kb.pageEncoding = None
         out = decodePage(page, None, "text/html")
         self.assertIn(u"АБВ", out)
+
+
+class TestNonAsciiCompatibleCharset(unittest.TestCase):
+    """kb.pageEncoding is used for conversion of internal (ASCII) values too"""
+
+    PAGE = u"<html><body>caf\xe9 &amp; %41 &#x42;</body></html>"
+
+    def setUp(self):
+        self.saved = kb.pageEncoding, kb.originalPage, conf.encoding
+        kb.originalPage, conf.encoding = u"x", None
+
+    def tearDown(self):
+        kb.pageEncoding, kb.originalPage, conf.encoding = self.saved
+
+    def _check(self, page, contentType):
+        self.assertEqual(decodePage(page, None, contentType), u"<html><body>caf\xe9 & A B</body></html>")
+        self.assertEqual(getUnicode(b"SELECT 1"), u"SELECT 1")
+
+    def test_declared(self):
+        for charset in ("utf-16", "utf-16-le", "cp037", "utf-7"):
+            self._check(self.PAGE.encode(charset), "text/html; charset=%s" % charset)
+
+    def test_wrongly_declared(self):
+        self._check(self.PAGE.encode("utf-8"), "text/html; charset=utf-8")
+        page = u'<html><head><meta charset="utf-16"></head>caf\xe9 %41</html>'
+        self.assertIn(u"caf\xe9 A", decodePage(page.encode("utf-8"), None, "text/html"))
+        decodePage(b"<b>%41 &#x42;</b>", None, "text/html; charset=utf-16")
+        self.assertEqual(getUnicode(b"SELECT 1"), u"SELECT 1")
+
+    def test_heuristics(self):
+        decodePage(self.PAGE.encode("utf-16"), None, "text/html")
+        self.assertEqual(getUnicode(b"SELECT 1"), u"SELECT 1")
 
 
 class TestMetaCharsetRegex(unittest.TestCase):
