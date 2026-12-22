@@ -2011,9 +2011,11 @@ class Connect(object):
         if not response and removeReflection:
             page = removeReflectiveValues(page, payload)
 
-        kb.maxConnectionsFlag = re.search(MAX_CONNECTIONS_REGEX, page or "", re.I) is not None
+        lowered = (page or "").lower()  # Note: used for (much faster) prefiltering, as (case-insensitive) regular expressions are slow on large pages
 
-        message = extractRegexResult(PERMISSION_DENIED_REGEX, page or "", re.I)
+        kb.maxConnectionsFlag = "connection" in lowered and re.search(MAX_CONNECTIONS_REGEX, page, re.I) is not None
+
+        message = extractRegexResult(PERMISSION_DENIED_REGEX, page, re.I) if any(_ in lowered for _ in ("denied", "forbidden", "unauthorized", "rejected", "not allowed")) else None
         if message:
             kb.permissionFlag = True
             singleTimeWarnMessage("potential permission problems detected ('%s')" % message)

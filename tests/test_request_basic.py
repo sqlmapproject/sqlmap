@@ -337,6 +337,48 @@ class TestEvalCode(unittest.TestCase):
         self.assertEqual((request["url"], request["cookie"], request["get"]), ("http://127.0.0.1/", "a=1", "uri=3&cookie=2"))
 
 
+class TestPageMessages(unittest.TestCase):
+    """Recognition of (informational) messages inside of response pages."""
+
+    KB_KEYS = ("browserVerification", "captchaDetected", "maxConnectionsFlag", "permissionFlag", "processResponseCounter", "originalPage", "tableFrom")
+    CONF_KEYS = ("parameters", "paramDict", "url", "httpHeaders", "skipWaf", "parseErrors")
+
+    def setUp(self):
+        self._kb = dict((_, kb.get(_)) for _ in self.KB_KEYS)
+        self._conf = dict((_, conf.get(_)) for _ in self.CONF_KEYS)
+        conf.parameters = {}
+        conf.paramDict = {}
+        conf.url = "http://127.0.0.1/"
+        conf.httpHeaders = []
+        conf.skipWaf = True
+
+    def tearDown(self):
+        kb.update(self._kb)
+        conf.update(self._conf)
+
+    def test_query_page(self):
+        from lib.request.connect import Connect
+
+        original = Connect.__dict__["getPage"]
+
+        try:
+            for page, permission, connections in ((u"ACCESS Denied for user", True, False), (u"permission has been rejected", True, False), (u"user NOT allowed", True, False), (u"denied", False, False), (u"Max. number of Connections", False, True), (u"connection", False, False), (u"", False, False), (None, False, False)):
+                kb.permissionFlag = False
+                Connect.getPage = staticmethod(lambda **kwargs: (page, {}, 200))
+                getattr(Connect.queryPage, "__func__", Connect.queryPage)(content=True, noteResponseTime=False)  # Note: other tests can leave it as an unbound method (Python 2)
+                self.assertEqual((bool(kb.permissionFlag), kb.maxConnectionsFlag), (permission, connections), page)
+        finally:
+            Connect.getPage = original
+
+    def test_process_response(self):
+        from lib.request.basic import processResponse
+
+        for page, verification, captcha in ((u"Browser Verification", True, False), (u"browserverification", True, False), (u"verification", False, False), (u"<form><img src='/CAPTCHA.png'></form>", False, True), (u"captcha", False, False), (u"foobar", False, False), (None, False, False)):
+            kb.browserVerification = kb.captchaDetected = False
+            processResponse(page, None)
+            self.assertEqual((bool(kb.browserVerification), bool(kb.captchaDetected)), (verification, captcha), page)
+
+
 class TestEvalCodeMultipart(unittest.TestCase):
     """Request rebuilding after the (arbitrary) user provided '--eval' code."""
 

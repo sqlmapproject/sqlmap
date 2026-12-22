@@ -510,14 +510,16 @@ def processResponse(page, responseHeaders, code=None, status=None):
                         conf.paramDict[PLACE.POST][name] = value
                 conf.parameters[PLACE.POST] = re.sub(r"(?i)(%s=)[^&]+" % re.escape(name), r"\g<1>%s" % value.replace('\\', r'\\'), conf.parameters[PLACE.POST])
 
-    if not kb.browserVerification and re.search(r"(?i)browser.?verification", page or ""):
+    lowered = page.lower()  # Note: used for (much faster) prefiltering, as (case-insensitive) regular expressions are slow on large pages
+
+    if not kb.browserVerification and "verification" in lowered and re.search(r"(?i)browser.?verification", page):
         kb.browserVerification = True
         warnMsg = "potential browser verification protection mechanism detected"
         if re.search(r"(?i)CloudFlare", page):
             warnMsg += " (Cloudflare)"
         singleTimeWarnMessage(warnMsg)
 
-    if not kb.captchaDetected and re.search(r"(?i)captcha", page or ""):
+    if not kb.captchaDetected and "captcha" in lowered:
         for match in re.finditer(r"(?si)<form.+?</form>", page):
             if re.search(r"(?i)captcha", match.group(0)):
                 kb.captchaDetected = True
