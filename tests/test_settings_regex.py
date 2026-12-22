@@ -54,6 +54,10 @@ class TestDetectionPatterns(unittest.TestCase):
     def test_parameter_splitting(self):
         self.assertEqual(re.split(S.PARAMETER_SPLITTING_REGEX, "a,b;c|d"), ["a", "b", "c", "d"])
 
+    def test_quality_value_wildcard_is_not_injection_mark(self):
+        for value, marked in (("ISO-8859-1;q=0.7,*;q=0.1", False), ("gzip, *;q=0", False), ("text/*;q=0.8,*/*;q=0.5", False), ("text/html;q=0.9*", True), ("en;q=0.5,foo*", True)):
+            self.assertEqual('*' in re.sub(S.PROBLEMATIC_CUSTOM_INJECTION_PATTERNS, "", value), marked, msg=value)
+
     def test_html_title(self):
         self.assertEqual(extractRegexResult(S.HTML_TITLE_REGEX, "<title>Hello</title>"), "Hello")
         # case-insensitive tag, first-of-two wins, empty/absent -> None (probed)
