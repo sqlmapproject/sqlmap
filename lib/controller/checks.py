@@ -1545,7 +1545,7 @@ def checkStability():
             regex = readInput(message)
 
             if regex:
-                conf.regex = regex
+                conf.regexp = regex
 
                 if kb.nullConnection:
                     debugMsg = "turning off NULL connection "

@@ -375,6 +375,15 @@ class TestCheckStability(_ChecksTestBase):
         checks.checkStability()
         self.assertEqual(conf.string, "MATCHME")
 
+    def test_unstable_regex_choice_sets_conf_regexp(self):
+        kb.originalPage = "FIRST"
+        conf.regexp = None
+        self._patchQueryPage(self._contentQuery("SECOND"))
+        replies = iter(["R", "MATCH.E"])
+        checks.readInput = lambda *a, **kw: next(replies)
+        checks.checkStability()
+        self.assertEqual(conf.regexp, "MATCH.E")
+
 
 class TestCheckNullConnection(_ChecksTestBase):
     def setUp(self):
