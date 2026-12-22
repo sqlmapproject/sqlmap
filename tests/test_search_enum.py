@@ -630,6 +630,25 @@ class TestSearchInference(_SearchBase):
         self.assertIsNone(conf.dumper.dbColumnsArg)
 
 
+class TestSearchSupport(unittest.TestCase):
+    def test_missing_queries_are_overridden(self):
+        # every DBMS either has the (in-band) search queries or it overrides the generic method (e.g. with "not possible" one)
+        import inspect
+        import re
+
+        from lib.controller import handler
+        from lib.core.data import queries
+        from lib.core.enums import DBMS
+        from plugins.generic.search import Search
+
+        for name, class_ in re.findall(r"\(DBMS\.(\w+), \w+, (\w+),", inspect.getsource(handler.setHandler)):
+            dbms, class_ = getattr(DBMS, name), getattr(handler, class_)
+            if next(_ for _ in class_.__mro__ if "search" in vars(_)) is Search:
+                for method, query in (("searchDb", "search_db"), ("searchTable", "search_table"), ("searchColumn", "search_column")):
+                    owner = next(_ for _ in class_.__mro__ if method in vars(_))
+                    self.assertTrue(owner is not Search or query in queries[dbms] and "inband" in getattr(queries[dbms], query), "%s (%s)" % (dbms, method))
+
+
 if __name__ == "__main__":
     unittest.main()
 

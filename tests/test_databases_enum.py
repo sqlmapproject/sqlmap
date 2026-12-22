@@ -230,6 +230,14 @@ class TestGetDbs(_BaseEnumTest):
         result = d.getDbs()
         self.assertEqual(result, ["fallbackdb"])
 
+    def test_get_dbs_failed_entry(self):
+        # e.g. error-based technique returns None for an entry which it could not retrieve
+        set_dbms("MySQL")
+        conf.direct = True
+        d = self._fresh()
+        dbmod.inject.getValue = lambda query, *a, **k: ["testdb", None, "mysql"]
+        self.assertEqual(d.getDbs(), ["mysql", "testdb"])
+
 
 class TestGetTables(_BaseEnumTest):
     def test_get_tables_direct_mysql(self):
@@ -626,6 +634,12 @@ class TestGetStatements(_BaseEnumTest):
         self.assertEqual(d.getStatements(), stmts)
         self.assertNotIn((root.blind.query2 % ids[0], EXPECTED.INT), calls)
         self.assertIn((root.blind.query2 % ids[0], None), calls)
+
+    def test_statements_inference_all_dbms(self):
+        for dbms in queries:
+            blind = getattr(queries[dbms].statements, "blind", None)
+            if blind and "query" in blind:
+                self.assertNotEqual(blind.query % 0, blind.query % 1, dbms)
 
 
 class TestGetSchema(_BaseEnumTest):

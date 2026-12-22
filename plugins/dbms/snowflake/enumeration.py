@@ -26,6 +26,10 @@ class Enumeration(GenericEnumeration):
         logger.warning(warnMsg)
         return []
 
+    def searchTable(self):
+        errMsg = "on Snowflake it is not possible to search tables"
+        raise SqlmapUnsupportedFeatureException(errMsg)
+
     def searchColumn(self):
         errMsg = "on Snowflake it is not possible to search columns"
         raise SqlmapUnsupportedFeatureException(errMsg)

@@ -206,11 +206,9 @@ class Databases(object):
             else:
                 errMsg = "unable to retrieve the database names"
                 raise SqlmapNoneDataException(errMsg)
-        else:
-            kb.data.cachedDbs.sort()
 
         if kb.data.cachedDbs:
-            kb.data.cachedDbs = [_ for _ in set(flattenValue(kb.data.cachedDbs)) if _]
+            kb.data.cachedDbs = sorted(_ for _ in set(flattenValue(kb.data.cachedDbs)) if _)     # Note: skipping (None) entries whose retrieval failed
 
         return kb.data.cachedDbs
 
