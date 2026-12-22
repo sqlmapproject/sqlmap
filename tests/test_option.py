@@ -1752,5 +1752,45 @@ class TestTemporaryDirectory(unittest.TestCase):
             shutil.rmtree(parent, ignore_errors=True)
 
 
+class TestChunkedContentLength(unittest.TestCase):
+    """With '--chunked' there must be no Content-Length, regardless of the source of POST data (e.g. '-r'),
+    and it has to be back once the chunked encoding is (automatically) turned off (e.g. 411)"""
+
+    def _send(self):
+        from thirdparty.six.moves import http_client as _http_client
+
+        class _Socket(object):
+            data = b""
+
+            def sendall(self, data):
+                self.data += data
+
+        connection = _http_client.HTTPConnection("127.0.0.1")
+        connection.sock = _Socket()
+        connection.request("POST", '/', b"id=1", {"Content-Length": "4"} if not conf.chunked else {})
+        return b"content-length" in connection.sock.data.lower()
+
+    def test_header(self):
+        from lib.core.option import _setHttpOptions
+        from thirdparty.six.moves import http_client as _http_client
+
+        connection = _http_client.HTTPConnection
+        attributes = dict(connection.__dict__)
+        saved = dict((_, conf.get(_)) for _ in ("chunked", "data", "http10"))
+        try:
+            conf.chunked, conf.data, conf.http10 = True, None, False
+            _setHttpOptions()
+            self.assertFalse(self._send())
+            conf.chunked = False
+            self.assertTrue(self._send())
+        finally:
+            conf.update(saved)
+            for name in ("_set_content_length", "putheader", "_putheader"):
+                if name in attributes:
+                    setattr(connection, name, attributes[name])
+                elif name in connection.__dict__:
+                    delattr(connection, name)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

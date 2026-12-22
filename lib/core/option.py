@@ -2840,12 +2840,12 @@ def _setTorSocksProxySettings():
     socks.wrapmodule(_http_client)
 
 def _setHttpOptions():
-    if conf.chunked and conf.data:
+    if conf.chunked:
         if hasattr(_http_client.HTTPConnection, "_set_content_length"):
             _http_client.HTTPConnection._set_content_length = lambda self, *args, **kwargs: None
         else:
             def putheader(self, header, *values):
-                if header != HTTP_HEADER.CONTENT_LENGTH:
+                if header != HTTP_HEADER.CONTENT_LENGTH or not conf.chunked:  # Note: conf.chunked can be turned off in run-time
                     self._putheader(header, *values)
 
             if not hasattr(_http_client.HTTPConnection, "_putheader"):
