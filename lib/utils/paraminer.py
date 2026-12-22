@@ -65,7 +65,7 @@ def _differs(page, base, floor):
 
     return bool(page) and _ratio(page, base) < floor - DIFF_TOLERANCE
 
-def _confirm(baseGet, name, base, floor):
+def _confirm(baseGet, name, base, floor, echoed=0):
     """
     Confirms a single candidate in isolation with two differently-valued probes. Returns 'reflected'
     when a value is echoed back (caught here even if a shared bucket hid it behind a preceding
@@ -83,7 +83,7 @@ def _confirm(baseGet, name, base, floor):
     if not (first and second):
         return None
 
-    if (canaries[0] in first or canaries[1] in second) and not any(_ in base for _ in canaries):
+    if (first.count(canaries[0]) > echoed or second.count(canaries[1]) > echoed) and not any(_ in base for _ in canaries):
         return "reflected"
 
     if _ratio(first, second) < floor - DIFF_TOLERANCE:      # value-dependent yet not reflected -> unreliable
@@ -98,12 +98,13 @@ def _chunks(sequence, size):
     for i in xrange(0, len(sequence), size):
         yield sequence[i:i + size]
 
-def _discover(candidates, baseGet, base, floor):
+def _discover(candidates, baseGet, base, floor, echoed=0):
     """
     Probes candidate names in buckets (one shared request per bucket, each name carrying its own
     random canary) and returns the confirmed ones as (name, reason) pairs. Reflection is resolved
     straight from the bucket response; the rest are confirmed individually only when the bucket
-    actually moved the response, so a target that ignores every candidate stays cheap.
+    actually moved the response, so a target that ignores every candidate stays cheap. 'echoed' is
+    the number of times that the target repeats a value of any (i.e. also nonexistent) parameter.
     """
 
     found = []
@@ -118,14 +119,14 @@ def _discover(candidates, baseGet, base, floor):
 
         pending = []
         for name in chunk:
-            if canaries[name] in page and canaries[name] not in base:
+            if page.count(canaries[name]) > echoed and canaries[name] not in base:
                 found.append((name, "reflected"))
             else:
                 pending.append(name)
 
         if pending and _differs(page, base, floor):
             for name in pending:
-                reason = _confirm(baseGet, name, base, floor)
+                reason = _confirm(baseGet, name, base, floor, echoed)
                 if reason:
                     found.append((name, reason))
 
@@ -134,7 +135,7 @@ def _discover(candidates, baseGet, base, floor):
 def _commit(found, baseGet, baseCode):
     """
     Adds the discovered parameters (seeded with PROBE_VALUE) to the GET test scope. One that turns
-    the request into a server error the baseline did not have would shadow and corrupt the testing
+    the request into an HTTP error the baseline did not have would shadow and corrupt the testing
     of every sibling parameter, so it is reported and held back rather than degrading detection.
     """
 
@@ -143,7 +144,7 @@ def _commit(found, baseGet, baseCode):
     for name, _ in found:
         pair = "%s=%s" % (name, PROBE_VALUE)
         code = _fetch("%s&%s" % (baseGet, pair) if baseGet else pair)[1]
-        if code is not None and code >= 500 and not (baseCode is not None and baseCode >= 500):
+        if code is not None and code >= 400 and not (baseCode is not None and baseCode >= 400):
             disruptive.append(name)
         else:
             safe.append(name)
@@ -180,15 +181,26 @@ def mineParameters():
 
     logger.info("mining for hidden GET parameters (%d candidate name(s))" % len(candidates))
 
-    base, baseCode = _fetch(baseGet)
+    def _decoy():
+        """
+        Baseline request carrying a nonexistent parameter, as a target can repeat the whole query
+        string (e.g. inside of the links) or refuse any unknown name, which would be 'found' otherwise
+        """
+
+        canary = _canary()
+        pair = "%s=%s" % (_canary(), canary)
+        return _fetch("%s&%s" % (baseGet, pair) if baseGet else pair) + (canary,)
+
+    base, baseCode, canary = _decoy()
     if not base:
         singleTimeWarnMessage("could not obtain a baseline response, skipping parameter mining")
         return
 
-    jitter = _fetch(baseGet)[0]
+    echoed = base.count(canary)
+    jitter = _decoy()[0]
     floor = _ratio(base, jitter) if jitter else 1.0     # the target's own between-request jitter; an unanswered probe leaves it unmeasured, so assume none (_ratio() would say 0.0, which turns _differs() off for the whole run)
 
-    found = _discover(candidates, baseGet, base, floor)
+    found = _discover(candidates, baseGet, base, floor, echoed)
 
     for name, reason in found:
         logger.info("found hidden parameter '%s' (%s)" % (name, reason))
