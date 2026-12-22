@@ -378,6 +378,16 @@ def errorUse(expression, dump=False):
                 # of a row in a separate LIMIT/OFFSET query, so dropping ORDER BY would let the per-column
                 # offsets resolve to different physical rows and silently misalign cells across the row. Huge
                 # tables are handled cheaply and safely by keyset (seek) pagination (see plugins/generic/entries.py).
+                # For the same reason it has to be added if missing (e.g. in 'SELECT user,authentication_string FROM mysql.user'
+                # retrieval of a single column can be done by using an index, thus having a different order of rows).
+                if len(expressionFieldsList) > 1 and Backend.getIdentifiedDbms() in (DBMS.MYSQL, DBMS.PGSQL, DBMS.SQLITE) and not re.search(r"(?i)\bORDER BY\b|\bDISTINCT\b", expression) and not any(_.isdigit() for _ in expressionFieldsList):
+                    ordered = "%s ORDER BY %s" % (expression, ','.join(re.sub(r"(?i) AS \w+\Z", "", _) for _ in expressionFieldsList))
+                    countField = queries[Backend.getIdentifiedDbms()].count.query % '*'
+
+                    # Note: values of some types can't be ordered (e.g. JSON on PostgreSQL)
+                    if _oneShotErrorUse("SELECT %s FROM (%s LIMIT 1) x" % (countField, ordered), countField) == '1':
+                        expression = ordered
+
                 numThreads = min(conf.threads, (stopLimit - startLimit))
 
                 threadData = getCurrentThreadData()

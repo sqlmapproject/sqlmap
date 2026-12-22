@@ -18,6 +18,7 @@ in tearDown so nothing leaks.
 """
 
 import os
+import re
 import sys
 import unittest
 
@@ -29,6 +30,7 @@ bootstrap()
 from lib.core.common import Backend
 from lib.core.common import safeSQLIdentificatorNaming
 from lib.core.data import conf, kb
+from lib.core.datatype import AttribDict
 from lib.core.enums import EXPECTED, PAYLOAD
 
 import plugins.generic.search as smod
@@ -179,6 +181,40 @@ class TestEntries(_SearchEnumBase):
         self.assertEqual(dumped["__infos__"]["db"], "testdb")
         self.assertEqual(list(dumped["id"]["values"]), ["1", "2"])
         self.assertEqual(list(dumped["name"]["values"]), ["alice", "bob"])
+
+    def test_dump_table_order_of_separately_retrieved_columns(self):
+        # rows having the same value of a non-unique column are being returned in an arbitrary order, which can be
+        # different for (e.g.) an indexed column, hence silently mixing the data of different rows
+        saved = (kb.injection.data, conf.get("threads"), conf.get("technique"))
+        try:
+            conf.direct = False
+            conf.threads, conf.technique = 1, None
+            for technique in (PAYLOAD.TECHNIQUE.ERROR, PAYLOAD.TECHNIQUE.TIME):
+                for unique, sortable, expected in ((True, 3, "id"), (False, 3, "id,data,notes"), (False, 0, "id")):
+                    queries = []
+
+                    def getValue(query, *args, **kwargs):
+                        queries.append(query)
+                        if "COUNT(DISTINCT" in query:
+                            return unique
+                        elif " x)=1" in query:
+                            return re.search(r"ORDER BY ([\w,]+)", query).group(1).count(',') < sortable
+                        elif "COUNT(*)" in query:
+                            return "2"
+                        else:
+                            return [["1", "a", "b"], ["1", "c", "d"]] if technique == PAYLOAD.TECHNIQUE.ERROR else "1"
+
+                    kb.injection.data = {technique: AttribDict({"title": "x", "where": 1, "vector": "x"})}
+                    kb.data.dumpedTable = {}
+                    conf.db, conf.tbl, conf.col = "testdb", "users", None
+                    emod.inject.getValue = getValue
+                    self._entries_with_cols(cols=("id", "data", "notes")).dumpTable()
+                    dumping = [_ for _ in queries if "COUNT(" not in _]
+                    self.assertTrue(dumping)
+                    for query in dumping:
+                        self.assertEqual(re.search(r" ORDER BY ([^ ]+)", query).group(1), expected)
+        finally:
+            kb.injection.data, conf.threads, conf.technique = saved
 
     def test_dump_table_uses_foundData(self):
         e = _TestEntriesSE()
@@ -838,6 +874,8 @@ class TestEntriesInference(_EntriesBase):
         def gv(query, *a, **k):
             if k.get("expected") == EXPECTED.INT:
                 return "2"   # row count
+            elif k.get("expected") == EXPECTED.BOOL:
+                return True
             # MySQL blind cell query: 'SELECT <col> FROM testdb.users ORDER BY ...
             # LIMIT <index>,1'. The row index is the LIMIT offset; the column is the
             # SELECT projection.
@@ -876,6 +914,8 @@ class TestEntriesInference(_EntriesBase):
         def gv(query, *a, **k):
             if k.get("expected") == EXPECTED.INT:
                 return "2"
+            elif k.get("expected") == EXPECTED.BOOL:
+                return True
             import re as _re
             idx = int(_re.search(r"LIMIT\s+(\d+)\s*,\s*1", query).group(1))
             proj = query.split(" FROM ", 1)[0]
@@ -920,6 +960,8 @@ class TestEntriesInference(_EntriesBase):
         def gv(query, *a, **k):
             if k.get("expected") == EXPECTED.INT:
                 return None   # count failed
+            elif k.get("expected") == EXPECTED.BOOL:
+                return True
             self.fail("must not fetch cells when count failed")
 
         emod.inject.getValue = gv

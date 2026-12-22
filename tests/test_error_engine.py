@@ -272,6 +272,25 @@ class TestErrorMultipleRows(unittest.TestCase):
             eu.initTechnique, eu._oneShotErrorUse, eu._errorFields, technique, kb.injection.data, conf.threads, kb.threadContinue = saved
             setTechnique(technique)
 
+    def test_order_of_multiple_fields(self):
+        # separately retrieved fields of the same row need a stable order (e.g. each user having a proper password hash)
+        saved = (eu.initTechnique, eu._oneShotErrorUse, eu._errorFields, getCurrentThreadData().technique, kb.injection.data, conf.get("threads"), kb.get("threadContinue"))
+        queries = []
+        eu.initTechnique = lambda technique: None
+        eu._oneShotErrorUse = lambda expression, *args, **kwargs: None if "unsortable" in expression and "ORDER BY" in expression else ("1" if "LIMIT 1" in expression else "2")
+        eu._errorFields = lambda expression, fields, fieldsList, num=None, *args, **kwargs: queries.append(expression) or [str(num)]
+        try:
+            setTechnique(PAYLOAD.TECHNIQUE.ERROR)
+            kb.injection.data = {PAYLOAD.TECHNIQUE.ERROR: _make_vector()}
+            conf.threads, kb.threadContinue = 1, True
+            set_dbms("MySQL")
+            for query, expected in (("SELECT user,IF(a=1,b,c) AS d FROM mysql.user", "SELECT user,IF(a=1,b,c) AS d FROM mysql.user ORDER BY user,IF(a=1,b,c)"), ("SELECT user FROM mysql.user", None), ("SELECT user,unsortable FROM mysql.user", None), ("SELECT DISTINCT a,b FROM c", None), ("SELECT 5,a FROM c", None), ("SELECT a,b FROM c ORDER BY a", None), ("SELECT a,b FROM (SELECT a,b FROM c ORDER BY b DESC,1) x", None)):
+                eu.errorUse(query)
+                self.assertEqual(queries.pop(), expected or query)
+        finally:
+            eu.initTechnique, eu._oneShotErrorUse, eu._errorFields, technique, kb.injection.data, conf.threads, kb.threadContinue = saved
+            setTechnique(technique)
+
     def test_single_row_without_order_by(self):
         # ORDER BY can't be used inside of a (non-limited) subquery
         saved = (eu.initTechnique, eu._oneShotErrorUse, eu._errorFields, getCurrentThreadData().technique, kb.injection.data)

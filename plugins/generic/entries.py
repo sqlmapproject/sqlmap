@@ -221,11 +221,63 @@ class Entries(object):
                         _ = rootQuery.blind.count % (conf.db, tbl)
                     return agent.whereQuery(_)
 
+                orderColumns = []
+
+                def _orderColumns(index):
+                    """
+                    Returns column(s) for the ORDER BY clause of queries retrieving separate cells. Rows having the same value of a
+                    (non-unique) column are being returned in an arbitrary order, which can differ between the queries for different
+                    columns (e.g. usage of an index), thus silently mixing the data of different rows
+                    """
+
+                    if not orderColumns:
+                        columns = prioritySortColumns(colList)
+                        orderColumns.append(columns[0])
+
+                        if len(columns) > 1 and not inject.checkBooleanExpression("(SELECT COUNT(DISTINCT %s) FROM %s)=(SELECT COUNT(*) FROM %s)" % (columns[0], kb.dumpTable, kb.dumpTable)):
+                            while len(columns) > 1:     # Note: columns of some types can't be used for ordering, while there is also a limit on the sort key size
+                                if inject.checkBooleanExpression("(SELECT COUNT(*) FROM (%s) x)=1" % cellQuery(columns[0], index, ','.join(columns))):
+                                    orderColumns[0] = ','.join(columns)
+                                    break
+                                columns = columns[:len(columns) // 2]
+
+                    return orderColumns[0]
+
+                def cellQuery(column, index, order=None):
+                    if order is None and Backend.getIdentifiedDbms() not in (DBMS.ORACLE, DBMS.SQLITE):
+                        order = _orderColumns(index)
+
+                    if Backend.getIdentifiedDbms() in (DBMS.MYSQL, DBMS.PGSQL, DBMS.HSQLDB, DBMS.H2, DBMS.VERTICA, DBMS.PRESTO, DBMS.CRATEDB, DBMS.CACHE, DBMS.CLICKHOUSE, DBMS.SNOWFLAKE, DBMS.SPANNER):
+                        query = rootQuery.blind.query % (agent.preprocessField(tbl, column), conf.db, conf.tbl, order, index)
+                    elif Backend.getIdentifiedDbms() in (DBMS.HANA, DBMS.CUBRID):
+                        query = rootQuery.blind.query % (agent.preprocessField(tbl, column), conf.db, tbl, order, index)
+                    elif Backend.isDbms(DBMS.MONETDB):
+                        query = rootQuery.blind.query % (agent.preprocessField(tbl, column), order, conf.db, tbl, index)
+                    elif Backend.isDbms(DBMS.DB2):
+                        query = rootQuery.blind.query % (order, agent.preprocessField(tbl, column), tbl if not conf.db else ("%s.%s" % (conf.db, tbl)), index)
+                    elif Backend.isDbms(DBMS.ORACLE):
+                        query = rootQuery.blind.query % (agent.preprocessField(tbl, column), tbl if not conf.db else ("%s.%s" % (conf.db, tbl)), index)
+                    elif Backend.getIdentifiedDbms() in (DBMS.MIMERSQL, DBMS.DERBY, DBMS.ALTIBASE):
+                        query = rootQuery.blind.query % (agent.preprocessField(tbl, column), tbl if not conf.db else ("%s.%s" % (conf.db, tbl)), order, index)
+                    elif Backend.isDbms(DBMS.SQLITE):
+                        query = rootQuery.blind.query % (agent.preprocessField(tbl, column), tbl, index)
+                    elif Backend.isDbms(DBMS.EXTREMEDB):
+                        query = rootQuery.blind.query % (agent.preprocessField(tbl, column), tbl, order, index)
+                    elif Backend.isDbms(DBMS.FIREBIRD):
+                        query = rootQuery.blind.query % (index, agent.preprocessField(tbl, column), tbl, order)
+                    elif Backend.getIdentifiedDbms() in (DBMS.INFORMIX, DBMS.VIRTUOSO, DBMS.FRONTBASE):
+                        query = rootQuery.blind.query % (index, agent.preprocessField(tbl, column), conf.db, tbl, order)
+                    else:
+                        query = rootQuery.blind.query % (agent.preprocessField(tbl, column), conf.db, tbl, index)
+
+                    return agent.whereQuery(query)
+
                 # Keyset (seek) pagination for the error/query (inband) path too, not just the blind path below.
                 # It fetches every cell value-anchored (MAX(col) WHERE key=K_r on a unique integer key), so the
                 # per-cell retrievals of one row are pinned to the SAME physical row regardless of scan order,
                 # threads or MVCC - unlike ORDER BY ... LIMIT/OFFSET, which silently misaligns cells once a
                 # stable order is unavailable. UNION is intrinsically aligned (whole-row), so it is never preempted.
+                count = None
                 keysetDone = False
                 if not conf.direct and not conf.noKeyset and not isTechniqueAvailable(PAYLOAD.TECHNIQUE.UNION) \
                         and any(isTechniqueAvailable(_) for _ in (PAYLOAD.TECHNIQUE.ERROR, PAYLOAD.TECHNIQUE.QUERY)):
@@ -316,7 +368,7 @@ class Entries(object):
                         else:
                             query = rootQuery.inband.query % (colString, conf.db, tbl)
                     elif Backend.getIdentifiedDbms() in (DBMS.MYSQL, DBMS.PGSQL, DBMS.HSQLDB, DBMS.H2, DBMS.VERTICA, DBMS.PRESTO, DBMS.CRATEDB, DBMS.CACHE, DBMS.VIRTUOSO, DBMS.CLICKHOUSE, DBMS.SPANNER):
-                        query = rootQuery.inband.query % (colString, conf.db, tbl, prioritySortColumns(colList)[0])
+                        query = rootQuery.inband.query % (colString, conf.db, tbl, prioritySortColumns(colList)[0] if conf.direct or isTechniqueAvailable(PAYLOAD.TECHNIQUE.UNION) else _orderColumns(int(count) - 1 if isNumPosStrValue(count) else 0))
                     else:
                         query = rootQuery.inband.query % (colString, conf.db, tbl)
 
@@ -505,31 +557,8 @@ class Entries(object):
                                     debugMsg += "dumped as it appears to be empty"
                                     logger.debug(debugMsg)
 
-                        def cellQuery(column, index):
-                            if Backend.getIdentifiedDbms() in (DBMS.MYSQL, DBMS.PGSQL, DBMS.HSQLDB, DBMS.H2, DBMS.VERTICA, DBMS.PRESTO, DBMS.CRATEDB, DBMS.CACHE, DBMS.CLICKHOUSE, DBMS.SNOWFLAKE, DBMS.SPANNER):
-                                query = rootQuery.blind.query % (agent.preprocessField(tbl, column), conf.db, conf.tbl, prioritySortColumns(colList)[0], index)
-                            elif Backend.getIdentifiedDbms() in (DBMS.HANA, DBMS.CUBRID):
-                                query = rootQuery.blind.query % (agent.preprocessField(tbl, column), conf.db, tbl, prioritySortColumns(colList)[0], index)
-                            elif Backend.isDbms(DBMS.MONETDB):
-                                query = rootQuery.blind.query % (agent.preprocessField(tbl, column), prioritySortColumns(colList)[0], conf.db, tbl, index)
-                            elif Backend.isDbms(DBMS.DB2):
-                                query = rootQuery.blind.query % (prioritySortColumns(colList)[0], agent.preprocessField(tbl, column), tbl if not conf.db else ("%s.%s" % (conf.db, tbl)), index)
-                            elif Backend.isDbms(DBMS.ORACLE):
-                                query = rootQuery.blind.query % (agent.preprocessField(tbl, column), tbl if not conf.db else ("%s.%s" % (conf.db, tbl)), index)
-                            elif Backend.getIdentifiedDbms() in (DBMS.MIMERSQL, DBMS.DERBY, DBMS.ALTIBASE):
-                                query = rootQuery.blind.query % (agent.preprocessField(tbl, column), tbl if not conf.db else ("%s.%s" % (conf.db, tbl)), prioritySortColumns(colList)[0], index)
-                            elif Backend.isDbms(DBMS.SQLITE):
-                                query = rootQuery.blind.query % (agent.preprocessField(tbl, column), tbl, index)
-                            elif Backend.isDbms(DBMS.EXTREMEDB):
-                                query = rootQuery.blind.query % (agent.preprocessField(tbl, column), tbl, prioritySortColumns(colList)[0], index)
-                            elif Backend.isDbms(DBMS.FIREBIRD):
-                                query = rootQuery.blind.query % (index, agent.preprocessField(tbl, column), tbl, prioritySortColumns(colList)[0])
-                            elif Backend.getIdentifiedDbms() in (DBMS.INFORMIX, DBMS.VIRTUOSO, DBMS.FRONTBASE):
-                                query = rootQuery.blind.query % (index, agent.preprocessField(tbl, column), conf.db, tbl, prioritySortColumns(colList)[0])
-                            else:
-                                query = rootQuery.blind.query % (agent.preprocessField(tbl, column), conf.db, tbl, index)
-
-                            return agent.whereQuery(query)
+                        if indexRange and Backend.getIdentifiedDbms() not in (DBMS.ORACLE, DBMS.SQLITE):
+                            _orderColumns(indexRange[-1])   # Note: must be done before starting the threads
 
                         try:
                             # Value-parallel dumping: one whole cell per worker, decoded sequentially, so there
