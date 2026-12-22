@@ -258,6 +258,24 @@ class TestErrorMultipleRows(unittest.TestCase):
             eu.initTechnique, eu._oneShotErrorUse, eu._errorFields, technique, kb.injection.data, conf.threads, kb.threadContinue = saved
             setTechnique(technique)
 
+    def test_single_row_without_order_by(self):
+        # ORDER BY can't be used inside of a (non-limited) subquery
+        saved = (eu.initTechnique, eu._oneShotErrorUse, eu._errorFields, getCurrentThreadData().technique, kb.injection.data)
+        queries = []
+        eu.initTechnique = lambda technique: None
+        eu._oneShotErrorUse = lambda expression, *args, **kwargs: "1"
+        eu._errorFields = lambda expression, *args, **kwargs: queries.append(expression) or ["foo"]
+        try:
+            setTechnique(PAYLOAD.TECHNIQUE.ERROR)
+            kb.injection.data = {PAYLOAD.TECHNIQUE.ERROR: _make_vector()}
+            for dbms in ("Oracle", "Microsoft SQL Server"):
+                set_dbms(dbms)
+                eu.errorUse("SELECT NAME FROM APP.USERS ORDER BY ROWNUM", dump=True)
+                self.assertEqual(queries.pop(), "SELECT NAME FROM APP.USERS", msg=dbms)
+        finally:
+            eu.initTechnique, eu._oneShotErrorUse, eu._errorFields, technique, kb.injection.data = saved
+            setTechnique(technique)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

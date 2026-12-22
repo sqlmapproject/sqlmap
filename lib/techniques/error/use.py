@@ -457,7 +457,7 @@ def errorUse(expression, dump=False):
                     kb.suppressResumeInfo = False
 
     if not value and not abortedFlag:
-        if Backend.isDbms(DBMS.MSSQL):
+        if Backend.getIdentifiedDbms() in (DBMS.MSSQL, DBMS.ORACLE):
             expression = stripOrderBy(expression)  # Note: can't be used inside of a (non-limited) subquery
 
         value = _errorFields(expression, expressionFields, expressionFieldsList)
