@@ -29,6 +29,8 @@ from _testutils import bootstrap, set_dbms, reset_dbms
 bootstrap()
 
 from lib.core.data import conf, kb, queries
+from lib.core.common import getCurrentThreadData, getTechnique, setTechnique
+from lib.core.enums import DBMS, PAYLOAD
 from lib.core.common import getCurrentThreadData
 from lib.core.enums import ADJUST_TIME_DELAY
 from lib.core.enums import DBMS
@@ -438,6 +440,40 @@ class TestCustomCharset(_EngineCase):
         value, count = self._extract("deadbeef0042")
         self.assertEqual(value, "deadbeef0042")
         self.assertLessEqual(count, len(value) * 6)
+
+
+class TestNameEnumerationNullEnd(_EngineCase):
+    def test_end_of_name_without_fallback(self):
+        # e.g. Oracle and Microsoft SQL Server return NULL past the end, failing every set-membership test
+        payloads = []
+        secret = "customer_orders"
+
+        def oracle(payload=None, *args, **kwargs):
+            idx, condition = re.search(r"IDX=(\d+) CMP(.+)", payload).groups()
+            if int(idx) > len(secret):
+                payloads.append(condition)
+                return False
+            char = ord(secret[int(idx) - 1])
+            if " IN (" in condition:
+                return char in [int(_) for _ in re.findall(r"\d+", condition)]
+            return char > int(condition[1:]) if condition[0] == ">" else char == int(condition[1:])
+
+        savedTechnique = getTechnique()
+        saved = dict((_, kb.get(_)) for _ in ("huffmanModel", "huffmanProbes", "huffmanEscapes", "huffmanNullEnd", "disableHuffman", "huffmanValidated", "commonOutputs"))
+        conf.noHuffman = False
+        kb.huffmanModel, kb.huffmanNullEnd, kb.disableHuffman, kb.huffmanValidated = {}, False, False, False
+        kb.partRun, kb.commonOutputs, kb.huffmanProbes, kb.huffmanEscapes = "Tables", {}, 0, 0
+        setTechnique(PAYLOAD.TECHNIQUE.BOOLEAN)
+        try:
+            Connect.queryPage = staticmethod(oracle)
+            inf.Request.queryPage = staticmethod(oracle)
+            getCurrentThreadData().shared.value = ""
+            self.assertEqual(inf.bisection(TEMPLATE, "SELECT secret")[1], secret)
+            self.assertEqual(payloads[-1], ">0")
+            self.assertEqual(len([_ for _ in payloads if _.startswith(">")]), 1)
+        finally:
+            kb.update(saved)
+            setTechnique(savedTechnique)
 
 
 if __name__ == "__main__":

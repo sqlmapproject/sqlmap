@@ -1118,7 +1118,7 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
             if value == ESCAPE:
                 # Past-the-end NULL (e.g. Microsoft SQL Server, Oracle) fails every membership test too; one
                 # '>0' tells it apart from a genuine non-ASCII character (saving the whole fallback bisection)
-                if columnKey is not None and numThreads == 1 and not endProbe(idx):
+                if numThreads == 1 and not endProbe(idx):
                     kb.huffmanNullEnd = True
                     learnMatch(predicted, 0)
                     return None
