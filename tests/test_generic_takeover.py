@@ -767,6 +767,35 @@ class TestPostgreSQLCopyExec(_GenericBase):
         self.assertIn("FROM PROGRAM 'echo ''x''' WITH (FORMAT csv, DELIMITER E'\\x01', QUOTE E'\\x02', NULL E'\\x03')", queries[0])
 
 
+class TestCleanup(_GenericBase):
+    def _cleanup(self, dbms):
+        set_dbms(dbms)
+        self._force_os(OS.LINUX)
+        conf.direct = True
+        queries, saved = [], (mmod.inject.goStacked, mmod.readInput)
+        handler = _TestMisc()
+        handler.cmdTblName, handler.fileTblName, handler.webBackdoorFilePath = "cmdtbl", "filetbl", None
+
+        try:
+            mmod.inject.goStacked = lambda query, **kwargs: queries.append(query)
+            mmod.readInput = lambda *args, **kwargs: True
+            handler.cleanup()
+        finally:
+            mmod.inject.goStacked, mmod.readInput = saved
+
+        return queries
+
+    def test_mssql_procedure(self):
+        self.assertIn("EXEC master..sp_executesql N'DROP PROCEDURE new_xp_cmdshell'", self._cleanup("Microsoft SQL Server"))
+
+    def test_pgsql_pl_function(self):
+        kb.plExecFunc = "foobar"
+        try:
+            self.assertIn("DROP FUNCTION foobar(text)", self._cleanup("PostgreSQL"))
+        finally:
+            kb.plExecFunc = None
+
+
 if __name__ == "__main__":
     unittest.main()
 

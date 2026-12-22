@@ -159,6 +159,10 @@ class Miscellaneous(object):
         if not onlyFileTbl:
             inject.goStacked("DROP TABLE %s" % self.cmdTblName, silent=True)
 
+            if kb.get("plExecFunc"):
+                inject.goStacked("DROP FUNCTION %s(text)" % kb.plExecFunc, silent=True)
+                kb.plExecFunc = None
+
             if Backend.isDbms(DBMS.MSSQL):
                 udfDict = {"master..new_xp_cmdshell": {}}
 
@@ -174,6 +178,9 @@ class Miscellaneous(object):
                     if Backend.isDbms(DBMS.PGSQL):
                         inp = ", ".join(i for i in inpRet["input"])
                         dropStr += "(%s)" % inp
+
+                    elif Backend.isDbms(DBMS.MSSQL):    # Note: created as a stored procedure, while DROP doesn't support name of the database
+                        dropStr = "EXEC master..sp_executesql N'DROP PROCEDURE %s'" % udf.split('.')[-1]
 
                     logger.debug("removing UDF '%s'" % udf)
                     inject.goStacked(dropStr, silent=True)
