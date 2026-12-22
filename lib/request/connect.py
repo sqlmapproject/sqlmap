@@ -1609,7 +1609,7 @@ class Connect(object):
                         elif candidate == PLACE.GET and get:
                             get = _adjustParameter(get, token.name, encoded)
                         elif candidate in (PLACE.POST, PLACE.CUSTOM_POST) and post:
-                            post = _adjustParameter(post, token.name, encoded if candidate == PLACE.POST else token.value)
+                            post = _adjustParameter(post, token.name, encoded if candidate == PLACE.POST or kb.postUrlEncode and not kb.postHint else token.value)
 
                 for i in xrange(len(conf.httpHeaders)):
                     if conf.httpHeaders[i][0].lower() == token.name.lower():

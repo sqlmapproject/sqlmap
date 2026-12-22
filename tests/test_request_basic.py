@@ -454,5 +454,43 @@ class TestCsrfTokenParsing(unittest.TestCase):
         self.assertEqual(self._sent(u"foobar"), "csrf=")
 
 
+class TestCsrfTokenEncoding(unittest.TestCase):
+    def setUp(self):
+        import test_authrefresh
+        from lib.request.connect import Connect
+        self.env = test_authrefresh.TestAuthRefresh("setUp")
+        self.env.setUp()
+        conf.authRefresh = None
+        self.sent = []
+
+        def getPage(**kwargs):
+            self.sent.append(kwargs)
+            return self.page, {}, 200
+
+        self.page = ""
+        Connect.getPage = staticmethod(getPage)
+
+    def tearDown(self):
+        self.env.tearDown()
+
+    def test_custom_post(self):
+        from lib.core.enums import PLACE, POST_HINT
+        from lib.request.connect import Connect
+
+        self.page = '<input type="hidden" name="token" value="ab+cd/ef==">'
+        conf.csrfToken = type("_", (str,), {"_original": "token"})("token")
+        conf.csrfUrl = conf.url
+        conf.csrfRetries = 0
+        kb.postSpaceToPlus = False
+
+        for hint, body, expected in ((None, "token=x&id=1", "token=ab%2Bcd%2Fef%3D%3D&id=1"), (POST_HINT.JSON, '{"token": "x", "id": 1}', '{"token": "ab+cd/ef==", "id": 1}')):
+            kb.postHint = hint
+            kb.postUrlEncode = hint is None
+            conf.parameters = {PLACE.CUSTOM_POST: body}
+            conf.paramDict = {}
+            Connect.queryPage(value=body, place=PLACE.CUSTOM_POST, content=True)
+            self.assertEqual(self.sent[-1]["post"], expected)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
