@@ -14,6 +14,7 @@ from lib.core.common import urldecode
 from lib.core.common import parseXmlFile
 from lib.core.data import kb
 from lib.core.data import paths
+from lib.core.decorators import cachedmethod
 from lib.core.settings import HEURISTIC_PAGE_SIZE_THRESHOLD
 from lib.core.threads import getCurrentThreadData
 
@@ -58,6 +59,25 @@ class HTMLHandler(ContentHandler):
                 self._markAsErrorPage()
                 kb.forkNote = kb.forkNote or attrs.get("fork")
 
+class ElementsHandler(ContentHandler):
+    """
+    This class collects all elements (i.e. names and attributes) of a XML file
+    """
+
+    def __init__(self):
+        ContentHandler.__init__(self)
+
+        self.elements = []
+
+    def startElement(self, name, attrs):
+        self.elements.append((name, dict(attrs.items())))
+
+@cachedmethod
+def _getElements(xmlfile):
+    handler = ElementsHandler()
+    parseXmlFile(xmlfile, handler)
+    return handler.elements
+
 def _markErrorPage(page):
     threadData = getCurrentThreadData()
     threadData.lastErrorPage = (threadData.lastRequestUID, page)
@@ -95,7 +115,8 @@ def htmlParser(page):
         handler._markAsErrorPage()
 
     try:
-        parseXmlFile(xmlfile, handler)
+        for name, attrs in _getElements(xmlfile):   # Note: parsing the XML file itself for each page is (too) slow
+            handler.startElement(name, attrs)
     except Exception:
         # DBMS fingerprinting from the error page is best-effort - a broken or third-party-patched
         # xml.sax (e.g. a modified stdlib on some distros) must not abort the whole scan (see #6086)

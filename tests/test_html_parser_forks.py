@@ -118,6 +118,20 @@ class TestHtmlParserForks(unittest.TestCase):
             html_module.HTMLHandler = originalHandler
             threadData.lastErrorPage = savedErrorPage
 
+    def test_errors_file_parsed_once(self):
+        import lib.parse.html as html_module
+
+        calls = []
+        original = html_module.parseXmlFile
+        html_module.parseXmlFile = lambda *args: calls.append(args) or original(*args)
+        try:
+            for index in range(3):
+                self.assertIsNone(htmlParser("benign page counter %d" % index))
+            self.assertEqual(htmlParser("counter Warning: mysql_fetch_array() expects parameter 1 to be resource"), DBMS.MYSQL)
+        finally:
+            html_module.parseXmlFile = original
+        self.assertLessEqual(len(calls), 1)
+
     def test_starrocks_error_fingerprint(self):
         for page in (
             "com.mysql.jdbc.exceptions.MySQLSyntaxErrorException at com.starrocks.qe.ConnectProcessor",
