@@ -136,14 +136,14 @@ def _comparison(page, headers, code, getRatioValue, pageLength):
         # Dynamic content lines to be excluded before comparison
         if not kb.nullConnection:
             page = removeDynamicContent(page)
-            if threadData.lastPageTemplate != kb.pageTemplate:
+            if threadData.lastPageTemplate != (kb.pageTemplate, kb.dynamicMarkings):
                 threadData.lastPageTemplateCleaned = removeDynamicContent(kb.pageTemplate)
                 # Same template-identity memoization for the structure-aware projections (see below): the
                 # template is constant across an extraction, so it must not be re-parsed/re-tokenized on
                 # every inference request - only seq2 (from the live page) is recomputed per response
                 threadData.lastPageTemplateJsonMinimized = jsonMinimize(kb.pageTemplate)
                 threadData.lastPageTemplateStructural = "\n".join(sorted(extractStructuralTokens(kb.pageTemplate)))
-                threadData.lastPageTemplate = kb.pageTemplate
+                threadData.lastPageTemplate = (kb.pageTemplate, list(kb.dynamicMarkings))   # Note: markings could be found after the first usage of template
 
             seqMatcher.set_seq1(threadData.lastPageTemplateCleaned)
 

@@ -94,6 +94,16 @@ class _OracleCase(unittest.TestCase):
         return comparison(page, _Headers(contentType), getRatioValue=True)
 
 
+class TestDynamicMarkings(_OracleCase):
+    def test_markings_found_after_first_usage_of_template(self):
+        # same page template is already used (e.g. by WAF/IPS check) prior to the search for dynamic content
+        page = "<html><body><p>Product is available: widget</p><p>%s</p><div>Copyright (c) 2026 Example</div></body></html>"
+        headers = _Headers("text/html")
+        self.assertNotEqual(self.ratio(page % "abcdef", page % "uvwxyz", "text/html"), 1.0)
+        kb.dynamicMarkings.append(("widget</p><p>", "</p><div>Copyright"))
+        self.assertEqual(comparison(page % "uvwxyz", headers, code=200, getRatioValue=True), 1.0)
+
+
 class TestStructuredOracle(_OracleCase):
     def test_noise_immunity_beats_text(self):
         # same data, keys reordered + reindented: JSON path ~identical, text path measurably lower.
