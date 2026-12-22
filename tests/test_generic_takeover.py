@@ -746,6 +746,27 @@ class TestRegistry(_GenericBase):
         self.assertIn("/d 1 /f", batches[2])
 
 
+class TestPostgreSQLCopyExec(_GenericBase):
+    def test_output_taken_literally(self):
+        import plugins.dbms.postgresql.takeover as pmod
+
+        set_dbms("PostgreSQL")
+        conf.direct = True
+        queries, saved = [], (pmod.inject.goStacked, pmod.inject.getValue)
+        handler = pmod.Takeover()
+        handler.cmdTblName, handler.tblField = "cmdtbl", "data"
+
+        try:
+            pmod.inject.goStacked = lambda query, **kwargs: queries.append(query)
+            pmod.inject.getValue = lambda query, **kwargs: [["a\tb"], ["c\\d"]]
+            output = handler.copyExecCmd("echo 'x'")
+        finally:
+            pmod.inject.goStacked, pmod.inject.getValue = saved
+
+        self.assertEqual(output, os.linesep.join(("a\tb", "c\\d")))
+        self.assertIn("FROM PROGRAM 'echo ''x''' WITH (FORMAT csv, DELIMITER E'\\x01', QUOTE E'\\x02', NULL E'\\x03')", queries[0])
+
+
 if __name__ == "__main__":
     unittest.main()
 

