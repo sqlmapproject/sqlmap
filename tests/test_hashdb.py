@@ -26,6 +26,10 @@ from _testutils import bootstrap
 bootstrap()
 
 from lib.utils.hashdb import HashDB
+from lib.core.common import hashDBRetrieve
+from lib.core.common import hashDBWrite
+from lib.core.data import conf
+from lib.core.data import kb
 from lib.core.datatype import AttribDict
 from lib.core.bigarray import BigArray
 
@@ -44,6 +48,26 @@ class _HashDBCase(unittest.TestCase):
             pass
         if os.path.exists(self.path):
             os.remove(self.path)
+
+
+class TestSessionKey(_HashDBCase):
+    KEYS = ("hashDB", "hostname", "port", "path", "direct", "flushSession", "freshQueries")
+
+    def test_ports_not_mixed(self):
+        # different web servers on the same host (e.g. local containers) must not share the results
+        saved = (dict((_, conf.get(_)) for _ in self.KEYS), kb.resumeValues)
+        conf.update({"hashDB": self.db, "hostname": "127.0.0.1", "path": "/", "direct": None, "flushSession": False, "freshQueries": False})
+        kb.resumeValues = True
+        try:
+            for port in (80, 8001, 8002):
+                conf.port = port
+                self.assertIsNone(hashDBRetrieve("query"))
+                hashDBWrite("query", "value%d" % port)
+                self.db.flush()
+                self.assertEqual(hashDBRetrieve("query"), "value%d" % port)
+        finally:
+            conf.update(saved[0])
+            kb.resumeValues = saved[1]
 
 
 class TestScalar(_HashDBCase):
