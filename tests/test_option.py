@@ -1718,6 +1718,37 @@ class TestSetHTTPHandlersProxyCredentials(unittest.TestCase):
     def test_ipv6_http_address(self):
         self.assertEqual(self._run("http://[::1]:8080"), "[::1]:8080")
 
+    def test_socks5_long_and_non_ascii_values(self):
+        # lengths over 127 were sent as two bytes, while non-ASCII credentials ended with an unhandled exception on Python 2
+        import io
+
+        from thirdparty.socks import socks
+
+        class _Connection(object):
+            sent = type("_", (io.BytesIO,), {"close": lambda self: None})()
+
+            def makefile(self, mode, *args):
+                if 'r' in mode:
+                    return io.BytesIO(b"\x05\x02\x01\x00\x05\x00\x00\x01\x7f\x00\x00\x01\x00\x50")
+                return self.sent
+
+        saved = socks.socksocket.default_proxy
+        try:
+            socks.set_default_proxy(socks.PROXY_TYPE_SOCKS5, "127.0.0.1", 1080, username=u"k\xf6r", password="p" * 200)
+            sock = socks.socksocket()
+            sock.proxy = socks.socksocket.default_proxy
+        finally:
+            socks.socksocket.default_proxy = saved
+        host = ".".join(("a" * 60,) * 3)
+        connection = _Connection()
+        try:
+            sock._SOCKS5_request(connection, b"\x01", (host, 80))
+        finally:
+            sock.close()
+        sent = connection.sent.getvalue()
+        self.assertIn(b"\x01\x04k\xc3\xb6r\xc8" + b"p" * 200, sent)
+        self.assertIn(b"\x03\xb6" + host.encode("ascii") + b"\x00\x50", sent)
+
     def test_ipv6_socks_address_unbracketed(self):
         self._run("socks5://[::1]:1080")
         self.assertEqual(self._socksAddress, [("::1", 1080)])
