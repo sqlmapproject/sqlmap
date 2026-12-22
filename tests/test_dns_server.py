@@ -205,6 +205,12 @@ class TestDNSServerRoundTrip(unittest.TestCase):
         self.assertIsNotNone(self.srv.pop("aaa", "bbb"))             # correct boundaries
         self.assertIsNone(self.srv.pop("aaa", "bbb"))               # consumed only once
 
+    def test_pop_of_non_ascii_name(self):
+        with self.srv._lock:
+            self.srv._requests.append(b"aaa.caf\xc3z\xe9.bbb.exfil.test.")
+        popped = self.srv.pop("aaa", "bbb")                          # used to raise UnicodeDecodeError
+        self.assertTrue(popped.startswith("aaa.caf") and popped.endswith(".bbb.exfil.test."))
+
     def test_non_a_query_type_still_recorded(self):
         # a DBMS resolver may emit AAAA (28) / TXT (16) lookups - the exfiltrated name is in the
         # labels regardless of qtype, and the server records before crafting the (A) response

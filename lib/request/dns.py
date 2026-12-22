@@ -154,7 +154,7 @@ class DNSServer(object):
             for _ in self._requests:
                 if prefix is None and suffix is None or re.search(b"%s\\..+\\.%s" % (re.escape(prefix), re.escape(suffix)), _, re.I):
                     self._requests.remove(_)
-                    retVal = _.decode()
+                    retVal = _.decode("utf8", "replace")  # Note: name is provided by the (untrusted) remote side
                     break
 
         return retVal
