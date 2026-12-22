@@ -249,6 +249,14 @@ class TestGetTables(_BaseEnumTest):
         conf.db, conf.exclude = "testdb", r"\A(?:order|my table)\Z"
         dbmod.inject.getValue = lambda *a, **k: ["order", "my table", "users"]
         self.assertEqual(self._fresh().getTables(), {"testdb": ["users"]})
+    def test_get_tables_direct_monetdb_chosen_schema(self):
+        set_dbms("MonetDB")
+        conf.direct = True
+        d = self._fresh()
+        conf.db = "s2"
+        conf.tbl = None
+        dbmod.inject.getValue = lambda query, *a, **k: ["orders"] if "schemas.name IN ('s2')" in query else [["sys", "t1"], ["s2", "orders"]]
+        self.assertEqual(d.getTables(), {"s2": ["orders"]})
 
     def test_get_tables_cached_short_circuit(self):
         set_dbms("MySQL")
