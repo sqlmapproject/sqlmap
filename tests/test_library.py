@@ -142,5 +142,21 @@ class TestReportErrorCapture(unittest.TestCase):
             collector.disconnect()
 
 
+class TestPackageInit(unittest.TestCase):
+    def test_facade_exported(self):
+        # the PyPI package gets its own __init__.py (i.e. 'import sqlmap' is not sqlmap.py)
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(root, "extra", "shutils", "pypi.sh")) as f:
+            source = re.search(r"(?s)cat > sqlmap/__init__\.py << EOF\n(.+?)\nEOF\n", f.read()).group(1)
+        namespace = {"__file__": os.path.join(root, "__init__.py")}
+        savedPath, savedFlag = list(sys.path), sys.dont_write_bytecode
+        try:
+            exec(source, namespace)
+        finally:
+            sys.path[:], sys.dont_write_bytecode = savedPath, savedFlag
+        for name in sqlmap.__all__:
+            self.assertTrue(name in namespace, name)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
