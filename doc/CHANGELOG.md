@@ -111,13 +111,28 @@
 * Corrected the cracking of the old Oracle password hashes when the user name or the password does not come in as text.
 * sqlmap now skips a UNION test whose request has no `char` element instead of stopping with an exception. Only a hand-edited `payloads/union_query.xml` can hold such a test.
 * The gadget check now runs the gadget itself instead of only looking for the extension. A user that cannot use it no longer gets a false success.
-* Corrected more than 70 smaller issues. They were in the request handling (cookies, anti-CSRF tokens, `--param-del`, `-p`, HTTP/2, proxies), in the handling of the SQL queries (`--sql-query` with LIMIT and OFFSET, MIN() and MAX(), string literals), and in the dumps (`--dump-format`, `--start` and `--stop`, `--count`).
+* Corrected more than 250 smaller issues. They were in the request handling (cookies, anti-CSRF tokens, `--param-del`, `-p`, HTTP/2, proxies), in the handling of the SQL queries (`--sql-query` with LIMIT and OFFSET, MIN() and MAX(), string literals), and in the dumps (`--dump-format`, `--start` and `--stop`, `--count`).
 * Corrected the retrieval of rows on Microsoft SQL Server 2012+ and Azure. Duplicate rows were lost.
 * Corrected the REST API results of a scan with many targets. Only the results of the last target came back. Each target now also has its own group in `--report-json`.
 * A Cookie header given with `-H` or `--headers` is now tested in the same way as `--cookie`.
 * Corrected a hang on Ctrl-C with Python 3.14.
 * sqlmap now turns off an attached debugger, profiler, or coverage tool (`sys.monitoring`) at the start, because with one attached, CPython can corrupt the local variables. When sqlmap crashes with the experimental Python JIT compiler on, it asks to run again without it.
 * The crash report now shows the CPU and the JIT or free-threading mode of the interpreter. sqlmap also warns about the Vmin Shift instability of Intel 13th and 14th generation CPUs.
+
+## Changed behavior
+
+* The user interfaces `--gui` and `--tui` are rewritten. `--gui` is now a web page that is served locally. It asks for a token.
+* The switch `--proof` now also writes the proof to the file `proof.md`, in Markdown.
+* The names of the databases, tables, and columns now keep their letter case. On Oracle, IBM DB2, Firebird, H2, and others, sqlmap still turns a name like `-T users` into upper case, but a quoted one (e.g. `-T '"MyTable"'`) is used as it is.
+* Names with special characters (e.g. `Price (USD)`), reserved words, and quotes can now be dumped.
+* The options `--skip`, `--param-exclude`, `--param-del`, and `-p` now also apply to the non-SQL switches (e.g. `--nosql`).
+* The options `--user-agent`, `--referer`, `--host`, and `--cookie` now override the values from the request file (`-r`) or from the log (`-l`).
+* The REST API no longer accepts the options `--preprocess`, `--postprocess`, and `--auth-refresh`, and it no longer accepts a path to a tamper script. All of them run local code.
+* The switches `--http2` and `--chunked` can no longer be used together.
+* WebSocket connections now go through the HTTP proxy (`--proxy`).
+* The value given to `--eval` for a JSON parameter is now escaped automatically.
+* The tamper script `space2mysqlblank` no longer uses the character `%A0`, and the tamper script `least` now uses `!=`.
+* A session of a target on a port other than 80 or 443 from an older version is not resumed. The target is tested again.
 
 ## Quality
 
