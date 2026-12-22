@@ -453,6 +453,21 @@ class TestUnionPartialDump(_UnionLimitCase):
         value = uu.unionUse("SELECT name FROM users")
         self.assertEqual([uu.unArrayizeValue(v) for v in value], ["alice", "bob"])
 
+    def test_missing_row_warning(self):
+        self._install_row_oracle([("1", "a"), ("2", "b"), ("3", "c")])
+        oracle = Request.queryPage
+        _, uu.singleTimeWarnMessage = uu.singleTimeWarnMessage, lambda message: messages.append(message)
+        try:
+            messages = []
+            uu.unionUse("SELECT id,name FROM users")
+            self.assertEqual(messages, [])
+
+            uu.Request.queryPage = staticmethod(lambda *args, **kwargs: ("", AttribDict(), 500) if "LIMIT 1,1" in agent._lastexpr else oracle(*args, **kwargs))
+            self.assertEqual(list(uu.unionUse("SELECT id,name FROM users")), [["1", "a"], ["3", "c"]])
+            self.assertEqual(len(messages), 1)
+        finally:
+            uu.singleTimeWarnMessage = _
+
     def test_query_count_matches_rows(self):
         # one COUNT query + one query per row = 4 UNION requests for 3 rows
         rows = [("1", "a"), ("2", "b"), ("3", "c")]

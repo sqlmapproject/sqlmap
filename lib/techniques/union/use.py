@@ -600,6 +600,11 @@ def unionUse(expression, unpack=True, dump=False):
 
                                     dataToStdout("%s\n" % status)
 
+                            else:
+                                warnMsg = "some of the entries are going to be missing, because they "
+                                warnMsg += "could not be retrieved%s" % (" (e.g. because of switch '--no-cast' and NULL values)" if conf.noCast else "")
+                                singleTimeWarnMessage(warnMsg)
+
                     runThreads(numThreads, unionThread)
 
                     if conf.verbose == 1:
