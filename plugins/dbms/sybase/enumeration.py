@@ -7,6 +7,7 @@ See the file 'LICENSE' for copying permission
 
 import re
 
+from lib.core.common import decodeIdentificator
 from lib.core.common import filterPairValues
 from lib.core.common import isListLike
 from lib.core.common import isTechniqueAvailable
@@ -286,8 +287,11 @@ class Enumeration(GenericEnumeration):
             infoMsg += "in database '%s'" % unsafeSQLIdentificatorNaming(conf.db)
             logger.info(infoMsg)
 
+            # Note: argument of object_id() is a string, where quoted names (e.g. dbo.[order]) can't be resolved
+            name = "%s.%s" % (unsafeSQLIdentificatorNaming(conf.db), decodeIdentificator(re.sub(r"\[([^\[\]]*)\]", r"\1", safeSQLIdentificatorNaming(tbl, True)), ']'))
+
             for blind in blinds:
-                query = rootQuery.inband.query % (conf.db, conf.db, conf.db, conf.db, conf.db, safeSQLIdentificatorNaming(tbl, True))
+                query = rootQuery.inband.query % (conf.db, conf.db, conf.db, conf.db, name.replace("'", "''"))
                 retVal = pivotDumpTable("(%s) AS %s" % (query, kb.aliasName), ['%s.name' % kb.aliasName, '%s.usertype' % kb.aliasName], blind=blind, alias=kb.aliasName)
 
                 if retVal:
@@ -295,7 +299,7 @@ class Enumeration(GenericEnumeration):
                     columns = {}
 
                     for name, type_ in filterPairValues(_zip(retVal[0]["%s.name" % kb.aliasName], retVal[0]["%s.usertype" % kb.aliasName])):
-                        columns[name] = SYBASE_TYPES.get(int(type_) if hasattr(type_, "isdigit") and type_.isdigit() else type_, type_)
+                        columns[safeSQLIdentificatorNaming(name)] = SYBASE_TYPES.get(int(type_) if hasattr(type_, "isdigit") and type_.isdigit() else type_, type_)
 
                     if safeSQLIdentificatorNaming(conf.db) not in kb.data.cachedColumns:
                         kb.data.cachedColumns[safeSQLIdentificatorNaming(conf.db)] = {}

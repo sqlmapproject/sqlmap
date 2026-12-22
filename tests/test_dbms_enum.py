@@ -560,6 +560,22 @@ class TestSybaseEnum(_EnumBaseB):
         self._pivot({"name": ["id"], "usertype": ["7"]})
         self.assertEqual(self.handler.getColumns(), {"testdb": {"dbo.users": {"id": "int"}}})
 
+    def test_get_columns_of_quoted_tables(self):
+        # OBJECT_ID('testdb.dbo.[order]') is NULL
+        queried = []
+
+        def fake(table, colList, *args, **kwargs):
+            queried.append(table)
+            return dict((_, ["first name" if _.endswith("name") else "7"]) for _ in colList), {}
+
+        self.em.pivotDumpTable = fake
+        conf.db = "testdb"
+        for name, expected in (("order", "testdb.dbo.order"), ("dbo.[my table]", "testdb.dbo.my table"), ("joe.users", "testdb.joe.users"), ("o'brien", "testdb.dbo.o''brien")):
+            _fresh_cached()
+            conf.tbl = name
+            self.assertEqual(list(self.handler.getColumns()["testdb"].values()), [{"[first name]": "int"}])
+            self.assertIn("object_id('%s')" % expected, queried[-1])
+
     def test_get_columns(self):
         conf.db = "testdb"
         conf.tbl = "users"
@@ -576,7 +592,7 @@ class TestSybaseEnum(_EnumBaseB):
         # the VALUE is the resolved type name, not the raw usertype number:
         # proves the SYBASE_TYPES numeric->name mapping actually ran.
         self.assertEqual(colset["id"], SYBASE_TYPES[7])      # "int"
-        self.assertEqual(colset["name"], SYBASE_TYPES[2])    # "varchar"
+        self.assertEqual(colset["[name]"], SYBASE_TYPES[2])  # "varchar"
 
     def test_get_privileges(self):
         # getPrivileges -> getUsers (pivot) then isDba (checkBooleanExpression).

@@ -100,7 +100,7 @@ class TestQueriesXmlCoverage(unittest.TestCase):
         self.assertEqual(seen, 2)
 
     def test_sybase_catalog_queries_take_the_argument_count_the_plugin_passes(self):
-        # plugins/dbms/sybase/enumeration.py formats these with ((db,) * 7) and (db, db, db, db, db, table).
+        # plugins/dbms/sybase/enumeration.py formats these with ((db,) * 7) and (db, db, db, db, db.owner.table).
         # pivotDumpTable() then selects '<alias>.name' (and '<alias>.usertype'), so those output column
         # names have to survive the projection.
         tree = ET.parse(os.path.join(ROOT, "data", "xml", "queries.xml"))
@@ -108,7 +108,7 @@ class TestQueriesXmlCoverage(unittest.TestCase):
         tables = sybase.find("tables").find("inband").get("query")
         columns = sybase.find("columns").find("inband").get("query")
         self.assertEqual(tables.count("%s"), 7)
-        self.assertEqual(columns.count("%s"), 6)
+        self.assertEqual(columns.count("%s"), 5)
         self.assertIn("AS name", tables)
         self.assertIn("usertype", columns)
         # the table has to be resolved by owner, not by a bare sysobjects.name match: two owners can hold
