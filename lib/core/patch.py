@@ -44,6 +44,7 @@ from lib.request.templates import getPageTemplate
 from thirdparty import six
 from thirdparty.six import unichr as _unichr
 from thirdparty.six.moves import http_client as _http_client
+from thirdparty.six.moves import http_cookiejar as _http_cookiejar
 
 _rand = 0
 
@@ -82,6 +83,17 @@ def dirtyPatches():
 
         _http_client.LineAndFileWrapper._readline = _http_client.LineAndFileWrapper.readline
         _http_client.LineAndFileWrapper.readline = _
+
+    # to prevent loss of all received cookies (and printing of a traceback) in case of an invalid expiration date (e.g. localized 'Fri, 01 Dez 2028 10:00:00 GMT')
+    http2time = _http_cookiejar.http2time
+
+    def _http2time(text):
+        try:
+            return http2time(text)
+        except (ValueError, OverflowError):
+            return None
+
+    _http_cookiejar.http2time = _http2time
 
     # to prevent too much "guessing" in case of binary data retrieval
     thirdparty.chardet.universaldetector.UniversalDetector.MINIMUM_THRESHOLD = 0.90

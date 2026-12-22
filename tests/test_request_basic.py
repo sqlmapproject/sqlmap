@@ -180,6 +180,15 @@ class TestRedirectSetCookieMerge(unittest.TestCase):
         self.assertTrue({"cookie", "authorization"} <= _redirect("http://example.com/login", "https://example.com/home"))
 
 
+class TestCookieExpires(unittest.TestCase):
+    def test_invalid_date(self):
+        from thirdparty.six.moves import http_cookiejar
+
+        for value in ("Fri, 01 Dez 2028 10:00:00 GMT", "Fri, 01 Jan 0000 10:00:00 GMT", "Fri, 32 Dec 2028 10:00:00 GMT", "Fri, 01 Dec 2098 10:00:00 GMT"):
+            parsed = http_cookiejar.parse_ns_headers(["PHPSESSID=abc; expires=%s; path=/" % value])
+            self.assertEqual(parsed[0][0], ("PHPSESSID", "abc"))
+
+
 class TestForgeHeadersCookieMerge(unittest.TestCase):
     """A domain-scoped jar cookie (Domain=example.com -> '.example.com') must merge into the
     request for the apex host, not be dropped by a naive endswith() domain check."""
