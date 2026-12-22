@@ -14,6 +14,7 @@ from collections import OrderedDict
 
 from lib.core.common import beep
 from lib.core.common import randomStr
+from lib.core.compat import RecursionError
 from lib.core.convert import getUnicode
 from lib.core.data import conf
 from lib.core.data import kb
@@ -393,7 +394,7 @@ def _parseJSON(page):
         return None
     try:
         return json.loads(page)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         return None
 
 

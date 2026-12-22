@@ -15,6 +15,7 @@ from collections import OrderedDict
 from lib.core.common import beep
 from lib.core.common import randomStr
 from lib.core.common import removeReflectiveValues
+from lib.core.compat import RecursionError
 from lib.core.convert import getUnicode
 from lib.utils.nonsql import userDecision
 from lib.utils.nonsql import sqlErrorPresent
@@ -1163,7 +1164,7 @@ def _records(page):
             for row in rows:
                 columns.extend(_ for _ in row if _ not in columns)
             return columns, [[("NULL" if row[_] is None else _clean("%s" % row[_])) if _ in row else "" for _ in columns] for row in rows]
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         pass
 
     for body in re.findall(r"(?is)<table[^>]*>(.*?)</table>", page or ""):

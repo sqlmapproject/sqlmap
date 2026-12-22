@@ -1032,6 +1032,17 @@ class TestGraphqlPureHelpers(unittest.TestCase):
         self.assertIsNone(gql._parseJSON("not json"))
         self.assertIsNone(gql._parseJSON(""))
 
+    def test_too_deep_json(self):
+        import lib.techniques.ldap.inject as ldap
+        import lib.techniques.nosql.inject as nosql
+        from lib.core.datatype import AttribDict
+        from lib.parse.openapi import _loadSpec
+        page = '{"entries":%s' % ('[' * 100000)
+        self.assertIsNone(gql._parseJSON(page))
+        self.assertIsNone(nosql._records(page))
+        self.assertFalse(ldap._dumpInband(AttribDict({"template": page}), None))
+        self.assertRaises(ValueError, _loadSpec, page)
+
     def test_is_graphql_response(self):
         self.assertTrue(gql._isGraphQLResponse('{"data": {"__typename": "Query"}}'))
         self.assertFalse(gql._isGraphQLResponse('{"data": {"id": 1}}'))

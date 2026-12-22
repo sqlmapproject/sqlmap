@@ -133,7 +133,7 @@ def _write_temp(content, suffix):
     if not os.path.isdir(SCRATCH):
         os.makedirs(SCRATCH)
     handle, path = tempfile.mkstemp(suffix=suffix, dir=SCRATCH)
-    os.write(handle, content.encode("utf-8") if isinstance(content, str) else content)
+    os.write(handle, content if isinstance(content, bytes) else content.encode("utf-8"))
     os.close(handle)
     return path
 
@@ -621,6 +621,21 @@ class TestParseRequestFileBurp(unittest.TestCase):
         finally:
             os.unlink(path)
         self.assertEqual(targets, [])
+
+    def test_invalid_entries_skipped(self):
+        from lib.core.convert import getBytes
+
+        # Note: single broken entry must not prevent the usage of others
+        entries = [{"request": {"method": "GET", "url": url, "headers": []}} for url in ("http://[www.target.com/?id=1", "http://www.target.com/vuln.php?id=1")]
+        req = base64.b64encode(b"GET /vuln.php?id=1 HTTP/1.1\r\nHost: www.target.com\r\n\r\n").decode()
+        items = "".join('<item><port>80</port><request base64="true"><![CDATA[%s]]></request></item>' % _ for _ in (u"R0VU\u0161", req))
+        for content, suffix in ((json.dumps({"log": {"version": "1.2", "entries": entries}}), ".har"), ("<items>%s</items>" % items, ".xml")):
+            path = _write_temp(getBytes(content), suffix)
+            try:
+                targets = list(parseRequestFile(path))
+            finally:
+                os.unlink(path)
+            self.assertEqual([_[0].replace(":80/", "/") for _ in targets], ["http://www.target.com/vuln.php?id=1"])
 
 
 class TestParseRequestFileWebScarab(unittest.TestCase):

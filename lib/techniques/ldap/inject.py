@@ -13,6 +13,7 @@ from collections import namedtuple
 from lib.core.common import beep
 from lib.core.common import randomStr
 from lib.core.common import removeReflectiveValues
+from lib.core.compat import RecursionError
 from lib.core.convert import getUnicode
 from lib.core.data import conf
 from lib.core.data import logger
@@ -575,7 +576,7 @@ def _dumpInband(oracle, slot):
     try:
         data = json.loads(page)
         entries = data.get("entries") or data.get("results") or ()
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         return False
 
     if not entries or not isinstance(entries, (list, tuple)):
@@ -854,7 +855,7 @@ def ldapScan():
             data = json.loads(page)
             entries = data.get("entries") or data.get("results") or ()
             inband = bool(entries and isinstance(entries, (list, tuple)))
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, RecursionError):
             pass
 
     title = "LDAP in-band data exposure" if inband else "LDAP boolean-based blind"

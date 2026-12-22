@@ -9,6 +9,7 @@ import json
 import re
 
 from lib.core.common import getSafeExString
+from lib.core.compat import RecursionError
 from lib.core.data import logger
 from lib.core.enums import HTTP_HEADER
 from lib.core.settings import CUSTOM_INJECTION_MARK_CHAR
@@ -30,7 +31,7 @@ MAX_REF_DEPTH = 25
 def _loadSpec(content):
     try:
         return json.loads(content)
-    except ValueError:
+    except (ValueError, RecursionError):
         if yaml is None:
             errMsg = "the provided OpenAPI/Swagger specification is not JSON and the optional "
             errMsg += "'pyyaml' module (needed for YAML specifications) is not available"

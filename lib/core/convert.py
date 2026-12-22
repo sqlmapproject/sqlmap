@@ -305,7 +305,10 @@ def htmlUnescape(value):
             import html
             return html.unescape(value)
         else:
-            return html_parser.HTMLParser().unescape(value)
+            try:
+                return html_parser.HTMLParser().unescape(value)
+            except OverflowError:   # Note: numeric reference(s) not fitting into C integer (e.g. '&#99999999999;') are left as is
+                return html_parser.HTMLParser().unescape(re.sub(r"(?i)&(#(?:x0*[1-9a-f][0-9a-f]{6}|0*[1-9]\d{7}))", r"&amp;\g<1>", value))
     return value
 
 def singleTimeWarnMessage(message):  # Cross-referenced function

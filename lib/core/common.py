@@ -5877,7 +5877,7 @@ def parseRequestFile(reqFile, checkParams=True):
                     if not any(_[0].upper() == HTTP_HEADER.HOST.upper() for _ in headers):
                         headers.insert(0, (HTTP_HEADER.HOST, _urllib.parse.urlsplit(url).netloc))
                     reqResList.append("%s %s HTTP/1.1\n%s\n\n%s" % (request["method"], url, "\n".join("%s: %s" % _ for _ in headers), (request.get("postData") or {}).get("text") or ""))
-                except (KeyError, TypeError, AttributeError):
+                except (KeyError, TypeError, AttributeError, ValueError):
                     continue
         elif not re.search(BURP_REQUEST_REGEX, content, re.I | re.S):
             if re.search(BURP_XML_HISTORY_REGEX, content, re.I | re.S):
@@ -5887,7 +5887,7 @@ def parseRequestFile(reqFile, checkParams=True):
                     protocol = (protocol or "").lower()
                     try:
                         request = decodeBase64(request, binary=False)
-                    except (binascii.Error, TypeError):
+                    except (binascii.Error, TypeError, ValueError):
                         continue
                     _ = re.search(r"(?im)^%s:.+" % re.escape(HTTP_HEADER.HOST), request)
                     if _:

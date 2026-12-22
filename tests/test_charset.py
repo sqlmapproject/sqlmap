@@ -24,6 +24,7 @@ bootstrap()
 from lib.request.basic import checkCharEncoding
 from lib.request.inject import _pageCharsetCorrupted, _looksLikeMisdecodedUtf8
 from lib.core.common import extractRegexResult, paramToDict
+from lib.core.convert import htmlUnescape
 from lib.core.enums import PLACE
 from lib.core.settings import META_CHARSET_REGEX, HTML_TITLE_REGEX, META_REFRESH_REGEX
 
@@ -61,6 +62,11 @@ class TestBodyHints(unittest.TestCase):
 
     def test_no_match_is_none(self):
         self.assertIsNone(extractRegexResult(HTML_TITLE_REGEX, "<body>no title here</body>"))
+
+    def test_too_large_numeric_reference(self):
+        for value in (u"&#99999999999;", u"&#xffffffffff;"):
+            self.assertTrue(htmlUnescape(u"&lt;b&#0000000065;%s&gt;" % value).startswith(u"<bA"))
+            self.assertTrue(htmlUnescape(u"&lt;b&#0000000065;%s&gt;" % value).endswith(u">"))
 
 
 class TestCharsetMismatchDetection(unittest.TestCase):
