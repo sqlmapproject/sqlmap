@@ -823,6 +823,9 @@ class TestLatinReferences(unittest.TestCase):
             for reference in (b"&eacute;", b"&#233;", b"&#xe9;", b"&#XE9;", b"\xc3\xa9"):
                 self.assertEqual(decodePage(b"<p>caf" + reference + b"&amp;&#x4A;</p>", None, "text/html; charset=utf-8"), u"<p>caf\xe9&J</p>")
             self.assertEqual(decodePage(b"<p>a&nbsp;b</p>", None, "text/html; charset=utf-8"), u"<p>a\xa0b</p>")
+            for value in (u"a&nbsp;b", u"&eacute;", u"&zeta;", u"&#39;", u"&#233;", u"&#8217;", u"&#xe9;", u"&lt;", u"&amp;", u"&amp;lt;"):  # Note: (HTML) data as displayed by the page
+                for charset in ("utf-8", "iso-8859-1"):
+                    self.assertEqual(decodePage(value.replace(u"&", u"&amp;").encode("ascii"), None, "text/html; charset=%s" % charset), value)
             self.assertEqual(decodePage(b"<p>caf&eacute;&#233;</p>", None, "text/html; charset=iso-8859-1"), u"<p>caf\xe9\xe9</p>")
             self.assertEqual(decodePage(b"<p>&#195;&#235;&#224;&#226;&#224;</p>", None, "text/html; charset=windows-1251"), u"<p>\u0413\u043b\u0430\u0432\u0430</p>")
         finally:

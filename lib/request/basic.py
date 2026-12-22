@@ -416,9 +416,9 @@ def decodePage(page, contentEncoding, contentType, percentDecode=True):
                 if b"%" in page:
                     page = re.sub(b"(?i)%([0-9a-f]{2})", lambda _: decodeHex(_.group(1)), page)
 
-            # e.g. &amp;
+            # e.g. &amp; (Note: escaped references - e.g. &amp;nbsp; - have to wait for the last phase, as those would be otherwise decoded twice)
             if b"&" in page:
-                page = re.sub(b"&(\\w+);", lambda _: six.int2byte(HTML_ENTITIES[getText(_.group(1))]) if HTML_ENTITIES.get(getText(_.group(1)), 256) < limit else _.group(0), page)
+                page = re.sub(b"&(?!amp;#?\\w+;)(\\w+);", lambda _: six.int2byte(HTML_ENTITIES[getText(_.group(1))]) if HTML_ENTITIES.get(getText(_.group(1)), 256) < limit else _.group(0), page)
 
             kb.pageEncoding = kb.pageEncoding or checkCharEncoding(getHeuristicCharEncoding(page))
 
@@ -455,7 +455,7 @@ def decodePage(page, contentEncoding, contentType, percentDecode=True):
 
             # e.g. &zeta;
             if "&" in page:
-                page = re.sub(r"&(\w+);", lambda _: _unichr(HTML_ENTITIES[_.group(1)]) if HTML_ENTITIES.get(_.group(1), 0) > 127 else _.group(0), page)
+                page = re.sub(r"&(\w+);", lambda _: _unichr(HTML_ENTITIES[_.group(1)]) if HTML_ENTITIES.get(_.group(1), 0) > 127 or _.group(1) == "amp" else _.group(0), page)
         else:
             page = getUnicode(page, kb.pageEncoding)
 
