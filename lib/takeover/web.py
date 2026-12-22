@@ -83,7 +83,7 @@ class Web(object):
         if not cmd:
             cmd = conf.osCmd
 
-        cmdUrl = "%s?cmd=%s" % (self.webBackdoorUrl, getUnicode(cmd))
+        cmdUrl = "%s?cmd=%s" % (self.webBackdoorUrl, _urllib.parse.quote(getBytes(cmd, unsafe=False), safe=""))
         page, _, _ = Request.getPage(url=cmdUrl, direct=True, silent=True, timeout=BACKDOOR_RUN_CMD_TIMEOUT)
 
         if page is not None:

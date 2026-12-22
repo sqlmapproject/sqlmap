@@ -660,6 +660,24 @@ class TestTakeover(_GenericBase):
         self.assertTrue(t.smbCalled)
 
 
+class TestWebBackdoor(unittest.TestCase):
+    def test_command_is_url_encoded(self):
+        import lib.takeover.web as wmod
+
+        urls = []
+        handler = wmod.Web()
+        handler.webBackdoorUrl = "http://127.0.0.1/tmpb.php"
+        original = wmod.Request.getPage
+        wmod.Request.getPage = staticmethod(lambda **kwargs: urls.append(kwargs["url"]) or ("<pre>out</pre>", None, None))
+
+        try:
+            self.assertEqual(handler.webBackdoorRunCmd("cd /tmp && echo 'a+b' #%41\\x41"), "out")
+        finally:
+            wmod.Request.getPage = original
+
+        self.assertEqual(urls, ["http://127.0.0.1/tmpb.php?cmd=cd%20%2Ftmp%20%26%26%20echo%20%27a%2Bb%27%20%23%2541%5Cx41"])
+
+
 if __name__ == "__main__":
     unittest.main()
 
