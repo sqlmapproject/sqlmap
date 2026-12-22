@@ -124,6 +124,14 @@ class TestQueriesXmlCoverage(unittest.TestCase):
         for query in queries:
             self.assertIn("objsubid=0", query)
 
+    def test_mysql_blind_statements_skip_idle_processes(self):
+        # Idle processes (e.g. 'event_scheduler') have NULL in INFO. Those are not counted, hence they must not be paged either
+        tree = ET.parse(os.path.join(ROOT, "data", "xml", "queries.xml"))
+        node = [_ for _ in tree.findall(".//dbms") if _.get("value") == "MySQL"][0].find("statements/blind")
+        self.assertIn("COUNT(INFO)", node.get("count"))
+        for name in ("query", "query3"):
+            self.assertIn("WHERE INFO IS NOT NULL ORDER BY ID", node.get(name))
+
 
 class TestErrorsXmlCompile(unittest.TestCase):
     def test_all_error_regexes_compile(self):
