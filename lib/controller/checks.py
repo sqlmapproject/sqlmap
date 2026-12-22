@@ -150,6 +150,20 @@ def chooseMatchString(candidates):
 
     return candidates[-1]
 
+def preferMatchStrings(candidates):
+    """
+    Returns candidates for option '--string' without those being a part of the page for an invalid statement (if any left), as
+    such (e.g. default) content would make it look like a True one
+
+    >>> kb.heuristicPage = "<b>luther</b>"; preferMatchStrings(["luther", "blisset"]) == ["blisset"]
+    True
+    >>> preferMatchStrings(["luther"]) == ["luther"]
+    True
+    >>> kb.heuristicPage = None
+    """
+
+    return [_ for _ in candidates if _ not in (kb.heuristicPage or "")] or list(candidates)
+
 def checkSqlInjection(place, parameter, value):
     # Store here the details about boundaries and payload used to
     # successfully inject
@@ -648,7 +662,7 @@ def checkSqlInjection(place, parameter, value):
                                         candidates = trueSet - falseSet - errorSet
 
                                         if candidates:
-                                            candidates = sorted(candidates, key=len)
+                                            candidates = sorted(preferMatchStrings(candidates), key=len)
                                             for candidate in candidates:
                                                 if re.match(r"\A[\w.,! ]+\Z", candidate) and ' ' in candidate and candidate.strip() and len(candidate) > CANDIDATE_SENTENCE_MIN_LENGTH and candidate in trueRawResponse:
                                                     suggestion = conf.string = candidate
@@ -670,7 +684,7 @@ def checkSqlInjection(place, parameter, value):
                                                 candidates = [_ for _ in candidates if re.match(r"\A[^\W\d]{4,}\Z", _) and all(_ in __ for __ in present) and not any(_ in __ for __ in missing)]
 
                                                 if candidates:
-                                                    suggestion = chooseMatchString(candidates)
+                                                    suggestion = chooseMatchString(preferMatchStrings(candidates) if positive else candidates)
                                                     injectable = True
 
                                                     if positive:
@@ -722,7 +736,7 @@ def checkSqlInjection(place, parameter, value):
                                         candidates = [_ for _ in candidates if _ in (value or "") or _ not in re.findall(r"\w+", fstPayload)]
 
                                         if candidates:
-                                            suggestion = conf.string = chooseMatchString(candidates)
+                                            suggestion = conf.string = chooseMatchString(preferMatchStrings(candidates))
 
                                             infoMsg = "%sparameter '%s' appears to be '%s' injectable (with --string=\"%s\")" % ("%s " % paramType if paramType != parameter else "", parameter, title, repr(conf.string).lstrip('u').strip("'"))
                                             logger.info(infoMsg)

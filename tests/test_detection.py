@@ -107,6 +107,7 @@ class TestDetection(unittest.TestCase):
         injection = self._detect("luth", "SELECT id, name FROM users WHERE name LIKE '%%%s%%'", lambda rows, error: (PAGE % ("sqlite3.OperationalError: %s" % error if error else "".join("<b>%s</b>" % _[1] for _ in rows)), 200))
         self.assertIn(PAYLOAD.TECHNIQUE.ERROR, injection.data)
         self.assertIn(PAYLOAD.TECHNIQUE.UNION, injection.data)
+
     def test_dbms_heuristics_are_not_repeated(self):
         # inconclusive (e.g. because of filtering of SELECT) heuristic checks used to be repeated before each of the remaining tests
         saved = checks.heuristicCheckDbms, checks.dialectCheckDbms
@@ -191,6 +192,14 @@ class TestDetection(unittest.TestCase):
         kb.reflectiveMechanism = True
         injection = self._detect("1", "SELECT id, name FROM users WHERE id=%s", lambda rows, error: (removeReflectiveValues(getUnicode(PAGE % ("<pre>ID: %s<br>First name: %s</pre>" % (self.requests[-1], rows[0][1]) if rows else "")), self.requests[-1]), 200))
         self.assertIn(PAYLOAD.TECHNIQUE.BOOLEAN, injection.data)
+        self.assertFalse(injection.notes)
+
+    def test_default_content_on_error(self):
+        # page for an invalid statement showing the default record must not be taken as a True one
+        conf.technique = [PAYLOAD.TECHNIQUE.BOOLEAN]
+        self.db.execute("INSERT INTO users VALUES (2, 'blisset')")
+        injection = self._detect("2", "SELECT id, name FROM users WHERE id=%s", lambda rows, error: (PAGE % "".join("<b>%s</b> <i>item</i>" % _[1] for _ in (((1, "luther"),) if error else rows)), 200))
+        self.assertEqual(injection.conf.string, "blisset")
         self.assertFalse(injection.notes)
 
 
