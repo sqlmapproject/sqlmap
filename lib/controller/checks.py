@@ -1749,11 +1749,14 @@ def checkWaf():
         retVal = _isDefaultAgentBlocked()
 
         if not retVal and _differs(value):
+            code = getCurrentThreadData().lastCode
+
             # Note: target can differ for a harmless value too (e.g. API refusing any unknown parameter or a repeated change request) or only by accident (e.g. HTTP 500 under a load)
             if kb.identifiedWafs:
                 retVal = True
             elif _differs(value.replace(payload, str(randomInt()))):
-                retVal = blockedStatus(getCurrentThreadData().lastCode)
+                lastCode = getCurrentThreadData().lastCode
+                retVal = blockedStatus(lastCode) or (code in WAF_BLOCK_HTTP_CODES and code != lastCode)   # Note: refused in a different way (e.g. WAF/IPS in front of such API)
             else:
                 retVal = _differs(value)
     except SqlmapConnectionException:

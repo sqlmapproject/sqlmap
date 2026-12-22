@@ -543,6 +543,8 @@ class TestCheckWaf(_ChecksTestBase):
         for responses, expected in (
             (((0.1, 400), (0.1, 400)), False),
             (((0.1, 406), (0.1, 403)), True),
+            (((0.1, 403), (0.1, 400)), True),   # WAF/IPS in front of such API
+            (((0.1, 406), (0.1, 406)), False),
             (((0.1, 500), (0.9, 200), (0.9, 200)), False),
             (((0.1, 406), (0.9, 200), (0.1, 406)), True),
         ):
