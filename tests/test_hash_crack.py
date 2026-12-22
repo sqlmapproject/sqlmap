@@ -147,6 +147,11 @@ class TestDictionaryAttack(_CrackBase):
         results = H.dictionaryAttack({"admin": ["not_a_hash"]})
         self.assertEqual(results, [])
 
+    def test_vbulletin_hashcat_modes(self):
+        # Reference: https://hashcat.net/wiki/doku.php?id=example_hashes
+        self.assertEqual(H.HASHCAT_MODES[H.hashRecognition("16780ba78d2d5f02f3202901c1b6d975:568")], 2611)
+        self.assertEqual(H.HASHCAT_MODES[H.hashRecognition("bf366348c53ddcfbd16e63edfdd1eee6:181264250056774603641874043270")], 2711)
+
     def test_empty_attack_dict(self):
         self.assertEqual(H.dictionaryAttack({}), [])
 
@@ -181,6 +186,18 @@ class TestCrackHashFile(_CrackBase):
         # the "user:hash" line is parsed into {username: [hash]}
         self.assertEqual(self._captured, {"admin": [MD5_HASH]})
 
+    def test_user_with_multiple_hashes(self):
+        path = os.path.join(SCRATCH, "test_hash_crack_multiple.txt")
+        sha1_hash = hashlib.sha1(PW.encode("utf-8")).hexdigest()
+        with open(path, "w") as f:
+            f.write("admin:%s\nadmin:%s\n" % (MD5_HASH, sha1_hash))
+        self._tmpfiles.append(path)
+
+        conf.hashFile = path
+        H.crackHashFile(path)
+
+        self.assertEqual(self._captured, {"admin": [MD5_HASH, sha1_hash]})
+
     def test_bare_hash_file(self):
         # no "user:hash" structure -> a dummy user is synthesised per line
         path = os.path.join(SCRATCH, "test_hash_crack_bare.txt")
@@ -211,6 +228,30 @@ class TestAttackCachedUsersPasswords(_CrackBase):
         kb.data.cachedUsersPasswords = {}
         # must simply return without touching anything
         self.assertIsNone(H.attackCachedUsersPasswords())
+
+
+class TestAttackDumpedTable(_CrackBase):
+    def setUp(self):
+        super(TestAttackDumpedTable, self).setUp()
+        self._saved_table = kb.data.get("dumpedTable")
+        self._saved_batch, conf.batch = conf.batch, True
+
+    def tearDown(self):
+        kb.data.dumpedTable, conf.batch = self._saved_table, self._saved_batch
+        super(TestAttackDumpedTable, self).tearDown()
+
+    def _attack(self, **columns):
+        kb.data.dumpedTable = dict((_, {"length": 0, "values": columns[_]}) for _ in columns)
+        kb.data.dumpedTable["__infos__"] = {"count": max(len(_) for _ in columns.values()), "table": "t", "db": "d"}
+        H.attackDumpedTable()
+        return dict((_, kb.data.dumpedTable[_]["values"]) for _ in columns)
+
+    def test_base64_digest_is_annotated(self):
+        hash_ = "F5rUXGziy5fPECniEgRugQ=="  # Base64 encoded (raw) MD5("testpass")
+        self.assertEqual(self._attack(username=["admin"], pwd=[hash_])["pwd"], ["%s (%s)" % (hash_, PW)])
+    def test_multiple_hash_columns_without_user_column(self):
+        sha1_hash = hashlib.sha1(PW.encode("utf-8")).hexdigest()
+        self.assertEqual(self._attack(pwd1=[MD5_HASH], pwd2=[sha1_hash]), {"pwd1": ["%s (%s)" % (MD5_HASH, PW)], "pwd2": ["%s (%s)" % (sha1_hash, PW)]})
 
 
 class TestStoreHashesToFile(_CrackBase):

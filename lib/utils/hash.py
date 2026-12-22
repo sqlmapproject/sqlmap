@@ -320,6 +320,14 @@ def sha1_generic_passwd(password, uppercase=False):
 
     return retVal.upper() if uppercase else retVal.lower()
 
+def base64_generic_passwd(password, digestmod, **kwargs):
+    """
+    >>> base64_generic_passwd(password='testpass', digestmod=md5)
+    'F5rUXGziy5fPECniEgRugQ=='
+    """
+
+    return getText(base64.b64encode(digestmod(getBytes(password)).digest()))
+
 def apache_sha1_passwd(password, **kwargs):
     """
     >>> apache_sha1_passwd(password='testpass')
@@ -811,10 +819,10 @@ __functions__ = {
     HASH.SSHA: ssha_passwd,
     HASH.SSHA256: ssha256_passwd,
     HASH.SSHA512: ssha512_passwd,
-    HASH.MD5_BASE64: md5_generic_passwd,
-    HASH.SHA1_BASE64: sha1_generic_passwd,
-    HASH.SHA256_BASE64: sha256_generic_passwd,
-    HASH.SHA512_BASE64: sha512_generic_passwd,
+    HASH.MD5_BASE64: base64_generic_passwd,
+    HASH.SHA1_BASE64: base64_generic_passwd,
+    HASH.SHA256_BASE64: base64_generic_passwd,
+    HASH.SHA512_BASE64: base64_generic_passwd,
 }
 
 if _scrypt is not None:
@@ -851,7 +859,8 @@ HASHCAT_MODES = {
     HASH.SHA512_UNIX_CRYPT: 1800,
     HASH.BCRYPT: 3200,
     HASH.PHPASS: 400,
-    HASH.VBULLETIN: 2611,
+    HASH.VBULLETIN: 2711,
+    HASH.VBULLETIN_OLD: 2611,
     HASH.DJANGO_SHA1: 124,
     HASH.DJANGO_PBKDF2_SHA256: 10000,
 }
@@ -1022,7 +1031,7 @@ def attackDumpedTable():
 
                         attack_dict[table[col_user]["values"][i]].append(value)
                     else:
-                        attack_dict["%s%d" % (DUMMY_USER_PREFIX, i)] = [value]
+                        attack_dict.setdefault("%s%d" % (DUMMY_USER_PREFIX, i), []).append(value)
 
                     col_passwords.add(column)
 
@@ -1422,7 +1431,7 @@ def dictionaryAttack(attack_dict):
                             hash_ = hash_.lower()
 
                         if hash_regex in (HASH.MD5_BASE64, HASH.SHA1_BASE64, HASH.SHA256_BASE64, HASH.SHA512_BASE64):
-                            item = [(user, encodeHex(decodeBase64(hash_, binary=True), binary=False)), {}]
+                            item = [(user, hash_), {"digestmod": {HASH.MD5_BASE64: md5, HASH.SHA1_BASE64: sha1, HASH.SHA256_BASE64: sha256, HASH.SHA512_BASE64: sha512}[hash_regex]}]
                         elif hash_regex in (HASH.MYSQL, HASH.MYSQL_OLD, HASH.MD5_GENERIC, HASH.SHA1_GENERIC, HASH.SHA224_GENERIC, HASH.SHA256_GENERIC, HASH.SHA384_GENERIC, HASH.SHA512_GENERIC, HASH.APACHE_SHA1):
                             if hash_.startswith("0x"):  # Reference: https://docs.microsoft.com/en-us/sql/t-sql/functions/hashbytes-transact-sql?view=sql-server-2017
                                 hash_ = hash_[2:]
@@ -1812,7 +1821,7 @@ def crackHashFile(hashFile):
 
         if ':' in line and check is False:
             user, hash_ = line.split(':', 1)
-            attack_dict[user] = [hash_]
+            attack_dict.setdefault(user, []).append(hash_)
         else:
             attack_dict["%s%d" % (DUMMY_USER_PREFIX, i)] = [line]
             i += 1
