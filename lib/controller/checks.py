@@ -1746,11 +1746,16 @@ def checkWaf():
         def _differs(value):
             return (Request.queryPage(place=place, value=value, getRatioValue=True, noteResponseTime=False, silent=True, raise404=False, disableTampering=True)[1] or 0) < IPS_WAF_CHECK_RATIO
 
-        retVal = _isDefaultAgentBlocked() or _differs(value)
+        retVal = _isDefaultAgentBlocked()
 
-        # Note: target can differ for a harmless value too (e.g. API refusing any unknown parameter or a repeated change request)
-        if retVal and not kb.identifiedWafs and _differs(value.replace(payload, str(randomInt()))) and not blockedStatus(getCurrentThreadData().lastCode):
-            retVal = False
+        if not retVal and _differs(value):
+            # Note: target can differ for a harmless value too (e.g. API refusing any unknown parameter or a repeated change request) or only by accident (e.g. HTTP 500 under a load)
+            if kb.identifiedWafs:
+                retVal = True
+            elif _differs(value.replace(payload, str(randomInt()))):
+                retVal = blockedStatus(getCurrentThreadData().lastCode)
+            else:
+                retVal = _differs(value)
     except SqlmapConnectionException:
         retVal = True
     finally:

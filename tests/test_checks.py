@@ -98,6 +98,7 @@ class _ChecksTestBase(unittest.TestCase):
         self._origDbmsErr = checks.wasLastResponseDBMSError
         self._origHttpErr = checks.wasLastResponseHTTPError
         self._origCBE = checks.checkBooleanExpression
+        self.addCleanup(setattr, getCurrentThreadData(), "lastCode", getCurrentThreadData().lastCode)
 
         # sane offline baseline shared by most checks
         conf.batch = True
@@ -533,20 +534,27 @@ class TestCheckWaf(_ChecksTestBase):
         self.assertFalse(checks.checkWaf())
 
     def test_not_detected_when_harmless_value_differs_too(self):
-        # e.g. API refusing any unknown parameter, while after a block (e.g. ban) nothing can be told
+        # e.g. API refusing any unknown parameter or an accidental error, while after a block (e.g. ban) nothing can be told
         checks.readInput = lambda *a, **kw: True
         import lib.utils.wafbypass as wafbypass
         self.addCleanup(setattr, wafbypass, "neutralizeFingerprint", wafbypass.neutralizeFingerprint)
         wafbypass.neutralizeFingerprint = lambda: None
 
-        for harmless, code, expected in ((0.1, 400, False), (0.1, 403, True), (0.9, 200, True)):
+        for responses, expected in (
+            (((0.1, 400), (0.1, 400)), False),
+            (((0.1, 406), (0.1, 403)), True),
+            (((0.1, 500), (0.9, 200), (0.9, 200)), False),
+            (((0.1, 406), (0.9, 200), (0.1, 406)), True),
+        ):
+            responses = list(responses)
+
             def _fn(*args, **kwargs):
-                attack = "UNION" in kwargs["value"]
-                getCurrentThreadData().lastCode = 400 if attack else code
-                return None, 0.1 if attack else harmless
+                ratio, getCurrentThreadData().lastCode = responses.pop(0)
+                return None, ratio
 
             self._patchQueryPage(_fn)
             self.assertEqual(checks.checkWaf(), expected)
+            self.assertEqual(responses, [])
 
     def test_detected_on_low_ratio(self):
         getCurrentThreadData().lastCode = 403
