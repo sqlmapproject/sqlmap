@@ -121,6 +121,16 @@ class TestClickHouseEscaping(unittest.TestCase):
         self.assertEqual(Syntax.escape(u"SELECT 'a\u0107'"), "SELECT char(97)||char(196)||char(135)")
 
 
+class TestMySQLEscaping(unittest.TestCase):
+    def test_supplementary_character(self):
+        from lib.core.convert import decodeHex, getUnicode
+        from plugins.dbms.mysql.syntax import Syntax
+        set_dbms(DBMS.MYSQL)
+        value = getUnicode(decodeHex("f09f9880"))
+        self.assertEqual(Syntax.escape(u"SELECT '%s'" % value), "SELECT _utf8mb4 0xf09f9880")
+        self.assertEqual(Syntax.escape(u"SELECT '\u0107'"), "SELECT CONVERT(0xc487 USING utf8)")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
 

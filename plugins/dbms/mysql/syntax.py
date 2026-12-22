@@ -25,6 +25,8 @@ class Syntax(GenericSyntax):
         def escaper(value):
             if all(_ < 128 for _ in getOrds(value)):
                 return "0x%s" % getUnicode(binascii.hexlify(getBytes(value)))
+            elif any(_ > 0xffff for _ in getOrds(value)):  # Note: 'utf8' is limited to three bytes (i.e. result would be NULL)
+                return "_utf8mb4 0x%s" % getUnicode(binascii.hexlify(getBytes(value, "utf8")))
             else:
                 return "CONVERT(0x%s USING utf8)" % getUnicode(binascii.hexlify(getBytes(value, "utf8")))
 
