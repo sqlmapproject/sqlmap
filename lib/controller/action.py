@@ -320,6 +320,10 @@ def action():
     if conf.regDel:
         conf.dbmsHandler.regDel()
 
+    # Note: as already done by osCmd() and osShell()
+    if not conf.cleanup and (any((conf.regRead, conf.regAdd, conf.regDel)) or conf.fileWrite and Backend.isDbms(DBMS.MSSQL)):
+        conf.dbmsHandler.cleanup()
+
     # Miscellaneous options
     if conf.cleanup:
         conf.dbmsHandler.cleanup()
