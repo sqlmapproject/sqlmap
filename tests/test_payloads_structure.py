@@ -83,6 +83,14 @@ class TestTestEntries(unittest.TestCase):
                 self.assertIn(w, WHERES, msg="test %r has bad where %r" % (t.title, w))
 
 
+class TestParameterReplace(unittest.TestCase):
+    def test_branches_are_of_same_type(self):
+        # e.g. "CASE WHEN ... THEN 'name' ELSE (SELECT 1 UNION SELECT 2) END" raises a conversion error on Microsoft SQL Server and PostgreSQL
+        test = [_ for _ in conf.tests if _.title == "Boolean-based blind - Parameter replace (original value)"][0]
+        for payload in (test.vector, test.request.payload, test.response.comparison):
+            self.assertIn("THEN [ORIGVALUE] ELSE (SELECT [ORIGVALUE] UNION SELECT NULL) END", payload)
+
+
 class TestBoundaryEntries(unittest.TestCase):
     def setUp(self):
         self.assertTrue(conf.boundaries, "conf.boundaries is empty - boundaries failed to load")
