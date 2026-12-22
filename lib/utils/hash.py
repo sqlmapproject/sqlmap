@@ -95,7 +95,6 @@ from lib.core.settings import IS_WIN
 from lib.core.settings import ITOA64
 from lib.core.settings import NULL
 from lib.core.settings import ROTATING_CHARS
-from lib.core.settings import UNICODE_ENCODING
 from lib.core.wordlist import Wordlist
 from lib.utils.bcrypt import bcryptHash
 from thirdparty import six
@@ -139,11 +138,10 @@ def mysql_old_passwd(password, uppercase=True):  # prior to version '4.1'
 
     a, b, c = 1345345333, 7, 0x12345671
 
-    for d in password:
-        if d == ' ' or d == '\t':
+    for e in bytearray(getBytes(password)):
+        if e in (0x20, 0x09):  # Note: space and tab are ignored
             continue
 
-        e = ord(d)
         a ^= (((a & 63) + b) * e) + (a << 8)
         c += (c << 8) ^ a
         b += e
@@ -231,7 +229,7 @@ def mssql_old_passwd(password, salt, uppercase=True):  # version '2000' and befo
     binsalt = decodeHex(salt)
     unistr = getUnicode(password).encode("utf-16-le")   # MSSQL hashes the password as UCS-2/UTF-16LE
 
-    retVal = "0100%s%s%s" % (salt, sha1(unistr + binsalt).hexdigest(), sha1(unistr.upper() + binsalt).hexdigest())
+    retVal = "0100%s%s%s" % (salt, sha1(unistr + binsalt).hexdigest(), sha1(getUnicode(password).upper().encode("utf-16-le") + binsalt).hexdigest())
 
     return "0x%s" % (retVal.upper() if uppercase else retVal.lower())
 
@@ -280,7 +278,7 @@ def oracle_old_passwd(password, username, uppercase=True):  # prior to version '
 
     IV, pad = b"\0" * 8, b"\0"
 
-    unistr = b"".join((b"\0" + _.encode(UNICODE_ENCODING)) if ord(_) < 256 else _.encode(UNICODE_ENCODING) for _ in (getUnicode(username) + getUnicode(password)).upper())
+    unistr = (getUnicode(username) + getUnicode(password)).upper().encode("utf-16-be")
 
     if des.__module__ == "Crypto.Cipher.DES":
         unistr += b"\0" * ((8 - len(unistr) % 8) & 7)
@@ -417,7 +415,7 @@ def crypt_generic_passwd(password, salt, **kwargs):
     'rl.3StKT.4T8M'
     """
 
-    password = getText(password)  # crypt.crypt() requires native str (unicode on Py3, bytes on Py2/PyPy), unlike the hashlib-based functions here
+    password = getBytes(password) if six.PY2 else getText(password)  # crypt.crypt() requires native str (unicode on Py3, bytes on Py2/PyPy), unlike the hashlib-based functions here
 
     return getText(crypt(password, salt))
 
@@ -657,7 +655,7 @@ def werkzeug_pbkdf2_passwd(password, salt, iterations, digestmod="sha256", **kwa
     'pbkdf2:sha256:1000$salt$3770cb26cb4427a9888e9d1fabf291707989ff816d3331d8996f5f047722fda2'
     """
 
-    dk = pbkdf2_hmac(digestmod, getBytes(password), getBytes(salt), iterations)
+    dk = pbkdf2_hmac(str(digestmod), getBytes(password), getBytes(salt), iterations)
 
     return "pbkdf2:%s:%d$%s$%s" % (digestmod, iterations, salt, getText(encodeHex(dk, binary=False)))
 
@@ -1430,11 +1428,11 @@ def dictionaryAttack(attack_dict):
                                 hash_ = hash_[2:]
                             item = [(user, hash_), {}]
                         elif hash_regex in (HASH.SSHA,):
-                            item = [(user, hash_), {"salt": decodeBase64(hash_, binary=True)[20:]}]
+                            item = [(user, hash_), {"salt": decodeBase64(hash_[6:], binary=True)[20:]}]
                         elif hash_regex in (HASH.SSHA256,):
-                            item = [(user, hash_), {"salt": decodeBase64(hash_, binary=True)[32:]}]
+                            item = [(user, hash_), {"salt": decodeBase64(hash_[9:], binary=True)[32:]}]
                         elif hash_regex in (HASH.SSHA512,):
-                            item = [(user, hash_), {"salt": decodeBase64(hash_, binary=True)[64:]}]
+                            item = [(user, hash_), {"salt": decodeBase64(hash_[9:], binary=True)[64:]}]
                         elif hash_regex in (HASH.ORACLE_OLD, HASH.POSTGRES):
                             item = [(user, hash_), {'username': user}]
                         elif hash_regex in (HASH.ORACLE,):
@@ -1461,7 +1459,7 @@ def dictionaryAttack(attack_dict):
                             _ = hash_.split('*')
                             item = [(user, hash_), {"salt": decodeHex(_[1]), "rounds": int(_[0].split('$')[-1], 16) * 1000, "prefix": hash_[:hash_.rindex('*') + 1]}]
                         elif hash_regex in (HASH.JOOMLA, HASH.VBULLETIN, HASH.VBULLETIN_OLD, HASH.OSCOMMERCE_OLD):
-                            item = [(user, hash_), {"salt": hash_.split(':')[-1]}]
+                            item = [(user, hash_), {"salt": hash_.split(':', 1)[-1]}]
                         elif hash_regex in (HASH.DJANGO_MD5, HASH.DJANGO_SHA1):
                             item = [(user, hash_), {"salt": hash_.split('$')[1]}]
                         elif hash_regex in (HASH.DJANGO_PBKDF2_SHA256,):

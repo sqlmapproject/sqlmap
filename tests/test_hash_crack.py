@@ -115,6 +115,19 @@ class TestDictionaryAttack(_CrackBase):
         results = H.dictionaryAttack({"u2": [h]})
         self.assertEqual(results, [("u2", h, PW)])
 
+    def test_crack_ldap_salted_variant_b(self):
+        # '{SSHA...}' scheme prefix must not be treated as a part of the Base64 encoded digest and salt
+        for hash_ in ("{SSHA}b6Pws1EHTS3fKjeOIwAiP6yGMzsRbMjh", "{SSHA256}rysTpaw8VhrICRmvuXxSCNqW3qV6okf8vwNORfKIo4apHZowSlQDYw==", "{SSHA512}7aN5pPaVW5VAyjeuxCx5bTKX9/g5cB9nXHBvet7nyCnRp2rejtqZdYzqg27SdwCdNOwRgeQj/rTBU3dP0dV+vKkdmjBKVANj"):
+            self.assertEqual(H.dictionaryAttack({"u3": [hash_]}), [("u3", hash_, PW)])
+    def test_crack_vbulletin_colon_in_salt(self):
+        # vBulletin salt consists of arbitrary printable characters (including ':')
+        hash_ = "a457f67e1da9bfba7e0071169033385b:a:b"
+        self.assertEqual(H.dictionaryAttack({"u4": [hash_]}), [("u4", hash_, PW)])
+    def test_crack_werkzeug_unicode_hash(self):
+        # dumped values are Unicode, while Python 2's pbkdf2_hmac() accepts only native string for the hash name
+        hash_ = u"pbkdf2:sha1:1000$sAlT$711ddc785aa134d4b3b885036ef89104571e3d4d"
+        self.assertEqual(H.dictionaryAttack({"u5": [hash_]}), [("u5", hash_, PW)])
+
     def test_multiple_salted_hashes_are_all_attempted(self):
         # the salted path mutates attack_info via _finalize after each crack; it must not skip the
         # following hash when iterating (two crackable hashes must both be returned)

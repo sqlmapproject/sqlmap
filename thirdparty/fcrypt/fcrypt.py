@@ -592,7 +592,9 @@ crypt supported by the OpenBSD C library.
     Eswap1 = _con_salt[ord(salt[1]) & 0x7f] << 4
 
     # Generate the key and use it to apply the encryption.
-    ks = _set_key((password + '\0\0\0\0\0\0\0\0')[:8])
+    if not isinstance(password, bytes):
+        password = password.encode("utf8")
+    ks = _set_key((password + b'\0\0\0\0\0\0\0\0')[:8])
     o1, o2 = _body(ks, Eswap0, Eswap1)
 
     # Extract 24-bit subsets of result with bytes reversed.
