@@ -1101,6 +1101,41 @@ class TestNoSqlWhereModels(unittest.TestCase):
             ni._fetch, ni._fetchValue = f, fv
 
 
+class TestNoSqlSeveralDocuments(unittest.TestCase):
+    def test_values_are_not_mixed(self):
+        # any of the documents satisfies the oracle
+        values = ("luther", "eve", "p10/q~x")
+
+        def fetch(regex):
+            return MATCH if any(re.search(regex, _) for _ in values) else NOMATCH
+
+        value = ni._extract(MATCH, fetch, lambda n: "(?s)^.{%d,}$" % n, lambda known, klass: "^%s%s" % (ni._javaEscape(known), klass), falseModel=NOMATCH)
+        self.assertEqual(value, "p10/q~x")
+
+    def test_lucene_vector_is_anchored(self):
+        f, fv = ni._fetch, ni._fetchValue
+        values, sent = ("ab", "xyz"), []
+
+        def fetchValue(place, parameter, value):
+            if value.startswith("/") and value.endswith("/"):
+                sent.append(value)
+                try:
+                    return MATCH if any(re.match("(?:%s)$" % value[1:-1], _) for _ in values) else NOMATCH
+                except re.error:
+                    return "<html><body>error: parse_exception</body></html>"
+            return _es(place, parameter, value)
+
+        ni._fetch = lambda *args, **kwargs: ""
+        ni._fetchValue = fetchValue
+        ni.conf.parameters = {"GET": "q=x"}
+        try:
+            vector = ni._resolve("GET", "q", "q")
+            self.assertEqual(ni._extract(vector.template, vector.fetch, vector.lengthValue, vector.charValue, vector.truth, falseModel=vector.falseModel, tail=vector.tail), "xyz")
+            self.assertFalse(any("$" in _ for _ in sent))       # not an anchor in Lucene
+        finally:
+            ni._fetch, ni._fetchValue = f, fv
+
+
 if __name__ == "__main__":
     unittest.main()
 
