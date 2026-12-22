@@ -1055,5 +1055,24 @@ class TestSkipUrlEncode(unittest.TestCase):
         self.assertEqual(self.env.server.requests[-1][0], "/test?id=1%20AND%20'%41'<\"%C5%A1\"")
 
 
+class TestBasicAuthentication(unittest.TestCase):
+    def test_credentials_sent_right_away(self):
+        # target can respond with 401 without header 'WWW-Authenticate', while credentials must not be sent anywhere else
+        from lib.request.basicauthhandler import SmartHTTPBasicAuthHandler
+        from thirdparty.six.moves import urllib as _urllib
+
+        manager = _urllib.request.HTTPPasswordMgrWithDefaultRealm()
+        manager.add_password(None, "http://target:80", u"adm\u0161", "p:w")
+        handler = SmartHTTPBasicAuthHandler(manager)
+
+        for url, headers, expected in (
+            ("http://target/?id=1", {}, "Basic YWRtxaE6cDp3"),
+            ("http://other/?id=1", {}, None),
+            ("http://target/?id=1", {"Authorization": "foobar"}, "foobar"),
+        ):
+            req = handler.http_request(_urllib.request.Request(url, headers=headers))
+            self.assertEqual(req.get_header("Authorization"), expected, url)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
