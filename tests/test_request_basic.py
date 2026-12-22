@@ -280,5 +280,107 @@ class TestInvalidRefresh(unittest.TestCase):
         self.assertIn(b"target URL content is stable", output)
 
 
+class TestEvalCode(unittest.TestCase):
+    """Request rebuilding after the (arbitrary) user provided '--eval' code."""
+
+    KEYS = ("parameters", "paramDict", "evalCode", "url", "httpHeaders", "data")
+
+    def setUp(self):
+        self._saved = dict((_, conf.get(_)) for _ in self.KEYS)
+        self._postHint = kb.postHint
+        conf.parameters = {}
+        conf.paramDict = {}
+        conf.url = "http://127.0.0.1/"
+        conf.httpHeaders = []
+
+    def tearDown(self):
+        for key, value in self._saved.items():
+            conf[key] = value
+        kb.postHint = self._postHint
+
+    def _sent(self, evalCode, **parameters):
+        from lib.request.connect import Connect
+
+        requests = []
+
+        def getPage(**kwargs):
+            requests.append(kwargs)
+            return u"foobar", {}, 200
+
+        conf.evalCode = evalCode
+        conf.parameters = parameters
+        original = Connect.__dict__["getPage"]
+        Connect.getPage = staticmethod(getPage)
+        try:
+            Connect.queryPage(content=True, noteResponseTime=False)
+        finally:
+            Connect.getPage = original
+
+        return requests[-1]
+
+    def test_reused_names(self):
+        request = self._sent("cookie = {1: 2}; uri = 5; b = 2", GET="b=1", Cookie="a=1")
+        self.assertEqual((request["url"], request["cookie"], request["get"]), ("http://127.0.0.1/", "a=1", "b=2"))
+        self.assertIsNone(self._sent("del cookie, uri", Cookie="a=1")["cookie"])
+
+    def test_uri_and_cookie(self):
+        request = self._sent("uri = uri + 'x'; cookie = 'a=2'", GET="b=1", Cookie="a=1")
+        self.assertEqual((request["url"], request["cookie"], request["get"]), ("http://127.0.0.1/x", "a=2", "b=1"))
+
+    def test_parameters_with_same_names(self):
+        request = self._sent("uri = '3'", GET="uri=1&cookie=2", Cookie="a=1")
+        self.assertEqual((request["url"], request["cookie"], request["get"]), ("http://127.0.0.1/", "a=1", "uri=3&cookie=2"))
+
+
+class TestEvalCodeMultipart(unittest.TestCase):
+    """Request rebuilding after the (arbitrary) user provided '--eval' code."""
+
+    KEYS = ("parameters", "paramDict", "evalCode", "url", "httpHeaders", "data")
+
+    def setUp(self):
+        self._saved = dict((_, conf.get(_)) for _ in self.KEYS)
+        self._postHint = kb.postHint
+        conf.parameters = {}
+        conf.paramDict = {}
+        conf.url = "http://127.0.0.1/"
+        conf.httpHeaders = []
+
+    def tearDown(self):
+        for key, value in self._saved.items():
+            conf[key] = value
+        kb.postHint = self._postHint
+
+    def _sent(self, evalCode, **parameters):
+        from lib.request.connect import Connect
+
+        requests = []
+
+        def getPage(**kwargs):
+            requests.append(kwargs)
+            return u"foobar", {}, 200
+
+        conf.evalCode = evalCode
+        conf.parameters = parameters
+        original = Connect.__dict__["getPage"]
+        Connect.getPage = staticmethod(getPage)
+        try:
+            Connect.queryPage(content=True, noteResponseTime=False)
+        finally:
+            Connect.getPage = original
+
+        return requests[-1]
+
+    def test_multipart(self):
+        from lib.core.enums import POST_HINT
+
+        body = '--xyz\r\nContent-Disposition: form-data; name="a"\r\n\r\n%s\r\n--xyz--\r\n'
+        kb.postHint = POST_HINT.MULTIPART
+
+        for headers in ([("Content-Type", "multipart/form-data; boundary=xyz")], [("Content-Type", 'multipart/form-data; boundary="xyz"')], [("Content-Type", "multipart/form-data")]):
+            conf.httpHeaders = headers
+            self.assertEqual(self._sent("a = '1.2-3 (4)'", POST=body % 1)["post"], body % "1.2-3 (4)", headers)
+            self.assertIn('name="b"\r\n\r\n2.0\r\n', self._sent("b = 2.0", POST=body % 1)["post"], headers)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -1716,23 +1716,32 @@ class Connect(object):
                     del variables[variable]
                     variables[unsafeVariableNaming(variable)] = entry
 
-            uri = variables["uri"]
-            cookie = variables["cookie"]
+            # Note: (HTTP) parameters could have the same names, while provided code can delete those or reuse the names for something else (e.g. imported Cookie class)
+            skip = ["__builtins__"]
+
+            if originals["uri"] is uri:
+                skip.append("uri")
+                uri = variables.get("uri") if isinstance(variables.get("uri"), (six.string_types, type(None))) else uri
+
+            if originals["cookie"] is cookie:
+                skip.append("cookie")
+                cookie = variables.get("cookie") if isinstance(variables.get("cookie"), (six.string_types, type(None))) else cookie
 
             for name, entry in variables.items():
-                if name != "__builtins__" and originals.get(name, "") != entry:
+                if name not in skip and originals.get(name, "") != entry:
                     if isinstance(entry, (int, float, six.string_types, six.binary_type)):
                         found = False
                         entry = getUnicode(entry, UNICODE_ENCODING)
 
                         if kb.postHint == POST_HINT.MULTIPART:
-                            boundary = "--%s" % re.search(r"boundary=([^\s]+)", contentType).group(1)
+                            boundary = extractRegexResult(r"boundary=\"?(?P<result>[^\s;\"]+)", contentType) or findMultipartPostBoundary(post)
                             if boundary:
+                                boundary = "--%s" % boundary
                                 parts = post.split(boundary)
                                 match = re.search(r'\bname="%s"' % re.escape(name), post)
-                                if not match and parts:
+                                if not match and len(parts) > 1:
                                     parts.insert(2, parts[1])
-                                    parts[2] = re.sub(r'\bname="[^"]+".*', 'name="%s"' % re.escape(name), parts[2])
+                                    parts[2] = re.sub(r'\bname="[^"]+"[^\r\n]*', lambda _: 'name="%s"' % name, parts[2])
                                 for i in xrange(len(parts)):
                                     part = parts[i]
                                     if re.search(r'\bname="%s"' % re.escape(name), part):
@@ -1741,7 +1750,7 @@ class Connect(object):
                                             found = True
                                             first = match.group(0)
                                             second = part[len(first):]
-                                            second = re.sub(r"(?s).+?(\r?\n?\-*\Z)", r"%s\g<1>" % re.escape(entry), second)
+                                            second = re.sub(r"(?s).+?(\r?\n?\-*\Z)", lambda _: "%s%s" % (entry, _.group(1)), second)
                                             parts[i] = "%s%s" % (first, second)
                                 post = boundary.join(parts)
 
