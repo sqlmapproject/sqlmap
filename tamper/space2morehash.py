@@ -54,7 +54,7 @@ def tamper(payload, **kwargs):
     retVal = ""
 
     if payload:
-        payload = re.sub(r"(?:^|(?<=[^\w@]))(?P<word>[A-Za-z_]+)(?=[^\w(`\"'\]]|\Z)", process, payload)
+        payload = re.sub(r"(?:^|(?<=[^\w@]))(?P<word>[A-Za-z_]+)(?=[^\w(]|\Z)(?!(?:[\w $@.-]*\w)?[`\"'\]])", process, payload)
 
         quote, doublequote, firstspace = False, False, False
 

@@ -11,6 +11,7 @@ transforms, and documented fragile cases.
 import os
 import glob
 import importlib
+import re
 import sys
 import unittest
 
@@ -380,6 +381,26 @@ class TestSpaceInsideIdentifier(unittest.TestCase):
                 result = tamper("1 AND (SELECT id FROM %s WHERE 1=1)=1" % identifier)
                 self.assertTrue(identifier in result, "%s: %s" % (name, result))
                 self.assertEqual(result.count(' '), 1, "%s: %s" % (name, result))
+
+
+class TestKeywordInsideIdentifier(unittest.TestCase):
+    """Keyword can be just a part of the quoted identifier (e.g. `order items`)"""
+
+    def test_intact(self):
+        payload = "1 AND (SELECT `user name`,[date of order],'select one' FROM foo.`order by items` WHERE \"from\"=1)>0"
+
+        for name in ("multiplespaces", "versionedkeywords", "versionedmorekeywords", "halfversionedmorekeywords", "uppercase", "lowercase", "randomcase"):
+            tamper = importlib.import_module("tamper.%s" % name).tamper
+            result = tamper(payload.upper() if name == "lowercase" else payload)
+
+            for _ in ("`user name`", "[date of order]", "'select one'", "`order by items`", "\"from\""):
+                self.assertTrue((_.upper() if name == "lowercase" else _) in result, "%s: %s" % (name, result))
+
+        # Note: only the keywords are checked, as spaces are (also) being replaced
+        self.assertFalse(re.search(r"(?i)`order%23[a-z]+%0A%23", importlib.import_module("tamper.space2morehash").tamper(payload)))
+
+        for name in ("multiplespaces", "versionedkeywords", "versionedmorekeywords", "uppercase", "randomcase"):
+            self.assertNotEqual(importlib.import_module("tamper.%s" % name).tamper("1 and a from `x` and b"), "1 and a from `x` and b")
 
 
 if __name__ == "__main__":
