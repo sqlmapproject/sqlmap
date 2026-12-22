@@ -19,7 +19,7 @@ from lib.core.enums import OS
 from thirdparty import six
 
 # sqlmap version (<major>.<minor>.<month>.<monthly commit>)
-VERSION = "1.10.12.284"
+VERSION = "1.10.12.285"
 TYPE = "dev" if VERSION.count('.') > 2 and VERSION.split('.')[-1] != '0' else "stable"
 TYPE_COLORS = {"dev": 33, "stable": 90, "pip": 34}
 VERSION_STRING = "sqlmap/%s#%s" % ('.'.join(VERSION.split('.')[:-1]) if VERSION.count('.') > 2 and VERSION.split('.')[-1] == '0' else VERSION, TYPE)
@@ -147,7 +147,7 @@ IDENTIFICATOR_CHAR_MARKER = "__ORD_%X__"
 IDENTIFICATOR_CHAR_MARKER_REGEX = r"__ORD_([0-9A-F]+)__"
 
 # Regular expression used for recognition of characters inside of quoted SQL identificators that could interfere with the (textual) processing of SQL queries
-IDENTIFICATOR_CHAR_REGEX = r"(?iu)[^\w $@-]|(?<=-)-| (?=(?:AS|FROM|WHERE|ORDER|LIMIT|OFFSET|FETCH|UNION)\b)"
+IDENTIFICATOR_CHAR_REGEX = r"(?iu)[^\w $@\x00-\x1f\x7f-\x9f-]|(?<=-)-| (?=(?:AS|FROM|WHERE|ORDER|LIMIT|OFFSET|FETCH|UNION)\b)"
 
 RANDOM_INTEGER_MARKER = "[RANDINT]"
 RANDOM_STRING_MARKER = "[RANDSTR]"

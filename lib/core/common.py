@@ -4694,7 +4694,11 @@ def encodeIdentificator(name, quote):
 def decodeIdentificator(value, quote=None):
     """
     Restores special characters replaced with markers by encodeIdentificator()
-    Note: (escaped) quotes stay doubled if argument quote is not provided (i.e. SQL form)
+    Note: (escaped) quotes stay doubled if argument quote is not provided (i.e. SQL form), while markers for control
+          (and invalid) characters are left intact as those could only come from a (malicious) target
+
+    >>> getText(decodeIdentificator("a__ORD_1B__b__ORD_FFFFFFFF__c__ORD_9B__"))
+    'a__ORD_1B__b__ORD_FFFFFFFF__c__ORD_9B__'
     """
 
     retVal = value
@@ -4704,7 +4708,11 @@ def decodeIdentificator(value, quote=None):
             _ = IDENTIFICATOR_CHAR_MARKER % ord(quote)
             retVal = retVal.replace(_ * 2, _)
 
-        retVal = re.sub(IDENTIFICATOR_CHAR_MARKER_REGEX, lambda match: _unichr(int(match.group(1), 16)), retVal)
+        def _(match):
+            value = int(match.group(1), 16)
+            return match.group(0) if value < 32 or 127 <= value < 160 or value > sys.maxunicode else _unichr(value)
+
+        retVal = re.sub(IDENTIFICATOR_CHAR_MARKER_REGEX, _, retVal)
 
     return retVal
 
