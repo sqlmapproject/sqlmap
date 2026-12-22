@@ -189,6 +189,21 @@ class TestParamToDict(unittest.TestCase):
         self.assertEqual(result["id"], "")
         self.assertEqual(result["name"], "x")
 
+    def test_tainted_values(self):
+        # ordinary values starting with 999 (e.g. ID, phone number or price) are not leftovers of a manual testing
+        from lib.core import common
+
+        messages = []
+        self.addCleanup(setattr, common, "readInput", common.readInput)
+        self.addCleanup(setattr, logger, "warning", logger.warning)
+        common.readInput = lambda *args, **kwargs: True
+        logger.warning = messages.append
+
+        for value, expected in (("99912", False), ("9995550100", False), ("999.99", False), ("999", True), ("9999", True), ("9999 OR 1=1", True), ("-1", True)):
+            del messages[:]
+            paramToDict(PLACE.GET, "id=%s" % value)
+            self.assertEqual(any("tainted" in _ for _ in messages), expected, msg=value)
+
     def test_value_with_equal_signs(self):
         # value is re-joined on '=' so embedded '=' survives
         result = paramToDict(PLACE.GET, "token=a=b=c")
