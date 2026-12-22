@@ -753,7 +753,7 @@ def _request_header_list(method, path, authority, headers, body):
     _validate_method(method)
     if not authority:
         raise H2ProtocolError("authority is required")
-    _validate_pseudo_value(":authority", authority)
+    _validate_field_value(authority)  # Note: may carry a (Host header) payload
     if method == b"CONNECT":
         request = [(b":method", method), (b":authority", authority)]
     else:
@@ -1593,7 +1593,9 @@ def open_url(url, method="GET", headers=None, body=None, timeout=30, follow_redi
         path = _quote_target_component(parts.path or "/", "/%:@!$&'()*+,;=-._~")
         if parts.query:
             path += "?" + _quote_target_component(parts.query, "/?%:@!$&'()*+,;=-._~")
-        authority = _authority_for_host(host, port)
+        # Note: explicit Host header value (e.g. option '--host' or its payload) is valid only for the initial location
+        authority = next((value for key, value in _iter_header_items(req_headers) if _as_bytes(key).lower() == b"host" and value and not redirect_count), None)
+        authority = _as_bytes(authority).strip() if authority else _authority_for_host(host, port)
         status, response_headers, response_body = _pooledExchange(
             host, port, proxy, current_method, path, authority,
             req_headers, current_body, timeout, verify=verify, ssl_context=ssl_context

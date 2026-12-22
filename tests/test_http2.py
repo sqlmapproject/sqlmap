@@ -911,5 +911,24 @@ class TestConstants(unittest.TestCase):
         self.assertEqual(STATIC_LEN, 61)           # RFC 7541 Appendix A
 
 
+class TestHostHeader(unittest.TestCase):
+    def test_host_header_is_authority(self):
+        calls = []
+        original = _http2._pooledExchange
+
+        def fake(host, port, proxy, method, path, authority, headers, body, timeout, verify=False, ssl_context=None):
+            _request_header_list(method, path, authority, headers, body or b"")
+            calls.append((host, authority))
+            return (302, [(b"location", b"/next")], b"") if len(calls) == 1 else (200, [], b"ok")
+
+        _http2._pooledExchange = fake
+        try:
+            _http2.open_url("https://example.test/", headers={"Host": "vhost' AND 1=1"})
+        finally:
+            _http2._pooledExchange = original
+
+        self.assertEqual(calls, [("example.test", b"vhost' AND 1=1"), ("example.test", "example.test")])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
