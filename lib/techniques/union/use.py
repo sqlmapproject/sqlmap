@@ -49,6 +49,7 @@ from lib.core.data import logger
 from lib.core.data import queries
 from lib.core.dicts import FROM_DUMMY_TABLE
 from lib.core.enums import DBMS
+from lib.core.enums import FORK
 from lib.core.enums import HTTP_HEADER
 from lib.core.enums import PAYLOAD
 from lib.core.exception import SqlmapDataException
@@ -78,6 +79,16 @@ def _parseJsonFloat(value):
     """
 
     return float(value) if 'e' in value.lower() else value
+
+def _jsonRow(delimiter, fields):
+    """
+    Returns the MySQL's JSON_ARRAYAGG() argument for given fields of a row
+    """
+
+    retVal = "CONCAT_WS('%s',%s)" % (delimiter, ','.join(fields))
+
+    # Note: TiDB returns the wrong rows (e.g. repeated last one) for (hex literals caused) binary values coming from the set operations
+    return "CONVERT(%s USING utf8mb4)" % retVal if Backend.isFork(FORK.TIDB) else retVal
 
 def _oneShotUnionUse(expression, unpack=True, limited=False):
     retVal = hashDBRetrieve("%s%s" % (conf.hexConvert or False, expression), checkConf=True)  # as UNION data is stored raw unconverted
@@ -338,7 +349,7 @@ def _chunkedJsonAggUse(expression, expressionFields, expressionFieldsList, count
     # per-DBMS: aggregate-over-windowed-columns expression (mirrors the single-shot branches) plus
     # the "K rows at offset" window clause appended to the inner derived table
     if dbms == DBMS.MYSQL:
-        aggExpr = "CONCAT('%s',JSON_ARRAYAGG(CONCAT_WS('%s',%s)),'%s')" % (start, delimiter, ','.join(nulled), stop)
+        aggExpr = "CONCAT('%s',JSON_ARRAYAGG(%s),'%s')" % (start, _jsonRow(delimiter, nulled), stop)
         window = lambda o, k: "%s LIMIT %d,%d" % (orderBy, o, k)
     elif dbms == DBMS.PGSQL:
         aggExpr = "STRING_AGG('%s'||%s||'%s','')" % (start, ("||'%s'||" % delimiter).join("COALESCE(%s::text,' ')" % _ for _ in aliases), stop)
@@ -425,7 +436,7 @@ def unionUse(expression, unpack=True, dump=False):
         if match and not (Backend.isDbms(DBMS.ORACLE) and FROM_DUMMY_TABLE[DBMS.ORACLE] in expression) and not re.search(r"\b(MIN|MAX|COUNT|EXISTS)\(", maskNested(expression)):
             kb.jsonAggMode = True
             if Backend.isDbms(DBMS.MYSQL):
-                query = expression.replace(expressionFields, "CONCAT('%s',JSON_ARRAYAGG(CONCAT_WS('%s',%s)),'%s')" % (kb.chars.start, kb.chars.delimiter, ','.join((queries[DBMS.MYSQL].isnull.query % field if conf.noCast else agent.nullAndCastField(field)) for field in expressionFieldsList), kb.chars.stop), 1)  # Note: CONCAT_WS() skips NULL values (i.e. shifting the following ones)
+                query = expression.replace(expressionFields, "CONCAT('%s',JSON_ARRAYAGG(%s),'%s')" % (kb.chars.start, _jsonRow(kb.chars.delimiter, [queries[DBMS.MYSQL].isnull.query % field if conf.noCast else agent.nullAndCastField(field) for field in expressionFieldsList]), kb.chars.stop), 1)  # Note: CONCAT_WS() skips NULL values (i.e. shifting the following ones)
             elif Backend.isDbms(DBMS.ORACLE):
                 query = expression.replace(expressionFields, "'%s'||JSON_ARRAYAGG(%s%s NULL ON NULL)||'%s'" % (kb.chars.start, ("||'%s'||" % kb.chars.delimiter).join(("NVL(%s||'',' ')" % field if len(expressionFieldsList) > 1 else field) for field in expressionFieldsList), " ORDER BY ROWNUM" if " ORDER BY " in expression.upper() else "", kb.chars.stop), 1)
             elif Backend.isDbms(DBMS.SQLITE):

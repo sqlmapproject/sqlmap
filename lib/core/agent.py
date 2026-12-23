@@ -996,7 +996,8 @@ class Agent(object):
         # collation (highest coercibility) wins the merge (Note: skipped for NULL/numeric values).
         # Note: requires the utf8mb4 charset (MySQL >= 5.5.3) used in MYSQL_UNION_VALUE_CAST; on
         # older versions there is no such collation clash to begin with (unknown version => assumed recent).
-        collateField = collate and Backend.isDbms(DBMS.MYSQL) and isDBMSVersionAtLeast('5.5.3') is not False
+        # Note: TiDB doesn't have such clashes, while it refuses COLLATE over aggregates (i.e. 'Invalid use of group function')
+        collateField = collate and Backend.isDbms(DBMS.MYSQL) and isDBMSVersionAtLeast('5.5.3') is not False and not Backend.isFork(FORK.TIDB)
 
         def _collate(value):
             return MYSQL_UNION_VALUE_CAST % value if collateField and value and value != NULL and not value.isdigit() else value

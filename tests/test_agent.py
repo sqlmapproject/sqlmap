@@ -446,6 +446,22 @@ class TestForgeUnionQuery(DbmsStateMixin, unittest.TestCase):
                                     None, None, "NULL", None, collate=True)
         self.assertIn("CONVERT", out.upper(), msg=out)
 
+    def test_tidb_no_collation(self):
+        # TiDB: 'Invalid use of group function' for COLLATE over aggregates, wrong rows for binary JSON_ARRAYAGG() values
+        from lib.core.common import Backend
+        from lib.core.enums import FORK
+        from lib.techniques.union.use import _jsonRow
+        set_dbms(DBMS.MYSQL)
+        original = Backend.isFork
+        try:
+            for fork in (FORK.TIDB, FORK.MARIADB):
+                Backend.isFork = staticmethod(lambda _, fork=fork: _ == fork)
+                out = agent.forgeUnionQuery("SELECT COUNT(*) FROM users", 0, 2, None, None, None, "NULL", None, collate=True)
+                self.assertEqual("COLLATE" in out, fork != FORK.TIDB, msg=out)
+                self.assertEqual(_jsonRow("x", ["a", "b"]), "CONVERT(CONCAT_WS('x',a,b) USING utf8mb4)" if fork == FORK.TIDB else "CONCAT_WS('x',a,b)")
+        finally:
+            Backend.isFork = staticmethod(original)
+
 
 class TestLimitQuery(DbmsStateMixin, unittest.TestCase):
     """limitQuery dialect shapes beyond the single limitQuery(0,...) smoke test."""
