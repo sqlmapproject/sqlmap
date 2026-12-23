@@ -462,6 +462,19 @@ class TestForgeUnionQuery(DbmsStateMixin, unittest.TestCase):
         finally:
             Backend.isFork = staticmethod(original)
 
+    def test_tidb_multibyte_characters(self):
+        # hexadecimal literal makes the value a binary one on TiDB, where ASCII() returns only the first byte
+        import lib.core.agent as amod
+        from lib.core.enums import FORK
+        payload = "ORD(MID((SELECT IFNULL(CAST(a AS NCHAR),0x20) FROM t),1,1))>64"
+        original = amod.hashDBRetrieve
+        try:
+            for fork, expected in ((FORK.TIDB, "ORD(SUBSTR((SELECT IFNULL(CAST(a AS CHAR),SPACE(1)) FROM t),1,1))>64"), (FORK.MEMSQL, "ASCII(SUBSTR((SELECT IFNULL(CAST(a AS CHAR),0x20) FROM t),1,1))>64")):
+                amod.hashDBRetrieve = lambda *args, **kwargs: fork
+                self.assertEqual(agent.adjustLateValues(payload), expected)
+        finally:
+            amod.hashDBRetrieve = original
+
 
 class TestLimitQuery(DbmsStateMixin, unittest.TestCase):
     """limitQuery dialect shapes beyond the single limitQuery(0,...) smoke test."""

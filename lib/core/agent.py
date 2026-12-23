@@ -477,7 +477,10 @@ class Agent(object):
                 payload = payload.replace(_, _markerSafeRandom(randomStr))
 
             if hashDBRetrieve(HASHDB_KEYS.DBMS_FORK) in (FORK.MEMSQL, FORK.TIDB, FORK.DRIZZLE):
-                payload = re.sub(r"(?i)\bORD\(", "ASCII(", payload)
+                if hashDBRetrieve(HASHDB_KEYS.DBMS_FORK) == FORK.TIDB:
+                    payload = re.sub(r"(?i),0x20\)", ",SPACE(1))", payload)  # Note: hexadecimal literal turns the whole value into a binary one (i.e. bytes instead of characters)
+                else:
+                    payload = re.sub(r"(?i)\bORD\(", "ASCII(", payload)
                 payload = re.sub(r"(?i)\bMID\(", "SUBSTR(", payload)
                 payload = re.sub(r"(?i)\bNCHAR\b", "CHAR", payload)
             elif hashDBRetrieve(HASHDB_KEYS.DBMS_FORK) in (FORK.DM8,):
