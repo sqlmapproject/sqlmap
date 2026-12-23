@@ -940,6 +940,37 @@ class TestEntriesInference(_EntriesBase):
         e.getColumnsResult = {db: {tbl: {c: "varchar" for c in cols}}}
         return e
 
+    def test_dump_table_inference_sqlite_without_rowid(self):
+        # column "rowid" doesn't exist in views and WITHOUT ROWID tables, thus everything used to be dumped as blank
+        import sqlite3
+        connection = sqlite3.connect(":memory:")
+        connection.execute("CREATE TABLE t1(id INTEGER, name TEXT)")
+        connection.execute("CREATE TABLE t2(id INTEGER, name TEXT, PRIMARY KEY(id, name)) WITHOUT ROWID")
+        for table in ("t1", "t2"):
+            connection.executemany("INSERT INTO %s VALUES(?, ?)" % table, ((2, "b"), (1, "c"), (1, "a")))
+
+        def gv(query, *a, **k):
+            try:
+                return "%s" % connection.execute(query).fetchone()[0]
+            except sqlite3.Error:
+                return None
+
+        check = emod.inject.checkBooleanExpression
+        emod.inject.getValue = gv
+        emod.inject.checkBooleanExpression = lambda expression, *a, **k: gv("SELECT %s" % expression) == "1"
+        try:
+            set_dbms("SQLite")
+            for table, order in (("t1", "2b1c1a"), ("t2", "1a1c2b")):
+                e = self._entries(cols=("id", "name"))
+                conf.db, conf.tbl, conf.col = "testdb", table, None
+                e.getColumnsResult = {"testdb": {table: {"id": "INTEGER", "name": "TEXT"}}}
+                e.dumpTable()
+                dumped = conf.dumper.tableValues[-1]
+                self.assertEqual("".join("%s%s" % _ for _ in zip(dumped["id"]["values"], dumped["name"]["values"])), order)
+        finally:
+            emod.inject.checkBooleanExpression = check
+            connection.close()
+
     def test_dump_table_inference_column_pivot(self):
         # Blind dump (conf.direct=False, BOOLEAN available): a row count, then one
         # value per (index, column). Assert the per-column pivoted values match.

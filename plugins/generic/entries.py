@@ -233,6 +233,9 @@ class Entries(object):
                     columns (e.g. usage of an index), thus silently mixing the data of different rows
                     """
 
+                    if not orderColumns and Backend.isDbms(DBMS.SQLITE) and inject.checkBooleanExpression("(SELECT COUNT(*) FROM (%s) x)=1" % cellQuery(colList[0], index, "rowid")):
+                        orderColumns.append("rowid")    # Note: not available in case of WITHOUT ROWID tables and views (3.36+)
+
                     if not orderColumns:
                         columns = prioritySortColumns(colList)
                         orderColumns.append(columns[0])
@@ -247,7 +250,7 @@ class Entries(object):
                     return orderColumns[0]
 
                 def cellQuery(column, index, order=None):
-                    if order is None and Backend.getIdentifiedDbms() not in (DBMS.ORACLE, DBMS.SQLITE):
+                    if order is None and not Backend.isDbms(DBMS.ORACLE):
                         order = _orderColumns(index)
 
                     if Backend.getIdentifiedDbms() in (DBMS.MYSQL, DBMS.PGSQL, DBMS.HSQLDB, DBMS.H2, DBMS.VERTICA, DBMS.PRESTO, DBMS.CRATEDB, DBMS.CACHE, DBMS.CLICKHOUSE, DBMS.SNOWFLAKE, DBMS.SPANNER):
@@ -262,11 +265,9 @@ class Entries(object):
                         query = rootQuery.blind.query % (agent.preprocessField(tbl, column), tbl if not conf.db else ("%s.%s" % (conf.db, tbl)), index)
                     elif Backend.getIdentifiedDbms() in (DBMS.MIMERSQL, DBMS.DERBY, DBMS.ALTIBASE):
                         query = rootQuery.blind.query % (agent.preprocessField(tbl, column), tbl if not conf.db else ("%s.%s" % (conf.db, tbl)), order, index)
-                    elif Backend.isDbms(DBMS.SQLITE):
-                        query = rootQuery.blind.query % (agent.preprocessField(tbl, column), tbl, index)
                     elif Backend.isDbms(DBMS.MSSQL):
                         query = rootQuery.blind.query3 % (agent.preprocessField(tbl, column), column, order, "%s.%s" % (conf.db, tbl) if conf.db else tbl, index)
-                    elif Backend.isDbms(DBMS.EXTREMEDB):
+                    elif Backend.getIdentifiedDbms() in (DBMS.SQLITE, DBMS.EXTREMEDB):
                         query = rootQuery.blind.query % (agent.preprocessField(tbl, column), tbl, order, index)
                     elif Backend.isDbms(DBMS.FIREBIRD):
                         query = rootQuery.blind.query % (index, agent.preprocessField(tbl, column), tbl, order)
@@ -562,7 +563,7 @@ class Entries(object):
                                     debugMsg += "dumped as it appears to be empty"
                                     logger.debug(debugMsg)
 
-                        if indexRange and Backend.getIdentifiedDbms() not in (DBMS.ORACLE, DBMS.SQLITE):
+                        if indexRange and not Backend.isDbms(DBMS.ORACLE):
                             _orderColumns(indexRange[-1])   # Note: must be done before starting the threads
 
                         try:
