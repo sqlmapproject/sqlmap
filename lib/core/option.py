@@ -1922,9 +1922,11 @@ def _cleanupOptions():
 
     if conf.encoding:
         try:
-            codecs.lookup(conf.encoding)
+            if not getattr(codecs.lookup(conf.encoding), "_is_text_encoding", True):  # e.g. 'hex'
+                raise LookupError
         except (LookupError, ValueError):   # Note: ValueError in case of non-ASCII name on Python 2
             errMsg = "unknown encoding '%s'" % conf.encoding
+            conf.encoding = None
             raise SqlmapValueException(errMsg)
 
     debugMsg = "cleaning up configuration parameters"
@@ -2914,7 +2916,7 @@ def _basicOptionValidation():
         raise SqlmapSyntaxException(errMsg)
 
     for option, value in (("--delay", conf.delay), ("--time-limit", conf.timeLimit)):
-        if value is not None and not (0 <= value < float("inf")):  # note: also catches NaN
+        if value is not None and not (0 <= value < 10 ** 9):  # Note: also catches NaN, while time.sleep() fails for too big values
             errMsg = "value for option '%s' must be a finite non-negative number" % option
             raise SqlmapSyntaxException(errMsg)
 

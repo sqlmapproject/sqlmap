@@ -62,7 +62,8 @@ class HashDB(object):
                     threadData.hashDBCursor = None
 
                 errMsg = "error occurred while opening a session "
-                errMsg += "file '%s' ('%s')" % (self.filepath, getSafeExString(ex))
+                errMsg += "file '%s' ('%s'). " % (self.filepath, getSafeExString(ex))
+                errMsg += "If the problem persists please rerun with '--flush-session'"
                 raise SqlmapConnectionException(errMsg)
 
         return threadData.hashDBCursor

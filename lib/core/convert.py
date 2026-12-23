@@ -577,6 +577,10 @@ def getUnicode(value, encoding=None, noneToNull=False):
             candidates = filterNone((encoding, conf.get("encoding"), kb.get("pageEncoding") if kb.get("originalPage") else None, sys.getfilesystemencoding(), UNICODE_ENCODING))
 
         for candidate in candidates:
+            # Note: ASCII only value (e.g. everything internal on Python 2) can't be a valid UTF-16/UTF-32 one, while it would be "successfully" decoded to garbage
+            if re.search(r"(?i)\Autf[-_ ]?(16|32)", candidate) and not re.search(b"[^\x01-\x7f]", value):
+                continue
+
             try:
                 return six.text_type(value, candidate)
             except (UnicodeError, LookupError):
