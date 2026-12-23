@@ -31,6 +31,7 @@ from lib.core.common import singleTimeLogMessage
 from lib.core.common import singleTimeWarnMessage
 from lib.core.common import unArrayizeValue
 from lib.core.common import unsafeSQLIdentificatorNaming
+from lib.core.compat import xrange
 from lib.core.convert import getUnicode
 from lib.core.data import conf
 from lib.core.data import kb
@@ -53,6 +54,7 @@ from lib.core.exception import SqlmapNoneDataException
 from lib.core.exception import SqlmapUserQuitException
 from lib.core.settings import BINARY_FIELDS_TYPE_KEYWORDS
 from lib.core.settings import CURRENT_DB
+from lib.core.settings import MAX_DBS_PER_QUERY
 from lib.core.settings import METADB_SUFFIX
 from lib.core.settings import MYSQL_BINARY_CAST_TYPE_PREFIXES
 from lib.core.settings import PLUS_ONE_DBMSES
@@ -311,25 +313,36 @@ class Databases(object):
                 if not isNoneValue(values) or not query:
                     break
 
+                chunks = [None]
+
                 if condition:
                     if not Backend.isDbms(DBMS.SQLITE):
                         query += " %s %s" % ("AND" if re.search(r"(?i)\bWHERE\b", query) else "WHERE", condition)
+                        names = [unsafeSQLIdentificatorNaming(db) for db in sorted(dbs)]
 
                         if conf.excludeSysDbs:
                             infoMsg = "skipping system database%s '%s'" % ("s" if len(self.excludeDbsList) > 1 else "", ", ".join(unsafeSQLIdentificatorNaming(db) for db in self.excludeDbsList))
                             logger.info(infoMsg)
-                            query += " IN (%s)" % ','.join("'%s'" % unsafeSQLIdentificatorNaming(db) for db in sorted(dbs) if unsafeSQLIdentificatorNaming(db) not in self.excludeDbsList)
-                        else:
-                            query += " IN (%s)" % ','.join("'%s'" % unsafeSQLIdentificatorNaming(db) for db in sorted(dbs))
+                            names = [_ for _ in names if _ not in self.excludeDbsList]
+
+                        # Note: too long requests are being refused (e.g. 414 or 431)
+                        chunks = [names[i:i + MAX_DBS_PER_QUERY] for i in xrange(0, len(names), MAX_DBS_PER_QUERY)]
 
                     if len(dbs) < 2 and ("%s," % condition) in query:
                         query = query.replace("%s," % condition, "", 1)
 
-                    if Backend.isDbms(DBMS.SPANNER):
-                        query = query.replace("IN ('default')", "IN ('')")
+                values = []
 
-                if query:
-                    values = inject.getValue(query, blind=False, time=False)
+                for chunk in chunks:
+                    chunkQuery = query if chunk is None else "%s IN (%s)" % (query, ','.join("'%s'" % _ for _ in chunk))
+
+                    if Backend.isDbms(DBMS.SPANNER):
+                        chunkQuery = chunkQuery.replace("IN ('default')", "IN ('')")
+
+                    output = inject.getValue(chunkQuery, blind=False, time=False)
+
+                    if not isNoneValue(output):
+                        values.extend(arrayizeValue(output))
 
             if not isNoneValue(values):
                 values = [_ for _ in arrayizeValue(values) if _]

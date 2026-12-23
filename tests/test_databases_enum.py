@@ -279,6 +279,23 @@ class TestGetTables(_BaseEnumTest):
         dbmod.inject.getValue = lambda query, *a, **k: ["orders"] if "schemas.name IN ('s2')" in query else [["sys", "t1"], ["s2", "orders"]]
         self.assertEqual(d.getTables(), {"s2": ["orders"]})
 
+    def test_get_tables_many_databases(self):
+        # names of all databases inside of a single request can be too much for the web server (e.g. 414 or 431)
+        set_dbms("MySQL")
+        conf.direct = True
+        d = self._fresh()
+        names = ["db%02d" % _ for _ in range(23)]
+        conf.db, conf.tbl = ",".join(names), None
+        seen = []
+
+        def _getValue(query, *a, **k):
+            seen.append(re.findall(r"'(db\d+)'", query))
+            return [[_, "t"] for _ in seen[-1]] if "db10" not in seen[-1] else None
+
+        dbmod.inject.getValue = _getValue
+        self.assertEqual(d.getTables(), dict((_, ["t"]) for _ in names[:10] + names[20:]))
+        self.assertEqual([len(_) for _ in seen], [10, 10, 3])
+
     def test_get_tables_cached_short_circuit(self):
         set_dbms("MySQL")
         conf.direct = True

@@ -308,6 +308,9 @@ THREAD_FINALIZATION_TIMEOUT = 1
 # Maximum number of techniques used in inject.py/getValue() per one value
 MAX_TECHNIQUES_PER_VALUE = 2
 
+# Maximum number of database names used in a single query (Note: too long requests are being refused by web servers)
+MAX_DBS_PER_QUERY = 10
+
 # Fraction of the currently displayed progress-bar ETA kept when a fresh estimate arrives (eases the on-screen countdown toward the new value instead of snapping); 0 disables smoothing, higher is smoother but laggier
 ETA_DISPLAY_SMOOTHING = 0.5
 
