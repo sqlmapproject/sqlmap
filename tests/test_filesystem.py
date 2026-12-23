@@ -274,6 +274,22 @@ class TestGenericFilesystem(_FsBase):
         self.assertEqual(written["d"][1], b"secret-data")
         self.assertEqual(out, ["/out/path"])
 
+    def test_readFile_null(self):
+        # NULL is not a content (e.g. missing privileges)
+        class FS(self.module.Filesystem):
+            def checkDbmsOs(self):
+                pass
+
+            def cleanup(self, *a, **k):
+                pass
+
+            def stackedReadFile(self, remoteFile):
+                return ["NULL"]
+
+        set_dbms("MySQL")
+        self.patch(self.module, "dataToOutFile", lambda *args: self.fail("file stored"))
+        self.assertFalse(FS().readFile("/etc/shadow"))
+
     def test_readFile_listlike_chunks_joined(self):
         # list-of-chunks return value gets flattened before hex-decoding
         set_dbms("MySQL")

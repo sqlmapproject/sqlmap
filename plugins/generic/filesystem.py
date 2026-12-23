@@ -277,7 +277,7 @@ class Filesystem(object):
                         else:
                             chunk = ""
 
-                    if chunk:
+                    if chunk and (Backend.isDbms(DBMS.PGSQL) or not isNullValue(chunk)):
                         newFileContent += chunk
 
                 fileContent = newFileContent
