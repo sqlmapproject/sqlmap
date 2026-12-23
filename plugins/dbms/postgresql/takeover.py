@@ -104,6 +104,9 @@ class Takeover(GenericTakeover):
         output = None
 
         if isStackingAvailable() or conf.direct or inject.getGadget():
+            if not Backend.isOs(OS.WINDOWS):
+                cmd = "(%s\n)||true" % cmd  # NOTE: whole output is being dropped in case of a non-zero exit status
+
             # Reference: https://medium.com/greenwolf-security/authenticated-arbitrary-command-execution-on-postgresql-9-3-latest-cd18945914d5
             self._forgedCmd = "DROP TABLE IF EXISTS %s;" % self.cmdTblName
             self._forgedCmd += "CREATE TABLE %s(%s text);" % (self.cmdTblName, self.tblField)

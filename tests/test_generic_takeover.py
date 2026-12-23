@@ -783,6 +783,7 @@ class TestPostgreSQLCopyExec(_GenericBase):
         set_dbms("PostgreSQL")
         conf.direct = True
         queries, saved = [], (pmod.inject.goStacked, pmod.inject.getValue)
+        self._force_os(OS.LINUX)
         handler = pmod.Takeover()
         handler.cmdTblName, handler.tblField = "cmdtbl", "data"
 
@@ -794,7 +795,7 @@ class TestPostgreSQLCopyExec(_GenericBase):
             pmod.inject.goStacked, pmod.inject.getValue = saved
 
         self.assertEqual(output, "a\tb\nc\\d")
-        self.assertIn("FROM PROGRAM 'echo ''x''' WITH (FORMAT csv, DELIMITER E'\\x01', QUOTE E'\\x02', NULL E'\\x03')", queries[0])
+        self.assertIn("FROM PROGRAM '(echo ''x''\n)||true' WITH (FORMAT csv, DELIMITER E'\\x01', QUOTE E'\\x02', NULL E'\\x03')", queries[0])
 
 
 class TestCleanup(_GenericBase):
