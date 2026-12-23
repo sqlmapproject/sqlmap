@@ -17,6 +17,7 @@ from lib.core.enums import FORK
 from lib.core.enums import HASHDB_KEYS
 from lib.core.session import setDbms
 from lib.core.settings import H2_ALIASES
+from lib.core.settings import UNKNOWN_DBMS_VERSION
 from lib.request import inject
 from plugins.generic.fingerprint import Fingerprint as GenericFingerprint
 
@@ -78,6 +79,10 @@ class Fingerprint(GenericFingerprint):
 
     def checkDbms(self):
         if not conf.extensiveFp and Backend.isDbmsWithin(H2_ALIASES):
+            # Note: needed for choosing between the (incompatible) schemas of system tables
+            if Backend.getVersion() in (None, UNKNOWN_DBMS_VERSION):
+                Backend.setVersion('2' if inject.checkBooleanExpression("JSON_OBJECT() IS NOT NULL") else '1')
+
             setDbms("%s %s" % (DBMS.H2, Backend.getVersion()))
 
             self.getBanner()

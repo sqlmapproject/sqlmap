@@ -23,6 +23,7 @@ bootstrap()
 
 from lib.core.data import conf, kb
 from lib.core.common import Backend
+from lib.core.settings import UNKNOWN_DBMS_VERSION
 
 # (display name, fingerprint module, handler package)
 TARGETS = [
@@ -148,6 +149,17 @@ class TestFingerprint(unittest.TestCase):
         self.assertIn(verdict, (True, False),
                       "%s checkDbms() returned a non-bool: %r" % (name, verdict))
         return fp
+
+    def test_h2_version_of_recognized_dbms(self):
+        # version decides on the used columns of the system tables (e.g. --users), hence, it's needed even if DBMS has been already recognized (e.g. from an error message)
+        from plugins.dbms.h2 import H2Map
+        mod = importlib.import_module("plugins.dbms.h2.fingerprint")
+        for result, version in ((True, "2"), (False, "1")):
+            set_dbms("H2")
+            kb.dbms, kb.dbmsVersion = "H2", [UNKNOWN_DBMS_VERSION]
+            mod.inject.checkBooleanExpression = lambda e, *a, **k: result
+            self.assertTrue(H2Map().checkDbms())
+            self.assertEqual(Backend.getVersion(), version)
 
     def test_fingerprint_oracle_true(self):
         for name, modpath, pkg in TARGETS:
