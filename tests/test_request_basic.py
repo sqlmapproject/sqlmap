@@ -372,6 +372,48 @@ class TestEvalCode(unittest.TestCase):
         self.assertEqual((request["url"], request["cookie"], request["get"]), ("http://127.0.0.1/", "a=1", "uri=3&cookie=2"))
 
 
+class TestCookieEncoding(unittest.TestCase):
+    """Encoding of cookie values is being turned off for a target that doesn't decode them."""
+
+    def _sent(self, decodes):
+        from lib.request.connect import Connect
+        from lib.core.enums import PLACE
+        from lib.core.settings import PAYLOAD_DELIMITER
+        from thirdparty.six.moves import urllib as _urllib
+
+        requests = []
+
+        def getPage(**kwargs):
+            requests.append(kwargs["cookie"])
+            value = kwargs["cookie"].split('=', 1)[1]
+            return u"luther" if (_urllib.parse.unquote(value) if decodes else value).startswith("7") else u"nobody", {}, 200
+
+        saved = dict((_, conf.get(_)) for _ in ("parameters", "paramDict", "url", "httpHeaders", "string", "batch"))
+        savedKb = dict((_, kb.get(_)) for _ in ("checkedCookies", "postHint"))
+        choice = kb.choices.cookieEncode
+        original = Connect.__dict__["getPage"]
+        conf.parameters, conf.paramDict, conf.url, conf.httpHeaders, conf.string, conf.batch = {PLACE.COOKIE: "id=7"}, {PLACE.COOKIE: {"id": "7"}}, "http://127.0.0.1/", [], "luther", True
+        kb.checkedCookies, kb.postHint, kb.choices.cookieEncode = set(), None, None
+        Connect.getPage = staticmethod(getPage)
+        try:
+            for _ in range(2):
+                getattr(Connect.queryPage, "__func__", Connect.queryPage)("id=%s7 AND 1=1%s" % (PAYLOAD_DELIMITER, PAYLOAD_DELIMITER), PLACE.COOKIE, noteResponseTime=False)
+        finally:
+            Connect.getPage = original
+            for target, values in ((conf, saved), (kb, savedKb)):
+                for key, value in values.items():
+                    target[key] = value
+            kb.choices.cookieEncode = choice
+
+        return requests
+
+    def test_decoding(self):
+        self.assertEqual(self._sent(True), ["id=%37"] + ["id=7%20AND%201%3D1"] * 2)
+
+    def test_not_decoding(self):
+        self.assertEqual(self._sent(False), ["id=%37", "id=7"] + ["id=7 AND 1=1"] * 2)
+
+
 class TestPageMessages(unittest.TestCase):
     """Recognition of (informational) messages inside of response pages."""
 

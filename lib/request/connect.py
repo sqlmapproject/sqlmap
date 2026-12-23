@@ -1436,9 +1436,26 @@ class Connect(object):
                     skip = False
 
                     if place == PLACE.COOKIE or place == PLACE.CUSTOM_HEADER and value.split(',')[0].upper() == HTTP_HEADER.COOKIE.upper():
+                        encode = not conf.url.endswith(".aspx") if kb.choices.cookieEncode is None else kb.choices.cookieEncode  # Reference: https://support.microsoft.com/en-us/kb/313282
+
+                        # Note: lots of platforms (e.g. Flask, Django, Java and Go) don't decode cookie values, hence encoded payloads can't work there
+                        match = re.search(r"([^=;\s]+)=%s" % re.escape(PAYLOAD_DELIMITER), value)
+                        origValue = conf.paramDict.get(place, {}).get(match.group(1)) if match else None
+                        if encode and origValue and match.group(1) not in kb.checkedCookies and re.search(r"\A[\w.-]+\Z", origValue):
+                            kb.checkedCookies.add(match.group(1))
+                            choice, kb.choices.cookieEncode = kb.choices.cookieEncode, False
+                            try:
+                                encode = Connect.queryPage(agent.replacePayload(value, "".join("%%%02x" % ord(_) for _ in origValue)), place, raise404=False, disableTampering=True) or not Connect.queryPage(agent.replacePayload(value, origValue), place, raise404=False, disableTampering=True)
+                            finally:
+                                kb.choices.cookieEncode = choice
+
+                            if choice and not encode:
+                                logger.info("turning off URL encoding of cookie values as the target does not decode them")
+                                kb.choices.cookieEncode = False
+
                         if kb.choices.cookieEncode is None:
-                            msg = "do you want to URL encode cookie values (implementation specific)? %s" % ("[Y/n]" if not conf.url.endswith(".aspx") else "[y/N]")  # Reference: https://support.microsoft.com/en-us/kb/313282
-                            kb.choices.cookieEncode = readInput(msg, default='Y' if not conf.url.endswith(".aspx") else 'N', boolean=True)
+                            msg = "do you want to URL encode cookie values (implementation specific)? %s" % ("[Y/n]" if encode else "[y/N]")
+                            kb.choices.cookieEncode = readInput(msg, default='Y' if encode else 'N', boolean=True)
                         if not kb.choices.cookieEncode:
                             skip = True
 
