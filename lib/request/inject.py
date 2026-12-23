@@ -176,7 +176,7 @@ def _goInferenceFields(expression, expressionFields, expressionFieldsList, paylo
         if "ROWNUM" in expressionFieldsList:
             expressionReplaced = expression
         else:
-            expressionReplaced = expression.replace(expressionFields, field, 1)
+            expressionReplaced = agent.replaceFields(expression, expressionFields, field)
 
         output = _goInference(payload, expressionReplaced, charsetType, firstChar, lastChar, dump, field)
 

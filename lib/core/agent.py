@@ -1274,6 +1274,8 @@ class Agent(object):
                         names.append(match.group(1) if match else "sqlmap_c%d" % index)
                         parts.append(part if match else "%s AS %s" % (part, names[-1]))
                     limitedQuery = "SELECT %s FROM (SELECT %s %s %s)x" % (','.join(names), ','.join(parts), fromFrom, limitStr % (1, num))
+            elif " ORDER BY " in query and " ORDER BY " not in maskNested(query) and re.search(r"\A\w+\Z", field):  # Note: derived table takes care of the order
+                limitedQuery = "SELECT x.z FROM (SELECT %s AS z %s %s)x" % (field, fromFrom, limitStr % (1, num))
             elif query.startswith("SELECT ") and field in query:
                 index = (zeroDepthSearch(query, " ORDER BY ") or [len(query)])[-1]
                 query, order = query[:index], query[index:].strip()  # Note: rows have to be numbered in the requested order
@@ -1285,7 +1287,7 @@ class Agent(object):
                         break
 
         elif Backend.isDbms(DBMS.HSQLDB):
-            match = re.search(r"ORDER BY (?:\"[^\"]+\"|[^ \"]| (?=(?:ASC|DESC)\b)|(?<=,) )+", limitedQuery)
+            match = re.search(r"ORDER BY (?:\"[^\"]+\"|[^ \"]| (?=(?:ASC|DESC)\b)|(?<=,) )+", limitedQuery) if " ORDER BY " in maskNested(limitedQuery) else None
             if match:
                 limitedQuery = re.sub(r"\s*%s\s*" % re.escape(match.group(0)), " ", limitedQuery).strip()
                 limitedQuery += " %s" % match.group(0)
@@ -1297,7 +1299,7 @@ class Agent(object):
                 limitStr = queries[Backend.getIdentifiedDbms()].limit.query2 % (1, num)
                 limitedQuery += " %s" % limitStr
 
-            if not match:
+            if not match and " ORDER BY " not in limitedQuery:  # Note: nested one (e.g. in case of a derived table) already takes care of the order
                 match = re.search(r"%s\s+(\w+)" % re.escape(limitStr), limitedQuery)
                 if match:
                     orderBy = " ORDER BY %s" % match.group(1)
@@ -1397,6 +1399,23 @@ class Agent(object):
 
         return limitedQuery
 
+    def replaceFields(self, expression, fields, field):
+        """
+        Replaces fields of a (limited) query with a single one
+
+        >>> agent.replaceFields("SELECT a,b FROM (SELECT a,b FROM c) x", "a,b", "b")
+        'SELECT b FROM (SELECT a,b FROM c) x'
+        >>> agent.replaceFields("SELECT x.z FROM (SELECT b AS z FROM (SELECT UPPER(c) AS a,b FROM c) x) x", "a,b", "b")
+        'SELECT x.z FROM (SELECT b AS z FROM (SELECT UPPER(c) AS a,b FROM c) x) x'
+        """
+
+        index = (zeroDepthSearch(expression, " FROM ") or [None])[0]
+
+        if fields in expression[:index]:    # Note: otherwise, field is already chosen by the limitQuery() (e.g. MonetDB)
+            expression = expression.replace(fields, field, 1)
+
+        return expression
+
     def forgeQueryOutputLength(self, expression):
         lengthQuery = queries[Backend.getIdentifiedDbms()].length.query
         select = re.search(r"\ASELECT\s+", expression, re.I)
@@ -1492,7 +1511,9 @@ class Agent(object):
 
             # Note: result can be chained with other conditions (e.g. pivot's "WHERE id>'3' AND ...")
             if re.search(r"(?i)\bX?OR\b|\|\|", condition):
-                condition = re.sub(r"(?is)\A(.+?)(\s+ORDER\s+BY\s[^'()]+)?\Z", lambda match: "(%s)%s" % (match.group(1), match.group(2) or ""), condition)
+                match = re.search(r"(?i)\s+(?:ORDER\s+BY|LIMIT)\s", maskNested(condition))
+                index = match.start() if match else len(condition)
+                condition = "(%s)%s" % (condition[:index], condition[index:])
 
             if Backend.isDbms(DBMS.ORACLE) and re.search(r"qq ORDER BY \w+\)", query, re.I) is not None:
                 prefix, suffix = re.sub(r"(?i)(qq)( ORDER BY \w+\))", lambda match: "%s WHERE %s%s" % (match.group(1), condition, match.group(2)), query), ""

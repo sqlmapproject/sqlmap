@@ -19,13 +19,14 @@ from lib.core.dicts import FROM_DUMMY_TABLE
 from lib.core.enums import DBMS
 from lib.core.enums import FORK
 from lib.core.enums import PAYLOAD
+from lib.request import inject
 
 # Note: all regular expressions are meant for a maskNested() form of a query
 IDENTIFIER = r"(?:[A-Za-z_][\w$#]*|\"_*\"|`_*`|\[_*\])"
 SELECT_REGEX = r"(?i)\bSELECT\b(?P<quantifier>\s+(?:ALL\b|DISTINCT\s+ON\s*\(_*\)|DISTINCT\b))?(?P<top>\s*\bTOP\s*(?:\(_*\)|\d+)(?:\s+PERCENT\b)?(?:\s+WITH\s+TIES\b)?)?\s*"
 COMBINE_REGEX = r"(?i)\b(?:UNION|INTERSECT|EXCEPT|MINUS)\b"
-LIMIT_REGEX = r"(?i)\s(?:LIMIT|OFFSET|FETCH)\s"
-CLAUSE_REGEX = r"(?i)\s*(?:\b(?:FROM|WHERE|GROUP\s+BY|HAVING|ORDER\s+BY|LIMIT|OFFSET|FETCH|UNION|INTERSECT|EXCEPT|MINUS)\b|\Z)"
+LIMIT_REGEX = r"(?i)\s(?:LIMIT|OFFSET|FETCH|ROWS(?=\s+\d))\s"
+CLAUSE_REGEX = r"(?i)\s*(?:\b(?:FROM|WHERE|GROUP\s+BY|HAVING|ORDER\s+BY|LIMIT|OFFSET|FETCH|ROWS(?=\s+\d)|UNION|INTERSECT|EXCEPT|MINUS)\b|\Z)"
 AFTER_FROM_REGEX = CLAUSE_REGEX.replace("FROM|", "").replace(r"\s*(?:", r"\s*(?:\bSTART\s+WITH\b|\bCONNECT\s+BY\b|", 1)
 AGGREGATE_REGEX = r"(?i)\b(?:COUNT|SUM|AVG|MIN|MAX)\((_*)\)"
 
@@ -39,6 +40,20 @@ UNSAFE_NAME_REGEX = r"(?i)\A(?:ROWNUM|ROWID|_ROWID_|OID|CTID|LEVEL|USER|UID|SYSD
 # "Unlimited" LIMIT/TOP, needed for keeping (or simply allowing) the ORDER BY clause inside of a derived table
 MAX_LIMIT = 9223372036854775807
 MAX_TOP = 2147483647
+
+# DBMSes (other than the major ones) where the forging is known to work, along with a clause needed for keeping the ORDER BY inside of a derived table
+DERIVED_ORDER_SUFFIX = {
+    DBMS.H2: " LIMIT %d" % MAX_LIMIT,
+    DBMS.HSQLDB: " LIMIT %d" % MAX_TOP,
+    DBMS.DERBY: " FETCH FIRST %d ROWS ONLY" % MAX_TOP,
+    DBMS.DB2: " FETCH FIRST %d ROWS ONLY" % MAX_TOP,
+    DBMS.MONETDB: " LIMIT %d" % MAX_TOP,
+    DBMS.CRATEDB: " LIMIT 1000000",     # Note: memory for the whole number of rows is being reserved in advance (i.e. fails in case of higher values)
+    DBMS.CLICKHOUSE: " LIMIT %d" % MAX_LIMIT,
+    DBMS.PRESTO: " LIMIT %d" % MAX_TOP,
+    DBMS.FIREBIRD: " ROWS %d" % MAX_TOP,
+    DBMS.CACHE: "",     # Note: 'TOP ALL' is being used
+}
 
 def _splitAlias(field):
     """
@@ -175,6 +190,8 @@ def _nameFields(query):
                     tail = tail[:match.start()] + re.sub(r"(?i)(?<![\w.])%s(?!\w)" % re.escape(alias), unique, tail[match.start():])
 
             name, field = unique, "%s AS %s" % (expression, unique)
+        elif not alias and '.' in field and Backend.isDbms(DBMS.CLICKHOUSE):    # Note: otherwise, name of the column outside of a derived table depends on the query itself
+            field = "%s AS %s" % (field, name)
 
         names.append(name.lower())
         parts.append(field)
@@ -236,6 +253,20 @@ def _isSingleRow(expression, outer):
     match = re.search(AGGREGATE_REGEX, maskNested(expression))
     return match is not None and len(splitFields(expression[match.start(1):match.end(1)])) == 1
 
+def _castNumeric(query, names):
+    """
+    Casts numeric columns of a derived table (Note: Apache Derby refuses CAST(<numeric> AS VARCHAR), used by engine for all fields)
+    """
+
+    fields = []
+    for name in names:
+        if inject.checkBooleanExpression("(SELECT COUNT(VARCHAR(%s)) FROM (%s) x)>=0" % (name, query)):
+            fields.append(name)
+        else:
+            fields.append("CAST(%s AS CHAR(254)) AS %s" % (name, name))
+
+    return query if fields == names else "SELECT %s FROM (%s) y" % (','.join(fields), query)
+
 def forgeUserQuery(query, stable=True):
     """
     Forges an arbitrary (user provided) row-returning query into the form that all of the techniques can
@@ -252,7 +283,7 @@ def forgeUserQuery(query, stable=True):
     while query.startswith('(') and maskNested(query).find(')') == len(query) - 1:
         query = query[1:-1].strip()
 
-    if dbms not in (DBMS.MYSQL, DBMS.PGSQL, DBMS.MSSQL, DBMS.ORACLE, DBMS.SQLITE) or not re.search(r"(?i)\A\(*\s*(?:SELECT|WITH)\b", query):
+    if dbms not in (DBMS.MYSQL, DBMS.PGSQL, DBMS.MSSQL, DBMS.ORACLE, DBMS.SQLITE) and dbms not in DERIVED_ORDER_SUFFIX or not re.search(r"(?i)\A\(*\s*(?:SELECT|WITH)\b", query):
         outer = maskNested(query)
         match = re.search(r"(?i)\ASELECT\s+((?:MIN|MAX)\(_*\))\s+FROM\b", outer)
 
@@ -292,10 +323,13 @@ def forgeUserQuery(query, stable=True):
     if _isSingleRow(fields[0][0], outer) and len(fields) == 1:
         start = re.search(SELECT_REGEX, outer).end()
         end = start + re.search(CLAUSE_REGEX, outer[start:]).start()
+        if Backend.isDbms(DBMS.DERBY):
+            forged = "%s%s AS c1%s" % (forged[:start], fields[0][0], forged[end:ordered.start() if ordered else len(forged)])
+            return "(SELECT c1 FROM (%s) x)" % _castNumeric(forged, ["c1"])
         return "(%s%s%s)" % (forged[:start], fields[0][0], forged[end:ordered.start() if ordered else len(forged)])
 
     # Note: plain column(s) of a plain table (i.e. nothing to be forged)
-    if not separated and not any((combined, top, limit, ordered)) and re.search(r"(?i)\ASELECT (?!ALL\b|DISTINCT\b)", outer) and not re.search(r"(?i)\b(?:GROUP\s+BY|HAVING|CONNECT\s+BY)\b", outer):
+    if not separated and not any((combined, top, limit, ordered, Backend.isDbms(DBMS.DERBY))) and re.search(r"(?i)\ASELECT (?!ALL\b|DISTINCT\b)", outer) and not re.search(r"(?i)\b(?:GROUP\s+BY|HAVING|CONNECT\s+BY)\b", outer):
         if all(re.search(r"\A\w+\Z" if Backend.isDbms(DBMS.ORACLE) else r"\A[\w.]+\Z", expression) and name == expression.split('.')[-1] for expression, name in fields) and forged == query.replace(", ", ','):
             return query
 
@@ -304,14 +338,22 @@ def forgeUserQuery(query, stable=True):
     # Note: MySQL materializes such derived table, hence only the ambiguous ORDER BY has to be dealt with
     # Note: TiDB returns results of DISTINCT, GROUP BY and UNION in a random order, hence, even a single field (retrieved character by character) has to be ordered
     # Note: PostgreSQL can switch to a different plan (e.g. hashing instead of sorting) for the bigger OFFSET
-    parallel = (Backend.isFork(FORK.TIDB) or Backend.isDbms(DBMS.PGSQL)) and not isTechniqueAvailable(PAYLOAD.TECHNIQUE.UNION) and (separated or combined or re.search(r"(?i)\A\(*SELECT\s+DISTINCT\b|\bGROUP\s+BY\b", outer) is not None)
+    parallel = (Backend.isFork(FORK.TIDB) or Backend.isDbms(DBMS.PGSQL) or dbms in DERIVED_ORDER_SUFFIX) and not isTechniqueAvailable(PAYLOAD.TECHNIQUE.UNION) and (separated or combined or re.search(r"(?i)\A\(*SELECT\s+DISTINCT\b|\bGROUP\s+BY\b", outer) is not None)
     if stable and (separated or parallel) and (ordered or parallel or dbms != DBMS.MYSQL) and not re.search(r"(?i)\bWITH\s+TIES\b", outer):
         end = limit.start() if limit else len(forged)
         used = [re.sub(r"(?i)\s+(ASC|DESC)\b.*", "", _).strip().lower() for _ in splitFields(forged[ordered.end():end])] if ordered else []
         ties = [str(i + 1) for i in xrange(len(fields)) if not any(_ in used for _ in (str(i + 1), fields[i][0].lower(), fields[i][1].lower()))]
         if ties:
             forged = "%s%s%s%s" % (forged[:end], ',' if ordered else " ORDER BY ", ','.join(ties), forged[end:])
-            ordered = ordered or True
+            ordered = re.search(r"(?i)\sORDER\s+BY\s", maskNested(forged))
+
+    # Note: MonetDB refuses (i.e. 'mergejoin: more than one match') to order a derived table by a column which is not a part of it
+    if Backend.isDbms(DBMS.MONETDB) and ordered and not combined:
+        limit = re.search(LIMIT_REGEX, maskNested(forged))
+        keys = [re.sub(r"(?i)\s+(ASC|DESC)\b.*", "", _).strip() for _ in splitFields(forged[ordered.end():limit.start() if limit else len(forged)])]
+        hidden = [_ for _ in keys if not _.isdigit() and not any(_.lower() in (expression.lower(), name.lower()) for expression, name in fields)]
+        index = re.search(r"(?i)\sFROM\s", maskNested(forged)).start()
+        forged = "%s%s%s" % (forged[:index], "".join(",%s AS o%d" % (hidden[i], i + 1) for i in xrange(len(hidden))), forged[index:])
 
     if Backend.isDbms(DBMS.MSSQL):
         if ordered and not top and not limit:
@@ -323,6 +365,13 @@ def forgeUserQuery(query, stable=True):
                 forged = "%s TOP %d %s" % (forged[:index].rstrip(), MAX_TOP, forged[index:])
     elif dbms in (DBMS.MYSQL, DBMS.SQLITE) and not limit and (ordered or separated or parallel):
         forged = "%s LIMIT %d" % (forged, MAX_LIMIT)
+    elif Backend.isDbms(DBMS.CACHE) and ordered and not top:
+        forged = "SELECT TOP ALL %s FROM (%s) x%s" % (','.join(names), forged[:ordered.start()], forged[ordered.start():]) if combined else re.sub(r"(?i)\ASELECT((?:\s+DISTINCT\b)?)", r"SELECT\g<1> TOP ALL", forged)
+    elif dbms in DERIVED_ORDER_SUFFIX and ordered and not limit and not top:
+        forged += DERIVED_ORDER_SUFFIX[dbms]
+
+    if Backend.isDbms(DBMS.DERBY):
+        forged = _castNumeric(forged, names)
 
     # Note: otherwise, the engine would order rows by itself
     return "SELECT %s FROM (%s) x%s" % (','.join(names), forged, " ORDER BY (SELECT NULL)" if (ordered or separated) and Backend.isDbms(DBMS.MSSQL) else "")

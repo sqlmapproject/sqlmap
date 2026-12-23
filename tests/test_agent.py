@@ -627,6 +627,8 @@ class TestWhereQuery(DbmsStateMixin, unittest.TestCase):
         conf.dumpWhere = "id>1 ORDER BY id"
         for paging in ("", " LIMIT 1,1", " OFFSET 1 LIMIT 1", " LIMIT 1 OFFSET 1", " OFFSET 1 ROWS FETCH FIRST 1 ROWS ONLY", " ROWS 2 TO 2"):
             self.assertEqual(agent.whereQuery("SELECT a FROM t ORDER BY a%s" % paging), "SELECT a FROM t WHERE id>1 ORDER BY id%s" % paging)
+        conf.dumpWhere = "id=1 OR name=' LIMIT ' LIMIT 5"
+        self.assertEqual(agent.whereQuery("SELECT a FROM t"), "SELECT a FROM t WHERE (id=1 OR name=' LIMIT ') LIMIT 5")
         conf.dumpWhere = "id>10"
 
         out = agent.whereQuery("SELECT a FROM t ORDER BY a")

@@ -27,6 +27,7 @@ from lib.core.common import maskNested
 from lib.core.common import stripOrderBy
 from lib.core.enums import DBMS
 from lib.core.settings import SQL_SCALAR_REGEX
+from lib.utils import userquery
 from lib.utils.userquery import MAX_LIMIT
 from lib.utils.userquery import forgeUserQuery
 
@@ -140,16 +141,52 @@ class TestForgeUserQuery(unittest.TestCase):
             for query in ("SELECT name FROM emp", "SELECT name FROM emp WHERE id=1", "CREATE TABLE a(b INT)"):
                 self.assertEqual(forgeUserQuery(query), query)
 
-        set_dbms(DBMS.FIREBIRD)
+        set_dbms(DBMS.SYBASE)
         self.assertEqual(forgeUserQuery("SELECT DISTINCT a AS b FROM c"), "SELECT DISTINCT a AS b FROM c")
+
+    def test_other_dbmses(self):
+        # Note: otherwise, ORDER BY inside of a derived table is either refused or ignored
+        for dbms, expected in (
+            (DBMS.H2, "SELECT b,c FROM (SELECT a AS b,c FROM d ORDER BY b DESC,2 LIMIT 9223372036854775807) x"),
+            (DBMS.CRATEDB, "SELECT b,c FROM (SELECT a AS b,c FROM d ORDER BY b DESC,2 LIMIT 1000000) x"),
+            (DBMS.DB2, "SELECT b,c FROM (SELECT a AS b,c FROM d ORDER BY b DESC,2 FETCH FIRST 2147483647 ROWS ONLY) x"),
+            (DBMS.FIREBIRD, "SELECT b,c FROM (SELECT a AS b,c FROM d ORDER BY b DESC,2 ROWS 2147483647) x"),
+            (DBMS.CACHE, "SELECT b,c FROM (SELECT TOP ALL a AS b,c FROM d ORDER BY b DESC,2) x"),
+        ):
+            set_dbms(dbms)
+            self.assertEqual(forgeUserQuery("SELECT a AS b,c FROM d ORDER BY b DESC"), expected)
+
+        set_dbms(DBMS.CLICKHOUSE)
+        self.assertEqual(forgeUserQuery("SELECT u.a,v.b FROM u JOIN v ON u.c=v.c LIMIT 2", False), "SELECT a,b FROM (SELECT u.a AS a,v.b AS b FROM u JOIN v ON u.c=v.c LIMIT 2) x")
+
+    def test_derby_numeric_columns(self):
+        # Note: CAST(<numeric> AS VARCHAR) is being refused
+        set_dbms(DBMS.DERBY)
+        original = userquery.inject.checkBooleanExpression
+        userquery.inject.checkBooleanExpression = lambda expression: "VARCHAR(id)" not in expression and "VARCHAR(c1)" not in expression
+        try:
+            self.assertEqual(forgeUserQuery("SELECT name FROM emp"), "SELECT name FROM (SELECT name FROM emp) x")
+            self.assertEqual(forgeUserQuery("SELECT id,name FROM emp", False), "SELECT id,name FROM (SELECT CAST(id AS CHAR(254)) AS id,name FROM (SELECT id,name FROM emp) y) x")
+            self.assertEqual(forgeUserQuery("SELECT MAX(id) FROM emp"), "(SELECT c1 FROM (SELECT CAST(c1 AS CHAR(254)) AS c1 FROM (SELECT MAX(id) AS c1 FROM emp) y) x)")
+        finally:
+            userquery.inject.checkBooleanExpression = original
+
+    def test_monetdb_fields(self):
+        # field has to be chosen in the outer query only (i.e. not mixed with the other ones)
+        set_dbms(DBMS.MONETDB)
+        self.assertEqual(forgeUserQuery("SELECT a+1 FROM b ORDER BY c DESC,a+1", False), "SELECT c1 FROM (SELECT a+1 AS c1,c AS o1 FROM b ORDER BY c DESC,a+1 LIMIT 2147483647) x")
+        query = forgeUserQuery("SELECT UPPER(name) AS a,b FROM emp ORDER BY b")
+        self.assertEqual(agent.replaceFields(agent.limitQuery(1, query, "b"), "a,b", "b"), "SELECT x.z FROM (SELECT b AS z FROM (SELECT UPPER(name) AS a,b FROM emp ORDER BY b,1 LIMIT 2147483647) x LIMIT 1 OFFSET 1)x")
 
     def test_min_max_of_other_dbmses(self):
         # Note: engine would use MAX(CAST(id AS ...)) otherwise
         for dbms in (DBMS.CRATEDB, DBMS.CLICKHOUSE, DBMS.SYBASE, DBMS.FIREBIRD):
             set_dbms(dbms)
             self.assertEqual(forgeUserQuery("SELECT MAX(id) FROM emp WHERE a=(b)"), "(SELECT MAX(id) FROM emp WHERE a=(b))")
-            for query in ("SELECT MAX(id) FROM emp GROUP BY dept", "SELECT MAX(id),MIN(id) FROM emp", "SELECT MAX(id) FROM emp UNION SELECT 1"):
-                self.assertEqual(forgeUserQuery(query), query)
+
+        set_dbms(DBMS.SYBASE)
+        for query in ("SELECT MAX(id) FROM emp GROUP BY dept", "SELECT MAX(id),MIN(id) FROM emp", "SELECT MAX(id) FROM emp UNION SELECT 1"):
+            self.assertEqual(forgeUserQuery(query), query)
 
     def test_mssql(self):
         set_dbms(DBMS.MSSQL)
