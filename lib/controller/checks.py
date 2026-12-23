@@ -742,6 +742,9 @@ def checkSqlInjection(place, parameter, value):
                                         # Note: random value returned by the payload itself (e.g. ;SELECT (CASE WHEN ... THEN 1051 ...)) is different in each of them
                                         candidates = [_ for _ in candidates if _ in (value or "") or _ not in re.findall(r"\w+", fstPayload)]
 
+                                        # Note: single character (e.g. --string=5) is easily found in other pages too (e.g. error message for an invalid statement)
+                                        candidates = [_ for _ in candidates if len(_) > 1]
+
                                         if candidates:
                                             suggestion = conf.string = chooseMatchString(preferMatchStrings(candidates))
 
