@@ -853,6 +853,25 @@ class TestPostgreSQLPlExec(_GenericBase):
         self.assertFalse(any("foobar(" in _ for _ in values))
 
 
+class TestGadget(_GenericBase):
+    def test_repeated_statement_not_resumed(self):
+        import lib.request.inject as imod
+        from lib.core.datatype import AttribDict
+
+        calls, saved, savedGadget = [], imod.getValue, kb.get("gadget")
+        conf.direct = False
+        kb.injection.data = {}
+
+        try:
+            kb.gadget = AttribDict({"command": "RUN('%s')"})
+            imod.getValue = lambda expression, **kwargs: calls.append((expression, kwargs.get("resumeValue", True)))
+            imod.goStacked("DROP TABLE foobar")
+        finally:
+            imod.getValue, kb.gadget = saved, savedGadget
+
+        self.assertEqual(calls, [("(RUN('44524f50205441424c4520666f6f626172')) IS NOT NULL", False)])
+
+
 class TestCleanup(_GenericBase):
     def _cleanup(self, dbms):
         set_dbms(dbms)

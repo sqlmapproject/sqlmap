@@ -911,7 +911,7 @@ def goStacked(expression, silent=False):
             singleTimeWarnMessage(warnMsg)
 
             payload = getUnicode(gadget.command) % getUnicode(encodeHex(getBytes(expression), binary=False))
-            checkBooleanExpression("(%s) IS NOT NULL" % payload)
+            getValue("(%s) IS NOT NULL" % payload, expected=EXPECTED.BOOL, charsetType=CHARSET_TYPE.BINARY, suppressOutput=True, expectingNone=True, resumeValue=False)  # Note: repeated statement has to be executed again
             return
 
     query = agent.prefixQuery(";%s" % expression)
