@@ -504,7 +504,7 @@ def valueMatchCondition(expressionUnescaped, value):
 
     if dbms == DBMS.MYSQL:
         condition = "(%s)%sBINARY %s" % (expressionUnescaped, INFERENCE_EQUALS_CHAR, quoted)
-    elif dbms == DBMS.MSSQL:
+    elif dbms == DBMS.MSSQL and not Backend.isVersionWithin(("2000",)):  # Note: no (MAX) there
         cast = "CAST(%s AS VARBINARY(MAX))" % queries[dbms].cast.query
         condition = "%s%s%s" % (cast % ("(%s)" % expressionUnescaped), INFERENCE_EQUALS_CHAR, cast % ("(%s)" % quoted))
     else:
