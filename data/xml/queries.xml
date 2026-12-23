@@ -142,12 +142,12 @@
             <dblink check="(SELECT dblink_exec('dbname='||current_database(),'RESET application_name') IS NOT NULL)" command="(SELECT LENGTH(dblink_exec('dbname='||current_database(),CONVERT_FROM(DECODE('%s','hex'),'UTF8'))))"/>
         </gadgets>
         <dbs>
-            <inband query="SELECT schemaname FROM (SELECT DISTINCT(schemaname) AS schemaname FROM pg_tables) AS sqlmap_schemas"/>
-            <blind query="SELECT schemaname FROM (SELECT DISTINCT(schemaname) AS schemaname FROM pg_tables) AS sqlmap_schemas ORDER BY schemaname OFFSET %d LIMIT 1" count="SELECT COUNT(DISTINCT(schemaname)) FROM pg_tables"/>
+            <inband query="SELECT schemaname FROM (SELECT DISTINCT(schemaname) AS schemaname FROM (SELECT nspname AS schemaname,relname AS tablename FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE relkind IN ('r','p') OR relkind IN ('v','m','f') AND nspname NOT IN ('pg_catalog','information_schema')) x) AS sqlmap_schemas"/>
+            <blind query="SELECT schemaname FROM (SELECT DISTINCT(schemaname) AS schemaname FROM (SELECT nspname AS schemaname,relname AS tablename FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE relkind IN ('r','p') OR relkind IN ('v','m','f') AND nspname NOT IN ('pg_catalog','information_schema')) x) AS sqlmap_schemas ORDER BY schemaname OFFSET %d LIMIT 1" count="SELECT COUNT(DISTINCT(schemaname)) FROM (SELECT nspname AS schemaname,relname AS tablename FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE relkind IN ('r','p') OR relkind IN ('v','m','f') AND nspname NOT IN ('pg_catalog','information_schema')) x"/>
         </dbs>
         <tables>
-            <inband query="SELECT schemaname,tablename FROM pg_tables" condition="schemaname" query2="SELECT table_schema,table_name FROM information_schema.tables" condition2="table_schema"/>
-            <blind query="SELECT tablename FROM pg_tables WHERE schemaname='%s' ORDER BY tablename OFFSET %d LIMIT 1" count="SELECT COUNT(tablename) FROM pg_tables WHERE schemaname='%s'" query2="SELECT table_name FROM information_schema.tables WHERE table_schema='%s' OFFSET %d LIMIT 1" count2="SELECT COUNT(table_name) FROM information_schema.tables WHERE table_schema='%s'"/>
+            <inband query="SELECT schemaname,tablename FROM (SELECT nspname AS schemaname,relname AS tablename FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE relkind IN ('r','p') OR relkind IN ('v','m','f') AND nspname NOT IN ('pg_catalog','information_schema')) x" condition="schemaname" query2="SELECT table_schema,table_name FROM information_schema.tables" condition2="table_schema"/>
+            <blind query="SELECT tablename FROM (SELECT nspname AS schemaname,relname AS tablename FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE relkind IN ('r','p') OR relkind IN ('v','m','f') AND nspname NOT IN ('pg_catalog','information_schema')) x WHERE schemaname='%s' ORDER BY tablename OFFSET %d LIMIT 1" count="SELECT COUNT(tablename) FROM (SELECT nspname AS schemaname,relname AS tablename FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE relkind IN ('r','p') OR relkind IN ('v','m','f') AND nspname NOT IN ('pg_catalog','information_schema')) x WHERE schemaname='%s'" query2="SELECT table_name FROM information_schema.tables WHERE table_schema='%s' OFFSET %d LIMIT 1" count2="SELECT COUNT(table_name) FROM information_schema.tables WHERE table_schema='%s'"/>
         </tables>
         <columns>
             <inband query="SELECT attname,typname FROM pg_attribute b JOIN pg_class a ON a.oid=b.attrelid JOIN pg_type c ON c.oid=b.atttypid JOIN pg_namespace d ON a.relnamespace=d.oid WHERE b.attnum>0 AND a.relname='%s' AND nspname='%s' ORDER BY attname" condition="attname"/>
@@ -159,12 +159,12 @@
             <primary_key count="SELECT COUNT(*) FROM information_schema.table_constraints tc JOIN information_schema.key_column_usage kcu ON tc.constraint_name=kcu.constraint_name AND tc.table_schema=kcu.table_schema WHERE tc.constraint_type='PRIMARY KEY' AND tc.table_schema='%s' AND tc.table_name='%s'" query="SELECT kcu.column_name FROM information_schema.table_constraints tc JOIN information_schema.key_column_usage kcu ON tc.constraint_name=kcu.constraint_name AND tc.table_schema=kcu.table_schema WHERE tc.constraint_type='PRIMARY KEY' AND tc.table_schema='%s' AND tc.table_name='%s' ORDER BY kcu.ordinal_position OFFSET %d LIMIT 1"/>
         </dump_table>
         <search_db>
-            <inband query="SELECT schemaname FROM pg_tables WHERE %s" condition="schemaname"/>
-            <blind query="SELECT DISTINCT(schemaname) FROM pg_tables WHERE %s" count="SELECT COUNT(DISTINCT(schemaname)) FROM pg_tables WHERE %s" condition="schemaname"/>
+            <inband query="SELECT schemaname FROM (SELECT nspname AS schemaname,relname AS tablename FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE relkind IN ('r','p') OR relkind IN ('v','m','f') AND nspname NOT IN ('pg_catalog','information_schema')) x WHERE %s" condition="schemaname"/>
+            <blind query="SELECT DISTINCT(schemaname) FROM (SELECT nspname AS schemaname,relname AS tablename FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE relkind IN ('r','p') OR relkind IN ('v','m','f') AND nspname NOT IN ('pg_catalog','information_schema')) x WHERE %s" count="SELECT COUNT(DISTINCT(schemaname)) FROM (SELECT nspname AS schemaname,relname AS tablename FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE relkind IN ('r','p') OR relkind IN ('v','m','f') AND nspname NOT IN ('pg_catalog','information_schema')) x WHERE %s" condition="schemaname"/>
         </search_db>
         <search_table>
-            <inband query="SELECT schemaname,tablename FROM pg_tables WHERE %s" condition="tablename" condition2="schemaname"/>
-            <blind query="SELECT DISTINCT(schemaname) FROM pg_tables WHERE %s" query2="SELECT tablename FROM pg_tables WHERE schemaname='%s'" count="SELECT COUNT(DISTINCT(schemaname)) FROM pg_tables WHERE %s" count2="SELECT COUNT(tablename) FROM pg_tables WHERE schemaname='%s'" condition="tablename" condition2="schemaname"/>
+            <inband query="SELECT schemaname,tablename FROM (SELECT nspname AS schemaname,relname AS tablename FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE relkind IN ('r','p') OR relkind IN ('v','m','f') AND nspname NOT IN ('pg_catalog','information_schema')) x WHERE %s" condition="tablename" condition2="schemaname"/>
+            <blind query="SELECT DISTINCT(schemaname) FROM (SELECT nspname AS schemaname,relname AS tablename FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE relkind IN ('r','p') OR relkind IN ('v','m','f') AND nspname NOT IN ('pg_catalog','information_schema')) x WHERE %s" query2="SELECT tablename FROM (SELECT nspname AS schemaname,relname AS tablename FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE relkind IN ('r','p') OR relkind IN ('v','m','f') AND nspname NOT IN ('pg_catalog','information_schema')) x WHERE schemaname='%s'" count="SELECT COUNT(DISTINCT(schemaname)) FROM (SELECT nspname AS schemaname,relname AS tablename FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE relkind IN ('r','p') OR relkind IN ('v','m','f') AND nspname NOT IN ('pg_catalog','information_schema')) x WHERE %s" count2="SELECT COUNT(tablename) FROM (SELECT nspname AS schemaname,relname AS tablename FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE relkind IN ('r','p') OR relkind IN ('v','m','f') AND nspname NOT IN ('pg_catalog','information_schema')) x WHERE schemaname='%s'" condition="tablename" condition2="schemaname"/>
         </search_table>
         <search_column>
             <inband query="SELECT nspname,relname FROM pg_attribute b JOIN pg_class a ON a.oid=b.attrelid JOIN pg_type c ON c.oid=b.atttypid JOIN pg_namespace d ON a.relnamespace=d.oid WHERE b.attnum>0 AND %s" condition="attname" condition2="nspname" condition3="relname"/>
@@ -402,12 +402,12 @@
         <statements/>
         <dbs/>
         <tables>
-            <inband query="SELECT tbl_name FROM sqlite_master WHERE type='table'"/>
-            <blind query="SELECT tbl_name FROM sqlite_master WHERE type='table' LIMIT %d,1" count="SELECT COUNT(tbl_name) FROM sqlite_master WHERE type='table'"/>
+            <inband query="SELECT tbl_name FROM sqlite_master WHERE type IN ('table','view')"/>
+            <blind query="SELECT tbl_name FROM sqlite_master WHERE type IN ('table','view') LIMIT %d,1" count="SELECT COUNT(tbl_name) FROM sqlite_master WHERE type IN ('table','view')"/>
         </tables>
         <columns>
-            <inband query="SELECT MAX(sql) FROM sqlite_master WHERE type='table' AND tbl_name='%s'"/>
-            <blind query="SELECT sql FROM sqlite_master WHERE type='table' AND tbl_name='%s' LIMIT 1" condition=""/>
+            <inband query="SELECT MAX(sql) FROM sqlite_master WHERE type='table' AND tbl_name='%s'" query2="SELECT '('||GROUP_CONCAT('&quot;'||REPLACE(name,'&quot;','&quot;&quot;')||'&quot; '||type)||')' FROM pragma_table_info('%s')"/>
+            <blind query="SELECT sql FROM sqlite_master WHERE type='table' AND tbl_name='%s' LIMIT 1" query2="SELECT '('||GROUP_CONCAT('&quot;'||REPLACE(name,'&quot;','&quot;&quot;')||'&quot; '||type)||')' FROM pragma_table_info('%s')" condition=""/>
         </columns>
         <dump_table>
             <inband query="SELECT %s FROM %s"/>
@@ -415,8 +415,8 @@
         </dump_table>
         <search_db/>
         <search_table>
-            <inband query="SELECT tbl_name FROM sqlite_master WHERE type='table' AND %s" condition="tbl_name" condition2=""/>
-            <blind query="" query2="SELECT tbl_name FROM sqlite_master WHERE type='table'" count="" count2="SELECT COUNT(tbl_name) FROM sqlite_master WHERE type='table'" condition="tbl_name" condition2=""/>
+            <inband query="SELECT tbl_name FROM sqlite_master WHERE type IN ('table','view') AND %s" condition="tbl_name" condition2=""/>
+            <blind query="" query2="SELECT tbl_name FROM sqlite_master WHERE type IN ('table','view')" count="" count2="SELECT COUNT(tbl_name) FROM sqlite_master WHERE type IN ('table','view')" condition="tbl_name" condition2=""/>
         </search_table>
         <search_column/>
     </dbms>
@@ -501,15 +501,15 @@
             <blind query="SELECT FIRST 1 SKIP %d DISTINCT(RDB$USER) FROM RDB$USER_PRIVILEGES WHERE RDB$USER_TYPE=8" count="SELECT COUNT(DISTINCT(RDB$USER)) FROM RDB$USER_PRIVILEGES WHERE RDB$USER_TYPE=8"/>
         </users>
         <tables>
-            <inband query="SELECT RDB$RELATION_NAME FROM RDB$RELATIONS WHERE RDB$VIEW_BLR IS NULL AND (RDB$SYSTEM_FLAG IS NULL OR RDB$SYSTEM_FLAG=0)"/>
-            <blind query="SELECT FIRST 1 SKIP %d RDB$RELATION_NAME FROM RDB$RELATIONS WHERE RDB$VIEW_BLR IS NULL AND (RDB$SYSTEM_FLAG IS NULL OR RDB$SYSTEM_FLAG=0)" count="SELECT COUNT(RDB$RELATION_NAME) FROM RDB$RELATIONS WHERE RDB$VIEW_BLR IS NULL AND (RDB$SYSTEM_FLAG IS NULL OR RDB$SYSTEM_FLAG=0)"/>
+            <inband query="SELECT RDB$RELATION_NAME FROM RDB$RELATIONS WHERE (RDB$SYSTEM_FLAG IS NULL OR RDB$SYSTEM_FLAG=0)"/>
+            <blind query="SELECT FIRST 1 SKIP %d RDB$RELATION_NAME FROM RDB$RELATIONS WHERE (RDB$SYSTEM_FLAG IS NULL OR RDB$SYSTEM_FLAG=0)" count="SELECT COUNT(RDB$RELATION_NAME) FROM RDB$RELATIONS WHERE (RDB$SYSTEM_FLAG IS NULL OR RDB$SYSTEM_FLAG=0)"/>
         </tables>
         <privileges>
             <inband query="SELECT RDB$USER,RDB$PRIVILEGE FROM RDB$USER_PRIVILEGES WHERE RDB$USER_TYPE=8" condition="RDB$USER"/>
             <blind query="SELECT FIRST 1 SKIP %d DISTINCT(RDB$PRIVILEGE) FROM RDB$USER_PRIVILEGES WHERE RDB$USER='%s' AND RDB$USER_TYPE=8" count="SELECT COUNT(DISTINCT(RDB$PRIVILEGE)) FROM RDB$USER_PRIVILEGES WHERE RDB$USER='%s' AND RDB$USER_TYPE=8"/>
         </privileges>
         <roles>
-            <inband query="SELECT x.u,x.r FROM (SELECT TRIM(RDB$USER) AS u,TRIM(RDB$RELATION_NAME) AS r FROM RDB$USER_PRIVILEGES WHERE RDB$PRIVILEGE='M' AND RDB$USER_TYPE=8 AND RDB$OBJECT_TYPE=13) x" condition="RDB$USER"/>
+            <inband query="SELECT x.u,x.r FROM (SELECT TRIM(RDB$USER) AS u,TRIM(RDB$RELATION_NAME) AS r FROM RDB$USER_PRIVILEGES WHERE RDB$PRIVILEGE='M' AND RDB$USER_TYPE=8 AND RDB$OBJECT_TYPE=13) x WHERE x.u IS NOT NULL" condition="x.u"/>
             <blind query="SELECT FIRST 1 SKIP %d r FROM (SELECT DISTINCT(TRIM(RDB$RELATION_NAME)) AS r FROM RDB$USER_PRIVILEGES WHERE RDB$PRIVILEGE='M' AND RDB$USER_TYPE=8 AND RDB$OBJECT_TYPE=13 AND RDB$USER='%s') AS x ORDER BY r" count="SELECT COUNT(DISTINCT(RDB$RELATION_NAME)) FROM RDB$USER_PRIVILEGES WHERE RDB$PRIVILEGE='M' AND RDB$USER_TYPE=8 AND RDB$OBJECT_TYPE=13 AND RDB$USER='%s'"/>
         </roles>
         <statements>
@@ -528,8 +528,8 @@
         </dump_table>
         <search_db/>
         <search_table>
-            <inband query="SELECT RDB$RELATION_NAME FROM RDB$RELATIONS WHERE RDB$VIEW_BLR IS NULL AND (RDB$SYSTEM_FLAG IS NULL OR RDB$SYSTEM_FLAG=0) AND %s" condition="RDB$RELATION_NAME" condition2=""/>
-            <blind query="" query2="SELECT FIRST 1 SKIP %d RDB$RELATION_NAME FROM RDB$RELATIONS WHERE RDB$VIEW_BLR IS NULL AND (RDB$SYSTEM_FLAG IS NULL OR RDB$SYSTEM_FLAG=0)" count="" count2="SELECT COUNT(RDB$RELATION_NAME) FROM RDB$RELATIONS WHERE RDB$VIEW_BLR IS NULL AND (RDB$SYSTEM_FLAG IS NULL OR RDB$SYSTEM_FLAG=0)" condition="RDB$RELATION_NAME" condition2=""/>
+            <inband query="SELECT RDB$RELATION_NAME FROM RDB$RELATIONS WHERE (RDB$SYSTEM_FLAG IS NULL OR RDB$SYSTEM_FLAG=0) AND %s" condition="RDB$RELATION_NAME" condition2=""/>
+            <blind query="" query2="SELECT FIRST 1 SKIP %d RDB$RELATION_NAME FROM RDB$RELATIONS WHERE (RDB$SYSTEM_FLAG IS NULL OR RDB$SYSTEM_FLAG=0)" count="" count2="SELECT COUNT(RDB$RELATION_NAME) FROM RDB$RELATIONS WHERE (RDB$SYSTEM_FLAG IS NULL OR RDB$SYSTEM_FLAG=0)" condition="RDB$RELATION_NAME" condition2=""/>
         </search_table>
         <search_column>
             <inband query="SELECT r.RDB$RELATION_NAME FROM RDB$RELATION_FIELDS r LEFT JOIN RDB$FIELDS f ON r.RDB$FIELD_SOURCE=f.RDB$FIELD_NAME WHERE (r.RDB$SYSTEM_FLAG IS NULL OR r.RDB$SYSTEM_FLAG=0) AND %s" condition="r.RDB$FIELD_NAME" condition2="" condition3="r.RDB$RELATION_NAME"/>

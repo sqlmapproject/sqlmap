@@ -21,6 +21,7 @@ from lib.core.common import isListLike
 from lib.core.common import isNoneValue
 from lib.core.common import isNumPosStrValue
 from lib.core.common import isTechniqueAvailable
+from lib.core.common import maskNested
 from lib.core.common import parseSqliteTableSchema
 from lib.core.common import popValue
 from lib.core.common import pushValue
@@ -317,7 +318,7 @@ class Databases(object):
 
                 if condition:
                     if not Backend.isDbms(DBMS.SQLITE):
-                        query += " %s %s" % ("AND" if re.search(r"(?i)\bWHERE\b", query) else "WHERE", condition)
+                        query += " %s %s" % ("AND" if re.search(r"(?i)\bWHERE\b", maskNested(query)) else "WHERE", condition)
                         names = [unsafeSQLIdentificatorNaming(db) for db in sorted(dbs)]
 
                         if conf.excludeSysDbs:
@@ -683,7 +684,7 @@ class Databases(object):
                     types = {}
                     values = inject.getValue(query, blind=False, time=False)
                     if Backend.isDbms(DBMS.SQLITE):
-                        if parseSqliteTableSchema(unArrayizeValue(values), tbl):
+                        if parseSqliteTableSchema(unArrayizeValue(values), tbl):    # Note: not the case for views
                             types = dict((unsafeSQLIdentificatorNaming(_).lower(), type_) for _, type_ in kb.data.cachedColumns[conf.db][safeSQLIdentificatorNaming(tbl, True)].items())
                     else:
                         for columnData in ([values] if isListLike(values) and values and not isListLike(values[0]) else arrayizeValue(values)):
@@ -729,6 +730,9 @@ class Databases(object):
                             kb.data.cachedColumns[conf.db] = {}
                         kb.data.cachedColumns[conf.db][safeSQLIdentificatorNaming(tbl, True)] = dict((_, types.get(unsafeSQLIdentificatorNaming(_).lower())) for _ in colList)
                     else:
+                        if not unArrayizeValue(values):     # Note: view (definition doesn't contain column types, nor necessarily names)
+                            values = inject.getValue(rootQuery.inband.query2 % unsafeSQLIdentificatorNaming(tbl).replace("'", "''"), blind=False, time=False)
+
                         parseSqliteTableSchema(unArrayizeValue(values), tbl)
 
                 elif not isNoneValue(values):
@@ -837,7 +841,11 @@ class Databases(object):
                     else:
                         query = rootQuery.blind.query % unsafeSQLIdentificatorNaming(tbl).replace("'", "''")
                         value = unArrayizeValue(inject.getValue(query, union=False, error=False))
-                        parseSqliteTableSchema(unArrayizeValue(value), tbl)
+
+                        if not value:   # Note: view
+                            value = unArrayizeValue(inject.getValue(rootQuery.blind.query2 % unsafeSQLIdentificatorNaming(tbl).replace("'", "''"), union=False, error=False))
+
+                        parseSqliteTableSchema(value, tbl)
 
                     continue
 
