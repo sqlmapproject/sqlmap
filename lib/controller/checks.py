@@ -1526,6 +1526,10 @@ def checkDynamicContent(firstPage, secondPage):
     elif ratio <= UPPER_RATIO_BOUND or max(len(firstPage), len(secondPage)) <= MAX_TOLERABLE_DYNAMICITY_LENGTH:
         findDynamicContent(firstPage, secondPage)
 
+        # Note: (stable) structure can be removed together with the dynamic content (e.g. table with random values)
+        skeleton = extractStructuralTokens(firstPage)
+        kb.dynamicStructure = skeleton == extractStructuralTokens(secondPage) and skeleton != extractStructuralTokens(removeDynamicContent(firstPage))
+
     # In case of an intolerable difference turn on dynamicity removal engine
     if ratio is not None and ratio <= UPPER_RATIO_BOUND:
         count = 0

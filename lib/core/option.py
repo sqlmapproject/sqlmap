@@ -2343,6 +2343,7 @@ def _setKnowledgeBaseAttributes(flushAll=True):
     kb.dumpTable = None
     kb.dumpKeyboardInterrupt = False
     kb.dynamicMarkings = []
+    kb.dynamicStructure = False
     kb.dynamicParameter = False
     kb.endDetection = False
     kb.explicitSettings = set()

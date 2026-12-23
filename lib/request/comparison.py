@@ -266,6 +266,11 @@ def _comparison(page, headers, code, getRatioValue, pageLength):
             if key:
                 kb.cache.comparison[key] = ratio
 
+    # Structure removed together with the dynamic content has to be the same too
+    if kb.dynamicStructure and rawPage and ratio > UPPER_RATIO_BOUND and not (kb.nullConnection or conf.titles or conf.textOnly):
+        first, second = set(threadData.lastPageTemplateStructural.split("\n")), extractStructuralTokens(rawPage)
+        ratio = min(ratio, round(2. * len(first & second) / (len(first) + len(second)), 3))
+
     # If the url is stable and we did not set yet the match ratio and the
     # current injected value changes the url page content
     if kb.matchRatio is None:

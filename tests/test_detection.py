@@ -168,6 +168,16 @@ class TestDetection(unittest.TestCase):
         self.assertTrue(kb.dynamicMarkings)
         self.assertIn(PAYLOAD.TECHNIQUE.BOOLEAN, injection.data)
 
+    def test_volatile_table(self):
+        # table with random values used to be removed as dynamic content, together with its (stable) structure
+        conf.technique = [PAYLOAD.TECHNIQUE.BOOLEAN]
+        value = lambda index: "%010d" % ((len(self.requests) * 7 + index) * 1234567891 % 10 ** 10)
+        page = "<html><head><title>Report</title></head><body><div class='csrf'>%s</div><table>%s</table><div class='foot'>%s</div></body></html>"
+        injection = self._detect("1", "SELECT id, name FROM users WHERE id=%s", lambda rows, error: (page % (value(1), "<tr><td>%s</td><td>%s</td></tr>" % (value(2), value(3)) if rows else "", value(4)), 200))
+        self.assertTrue(kb.dynamicStructure)
+        self.assertIsNotNone(injection)
+        self.assertIn(PAYLOAD.TECHNIQUE.BOOLEAN, injection.data)
+
     def test_random_value_is_not_match_string(self):
         # value returned by payload itself is different in each of them
         def render(rows, error):
