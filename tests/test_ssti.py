@@ -20,8 +20,9 @@ import lib.techniques.ssti.inject as ssti
 
 
 def _compared(value, words=("True", "False")):
-    """Replaces comparisons (e.g. '(3==3)') with the boolean value they evaluate to"""
-    return re.sub(r"\((\d+)==(\d+)\)", lambda match: words[0] if match.group(1) == match.group(2) else words[1], value)
+    """Replaces comparisons (e.g. '(3==3)') with the boolean value they evaluate to (Note: Handlebars has only plain values)"""
+    value = re.sub(r"\{\{#if (\d+)\}\}", lambda match: "{{#if %s}}" % (words[1] if match.group(1) == "0" else words[0]), value)
+    return re.sub(r"(?<!#if )\((\d+)==(\d+)\)", lambda match: words[0] if match.group(1) == match.group(2) else words[1], value)
 
 
 class TestHelpers(unittest.TestCase):
@@ -272,6 +273,26 @@ class TestBooleanDetection(unittest.TestCase):
         ssti._send = mock
         template = ssti._detectBoolean("GET", "q", engine)
         self.assertIsNotNone(template)
+
+    def test_handlebars_without_operators(self):
+        engine = [_ for _ in ssti._ENGINE_TABLE if _.name == "Handlebars"][0]
+
+        def mock(place, parameter, value, errorBody=False):
+            def block(match):
+                if not re.search(r"\A\w+\Z", match.group(1)):
+                    raise ValueError
+                return match.group(2) if match.group(1) not in ("false", "0") else ""
+            try:
+                return "Hello " + re.sub(r"\{\{#if ([^}]+)\}\}(.*?)\{\{/if\}\}", block, value)
+            except ValueError:
+                return "<b>Error: Parse error on line 1</b>"
+
+        ssti._send = mock
+        self.assertIsNotNone(ssti._detectBoolean("GET", "q", engine))
+
+        # page that only strips the special characters
+        ssti._send = lambda place, parameter, value, errorBody=False: "Hello " + re.sub(r"[^\w ]", "", value)
+        self.assertIsNone(ssti._detectBoolean("GET", "q", engine))
 
     def test_no_boolean_when_true_false_same(self):
         engine = ssti._ENGINE_TABLE[0]

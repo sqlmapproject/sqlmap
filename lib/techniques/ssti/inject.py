@@ -535,8 +535,9 @@ def _detectBoolean(place, parameter, engine):
         # hence the same has to be rendered for a comparison, where such words are not used
         if engine.trueRendered.lower() in engine.booleanTrue.lower():
             a, b = randomInt(3), randomInt(3)
-            for value, expected in ((a, True), (a + b, False)):
-                payload = re.sub(r"\b(?:%s)\b" % ("[Tt]rue" if expected else "[Ff]alse"), "(%d==%d)" % (value, a), engine.booleanTrue if expected else engine.booleanFalse)
+            conditions = (str(a), "0") if engine.name == "Handlebars" else ("(%d==%d)" % (a, a), "(%d==%d)" % (a + b, a))     # Note: Handlebars doesn't have operators
+            for condition, expected in zip(conditions, (True, False)):
+                payload = re.sub(r"\b(?:%s)\b" % ("[Tt]rue" if expected else "[Ff]alse"), condition, engine.booleanTrue if expected else engine.booleanFalse)
                 if (engine.trueRendered in getUnicode(_send(place, parameter, original + payload) or "")) != expected:
                     return None
 
