@@ -132,6 +132,7 @@
 * Corrected the blind dumps of the SQLite tables without a rowid. All of the values came back blank.
 * Corrected the dumps, `--search`, `--count`, and `--sql-query` on the less common DBMSes (TiDB, CockroachDB, CrateDB, ClickHouse, MonetDB, H2, HSQLDB, Derby, and Firebird). For example, Derby gave blank numeric columns, and TiDB gave damaged non-ASCII characters.
 * Corrected the takeover features on MySQL and PostgreSQL. `--file-write` on PostgreSQL could report success for a file that was not written, `--os-cmd` on PostgreSQL lost the output of a command that failed, and the file upload on MySQL lowered the server variable `max_allowed_packet`.
+* Corrected `--sql-file` with the option `-d`. On MySQL and SQLite nothing was executed when the file had more than one statement.
 * Corrected the time-based technique on Firebird 3, and the queries with non-ASCII characters on Firebird 3 and 4.
 * Corrected a hang on Ctrl-C with Python 3.14.
 * sqlmap now turns off an attached debugger, profiler, or coverage tool (`sys.monitoring`) at the start, because with one attached, CPython can corrupt the local variables. When sqlmap crashes with the experimental Python JIT compiler on, it asks to run again without it.
