@@ -44,6 +44,7 @@
         <error regexp="org\.postgresql\.util\.PSQLException"/>
         <error regexp="ERROR:\s+syntax error at or near"/>
         <error regexp="ERROR: parser: parse error at or near"/>
+        <error regexp="unterminated quoted (string|identifier) at or near"/>
         <error regexp="PostgreSQL query failed"/>
         <error regexp="org\.postgresql\.jdbc"/>
         <error regexp="Pdo[./_\\]Pgsql"/>

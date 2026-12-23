@@ -195,6 +195,11 @@ class TestHtmlParserForks(unittest.TestCase):
         # unbalanced quotes are being reported by the (thin) driver itself (i.e. without ORA- code)
         self.assertEqual(htmlParser("<b>DPY-2041: missing ending quote (')</b>"), DBMS.ORACLE)
 
+    def test_pgsql_unterminated_string(self):
+        # e.g. message without a severity (PHP's PDOException, psycopg2's str(ex))
+        for kind in ("string", "identifier"):
+            self.assertEqual(htmlParser("<b>unterminated quoted %s at or near \"' AND 1=1\"</b>" % kind), DBMS.PGSQL)
+
     def test_firebird_multiline_error(self):
         # message as given by the client library (e.g. isql, Python's drivers)
         self.assertEqual(htmlParser("Dynamic SQL Error\n-SQL error code = -104\n-Token unknown - line 1, column 44\n-'"), DBMS.FIREBIRD)
