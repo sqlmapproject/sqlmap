@@ -916,6 +916,14 @@ class TestErrorUse(_ErrorCase):
         self._install_page(self._wrap("#xc5#xa1#xc4#x91 #x41#x0a#xe6#x97#xa5"))
         self.assertEqual(eu.errorUse("SELECT name"), u"\u0161\u0111 #x41\n\u65e5")
 
+    def test_h2_escaped_characters(self):
+        # Data conversion error converting "...a\\b\000a..."
+        from lib.core.common import Backend
+        set_dbms("H2")
+        Backend.setVersion("2.2")
+        self._install_page(self._wrap('C:\\\\\\\\000a\\000a\\00a0""x""'))
+        self.assertEqual(eu.errorUse("SELECT name"), u'C:\\\\000a\n\xa0"x"')
+
 
 # ===========================================================================
 # LDAP:  lib/techniques/ldap/inject.py

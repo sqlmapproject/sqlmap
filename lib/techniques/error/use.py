@@ -27,6 +27,7 @@ from lib.core.common import hashDBRetrieve
 from lib.core.common import hashDBWrite
 from lib.core.common import incrementCounter
 from lib.core.common import initTechnique
+from lib.core.common import isDBMSVersionAtLeast
 from lib.core.common import isListLike
 from lib.core.common import isNumPosStrValue
 from lib.core.common import listToStrValue
@@ -189,6 +190,10 @@ def _oneShotErrorUse(expression, field=None, chunkTest=False):
                 if output and Backend.isDbms(DBMS.FIREBIRD):
                     output = re.sub(r"(?:#x[0189a-f][0-9a-f])+", lambda match: getUnicode(decodeHex(match.group(0).replace("#x", "")), conf.encoding or UNICODE_ENCODING), output)
 
+                # Note: H2 escapes special characters inside of its error message (e.g. newline as \000a, while backslashes and double quotes are being doubled)
+                elif output and Backend.isDbms(DBMS.H2) and isDBMSVersionAtLeast("2"):
+                    output = re.sub(r"(?i)\\\\|\"\"|\\(?:\+([0-9a-f]{6})|([0-9a-f]{4}))", lambda match: decodeHex(match.group(match.lastindex).zfill(8)).decode("utf-32-be", "replace") if match.lastindex else match.group(0)[0], output)
+
                 if any(Backend.isDbms(dbms) for dbms in (DBMS.MYSQL, DBMS.MSSQL, DBMS.SYBASE, DBMS.ORACLE, DBMS.FIREBIRD)):
                     if offset == 1:
                         retVal = output
@@ -258,7 +263,7 @@ def _errorFields(expression, expressionFields, expressionFieldsList, num=None, e
         if "ROWNUM" in expressionFieldsList:
             expressionReplaced = expression
         else:
-            expressionReplaced = expression.replace(expressionFields, field, 1)
+            expressionReplaced = agent.replaceFields(expression, expressionFields, field)
 
         output = " " if emptyFields and field in emptyFields else _oneShotErrorUse(expressionReplaced, field)
 
