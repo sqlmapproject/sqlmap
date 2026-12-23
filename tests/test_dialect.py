@@ -54,6 +54,14 @@ class TestLimitQuery(unittest.TestCase):
                 self.assertEqual(agent.limitQuery(0, "SELECT id,UPPER(name) FROM users", field), "SELECT %s FROM (SELECT %s,%s AS CAP FROM users)%s WHERE CAP=1" % (outer, inner, counter, alias))
             self.assertEqual(agent.limitQuery(0, "SELECT u.id,u.name AS \"n\" FROM users u"), "SELECT sqlmap_c0,\"n\" FROM (SELECT u.id AS sqlmap_c0,u.name AS \"n\",%s AS CAP FROM users u)%s WHERE CAP=1" % (counter, alias))
 
+    def test_oracle_db2_concatenated_expressions(self):
+        # REGRESSION: outer fields were split at the concatenation operator, thus (e.g.) error-based retrieval of the DB2 columns (i.e. single field at a time) was using all of them
+        for dbms, counter, alias in ((DBMS.ORACLE, "ROWNUM", ""), (DBMS.DB2, "ROW_NUMBER() OVER ()", " AS qq")):
+            set_dbms(dbms)
+            type_ = "RTRIM(coltype)||'('||length||')'"
+            for field, outer, inner in (("name", "name,%s" % type_, "name,%s" % type_), (type_, "sqlmap_c1", "%s AS sqlmap_c1,name" % type_), (None, "name,sqlmap_c1", "name,%s AS sqlmap_c1" % type_)):
+                self.assertEqual(agent.limitQuery(0, "SELECT name,%s FROM c" % type_, field), "SELECT %s FROM (SELECT %s,%s AS CAP FROM c)%s WHERE CAP=1" % (outer, inner, counter, alias))
+
     def test_mssql_is_top_based(self):
         set_dbms(DBMS.MSSQL)
         q = agent.limitQuery(0, "SELECT name FROM users", "name")

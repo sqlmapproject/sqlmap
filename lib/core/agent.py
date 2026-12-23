@@ -1280,16 +1280,17 @@ class Agent(object):
 
                 # Note: derived table doesn't expose what is inside of expressions (e.g. UPPER(name)), hence, outer ones would end with an error or
                 # (if there is a column with the same name in the vulnerable query) silently use the value from there
-                if not re.search(r"(?i)\ASELECT\s+DISTINCT\b", untilFrom):
+                fields = splitFields(untilFrom[len("SELECT "):])
+                if not re.search(r"(?i)\ASELECT\s+DISTINCT\b", untilFrom) and not (isinstance(field, six.string_types) and field not in fields):
                     names, parts = [], []
-                    for index, part in enumerate(splitFields(inner[len("SELECT "):])):
+                    for index, part in enumerate(fields):
                         name = part
                         if not re.search(r"\A([\w$#]+|\"[^\"]+\"|\*)\Z", part) and (not isinstance(field, six.string_types) or field == part):
                             match = re.search(r"(?is)\s+AS\s+(\w+|\"[^\"]+\")\Z", part)
                             name = match.group(1) if match else "sqlmap_c%d" % index
                             part = part if match else "%s AS %s" % (part, name)
                             if isinstance(field, six.string_types):  # Note: the only one being used
-                                names, parts = [name], [part] + parts + splitFields(inner[len("SELECT "):])[index + 1:]
+                                names, parts = [name], [part] + parts + fields[index + 1:]
                                 break
                         names.append(name)
                         parts.append(part)
