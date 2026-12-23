@@ -344,6 +344,18 @@ class TestGetTables(_BaseEnumTest):
         self.assertEqual(sorted(result["testdb"]), sorted(tables))
         self.assertEqual([_.endswith("OFFSET %d" % i) for i, _ in enumerate(queries_)], [True, True])
 
+    def test_get_tables_inference_exclude_sysdbs_tidb(self):
+        from lib.core.settings import MYSQL_SYSTEM_DBS
+        set_dbms("MySQL")
+        self._enable_inference()
+        d = self._fresh()
+        d.excludeDbsList = MYSQL_SYSTEM_DBS
+        kb.data.cachedDbs = ["INFORMATION_SCHEMA", "METRICS_SCHEMA", "PERFORMANCE_SCHEMA", "mysql", "sys", "test"]
+        conf.db = conf.tbl = None
+        conf.excludeSysDbs = True
+        dbmod.inject.getValue = lambda query, *a, **k: "1" if k.get("expected") == EXPECTED.INT else ["users"]
+        self.assertEqual(d.getTables(), {"test": ["users"]})
+
 
 class TestGetColumns(_BaseEnumTest):
     def _run_direct(self, dbms, db, tbl, rows):
