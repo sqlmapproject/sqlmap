@@ -136,6 +136,7 @@
 * Corrected the detection of a boolean-based injection on pages where a whole table or list changes with each request, and the resuming of such injections.
 * Corrected `--count` when one table is too slow. sqlmap now skips that table and keeps the other counts.
 * Corrected the blind retrieval of values with Windows line endings on DBMSes such as Oracle, DB2, and SQLite. The value could end at the first carriage return.
+* Corrected the UNION technique on pages that show only one row when the DBMS does not keep the order of the rows (e.g. TiDB). The retrieval could fail at random.
 * Corrected the time-based technique on Firebird 3, and the queries with non-ASCII characters on Firebird 3 and 4.
 * Corrected a hang on Ctrl-C with Python 3.14.
 * sqlmap now turns off an attached debugger, profiler, or coverage tool (`sys.monitoring`) at the start, because with one attached, CPython can corrupt the local variables. When sqlmap crashes with the experimental Python JIT compiler on, it asks to run again without it.
