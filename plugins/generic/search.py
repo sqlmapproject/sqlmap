@@ -50,6 +50,7 @@ class Search(object):
     def searchDb(self):
         foundDbs = []
         rootQuery = queries[Backend.getIdentifiedDbms()].search_db
+        notEqual = "<>" if Backend.isDbms(DBMS.MONETDB) else "!="  # Note: MonetDB does not support '!='
         dbList = conf.db.split(',')
 
         if Backend.isDbms(DBMS.MYSQL) and not kb.data.has_information_schema:
@@ -70,7 +71,7 @@ class Search(object):
             logger.info(infoMsg)
 
             if conf.excludeSysDbs:
-                exclDbsQuery = "".join(" AND '%s' != %s" % (unsafeSQLIdentificatorNaming(db), dbCond) for db in self.excludeDbsList)
+                exclDbsQuery = "".join(" AND '%s' %s %s" % (unsafeSQLIdentificatorNaming(db), notEqual, dbCond) for db in self.excludeDbsList)
                 infoMsg = "skipping system database%s '%s'" % ("s" if len(self.excludeDbsList) > 1 else "", ", ".join(db for db in self.excludeDbsList))
                 logger.info(infoMsg)
             else:
@@ -160,6 +161,7 @@ class Search(object):
         foundTbls = {}
         tblList = conf.tbl.split(',')
         rootQuery = queries[Backend.getIdentifiedDbms()].search_table
+        notEqual = "<>" if Backend.isDbms(DBMS.MONETDB) else "!="  # Note: MonetDB does not support '!='
         tblCond = rootQuery.inband.condition
         dbCond = rootQuery.inband.condition2
         tblConsider, tblCondParam = self.likeOrExact("table")
@@ -181,7 +183,7 @@ class Search(object):
                 whereDbsQuery = " AND (" + " OR ".join("%s = '%s'" % (dbCond, unsafeSQLIdentificatorNaming(db)) for db in _) + ")"
                 infoMsg += " for database%s '%s'" % ("s" if len(_) > 1 else "", ", ".join(db for db in _))
             elif conf.excludeSysDbs:
-                whereDbsQuery = "".join(" AND '%s' != %s" % (unsafeSQLIdentificatorNaming(db), dbCond) for db in self.excludeDbsList)
+                whereDbsQuery = "".join(" AND '%s' %s %s" % (unsafeSQLIdentificatorNaming(db), notEqual, dbCond) for db in self.excludeDbsList)
                 msg = "skipping system database%s '%s'" % ("s" if len(self.excludeDbsList) > 1 else "", ", ".join(db for db in self.excludeDbsList))
                 logger.info(msg)
             else:
@@ -368,6 +370,7 @@ class Search(object):
                 return
 
         rootQuery = queries[Backend.getIdentifiedDbms()].search_column
+        notEqual = "<>" if Backend.isDbms(DBMS.MONETDB) else "!="  # Note: MonetDB does not support '!='
         foundCols = {}
         dbs = {}
         whereDbsQuery = ""
@@ -416,7 +419,7 @@ class Search(object):
                     whereDbsQuery = " AND (" + " OR ".join("%s = '%s'" % (dbCond, unsafeSQLIdentificatorNaming(db)) for db in _) + ")"
                     infoMsgDb = " in database%s '%s'" % ("s" if len(_) > 1 else "", ", ".join(unsafeSQLIdentificatorNaming(db) for db in _))
                 elif conf.excludeSysDbs:
-                    whereDbsQuery = "".join(" AND %s != '%s'" % (dbCond, unsafeSQLIdentificatorNaming(db)) for db in self.excludeDbsList)
+                    whereDbsQuery = "".join(" AND %s %s '%s'" % (dbCond, notEqual, unsafeSQLIdentificatorNaming(db)) for db in self.excludeDbsList)
                     msg = "skipping system database%s '%s'" % ("s" if len(self.excludeDbsList) > 1 else "", ", ".join(unsafeSQLIdentificatorNaming(db) for db in self.excludeDbsList))
                     logger.info(msg)
                 else:

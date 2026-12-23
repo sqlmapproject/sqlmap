@@ -246,6 +246,25 @@ class TestSearch(_SearchEnumBase):
         self.assertIn("information_schema", seen["query"])
         self.assertEqual(conf.dumper.listed[-1][1], ["testdb"])
 
+    def test_search_exclude_sys_dbs_monetdb(self):
+        # MonetDB does not support '!='
+        set_dbms("MonetDB")
+        conf.excludeSysDbs = True
+        seen = []
+
+        def gv(query, *a, **k):
+            seen.append(query)
+            return None
+        smod.inject.getValue = gv
+
+        s = _TestSearch()
+        for option, method in (("db", s.searchDb), ("tbl", s.searchTable), ("col", s.searchColumn)):
+            conf.db = conf.tbl = conf.col = None
+            conf[option] = "foobar"
+            method()
+            self.assertIn("<>", seen[-1])
+            self.assertNotIn("!=", seen[-1])
+
     # --- searchTable --------------------------------------------------------
 
     def test_search_table_found_grouped_by_db(self):
