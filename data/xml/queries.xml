@@ -1657,10 +1657,10 @@
         <isnull query="COALESCE(%s,' ')"/>
         <delimiter query="||"/>
         <limit query="SELECT TOP %d %s FROM (%s) WHERE %%VID>%d"/>
-        <limitregexp query="TOP\s+(\d+)\s+.+?\s+FROM\s+.+?\s+WHERE\s+.+%%VID>(\d+)"/>
+        <limitregexp query="\s+LIMIT\s+([\d]+)\s+OFFSET\s+([\d]+)" query2="\s+LIMIT\s+([\d]+)"/>
         <limitgroupstart query="2"/>
         <limitgroupstop query="1"/>
-        <limitstring/>
+        <limitstring query=" LIMIT "/>
         <order query="ORDER BY %s ASC"/>
         <count query="COUNT(%s)"/>
         <comment query="--" query2=";"/>

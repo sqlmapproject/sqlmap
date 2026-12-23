@@ -1042,6 +1042,11 @@ class Agent(object):
             query = query[len("TOP %s " % topNum):]
             unionQuery += "TOP %s " % topNum
 
+        # Note: allowed only at the beginning (e.g. not in 'NULL,DISTINCT(name)')
+        elif re.search(r"(?i)\ADISTINCT\(", query):
+            query = query[len("DISTINCT"):]
+            unionQuery += "DISTINCT "
+
         intoFileRegExp = re.search(r"(\s+INTO (DUMP|OUT)FILE\s+'(.+?)')", query, re.I)
 
         if intoFileRegExp:
@@ -1092,7 +1097,7 @@ class Agent(object):
         # limitregexp 'query2' for a bare LIMIT, groupstart=2/stop=1): a user-supplied LIMIT must be parsed
         # AND stripped here, else limitQuery appends a SECOND LIMIT (e.g. '... LIMIT 3 LIMIT 1 OFFSET n' on
         # ClickHouse) and per-row extraction (blind/error) reads bogus offsets - only UNION was unaffected.
-        limitOffsetAppendDbmses = (DBMS.MYSQL, DBMS.PGSQL, DBMS.SQLITE, DBMS.H2, DBMS.CLICKHOUSE, DBMS.CRATEDB, DBMS.SPANNER, DBMS.HANA, DBMS.MONETDB, DBMS.VERTICA, DBMS.PRESTO, DBMS.CUBRID, DBMS.EXTREMEDB, DBMS.SNOWFLAKE, DBMS.HSQLDB)
+        limitOffsetAppendDbmses = (DBMS.MYSQL, DBMS.PGSQL, DBMS.SQLITE, DBMS.H2, DBMS.CLICKHOUSE, DBMS.CRATEDB, DBMS.SPANNER, DBMS.HANA, DBMS.MONETDB, DBMS.VERTICA, DBMS.PRESTO, DBMS.CUBRID, DBMS.EXTREMEDB, DBMS.SNOWFLAKE, DBMS.HSQLDB, DBMS.CACHE)
 
         limitRegExp = re.search(queries[Backend.getIdentifiedDbms()].limitregexp.query, outer if Backend.getIdentifiedDbms() in limitOffsetAppendDbmses else expression, re.I)
 
@@ -1121,7 +1126,7 @@ class Agent(object):
                 if limitClause:
                     startLimit, stopLimit = int(limitClause.group("start")), limitClause.group("stop")
 
-                limitCond = int(stopLimit) > 1
+                limitCond = int(stopLimit) > 1 or Backend.isDbms(DBMS.CACHE)  # Note: LIMIT can't be combined with ORDER BY inside of a subquery there
 
             elif Backend.getIdentifiedDbms() in (DBMS.MSSQL, DBMS.SYBASE):
                 if offsetFetch:
@@ -1178,6 +1183,31 @@ class Agent(object):
                         stopLimit = conf.limitStop
 
         return expression, limitCond, topLimit, startLimit, stopLimit
+
+    def _exposeFields(self, outer, inner, field=None):
+        """
+        Returns SELECT parts of the outer and inner (derived table) query, where expressions are being aliased
+        """
+
+        # Note: derived table doesn't expose what is inside of expressions (e.g. UPPER(name)), hence, outer ones would end with an error or
+        # (if there is a column with the same name in the vulnerable query) silently use the value from there
+        fields = splitFields(outer[len("SELECT "):])
+        if not re.search(r"(?i)\ASELECT\s+DISTINCT\b", outer) and not (isinstance(field, six.string_types) and field not in fields):
+            names, parts = [], []
+            for index, part in enumerate(fields):
+                name = part
+                if not re.search(r"\A([\w$#]+|\"[^\"]+\"|\*)\Z", part) and (not isinstance(field, six.string_types) or field == part):
+                    match = re.search(r"(?is)\s+AS\s+(\w+|\"[^\"]+\")\Z", part)
+                    name = match.group(1) if match else "sqlmap_c%d" % index
+                    part = part if match else "%s AS %s" % (part, name)
+                    if isinstance(field, six.string_types):  # Note: the only one being used
+                        names, parts = [name], [part] + parts + fields[index + 1:]
+                        break
+                names.append(name)
+                parts.append(part)
+            outer, inner = "SELECT %s" % ','.join(names), "SELECT %s" % ','.join(parts)
+
+        return outer, inner
 
     def limitQuery(self, num, query, field=None, uniqueField=None):
         """
@@ -1273,13 +1303,17 @@ class Agent(object):
                     orderBy = " ORDER BY %s" % match.group(1)
 
         elif Backend.isDbms(DBMS.CACHE):
-            match = re.search(r"ORDER BY ((?:\"[^\"]+\"|[^ \"])+)\Z", limitedQuery)
-            if match:
-                limitedQuery = re.sub(r"\s*%s\s*" % re.escape(match.group(0)), " ", limitedQuery).strip()
-                orderBy = " %s" % match.group(0)
-                field = match.group(1)
+            if re.search(r"(?i)\ASELECT\s+DISTINCT\b", untilFrom):
+                outer = field if isinstance(field, six.string_types) else self.getFields(query)[6]
+            else:
+                outer, inner = self._exposeFields(untilFrom, untilFrom, field)
+                outer = field if isinstance(field, six.string_types) and outer == untilFrom else outer[len("SELECT "):]
+                limitedQuery = "%s %s" % (inner, fromFrom)
 
-            limitedQuery = queries[Backend.getIdentifiedDbms()].limit.query % (1, field or self.getFields(query)[6], limitedQuery, num)
+            if " ORDER BY " in maskNested(limitedQuery):  # Note: ORDER BY is allowed inside of a subquery only in combination with TOP
+                limitedQuery = re.sub(r"(?i)\ASELECT(\s+DISTINCT\b)?(?!\s+TOP\b)", lambda match: "SELECT%s TOP ALL" % (match.group(1) or ""), limitedQuery)
+
+            limitedQuery = queries[Backend.getIdentifiedDbms()].limit.query % (1, outer, limitedQuery, num)
 
         elif Backend.isDbms(DBMS.FIREBIRD):
             limitStr = queries[Backend.getIdentifiedDbms()].limit.query % (num + 1, num + 1)
@@ -1293,26 +1327,7 @@ class Agent(object):
 
             if query.startswith("SELECT "):
                 delimiter = queries[Backend.getIdentifiedDbms()].delimiter.query
-                outer, inner = untilFrom, untilFrom.replace(delimiter, ',')
-
-                # Note: derived table doesn't expose what is inside of expressions (e.g. UPPER(name)), hence, outer ones would end with an error or
-                # (if there is a column with the same name in the vulnerable query) silently use the value from there
-                fields = splitFields(untilFrom[len("SELECT "):])
-                if not re.search(r"(?i)\ASELECT\s+DISTINCT\b", untilFrom) and not (isinstance(field, six.string_types) and field not in fields):
-                    names, parts = [], []
-                    for index, part in enumerate(fields):
-                        name = part
-                        if not re.search(r"\A([\w$#]+|\"[^\"]+\"|\*)\Z", part) and (not isinstance(field, six.string_types) or field == part):
-                            match = re.search(r"(?is)\s+AS\s+(\w+|\"[^\"]+\")\Z", part)
-                            name = match.group(1) if match else "sqlmap_c%d" % index
-                            part = part if match else "%s AS %s" % (part, name)
-                            if isinstance(field, six.string_types):  # Note: the only one being used
-                                names, parts = [name], [part] + parts + fields[index + 1:]
-                                break
-                        names.append(name)
-                        parts.append(part)
-                    outer, inner = "SELECT %s" % ','.join(names), "SELECT %s" % ','.join(parts)
-
+                outer, inner = self._exposeFields(untilFrom, untilFrom.replace(delimiter, ','), field)
                 limitedQuery = "%s FROM (%s,%s" % (outer, inner, limitStr)
             else:
                 limitedQuery = "%s FROM (SELECT %s,%s" % (untilFrom, ','.join(f for f in field), limitStr)

@@ -425,6 +425,14 @@ class TestForgeUnionQuery(DbmsStateMixin, unittest.TestCase):
         self.assertEqual(out.upper().count("UNION ALL SELECT"), 2, msg=out)
         self.assertIn("b", out)
 
+    def test_distinct_comes_first(self):
+        set_dbms(DBMS.CACHE)
+        for position in range(3):
+            out = agent.forgeUnionQuery("SELECT DISTINCT(name) FROM users", position, 3, None, None, None, "NULL", None)
+            columns = ["NULL"] * 3
+            columns[position] = "(name)"
+            self.assertTrue(out.startswith(" UNION ALL SELECT DISTINCT %s FROM users" % ','.join(columns)), msg=out)
+
     def test_from_table_override(self):
         set_dbms(DBMS.MYSQL)
         out = agent.forgeUnionQuery("SELECT 1", 0, 1, None, None, None, "NULL",
@@ -536,7 +544,7 @@ class TestLimitConditionUserLimit(DbmsStateMixin, unittest.TestCase):
     """A user LIMIT in --sql-query must be parsed AND stripped for the 'append LIMIT/OFFSET'
     DBMSes, else limitQuery appends a 2nd LIMIT and blind/error read bogus offsets."""
 
-    APPEND_DBMSES = (DBMS.MYSQL, DBMS.PGSQL, DBMS.SQLITE, DBMS.H2, DBMS.CLICKHOUSE, DBMS.CRATEDB, DBMS.SPANNER, DBMS.HANA)
+    APPEND_DBMSES = (DBMS.MYSQL, DBMS.PGSQL, DBMS.SQLITE, DBMS.H2, DBMS.CLICKHOUSE, DBMS.CRATEDB, DBMS.SPANNER, DBMS.HANA, DBMS.CACHE)
 
     def test_user_limit_stripped_and_parsed(self):
         for dbms in self.APPEND_DBMSES:
@@ -545,6 +553,19 @@ class TestLimitConditionUserLimit(DbmsStateMixin, unittest.TestCase):
             self.assertTrue(limitCond, msg=dbms)
             self.assertEqual((startLimit, stopLimit), (0, 3), msg=dbms)
             self.assertIsNone(re.search(r"(?i)\bLIMIT\b", expression), msg="%s not stripped: %s" % (dbms, expression))
+
+    def test_cache_ordering(self):
+        # InterSystems IRIS allows ORDER BY inside of a subquery only along with TOP (i.e. not along with LIMIT)
+        set_dbms(DBMS.CACHE)
+        self.assertEqual(agent.limitCondition("SELECT a FROM t ORDER BY b LIMIT 1 OFFSET 2"), ("SELECT a FROM t ORDER BY b", True, None, 2, 3))
+        for query, field, expected in (
+            ("SELECT id,name FROM t ORDER BY id", "name", "SELECT TOP 1 name FROM (SELECT TOP ALL id,name FROM t ORDER BY id) WHERE %VID>4"),
+            ("SELECT id,name FROM t ORDER BY id DESC", None, "SELECT TOP 1 id,name FROM (SELECT TOP ALL id,name FROM t ORDER BY id DESC) WHERE %VID>4"),
+            ("SELECT id,UPPER(name) FROM t", None, "SELECT TOP 1 id,sqlmap_c1 FROM (SELECT id,UPPER(name) AS sqlmap_c1 FROM t) WHERE %VID>4"),
+            ("SELECT DISTINCT(name) FROM t ORDER BY name", "name", "SELECT TOP 1 name FROM (SELECT DISTINCT TOP ALL(name) FROM t ORDER BY name) WHERE %VID>4"),
+            ("SELECT TOP 9 name FROM t ORDER BY id", "name", "SELECT TOP 1 name FROM (SELECT TOP 9 name FROM t ORDER BY id) WHERE %VID>4"),
+        ):
+            self.assertEqual(agent.limitQuery(4, query, field), expected)
 
     def test_dump_range(self):
         set_dbms(DBMS.MYSQL)
