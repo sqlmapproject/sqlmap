@@ -828,6 +828,31 @@ class TestHexadecimalEscapesInCommands(_GenericBase):
         self.assertIn(r"printf ''\134x41\134\134x00''", queries[0])
 
 
+class TestPostgreSQLPlExec(_GenericBase):
+    def test_command_run_once(self):
+        import lib.takeover.udf as umod
+        import plugins.dbms.postgresql.takeover as pmod
+
+        set_dbms("PostgreSQL")
+        conf.direct = True
+        stacked, values = [], []
+        saved, savedFunc = (umod.inject.goStacked, umod.inject.getValue), kb.get("plExecFunc")
+        handler = pmod.Takeover()
+        handler.cmdTblName, handler.tblField = "cmdtbl", "data"
+
+        try:
+            kb.plExecFunc = "foobar"
+            umod.inject.goStacked = lambda query, *args, **kwargs: stacked.append(query)
+            umod.inject.getValue = lambda query, **kwargs: values.append(query) or [["x"]]
+            output = handler.plExecCmd("id")
+        finally:
+            (umod.inject.goStacked, umod.inject.getValue), kb.plExecFunc = saved, savedFunc
+
+        self.assertEqual(output, "x")
+        self.assertEqual(len([_ for _ in stacked if "foobar(" in _]), 1)
+        self.assertFalse(any("foobar(" in _ for _ in values))
+
+
 class TestCleanup(_GenericBase):
     def _cleanup(self, dbms):
         set_dbms(dbms)
