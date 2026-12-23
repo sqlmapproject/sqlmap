@@ -58,7 +58,7 @@ def _es(place, parameter, value):
         return MATCH
     if " AND (NOT " in value:                                   # Lucene (rand AND (NOT rand)) -> nothing
         return NOMATCH
-    if value.startswith("(NOT ") and value.endswith(")"):       # Lucene (NOT (rand AND rand)) -> everything
+    if value.startswith("(* NOT ") and value.endswith(")"):       # Lucene (* NOT (rand AND rand)) -> everything
         return MATCH
     if value == ni.NOSQL_SENTINEL:
         return NOMATCH
@@ -415,6 +415,48 @@ class TestNoSqlRecordBinding(unittest.TestCase):
         bound = ni._constraint(ni.PLACE.GET, "name", "==", "&&", prefix="d.")
         self.assertIn("d.id=='7'", bound)
         self.assertTrue(bool(bound))
+
+
+class TestNoSqlBinding(unittest.TestCase):
+    """Only a constraint that matches some record is being used"""
+
+    def setUp(self):
+        self._saved = ni.conf.parameters, ni.conf.paramDict, ni._fetchValue
+        ni.conf.parameters = {ni.PLACE.GET: "username=luther&password=x"}
+        ni.conf.paramDict = {ni.PLACE.GET: {"username": "luther", "password": "x"}}
+
+    def tearDown(self):
+        ni.conf.parameters, ni.conf.paramDict, ni._fetchValue = self._saved
+
+    def _binding(self, *valid):
+        return ni._binding(ni.PLACE.GET, "username", lambda _: _ in valid, "==", "&&", prefix="d.")
+
+    def test_binding(self):
+        self.assertEqual(self._binding("d.password=='x'&&", "d.username=='luther'&&"), "d.password=='x'&&")
+        self.assertEqual(self._binding("d.username=='luther'&&"), "d.username=='luther'&&")     # e.g. wrong password
+        self.assertEqual(self._binding(), "")
+
+    def test_counter_is_unique(self):
+        # server can keep the (JS) scope between the requests
+        sent = []
+        ni._fetchValue = lambda place, parameter, value: sent.append(value) or ""
+        for _ in range(2):
+            ni._timedResponse(ni.PLACE.GET, "username", ni._whereDelay("true"))
+        self.assertNotEqual(sent[0], sent[1])
+        self.assertFalse(any("__c" in _ for _ in sent))
+
+    def test_cassandra_error(self):
+        ni._fetchValue = lambda place, parameter, value: "<b>Cassandra error:</b> line 1:82 mismatched character '<EOF>' expecting '''" if value.endswith("'") else NOMATCH
+        self.assertEqual(ni._detectError(ni.PLACE.GET, "username"), "Cassandra")
+
+
+class TestNoSqlCharacterClass(unittest.TestCase):
+    def test_klass(self):
+        for low in range(ni.NOSQL_CHAR_MIN, ni.NOSQL_CHAR_MAX + 1):
+            for high in range(low, ni.NOSQL_CHAR_MAX + 1):
+                klass = ni._klass(low, high)
+                self.assertEqual([_ for _ in range(ni.NOSQL_CHAR_MIN, ni.NOSQL_CHAR_MAX + 1) if re.match(klass, chr(_))], list(range(low, high + 1)), klass)
+                self.assertFalse(re.search(r"\A\[(?:\\.)*\\.-", klass))     # escaped start of a range
 
 
 class TestNoSqlTriStateOracle(unittest.TestCase):
@@ -1045,7 +1087,7 @@ class TestNoSqlRegexpEscaping(unittest.TestCase):
     def test_lucene(self):
         # an unescaped '@' means "any string" and an unescaped '/' ends the regexp (even inside of a class)
         self.assertEqual(ni._lucene("a@b~c#d<e>&"), "a\\@b\\~c\\#d\\<e\\>\\&")
-        self.assertEqual(ni._klass(ord('/'), ord('0')), "[\\/-0]")
+        self.assertEqual(ni._klass(ord('/'), ord('0')), "[\\/0]")
 
     def test_java_nested_class(self):
         # java.util.regex: "[P-[]" -> "Unclosed character class"
