@@ -718,6 +718,23 @@ class TestEntriesDumpTable(_GenericBase):
         finally:
             kb.dbms, conf.binaryFields, conf.direct, emod.isTechniqueAvailable = saved
 
+    def test_direct_binary_columns_not_preprocessed(self):
+        # in direct mode bare name is turned into the hex form, thus preprocessed one would be converted twice (e.g. MSSQL's image)
+        saved = kb.dbms, conf.get("binaryFields"), conf.get("direct")
+        try:
+            set_dbms("Microsoft SQL Server")
+            kb.dbms = "Microsoft SQL Server"
+            conf.direct, conf.binaryFields = "mssql://foo:bar@127.0.0.1:1433/T1", None
+            found = []
+            emod.inject.getValue = lambda query, *a, **k: found.append(query) or [["1", "foo", "2"]]
+            conf.db, conf.tbl, conf.col = "T1", "T2", None
+            e = self._entries()
+            e.getColumnsResult = {safeSQLIdentificatorNaming(conf.db): {safeSQLIdentificatorNaming(conf.tbl, True): {"ID": "int", "DOC": "image", "AMOUNT": "money"}}}
+            e.dumpTable()
+            self.assertTrue(any("CONVERT(NVARCHAR(50),AMOUNT,2),DOC,ID" in _ for _ in found), msg=found)
+        finally:
+            kb.dbms, conf.binaryFields, conf.direct = saved
+
 
 class TestEntriesDumpAll(_GenericBase):
     def test_dumpall_multiple_dbs_tables(self):

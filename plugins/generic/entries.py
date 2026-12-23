@@ -194,7 +194,7 @@ class Entries(object):
                 conf.binaryFields = binaryFields + [_ for _ in autoBinary if _ not in binaryFields]
                 if not conf.direct:
                     conf.binaryFields.extend(agent.preprocessField(tbl, _) for _ in autoBinary if agent.preprocessField(tbl, _) != _ and re.search(BINARY_FIELDS_TYPE_REGEX, getUnicode(columns[_])))  # e.g. MSSQL's image or Oracle's BLOB
-                colString = ','.join(agent.preprocessField(tbl, column) for column in colList)
+                colString = ','.join(column if conf.direct and column in conf.binaryFields else agent.preprocessField(tbl, column) for column in colList)  # Note: direct() turns bare column names into their hex form
                 if Backend.isDbms(DBMS.ORACLE) and any("LOB" in (columns.get(_) or "") for _ in colList):
                     singleTimeWarnMessage("(longer) values of LOB columns will be trimmed because of the limitations of the back-end DBMS")
                 if autoBinary:
