@@ -5,6 +5,8 @@ Copyright (c) 2006-2026 sqlmap developers (https://sqlmap.org)
 See the file 'LICENSE' for copying permission
 """
 
+import os
+
 from lib.core.agent import agent
 from lib.core.common import getSQLSnippet
 from lib.core.common import isNumPosStrValue
@@ -163,7 +165,8 @@ class Filesystem(GenericFilesystem):
 
         logger.debug("inserting the hexadecimal encoded file to the support table")
 
-        inject.goStacked("SET GLOBAL max_allowed_packet = %d" % (1024 * 1024))  # 1MB (Note: https://github.com/sqlmapproject/sqlmap/issues/3230)
+        # at least 1MB, while never decreasing the current value (Note: https://github.com/sqlmapproject/sqlmap/issues/3230)
+        inject.goStacked("SET GLOBAL max_allowed_packet = CAST(GREATEST(@@global.max_allowed_packet,%d) AS UNSIGNED)" % max(1024 * 1024, os.path.getsize(localFile) + 2048))
 
         for sqlQuery in sqlQueries:
             inject.goStacked(sqlQuery)

@@ -985,6 +985,32 @@ class TestMySQLUnionWriteFile(_FsBase):
         self.assertIn("CAST(0x4142 AS BINARY) INTO DUMPFILE '/tmp/out.bin'", seen["sql"])
 
 
+class TestMySQLStackedWrite(_FsBase):
+    def test_packet_size_never_decreased(self):
+        import plugins.dbms.mysql.filesystem as mod
+
+        set_dbms("MySQL")
+        handle, path = tempfile.mkstemp()
+        os.write(handle, b"\0" * (2 * 1024 * 1024))
+        os.close(handle)
+        stacked = []
+
+        class FS(mod.Filesystem):
+            def createSupportTbl(self, *a, **k):
+                pass
+
+        self.patch(mod.inject, "goStacked", lambda q, *a, **k: stacked.append(q))
+        try:
+            fs = FS()
+            fs.fileEncode = lambda *a, **k: ["0x00"]
+            fs.askCheckWrittenFile = lambda *a, **k: True
+            fs.stackedWriteFile(path, "/tmp/foo", "binary")
+        finally:
+            os.remove(path)
+
+        self.assertIn("SET GLOBAL max_allowed_packet = CAST(GREATEST(@@global.max_allowed_packet,%d) AS UNSIGNED)" % (2 * 1024 * 1024 + 2048), stacked)
+
+
 class TestPostgreSQLCopyExec(_FsBase):
     # Regression: COPY ... FROM PROGRAM output is read back with an aggregate so
     # it works through blind techniques too (a plain multi-row SELECT raised a
