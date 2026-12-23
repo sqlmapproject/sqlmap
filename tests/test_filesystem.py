@@ -939,6 +939,26 @@ class TestMySQLLoadDataInfile(_FsBase):
             unescaper.update(saved)
 
 
+class TestMySQLStackedReadMissing(_FsBase):
+    def test_null_not_written_as_content(self):
+        import plugins.dbms.mysql.filesystem as mod
+
+        set_dbms("MySQL")
+        stacked = []
+
+        class FS(mod.Filesystem):
+            def createSupportTbl(self, *a, **k):
+                pass
+
+            def getRemoteTempPath(self):
+                conf.tmpPath = "/tmp"
+
+        self.patch(mod.inject, "goStacked", lambda q, *a, **k: stacked.append(q))
+        self.patch(mod.inject, "getValue", lambda q, *a, **k: None)
+        self.assertIsNone(FS().stackedReadFile("/missing"))
+        self.assertTrue(stacked[0].startswith("SELECT IFNULL(HEX(LOAD_FILE('/missing')),'') INTO DUMPFILE '/tmp/"))
+
+
 class TestPostgreSQLStackedRead(_FsBase):
     def test_udf_used_only_as_a_fallback(self):
         import plugins.dbms.postgresql.filesystem as mod

@@ -54,7 +54,7 @@ class Filesystem(GenericFilesystem):
         debugMsg = "saving hexadecimal encoded content of file '%s' " % remoteFile
         debugMsg += "into temporary file '%s'" % tmpFile
         logger.debug(debugMsg)
-        inject.goStacked("SELECT HEX(LOAD_FILE('%s')) INTO DUMPFILE '%s'" % (remoteFile, tmpFile))
+        inject.goStacked("SELECT IFNULL(HEX(LOAD_FILE('%s')),'') INTO DUMPFILE '%s'" % (remoteFile, tmpFile))  # Note: NULL (e.g. missing file) is being written as a NUL character
 
         debugMsg = "loading the content of hexadecimal encoded file "
         debugMsg += "'%s' into support table" % remoteFile
