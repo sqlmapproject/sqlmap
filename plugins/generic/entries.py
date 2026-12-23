@@ -180,6 +180,11 @@ class Entries(object):
                     logger.warning(warnMsg)
                     continue
 
+                if Backend.isDbms(DBMS.MYSQL):
+                    geometry = [_ for _ in colList if (columns.get(_) or "").upper() == "GEOMETRY"]
+                    if geometry and not inject.checkBooleanExpression("ST_AsText(NULL) IS NULL"):   # Note: not available before MySQL 5.6
+                        columns.update((_, "binary") for _ in geometry)
+
                 colNames = ','.join(unsafeSQLIdentificatorNaming(column) for column in colList)
                 rootQuery = queries[Backend.getIdentifiedDbms()].dump_table
 

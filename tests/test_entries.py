@@ -216,6 +216,32 @@ class TestEntries(_SearchEnumBase):
         finally:
             kb.injection.data, conf.threads, conf.technique = saved
 
+    def test_dump_table_geometry_on_old_mysql(self):
+        # ST_AsText() is not available before MySQL 5.6 (i.e. its usage would end up with an error for the whole table)
+        saved, savedDbms = kb.injection.data, kb.dbms
+        try:
+            conf.direct, kb.dbms = False, "MySQL"
+            kb.injection.data = {PAYLOAD.TECHNIQUE.UNION: AttribDict({"title": "x", "where": 1, "vector": "x"})}
+            for available in (True, False):
+                queries = []
+
+                def getValue(query, *args, **kwargs):
+                    if "ST_AsText(NULL)" in query:
+                        return "1" if available else None
+                    queries.append((query, list(conf.binaryFields or [])))
+                    return [["1", "x"]]
+
+                conf.db, conf.tbl, conf.col = "testdb", "places", None
+                emod.inject.getValue = getValue
+                e = _TestEntriesSE()
+                e.getColumnsResult = {"testdb": {"places": {"id": "int(11)", "g": "geometry"}}}
+                e.dumpTable()
+                self.assertTrue(queries)
+                self.assertEqual("ST_AsText(g)" in queries[0][0], available)
+                self.assertIn("g", queries[0][1])   # retrieved in hexadecimal form if not converted
+        finally:
+            kb.injection.data, kb.dbms = saved, savedDbms
+
     def test_dump_table_uses_foundData(self):
         e = _TestEntriesSE()
         conf.db = "testdb"
