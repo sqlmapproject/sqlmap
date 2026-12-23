@@ -632,6 +632,16 @@ class Connection(object):
         blr += [255, 76]
         return bytes(bytearray((256 + b) if b < 0 else b for b in blr))
 
+    def _fetch_response(self):
+        op = self._wire.recv_int()
+        while op == _op_dummy:
+            op = self._wire.recv_int()
+        if op != _op_fetch_response:
+            if op == _op_response:
+                _parse_response(self._wire)
+            raise OperationalError("unexpected Firebird operation %d during fetch" % op)
+        return self._wire.recv_int(), self._wire.recv_int()
+
     def _fetch(self, stmt, columns):
         blr = self._calc_blr(columns)
         nbytes = (len(columns) + 7) // 8
@@ -640,15 +650,7 @@ class Connection(object):
         more = True
         while more:
             self._send(_pack_int(_op_fetch) + _pack_int(stmt) + _pack_bytes(blr) + _pack_int(0) + _pack_int(400))
-            op = self._wire.recv_int()
-            while op == _op_dummy:
-                op = self._wire.recv_int()
-            if op != _op_fetch_response:
-                if op == _op_response:
-                    _parse_response(self._wire)
-                raise OperationalError("unexpected Firebird operation %d during fetch" % op)
-            status = self._wire.recv_int()
-            count = self._wire.recv_int()
+            status, count = self._fetch_response()
             while count:
                 null_bitmap = _le(self._wire.recv(nbytes, align=True))
                 row = []
@@ -663,9 +665,7 @@ class Connection(object):
                     # (a blob sub-request mid-batch would interleave with the still-streaming rows and desync)
                     row.append(raw if col.sqltype == _SQL_BLOB else self._decode(col, raw))
                 rows.append(row)
-                op = self._wire.recv_int()
-                status = self._wire.recv_int()
-                count = self._wire.recv_int()
+                status, count = self._fetch_response()  # NOTE: an error can come after some of the rows
             more = status != 100
         for i in blob_cols:
             for row in rows:

@@ -784,6 +784,17 @@ class StaleResultTest(unittest.TestCase):
         _firebird._check_status(wire)
         self.assertEqual(wire.recv_int(), 77)
 
+    def test_firebird_error_after_some_of_the_rows(self):
+        """Server sends the good rows first (e.g. SELECT 1/(id-2) FROM ...), then op_response with an error."""
+
+        column = _firebird._Column()
+        column.name, column.sqltype, column.subtype, column.scale, column.length = "x", _firebird._SQL_LONG, 0, 0, 4
+        rows = struct.pack(">3i", 66, 0, 1) + b"\0\0\0\0" + struct.pack(">i", -1)
+        error = struct.pack(">11i", 9, 0, 0, 0, 0, 1, 335544321, 1, 335544778, 0, 77)
+        wire = _firebird._Wire(FakeSocket(rows + error))
+        self.assertRaises(dbwire.DataError, _firebird.Connection(wire, b"db", "u", "p")._fetch, 1, [column])
+        self.assertEqual(wire.recv_int(), 77)   # whole response is consumed
+
 
 class DecoderFixTest(unittest.TestCase):
     def test_tds_datetime_is_rounded_like_the_server(self):
