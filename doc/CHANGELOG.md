@@ -129,6 +129,8 @@
 * Corrected the REST API results of a scan with many targets. Only the results of the last target came back. Each target now also has its own group in `--report-json`.
 * A Cookie header given with `-H` or `--headers` is now tested in the same way as `--cookie`.
 * Corrected the scans with many targets (e.g. `-m`). The comparison string or HTTP code that sqlmap chose for one target was also used for the next ones, so their injections could be missed.
+* Corrected the blind dumps of the SQLite tables without a rowid. All of the values came back blank.
+* Corrected the dumps, `--search`, `--count`, and `--sql-query` on the less common DBMSes (TiDB, CockroachDB, CrateDB, ClickHouse, MonetDB, H2, HSQLDB, Derby, and Firebird). For example, Derby gave blank numeric columns, and TiDB gave damaged non-ASCII characters.
 * Corrected a hang on Ctrl-C with Python 3.14.
 * sqlmap now turns off an attached debugger, profiler, or coverage tool (`sys.monitoring`) at the start, because with one attached, CPython can corrupt the local variables. When sqlmap crashes with the experimental Python JIT compiler on, it asks to run again without it.
 * The crash report now shows the CPU and the JIT or free-threading mode of the interpreter. sqlmap also warns about the Vmin Shift instability of Intel 13th and 14th generation CPUs.
