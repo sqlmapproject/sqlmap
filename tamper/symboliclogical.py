@@ -7,6 +7,7 @@ See the file 'LICENSE' for copying permission
 
 import re
 
+from lib.core.common import splitOriginalValue
 from lib.core.enums import PRIORITY
 
 __priority__ = PRIORITY.HIGHEST
@@ -30,6 +31,10 @@ def tamper(payload, **kwargs):
     >>> tamper('1 AND 2 BETWEEN 1 AND 3 AND 4')
     '1 %26%26 2 BETWEEN 1 AND 3 %26%26 4'
     """
+
+    prefix, payload = splitOriginalValue(payload)
+    if prefix:
+        return prefix + tamper(payload, **kwargs)
 
     retVal = payload
 

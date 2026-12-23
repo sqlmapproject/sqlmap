@@ -7,6 +7,7 @@ See the file 'LICENSE' for copying permission
 
 import re
 
+from lib.core.common import splitOriginalValue
 from lib.core.enums import PRIORITY
 
 __priority__ = PRIORITY.HIGHEST
@@ -32,6 +33,10 @@ def tamper(payload, **kwargs):
     >>> tamper('SELECT * FROM users WHERE id=1')
     'SELECT * FROM users WHERE id RLIKE 1'
     """
+
+    prefix, payload = splitOriginalValue(payload)
+    if prefix:
+        return prefix + tamper(payload, **kwargs)
 
     retVal = payload
 

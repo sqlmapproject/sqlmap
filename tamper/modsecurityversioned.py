@@ -9,6 +9,7 @@ import os
 
 from lib.core.common import randomInt
 from lib.core.common import singleTimeWarnMessage
+from lib.core.common import splitOriginalValue
 from lib.core.enums import DBMS
 from lib.core.enums import PRIORITY
 
@@ -35,6 +36,10 @@ def tamper(payload, **kwargs):
     >>> tamper('1 AND 2>1--')
     '1 /*!30963AND 2>1*/--'
     """
+
+    prefix, payload = splitOriginalValue(payload)
+    if prefix:
+        return prefix + tamper(payload, **kwargs)
 
     retVal = payload
 

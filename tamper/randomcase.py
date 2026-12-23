@@ -62,6 +62,6 @@ def tamper(payload, **kwargs):
                     if len(_) > 1 and _ not in (_.lower(), _.upper()):
                         break
 
-                retVal = re.sub(r"(?<!mysql\.)\b%s\b(?!(?:[\w $@.-]*\w)?[`\"'\]])" % word, _, retVal)
+                retVal = re.sub(r"(?<!mysql\.)\b%s\b(?!(?:[\w $@.-]*\w)?%%?[`\"'\]])" % word, _, retVal)
 
     return retVal

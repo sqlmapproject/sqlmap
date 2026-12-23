@@ -41,7 +41,7 @@ def tamper(payload, **kwargs):
 
     if payload:
         # Note: 'IF(' and 'WHEN (' are for time-based payloads, while the operand has to be a complete expression
-        matches = [_ for _ in re.finditer(r"(?i)(?=(\b(?:AND|OR)\s+|\bIF\(|\bWHEN\s+\(?)([^><]+?)\s*(?<![<>!])>(?!=)\s*(\w+\b(?!\()|'[^']+'))", payload) if _.group(2).count('(') == _.group(2).count(')')]
+        matches = [_ for _ in re.finditer(r"(?i)(?=(\b(?:AND|OR)\s+(?:NOT\s+)?|\bIF\(|\bWHEN\s+\(?)([^><]+?)\s*(?<![<>!])>(?!=)\s*(\w+\b(?!\()|'[^']+'))", payload) if _.group(2).count('(') == _.group(2).count(')')]
 
         if matches:
             match = matches[-1]

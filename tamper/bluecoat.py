@@ -8,6 +8,7 @@ See the file 'LICENSE' for copying permission
 import re
 
 from lib.core.data import kb
+from lib.core.common import splitOriginalValue
 from lib.core.enums import PRIORITY
 
 __priority__ = PRIORITY.NORMAL
@@ -39,6 +40,10 @@ def tamper(payload, **kwargs):
             return match.group().replace(word, "%s%%09" % word)
         else:
             return match.group()
+
+    prefix, payload = splitOriginalValue(payload)
+    if prefix:
+        return prefix + tamper(payload, **kwargs)
 
     retVal = payload
 

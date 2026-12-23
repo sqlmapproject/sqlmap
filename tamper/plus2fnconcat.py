@@ -53,10 +53,12 @@ def tamper(payload, **kwargs):
                 break
 
             # Note: longest concatenation that is a complete expression (e.g. payload can have multiple of those)
-            for end in reversed([_.end() for _ in re.finditer(r"(?<=\+)(?:'[^']+'|CHAR\(\d+\))", retVal) if _.start() >= match.end()]):
-                part = retVal[match.start():end]
-                if not re.search(r"[(), ]", re.sub(r"\(_*\)", "", maskNested(part))):
-                    break
+            masked = re.sub(r"\(_*\)", lambda match: "%s_" % ('?' * (len(match.group(0)) - 1)), maskNested(retVal[match.start():]))
+            limit = match.start() + len(re.search(r"\A[^(), ]*", masked).group(0))
+            ends = [_.end() for _ in re.compile(r"(?<=\+)(?:'[^']+'|CHAR\(\d+\))").finditer(retVal, match.end(), limit) if masked[_.end() - match.start() - 1] != '?']
+
+            if ends:
+                part = retVal[match.start():ends[-1]]
             else:
                 pos = match.end()
                 continue
@@ -74,6 +76,6 @@ def tamper(payload, **kwargs):
             for i in xrange(1, len(parts)):
                 replacement = "{fn CONCAT(%s,%s)}" % (replacement, parts[i])
 
-            retVal = "%s%s%s" % (retVal[:match.start()], replacement, retVal[end:])
+            retVal = "%s%s%s" % (retVal[:match.start()], replacement, retVal[ends[-1]:])
 
     return retVal

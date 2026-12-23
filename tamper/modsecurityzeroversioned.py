@@ -8,6 +8,7 @@ See the file 'LICENSE' for copying permission
 import os
 
 from lib.core.common import singleTimeWarnMessage
+from lib.core.common import splitOriginalValue
 from lib.core.enums import DBMS
 from lib.core.enums import PRIORITY
 
@@ -32,6 +33,10 @@ def tamper(payload, **kwargs):
     >>> tamper('1 AND 2>1--')
     '1 /*!00000AND 2>1*/--'
     """
+
+    prefix, payload = splitOriginalValue(payload)
+    if prefix:
+        return prefix + tamper(payload, **kwargs)
 
     retVal = payload
 

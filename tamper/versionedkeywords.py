@@ -46,7 +46,7 @@ def tamper(payload, **kwargs):
     retVal = payload
 
     if payload:
-        retVal = re.sub(r"(?:^|(?<=[^\w@]))(?P<word>[A-Za-z_]+)(?=[^\w(]|\Z)(?!(?:[\w $@.-]*\w)?[`\"'\]])", process, retVal)
+        retVal = re.sub(r"(?:^|(?<=[^\w@]))(?P<word>[A-Za-z_]+)(?=[^\w(]|\Z)(?!(?:[\w $@.-]*\w)?%?[`\"'\]])", process, retVal)
         retVal = retVal.replace(" /*!", "/*!").replace("*/ ", "*/")
 
     return retVal

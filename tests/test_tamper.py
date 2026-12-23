@@ -446,6 +446,38 @@ class TestSpaceInsideOriginalValue(unittest.TestCase):
             self.assertEqual(tamper("1 AND 'a b'='a c'").count(' '), 2, name)
 
 
+class TestSqlInsideOriginalValue(unittest.TestCase):
+    """Original parameter value which looks like SQL (e.g. ?name=gold and silver) has to stay intact"""
+
+    def test_intact(self):
+        for name, value in (("symboliclogical", "gold and silver"), ("equaltolike", "a=b c"), ("equaltorlike", "a=b c"), ("bluecoat", "a=b c"), ("modsecurityversioned", "claw hammer"), ("modsecurityzeroversioned", "claw hammer")):
+            tamper = importlib.import_module("tamper.%s" % name).tamper
+            self.assertTrue(tamper("%s' AND 1=1-- -" % value).startswith("%s'" % value), name)
+            self.assertNotEqual(tamper("%s' AND 1=1-- -" % value), "%s' AND 1=1-- -" % value, name)
+
+        for name in ("uppercase", "randomcase", "versionedkeywords", "versionedmorekeywords", "halfversionedmorekeywords", "space2morehash"):
+            self.assertTrue(importlib.import_module("tamper.%s" % name).tamper("order%' AND 1=1-- -").startswith("order%'"), name)
+
+
+class TestNegatedComparison(unittest.TestCase):
+    """'NOT a>b' has to be replaced as 'NOT (a>b)' (e.g. payload '-1 OR NOT [INFERENCE]')"""
+
+    def test_not(self):
+        for name, expected in (("greatest", "1 OR NOT GREATEST(A,B+1)=A"), ("least", "1 OR NOT LEAST(A,B)!=A"), ("sign", "1 OR NOT SIGN((A)-(B))=1")):
+            self.assertEqual(importlib.import_module("tamper.%s" % name).tamper("1 OR NOT A>B"), expected)
+
+
+class TestPlusConcatPerformance(unittest.TestCase):
+    def test_many_literals(self):
+        import time
+
+        literal = "+".join("CHAR(%d)" % _ for _ in range(65, 74))
+        payload = "1 AND a NOT IN (%s)" % ",".join([literal] * 60)
+        start = time.time()
+        self.assertEqual(importlib.import_module("tamper.plus2concat").tamper(payload), "1 AND a NOT IN (%s)" % ",".join(["CONCAT(%s)" % literal.replace("+", ",")] * 60))
+        self.assertTrue(time.time() - start < 3)
+
+
 class TestModsecurityVersionedQuoted(unittest.TestCase):
     """Last string of the quoted payload is closed by the original statement, hence it can't be inside of the comment"""
 
