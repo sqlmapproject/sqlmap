@@ -62,6 +62,15 @@ class TestLimitQuery(unittest.TestCase):
             for field, outer, inner in (("name", "name,%s" % type_, "name,%s" % type_), (type_, "sqlmap_c1", "%s AS sqlmap_c1,name" % type_), (None, "name,sqlmap_c1", "name,%s AS sqlmap_c1" % type_)):
                 self.assertEqual(agent.limitQuery(0, "SELECT name,%s FROM c" % type_, field), "SELECT %s FROM (SELECT %s,%s AS CAP FROM c)%s WHERE CAP=1" % (outer, inner, counter, alias))
 
+    def test_distinct_values_are_ordered(self):
+        # otherwise, same row can't be reliably retrieved with multiple queries (e.g. blind --search on TiDB)
+        set_dbms(DBMS.MYSQL)
+        self.assertEqual(agent.limitQuery(1, "SELECT DISTINCT(table_name) FROM t"), "SELECT DISTINCT(table_name) FROM t ORDER BY 1 LIMIT 1,1")
+        self.assertEqual(agent.limitQuery(1, "SELECT DISTINCT(table_name) FROM t ORDER BY 1 DESC"), "SELECT DISTINCT(table_name) FROM t ORDER BY 1 DESC LIMIT 1,1")
+        self.assertEqual(agent.limitQuery(1, "SELECT DISTINCT(table_name),x FROM t"), "SELECT DISTINCT(table_name),x FROM t LIMIT 1,1")  # Note: (blind) fields are retrieved one by one
+        set_dbms(DBMS.CRATEDB)
+        self.assertEqual(agent.limitQuery(1, "SELECT DISTINCT(table_name) FROM t"), "SELECT DISTINCT(table_name) FROM t ORDER BY 1 LIMIT 1 OFFSET 1")
+
     def test_mssql_is_top_based(self):
         set_dbms(DBMS.MSSQL)
         q = agent.limitQuery(0, "SELECT name FROM users", "name")

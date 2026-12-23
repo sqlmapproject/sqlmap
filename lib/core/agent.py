@@ -1208,6 +1208,10 @@ class Agent(object):
         fromFrom = limitedQuery[fromIndex + 1:]
         orderBy = None
 
+        # Note: some DBMSes (e.g. TiDB) return the distinct values in a random order, while (e.g.) blind techniques retrieve the same one with multiple queries
+        if limitedQuery.startswith("SELECT DISTINCT(") and len(splitFields(untilFrom[7:])) == 1 and " ORDER BY " not in limitedQuery and Backend.getIdentifiedDbms() in (DBMS.MYSQL, DBMS.PGSQL, DBMS.PRESTO, DBMS.CRATEDB, DBMS.CLICKHOUSE, DBMS.VERTICA):
+            limitedQuery += " ORDER BY 1"
+
         if Backend.getIdentifiedDbms() in (DBMS.MYSQL, DBMS.PGSQL, DBMS.SQLITE, DBMS.VERTICA, DBMS.PRESTO, DBMS.MIMERSQL, DBMS.CUBRID, DBMS.EXTREMEDB, DBMS.DERBY):
             limitStr = queries[Backend.getIdentifiedDbms()].limit.query % (num, 1)
             limitedQuery += " %s" % limitStr
