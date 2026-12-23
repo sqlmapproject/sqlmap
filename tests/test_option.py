@@ -546,6 +546,19 @@ class TestCleanupOptions(_BackendGuard):
             option._cleanupOptions()
             self.assertEqual([_ for _ in ("users", "logs", "temp", "users_archive", "blogs", "mytemp") if re.search(conf.exclude, _) is None], ["users_archive", "blogs", "mytemp"])
 
+    def test_no_cast_keeps_null_marker(self):
+        original = dict(option.DUMP_REPLACEMENTS)
+        try:
+            with _preserve(conf, *self._KEYS), _preserve(kb, "explicitSettings", "randomPool", "dbmsFilter", "adjustTimeDelay"):
+                kb.explicitSettings = set()
+                kb.randomPool = {}
+                self._base()
+                conf.noCast = True
+                option._cleanupOptions()
+                self.assertEqual(option.DUMP_REPLACEMENTS, {" ": "NULL"})
+        finally:
+            option.DUMP_REPLACEMENTS.update(original)
+
     def test_empty_test_parameter_becomes_list(self):
         with _preserve(conf, *self._KEYS), _preserve(kb, "explicitSettings", "randomPool", "dbmsFilter", "adjustTimeDelay"):
             kb.explicitSettings = set()

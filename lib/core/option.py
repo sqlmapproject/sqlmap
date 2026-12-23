@@ -2149,7 +2149,7 @@ def _cleanupOptions():
             conf.__setitem__(_, True)
 
     if conf.noCast:
-        DUMP_REPLACEMENTS.clear()
+        DUMP_REPLACEMENTS.pop("", None)     # Note: an empty value could be a NULL too, while ' ' is a regular NULL marker
 
     if conf.dumpFormat:
         conf.dumpFormat = conf.dumpFormat.upper()
