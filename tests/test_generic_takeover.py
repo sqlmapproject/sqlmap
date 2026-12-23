@@ -23,6 +23,7 @@ all touched conf.* / kb.* / patched module attributes in tearDown so nothing lea
 
 import io
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -636,7 +637,8 @@ class TestTakeover(_GenericBase):
 
         self.assertEqual(statements[1], "id")
         alias = statements[0].split(" AS ")[0].split()[-1]
-        self.assertEqual(statements[2:], ["DROP ALIAS IF EXISTS %s" % alias])
+        self.assertTrue(re.search(r"\ACALL %s\('\w+',''\)\Z" % alias, statements[2]), msg=statements[2])    # kept output is being removed
+        self.assertEqual(statements[3:], ["DROP ALIAS IF EXISTS %s" % alias])
 
     def test_osbof_wrong_dbms_raises(self):
         from lib.core.exception import SqlmapUnsupportedDBMSException
