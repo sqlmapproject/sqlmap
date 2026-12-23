@@ -620,6 +620,12 @@ class TestCheckFalsePositives(_ChecksTestBase):
             checks.checkBooleanExpression = response
             self.assertEqual(checks.checkFalsePositives(injection), expected)
 
+        # page with a random content passing one round by accident
+        conf.level = 1
+        responses = [True, False, False, False, True, False]
+        checks.checkBooleanExpression = lambda expression: responses.pop(0) if responses else False
+        self.assertFalse(checks.checkFalsePositives(injection))
+
 
 class TestCheckInternet(_ChecksTestBase):
     def test_internet_available(self):

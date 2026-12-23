@@ -1069,7 +1069,8 @@ def checkFalsePositives(injection):
 
         kb.injection = injection
 
-        for level in xrange(conf.level):
+        # Note: page with a random content (e.g. A/B testing) passes a single round in 1 out of 64 cases
+        for level in xrange(max(conf.level, 2 if PAYLOAD.TECHNIQUE.BOOLEAN in injection.data else 1)):
             while True:
                 randInt1, randInt2, randInt3 = (_() for j in xrange(3))
 
