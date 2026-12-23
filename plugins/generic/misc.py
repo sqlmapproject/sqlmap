@@ -146,7 +146,7 @@ class Miscellaneous(object):
                 warnMsg += "deleted manually"
                 logger.warning(warnMsg)
 
-        if (not isStackingAvailable() or kb.udfFail) and not conf.direct:
+        if (not isStackingAvailable() or kb.udfFail) and not conf.direct and not kb.get("gadget"):
             return
 
         if any((conf.osCmd, conf.osShell)) and Backend.isDbms(DBMS.PGSQL) and kb.copyExecTest:

@@ -890,6 +890,24 @@ class TestCleanup(_GenericBase):
 
         return queries
 
+    def test_support_table_removed_with_gadget(self):
+        saved, savedGadget = mmod.inject.goStacked, kb.get("gadget")
+        set_dbms("PostgreSQL")
+        self._force_os(OS.LINUX)
+        conf.direct = False
+        kb.injection.data = {}
+        queries, handler = [], _TestMisc()
+        handler.fileTblName, handler.webBackdoorFilePath = "filetbl", None
+
+        try:
+            kb.gadget = True
+            mmod.inject.goStacked = lambda query, **kwargs: queries.append(query)
+            handler.cleanup(onlyFileTbl=True)
+        finally:
+            mmod.inject.goStacked, kb.gadget = saved, savedGadget
+
+        self.assertIn("DROP TABLE filetbl", queries)
+
     def test_mssql_procedure(self):
         self.assertIn("EXEC master..sp_executesql N'DROP PROCEDURE new_xp_cmdshell'", self._cleanup("Microsoft SQL Server"))
 
