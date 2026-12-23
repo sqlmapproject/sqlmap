@@ -134,6 +134,16 @@ class TestBoundaryEntries(unittest.TestCase):
                 self.assertIn(b.ptype, (2, 3), msg="single-quote prefix %r must be ptype 2/3, got %r" % (b.prefix, b.ptype))
 
 
+class TestHeavyQueries(unittest.TestCase):
+    def test_firebird_tables(self):
+        # RDB$FUNCTIONS is empty before Firebird 4 (i.e. there is no delay if being a part of the cross join)
+        tests = [_ for _ in conf.tests if "Firebird" in _.title and "heavy query" in _.title]
+        self.assertTrue(tests)
+        for test in tests:
+            for value in (test.vector, test.request.payload):
+                self.assertNotIn(",RDB$FUNCTIONS", value, msg=test.title)
+
+
 class TestInlineQueries(unittest.TestCase):
     def test_usable_as_subquery(self):
         # parameter's value can be a part (e.g. column name) of the statement, where a bare "SELECT ..." is a syntax error
