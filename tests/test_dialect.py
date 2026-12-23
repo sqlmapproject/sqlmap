@@ -207,7 +207,7 @@ class TestFirebirdEscaping(unittest.TestCase):
         from plugins.dbms.firebird.syntax import Syntax
         set_dbms(DBMS.FIREBIRD)
         Backend.setVersion("3.0")
-        self.assertEqual(Syntax.escape(u"SELECT 'a\u0107'"), "SELECT ASCII_CHAR(97)||UNICODE_CHAR(263)")
+        self.assertEqual(Syntax.escape(u"SELECT 'a\u0107'"), "SELECT CAST(ASCII_CHAR(97)||ASCII_CHAR(196)||ASCII_CHAR(135) AS VARCHAR(2) CHARACTER SET UTF8)")  # UNICODE_CHAR() is not available before Firebird 5
 
 
 class TestForgeUnionQueryFillers(unittest.TestCase):

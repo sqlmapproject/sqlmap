@@ -6,6 +6,7 @@ See the file 'LICENSE' for copying permission
 """
 
 from lib.core.common import isDBMSVersionAtLeast
+from lib.core.convert import getBytes
 from lib.core.convert import getOrds
 from plugins.generic.syntax import Syntax as GenericSyntax
 
@@ -25,7 +26,12 @@ class Syntax(GenericSyntax):
         """
 
         def escaper(value):
-            return "||".join("%s(%d)" % ("ASCII_CHAR" if _ < 128 else "UNICODE_CHAR", _) for _ in getOrds(value))
+            retVal = "||".join("ASCII_CHAR(%d)" % _ for _ in getOrds(getBytes(value, "utf8")))
+
+            if any(_ > 127 for _ in getOrds(value)):  # Note: UNICODE_CHAR() is not available before Firebird 5
+                retVal = "CAST(%s AS VARCHAR(%d) CHARACTER SET UTF8)" % (retVal, len(getOrds(value)))
+
+            return retVal
 
         retVal = expression
 
