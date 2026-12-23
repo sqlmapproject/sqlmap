@@ -101,8 +101,9 @@ class TestLimitQuery(unittest.TestCase):
         # requested order
         self.assertEqual(agent.limitQuery(1, "SELECT id,name FROM users ORDER BY id DESC", "id"),
                          "SELECT x.z FROM (SELECT id AS z,row_number() over(ORDER BY id DESC) AS y FROM users)x WHERE x.y-1=1")
-        # without a field (e.g. partial UNION)
-        self.assertEqual(agent.limitQuery(1, "SELECT id,name FROM users"), "SELECT id,name FROM users LIMIT 1 OFFSET 1")
+        # without a field (e.g. partial UNION), as LIMIT is not supported inside scalar subqueries
+        self.assertEqual(agent.limitQuery(1, "SELECT id,name FROM users ORDER BY id"), "SELECT id,name FROM (SELECT id,name FROM users ORDER BY id LIMIT 1 OFFSET 1)x")
+        self.assertEqual(agent.limitQuery(1, "SELECT \"a b\",UPPER(name),id AS x FROM users"), "SELECT \"a b\",sqlmap_c1,x FROM (SELECT \"a b\",UPPER(name) AS sqlmap_c1,id AS x FROM users LIMIT 1 OFFSET 1)x")
         # (blind) search
         self.assertEqual(agent.limitQuery(1, "SELECT DISTINCT(name) FROM users"), "SELECT x.z FROM (SELECT DISTINCT(name) AS z FROM users LIMIT 1 OFFSET 1)x")
 

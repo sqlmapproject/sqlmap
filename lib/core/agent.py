@@ -1227,6 +1227,13 @@ class Agent(object):
                 limitedQuery += " %s" % (limitStr % (1, num))
                 if query.startswith("SELECT DISTINCT("):  # Note: LIMIT is not supported inside scalar subqueries
                     limitedQuery = "SELECT x.z FROM (%s)x" % limitedQuery.replace(" FROM ", " AS z FROM ", 1)
+                elif query.startswith("SELECT "):
+                    names, parts = [], []
+                    for index, part in enumerate(splitFields(untilFrom[len("SELECT "):])):
+                        match = re.search(r"(?is)\A(?:.+\s+AS\s+)?(\w+|\"[^\"]+\"|\*)\Z", part)
+                        names.append(match.group(1) if match else "sqlmap_c%d" % index)
+                        parts.append(part if match else "%s AS %s" % (part, names[-1]))
+                    limitedQuery = "SELECT %s FROM (SELECT %s %s %s)x" % (','.join(names), ','.join(parts), fromFrom, limitStr % (1, num))
             elif query.startswith("SELECT ") and field in query:
                 index = (zeroDepthSearch(query, " ORDER BY ") or [len(query)])[-1]
                 query, order = query[:index], query[index:].strip()  # Note: rows have to be numbered in the requested order
