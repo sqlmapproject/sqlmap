@@ -71,6 +71,11 @@ class TestLimitQuery(unittest.TestCase):
         set_dbms(DBMS.CRATEDB)
         self.assertEqual(agent.limitQuery(1, "SELECT DISTINCT(table_name) FROM t"), "SELECT DISTINCT(table_name) FROM t ORDER BY 1 LIMIT 1 OFFSET 1")
 
+    def test_hsqldb_order_direction(self):
+        # DESC was left before the (moved) ORDER BY clause, thus being used as an alias of the table
+        set_dbms(DBMS.HSQLDB)
+        self.assertEqual(agent.limitQuery(1, "SELECT id FROM users ORDER BY id DESC, name ASC", "id"), "SELECT LIMIT 1 1 id FROM users ORDER BY id DESC, name ASC")
+
     def test_mssql_is_top_based(self):
         set_dbms(DBMS.MSSQL)
         q = agent.limitQuery(0, "SELECT name FROM users", "name")
@@ -90,7 +95,7 @@ class TestLimitQuery(unittest.TestCase):
 
     def test_custom_limit_is_consumed(self):
         # Note: otherwise, the second LIMIT gets appended (or it is ignored)
-        for dbms, clause in ((DBMS.MONETDB, "LIMIT 2 OFFSET 1"), (DBMS.VERTICA, "OFFSET 1 LIMIT 2"), (DBMS.PRESTO, "OFFSET 1 LIMIT 2"), (DBMS.CUBRID, "LIMIT 1,2"), (DBMS.EXTREMEDB, "LIMIT 1,2"), (DBMS.SNOWFLAKE, "LIMIT 2 OFFSET 1")):
+        for dbms, clause in ((DBMS.MONETDB, "LIMIT 2 OFFSET 1"), (DBMS.VERTICA, "OFFSET 1 LIMIT 2"), (DBMS.PRESTO, "OFFSET 1 LIMIT 2"), (DBMS.CUBRID, "LIMIT 1,2"), (DBMS.EXTREMEDB, "LIMIT 1,2"), (DBMS.SNOWFLAKE, "LIMIT 2 OFFSET 1"), (DBMS.HSQLDB, "LIMIT 2 OFFSET 1")):
             set_dbms(dbms)
             for clause, limits in ((clause, (1, 3)), ("LIMIT 2", (0, 2))):
                 expression, _, _, startLimit, stopLimit = agent.limitCondition("SELECT id FROM users %s" % clause)
