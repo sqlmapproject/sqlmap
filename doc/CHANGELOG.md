@@ -139,6 +139,8 @@
 * Corrected the UNION technique on pages that show only one row when the DBMS does not keep the order of the rows (e.g. TiDB). The retrieval could fail at random.
 * Corrected the error-based dumps on InterSystems IRIS (every value was `1`), and the custom queries with `ORDER BY` or `LIMIT` there.
 * Corrected the custom `SELECT DISTINCT(...)` queries with the UNION technique when the first column is not the injectable one (e.g. on InterSystems IRIS).
+* Corrected the retrieval of values with URL-encoded characters. For example, a stored `a%20b` was shown as `a b`.
+* Corrected `--tables` on servers with many databases. The request was too long, and sqlmap found no tables.
 * Corrected the time-based technique on Firebird 3, and the queries with non-ASCII characters on Firebird 3 and 4.
 * Corrected a hang on Ctrl-C with Python 3.14.
 * sqlmap now turns off an attached debugger, profiler, or coverage tool (`sys.monitoring`) at the start, because with one attached, CPython can corrupt the local variables. When sqlmap crashes with the experimental Python JIT compiler on, it asks to run again without it.
