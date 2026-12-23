@@ -1894,7 +1894,7 @@ def parseTargetUrl():
         if '=' not in urlSplit.query:
             conf.url = "%s?%s" % (conf.url, getUnicode(urlSplit.query))
         else:
-            conf.parameters[PLACE.GET] = urldecode(urlSplit.query, spaceplus=not conf.base64Parameter) if urlSplit.query and urlencode(DEFAULT_GET_POST_DELIMITER, None) not in urlSplit.query else urlSplit.query
+            conf.parameters[PLACE.GET] = urldecode(urlSplit.query, spaceplus=not conf.base64Parameter) if urlSplit.query and urlencode(DEFAULT_GET_POST_DELIMITER, None) not in urlSplit.query else (urlSplit.query if conf.base64Parameter else urlSplit.query.replace('+', "%20"))
 
     if (intersect(REFERER_ALIASES, conf.testParameter, True) or conf.level >= 3) and not any(_[0].upper() == HTTP_HEADER.REFERER.upper() for _ in conf.httpHeaders):
         debugMsg = "setting the HTTP Referer header to the target URL"
@@ -3439,11 +3439,7 @@ def extractStructuralTokens(page):
     True
     """
 
-    page = page or ""
-
-    if REFLECTED_VALUE_MARKER in page:
-        page = re.sub(r"(?i)<[^>]*%s[^>]*>" % REFLECTED_VALUE_MARKER, " ", page)
-
+    page = (page or "").replace(REFLECTED_VALUE_MARKER, "")     # Note: tag itself has to stay as it is a part of the original page too (e.g. <input name="id" value="1">)
     page = _removeMarkup(page, " ")
 
     retVal = set()
@@ -3610,6 +3606,20 @@ def findDynamicContent(firstPage, secondPage, merge=False):
         infoMsg = "dynamic content marked for removal (%d region%s)" % (len(kb.dynamicMarkings), 's' if len(kb.dynamicMarkings) > 1 else '')
         singleTimeLogMessage(infoMsg)
 
+def isJsonMarking(marking):
+    """
+    Checks if the dynamic marking represents a (volatile) value inside of a minimized JSON document (cf. jsonMinimize())
+
+    >>> isJsonMarking(("\\n.time=", "\\n"))
+    True
+    >>> isJsonMarking(("Time: ", "</b>"))
+    False
+    """
+
+    prefix, suffix = marking
+
+    return suffix == "\n" and (prefix or "").startswith("\n") and prefix.endswith("=")
+
 def removeDynamicContent(page):
     """
     Removing dynamic content from supplied page basing removal on
@@ -3617,11 +3627,15 @@ def removeDynamicContent(page):
     """
 
     if page:
+        paths = set()
+
         for item in kb.dynamicMarkings:
             prefix, suffix = item
 
             if prefix is None and suffix is None:
                 continue
+            elif isJsonMarking(item):
+                paths.add(prefix[1:])
             elif type(prefix or suffix) is type(page) and not (prefix and suffix):  # Note: border markings can be (very) long, hence avoiding (slow) regular expressions
                 index = page.find(prefix or suffix, 0 if prefix else 1)
                 if index != -1:
@@ -3632,6 +3646,9 @@ def removeDynamicContent(page):
                 page = re.sub(r"(?s)%s.+$" % re.escape(prefix), prefix.replace('\\', r'\\'), page)
             else:
                 page = re.sub(r"(?s)%s.*?%s" % (re.escape(prefix), re.escape(suffix)), "%s%s" % (prefix.replace('\\', r'\\'), suffix.replace('\\', r'\\')), page)
+
+        if paths and isinstance(page, six.text_type):  # Note: all at once, as there can be thousands of them
+            page = re.sub(r"(?m)^(.*?=).*$", lambda match: match.group(1) if match.group(1) in paths else match.group(0), page)
 
     return page
 

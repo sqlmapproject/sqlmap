@@ -365,6 +365,9 @@ DYNAMICITY_BOUNDARY_LENGTH = 20
 # Maximum length of a page for removal of dynamic content in case of a tolerable difference (Note: quadratic complexity, while in larger pages such difference has no impact)
 MAX_TOLERABLE_DYNAMICITY_LENGTH = 100 * 1024
 
+# Maximum number of dynamic markings being individually checked for a removal of stable text
+MAX_DYNAMIC_MARKINGS_CHECK = 50
+
 # Dummy user prefix used in dictionary attack
 DUMMY_USER_PREFIX = "__dummy__"
 
@@ -414,7 +417,7 @@ VERTICA_SYSTEM_DBS = ("v_catalog", "v_internal", "v_monitor",)
 MCKOI_SYSTEM_DBS = ("",)
 PRESTO_SYSTEM_DBS = ("information_schema",)
 ALTIBASE_SYSTEM_DBS = ("SYSTEM_",)
-MIMERSQL_SYSTEM_DBS = ("information_schema", "SYSTEM",)
+MIMERSQL_SYSTEM_DBS = ("INFORMATION_SCHEMA", "SYSTEM",)
 CRATEDB_SYSTEM_DBS = ("information_schema", "pg_catalog", "sys")
 CLICKHOUSE_SYSTEM_DBS = ("information_schema", "INFORMATION_SCHEMA", "system")
 CUBRID_SYSTEM_DBS = ("DBA",)

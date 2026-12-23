@@ -31,6 +31,7 @@ from lib.core.common import hashDBRetrieve
 from lib.core.common import hashDBWrite
 from lib.core.common import intersect
 from lib.core.common import isDigit
+from lib.core.common import isJsonMarking
 from lib.core.common import joinValue
 from lib.core.common import listToStrValue
 from lib.core.common import parseFilePaths
@@ -98,6 +99,7 @@ from lib.core.settings import IPS_WAF_CHECK_PAYLOAD
 from lib.core.settings import IPS_WAF_CHECK_RATIO
 from lib.core.settings import IPS_WAF_CHECK_TIMEOUT
 from lib.core.settings import MAX_DIFFLIB_SEQUENCE_LENGTH
+from lib.core.settings import MAX_DYNAMIC_MARKINGS_CHECK
 from lib.core.settings import MAX_TOLERABLE_DYNAMICITY_LENGTH
 from lib.core.settings import MAX_STABILITY_DELAY
 from lib.core.settings import NON_SQLI_CHECK_PREFIX_SUFFIX_LENGTH
@@ -658,6 +660,11 @@ def checkSqlInjection(place, parameter, value):
                                         if _ == originalSet:
                                             trueSet = _
 
+                                    # Note: changing numbers (e.g. counters or time) which were not possible to be marked as a dynamic content
+                                    numeric = originalSet != trueSet
+                                    if numeric:
+                                        originalSet, trueSet, falseSet, errorSet = (set(re.sub(r"\d+", "0", _) for _ in current) for current in (originalSet, trueSet, falseSet, errorSet))
+
                                     if originalSet == trueSet != falseSet:
                                         candidates = trueSet - falseSet - errorSet
 
@@ -674,7 +681,7 @@ def checkSqlInjection(place, parameter, value):
                                                     break
 
                                         # Note: small difference (e.g. single table cell) inside of a large page is below the sensitivity of the comparison engine
-                                        if not injectable and (kb.pageStable or kb.dynamicMarkings):
+                                        if not injectable and (kb.pageStable or kb.dynamicMarkings or numeric):
                                             for positive in (True, False):
                                                 present, missing = (trueRawResponse,), (falseRawResponse, threadData.lastComparisonPage or "")
                                                 if not positive:
@@ -1525,6 +1532,18 @@ def checkDynamicContent(firstPage, secondPage):
     # unreliable (e.g. True responses randomly getting to the wrong side of the ratio bound because of anti-CSRF tokens)
     elif ratio <= UPPER_RATIO_BOUND or max(len(firstPage), len(secondPage)) <= MAX_TOLERABLE_DYNAMICITY_LENGTH:
         findDynamicContent(firstPage, secondPage)
+
+        # Note: (short) stable text between dynamic values has to stay, as it could be the only difference between True and False responses
+        if ratio > UPPER_RATIO_BOUND:
+            words = lambda page: set(re.findall(r"[^\W\d_]{4,}", getFilteredPageContent(page)))
+            stable, markings = words(firstPage) & words(secondPage), kb.dynamicMarkings
+            if stable - words(removeDynamicContent(firstPage)):
+                retained = []
+                for marking in markings[:MAX_DYNAMIC_MARKINGS_CHECK]:
+                    kb.dynamicMarkings = [marking]
+                    if not stable - words(removeDynamicContent(firstPage)):
+                        retained.append(marking)
+                kb.dynamicMarkings = retained + [_ for _ in markings[MAX_DYNAMIC_MARKINGS_CHECK:] if isJsonMarking(_)]
 
         # Note: (stable) structure can be removed together with the dynamic content (e.g. table with random values)
         skeleton = extractStructuralTokens(firstPage)

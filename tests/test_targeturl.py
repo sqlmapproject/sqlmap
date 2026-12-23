@@ -27,6 +27,7 @@ bootstrap()
 
 from lib.core.common import parseTargetUrl
 from lib.core.data import conf
+from lib.core.enums import PLACE
 from lib.core.exception import SqlmapSyntaxException
 
 _TARGETURL_KEYS = ("url", "hostname", "port", "scheme", "path", "ipv6")
@@ -48,6 +49,15 @@ def _parse(url):
     conf.url = url
     parseTargetUrl()
     return conf.hostname, conf.port, conf.scheme, conf.path
+
+
+class TestQuery(unittest.TestCase):
+    def test_plus_along_encoded_delimiter(self):
+        # raw '+' used to be sent as '%2B' in case of an encoded delimiter ('%26')
+        _saved.setdefault("parameters", conf.parameters)
+        conf.parameters = {}
+        _parse("http://host/p?name=john+smith&x=a%26b")
+        self.assertEqual(conf.parameters[PLACE.GET], "name=john%20smith&x=a%26b")
 
 
 class TestScheme(unittest.TestCase):

@@ -204,6 +204,22 @@ class TestDetection(unittest.TestCase):
         self.assertIn(PAYLOAD.TECHNIQUE.BOOLEAN, injection.data)
         self.assertFalse(injection.notes)
 
+    def test_reflected_value_inside_tag(self):
+        # tag with a reflected value used to disappear from the page's structure, hiding differences in case of a slightly dynamic page
+        conf.technique = [PAYLOAD.TECHNIQUE.BOOLEAN]
+        kb.reflectiveMechanism = True
+        page = PAGE % "<form><input type='text' name='id' value='%s'></form><ul><li><b>%06x</b></li><li><i>%06x</i></li></ul><p>%s</p>"
+        injection = self._detect("1", "SELECT id, name FROM users WHERE id=%s", lambda rows, error: (removeReflectiveValues(getUnicode(page % (self.requests[-1], len(self.requests) * 7919 % 16 ** 6, len(self.requests) * 104729 % 16 ** 6, "Welcome back %s, your order is ready" % rows[0][1] if rows else "Nothing was found here")), self.requests[-1]), 200))
+        self.assertIsNotNone(injection)
+        self.assertIn(PAYLOAD.TECHNIQUE.BOOLEAN, injection.data)
+
+    def test_short_record_between_dynamic_values(self):
+        # stable text between two dynamic values used to be removed along with them
+        conf.technique = [PAYLOAD.TECHNIQUE.BOOLEAN]
+        injection = self._detect("1", "SELECT id, name FROM users WHERE id=%s", lambda rows, error: (PAGE % ("<p>Visits: %d</p><p>%s</p><p>Online: %d</p>" % (len(self.requests) * 37 % 90 + 10, "User: %s" % rows[0][1] if rows else "-", len(self.requests) * 53 % 90 + 10)), 200))
+        self.assertIsNotNone(injection)
+        self.assertIn(PAYLOAD.TECHNIQUE.BOOLEAN, injection.data)
+
     def test_default_content_on_error(self):
         # page for an invalid statement showing the default record must not be taken as a True one
         conf.technique = [PAYLOAD.TECHNIQUE.BOOLEAN]
