@@ -15,6 +15,7 @@ from lib.core.common import foldIdentificatorCase
 from lib.core.common import filterPairValues
 from lib.core.common import flattenValue
 from lib.core.common import getLimitRange
+from lib.core.common import getSafeExString
 from lib.core.common import isInferenceAvailable
 from lib.core.common import isListLike
 from lib.core.common import isNoneValue
@@ -46,6 +47,7 @@ from lib.core.enums import DBMS
 from lib.core.enums import EXPECTED
 from lib.core.enums import FORK
 from lib.core.enums import PAYLOAD
+from lib.core.exception import SqlmapConnectionException
 from lib.core.exception import SqlmapMissingMandatoryOptionException
 from lib.core.exception import SqlmapNoneDataException
 from lib.core.exception import SqlmapUserQuitException
@@ -1097,14 +1099,23 @@ class Databases(object):
         self.forceDbmsEnum()
 
         if conf.tbl:
-            for table in conf.tbl.split(','):
-                self._tableGetCount(conf.db, table)
+            targets = [(conf.db, table) for table in conf.tbl.split(',')]
         else:
             self.getTables()
+            targets = [(db, table) for db, tables in kb.data.cachedTables.items() for table in tables]
 
-            for db, tables in kb.data.cachedTables.items():
-                for table in tables:
-                    self._tableGetCount(db, table)
+        failed = 0
+        for db, table in targets:
+            try:
+                self._tableGetCount(db, table)
+                failed = 0
+            except SqlmapConnectionException as ex:     # Note: counting of a huge (or remote) table can take longer than the timeout
+                errMsg = "unable to retrieve the number of entries for table '%s' ('%s')" % (unsafeSQLIdentificatorNaming(table), getSafeExString(ex))
+                logger.critical(errMsg)
+
+                failed += 1
+                if failed > conf.retries:
+                    break
 
         return kb.data.cachedCounts
 

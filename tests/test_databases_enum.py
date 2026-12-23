@@ -30,6 +30,7 @@ bootstrap()
 
 from lib.core.data import conf, kb, queries
 from lib.core.enums import EXPECTED, PAYLOAD
+from lib.core.exception import SqlmapConnectionException
 import plugins.generic.databases as dbmod
 from plugins.generic.databases import Databases
 
@@ -699,6 +700,30 @@ class TestGetCount(_BaseEnumTest):
         self.assertIn("testdb", result)
         self.assertIn("users", result["testdb"][3])
         self.assertIn("posts", result["testdb"][5])
+
+    def test_count_with_too_slow_tables(self):
+        # table which can't be counted (e.g. because of a timeout) used to lose the results of all others
+        queries = []
+
+        def getValue(query, *args, **kwargs):
+            queries.append(query)
+            if "slow" in query:
+                raise SqlmapConnectionException("connection timed out to the target URL")
+            return "3"
+
+        set_dbms("MySQL")
+        conf.direct, retries, conf.retries = True, conf.retries, 2
+        dbmod.inject.getValue = getValue
+
+        try:
+            for tbl, expected, count in (("a,slow1,slow2,b", ["a", "b"], 4), ("a,slow1,slow2,slow3,b", ["a"], 4)):
+                del queries[:]
+                d = self._fresh()
+                conf.db, conf.tbl = "testdb", tbl
+                self.assertEqual(d.getCount(), {"testdb": {3: expected}})
+                self.assertEqual(len(queries), count)
+        finally:
+            conf.retries = retries
 
 
 class TestGetStatements(_BaseEnumTest):
