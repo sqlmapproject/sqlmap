@@ -19,6 +19,7 @@ from lib.core.common import isStackingAvailable
 from lib.core.common import readInput
 from lib.core.common import unArrayizeValue
 from lib.core.compat import xrange
+from lib.core.convert import getUnicode
 from lib.core.data import conf
 from lib.core.data import logger
 from lib.core.data import queries
@@ -75,6 +76,9 @@ class UDF(object):
     def udfForgeCmd(self, cmd):
         if not re.search(r"\A'(?:[^']|'')*'\Z", cmd):  # Note: not (already) a string literal
             cmd = "'%s'" % cmd.replace("'", "''")
+
+        if Backend.isDbms(DBMS.MYSQL):
+            cmd = getUnicode(cmd).replace("\\x", "\\\\x")  # Note: otherwise e.g. \x00 would be decoded by getBytes() while being escaped
 
         return cmd
 

@@ -33,6 +33,7 @@ from _testutils import bootstrap, set_dbms, reset_dbms
 bootstrap()
 
 from lib.core.common import Backend
+from lib.core.convert import encodeHex
 from lib.core.data import conf, kb
 from lib.core.enums import OS
 from lib.core.settings import NULL
@@ -795,7 +796,36 @@ class TestPostgreSQLCopyExec(_GenericBase):
             pmod.inject.goStacked, pmod.inject.getValue = saved
 
         self.assertEqual(output, "a\tb\nc\\d")
-        self.assertIn("FROM PROGRAM '(echo ''x''\n)||true' WITH (FORMAT csv, DELIMITER E'\\x01', QUOTE E'\\x02', NULL E'\\x03')", queries[0])
+        self.assertIn("FROM PROGRAM E'(echo ''x''\n)||true' WITH (FORMAT csv, DELIMITER E'\\x01', QUOTE E'\\x02', NULL E'\\x03')", queries[0])
+
+
+class TestHexadecimalEscapesInCommands(_GenericBase):
+    COMMAND = r"printf '\x41\\x00'"
+
+    def test_mysql(self):
+        from plugins.dbms.mysql.syntax import Syntax
+
+        set_dbms("MySQL")
+        self.assertEqual(Syntax.escape(tmod.Takeover().udfForgeCmd(self.COMMAND)), "0x%s" % encodeHex(self.COMMAND, binary=False))
+
+    def test_pgsql(self):
+        import plugins.dbms.postgresql.takeover as pmod
+
+        set_dbms("PostgreSQL")
+        conf.direct = True
+        queries, saved = [], (pmod.inject.goStacked, pmod.inject.getValue)
+        self._force_os(OS.LINUX)
+        handler = pmod.Takeover()
+        handler.cmdTblName, handler.tblField = "cmdtbl", "data"
+
+        try:
+            pmod.inject.goStacked = lambda query, **kwargs: queries.append(query)
+            pmod.inject.getValue = lambda query, **kwargs: None
+            handler.copyExecCmd(self.COMMAND)
+        finally:
+            pmod.inject.goStacked, pmod.inject.getValue = saved
+
+        self.assertIn(r"printf ''\134x41\134\134x00''", queries[0])
 
 
 class TestCleanup(_GenericBase):
