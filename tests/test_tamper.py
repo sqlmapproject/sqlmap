@@ -336,6 +336,11 @@ class TestEqualToLikeAssignment(unittest.TestCase):
 
     def test_assignment(self):
         self.assertEqual(importlib.import_module("tamper.equaltolike").tamper("1;DECLARE @x CHAR(9);SET @x=0x303a303a35;IF(1=1) WAITFOR DELAY @x"), "1;DECLARE @x CHAR(9);SET @x=0x303a303a35;IF(1 LIKE 1) WAITFOR DELAY @x")
+class TestEqualToRLikeAssignment(unittest.TestCase):
+    """'SET @x RLIKE 0x30' is a syntax error (i.e. all Microsoft SQL Server stacked queries were invalid)"""
+
+    def test_assignment(self):
+        self.assertEqual(importlib.import_module("tamper.equaltorlike").tamper("1;DECLARE @x CHAR(9);SET @x=0x303a303a35;IF(1=1) WAITFOR DELAY @x"), "1;DECLARE @x CHAR(9);SET @x=0x303a303a35;IF(1 RLIKE 1) WAITFOR DELAY @x")
 
 class TestBetweenOperand(unittest.TestCase):
     """Right operand has to be taken as a whole, while the rest of the query has to stay separated from it"""
