@@ -356,6 +356,15 @@ class TestSearch(_SearchEnumBase):
         # folds into dbs); db/table presence alone wouldn't prove that.
         self.assertIn("password", dbs["testdb"]["users"])
 
+    def test_search_column_firebird(self):
+        # single (table name) column in results
+        set_dbms("Firebird")
+        for values in ("USERS", ["USERS"], [["USERS"]]):
+            conf.db, conf.tbl, conf.col = "Firebird_masterdb", None, "SURNAME"
+            smod.inject.getValue = lambda *a, **k: values
+            _TestSearch().searchColumn()
+            self.assertEqual(conf.dumper.dbColumnsArg[0], {"SURNAME": {"Firebird_masterdb": ["USERS"]}})
+
     def test_search_column_none_found(self):
         s = _TestSearch()
         conf.col = "password"

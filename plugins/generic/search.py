@@ -440,6 +440,9 @@ class Search(object):
                     query = rootQuery.inband.query
                     query = query % (colQuery + whereDbsQuery + whereTblsQuery)
                     values = inject.getValue(query, blind=False, time=False)
+
+                    if values and Backend.isDbms(DBMS.FIREBIRD):
+                        values = [[conf.db, unArrayizeValue(value)] for value in arrayizeValue(values)]
                 else:
                     # Assume provided databases' tables contain the
                     # column(s) provided

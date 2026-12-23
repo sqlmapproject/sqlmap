@@ -137,6 +137,7 @@ def _goInference(payload, expression, charsetType=None, firstChar=None, lastChar
                     expression = "SELECT %s FROM (%s)" % (field if '.' not in field else re.sub(r".+\.", "%s." % alias, field), expression)  # Note: MonetDB as a prime example
                     expression += " AS %s" % alias
                 else:
+                    field = re.sub(r"\A\w+\.", "", field)  # e.g. r.RDB$RELATION_NAME (Note: table alias is not visible outside of the derived table)
                     expression = "SELECT %s FROM (%s)" % (field, expression)
 
             if field and conf.hexConvert or conf.binaryFields and field in conf.binaryFields or Backend.getIdentifiedDbms() in (DBMS.RAIMA,):

@@ -2167,6 +2167,21 @@ class TestDistinctExpressionWrap(_InferenceCase):
             inject._goDns, inject.queryOutputLength, inject.bisection = saved
         self.assertTrue(re.search(r"\ASELECT a FROM \(SELECT DISTINCT\(a\) FROM t\) AS \w+\Z", seen[-1]), msg=seen[-1])
 
+    def test_derived_table_prefixed_column(self):
+        # table alias (e.g. Firebird's blind --search) is not visible outside of the derived table
+        seen = []
+        saved = inject._goDns, inject.queryOutputLength, inject.bisection
+        conf.threads = 2
+        set_dbms("Firebird")
+        try:
+            inject._goDns = lambda *_: None
+            inject.queryOutputLength = lambda expression, *_: 1
+            inject.bisection = lambda payload, expression, *_, **__: seen.append(expression) or (1, "x")
+            inject._goInference("P", "SELECT DISTINCT(r.a) FROM t r", field="r.a")
+        finally:
+            inject._goDns, inject.queryOutputLength, inject.bisection = saved
+        self.assertEqual(seen[-1], "SELECT a FROM (SELECT DISTINCT(r.a) FROM t r)")
+
 
 class TestValueParallelVerification(unittest.TestCase):
     """A value which fails its verification has to be extracted anew, not read back from the session where
