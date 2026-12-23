@@ -755,8 +755,9 @@ def getValue(expression, blind=True, union=True, error=True, time=True, fromUser
                 # undecodable bytes (the page charset couldn't represent the DBMS data) is silently
                 # corrupt. Re-fetch it via DBMS-side hex, which travels as ASCII regardless of the
                 # page charset - no user '--hex'/'--encoding' knowledge required. Gated, so clean
-                # or ASCII data pays nothing.
-                if (found and not conf.hexConvert and not conf.binaryFields and expected not in (EXPECTED.BOOL, EXPECTED.INT)
+                # or ASCII data pays nothing. Note: without casting (i.e. '--no-cast') numbers would be mangled
+                # (e.g. MySQL's HEX(37) is '25'), hence everything would be lost because of an invalid count.
+                if (found and not conf.hexConvert and not conf.noCast and not conf.binaryFields and expected not in (EXPECTED.BOOL, EXPECTED.INT)
                         and getTechnique() in (PAYLOAD.TECHNIQUE.UNION, PAYLOAD.TECHNIQUE.ERROR, PAYLOAD.TECHNIQUE.QUERY)
                         and Backend.getIdentifiedDbms() and hasattr(queries[Backend.getIdentifiedDbms()], "hex")
                         and (_pageCharsetCorrupted(value) or _looksLikeMisdecodedUtf8(value))):

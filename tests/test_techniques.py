@@ -734,6 +734,32 @@ class TestOneShotErrorUse(_ErrorCase):
         self._install_page(self._wrap(""))
         self.assertEqual(eu._oneShotErrorUse("SELECT x"), "")
 
+    def test_no_cast_without_hex_refetch(self):
+        # numbers (e.g. count) are mangled by hexadecimal encoding without casting, thus everything used to be lost
+        set_dbms("MySQL")
+        refetched = []
+        params = {"errorUse": inject.errorUse, "isTechniqueAvailable": inject.isTechniqueAvailable, "initTechnique": inject.initTechnique}
+        noCast, hexConvert, binaryFields = conf.get("noCast"), conf.get("hexConvert"), conf.get("binaryFields")
+
+        def errorUse(*args):
+            if conf.hexConvert:
+                refetched.append(True)
+                return [u"fine"]
+            return [u"\xf0\x9f\x98\x80"]
+
+        inject.errorUse, inject.isTechniqueAvailable, inject.initTechnique = errorUse, lambda technique: technique == PAYLOAD.TECHNIQUE.ERROR, lambda *args: None
+
+        try:
+            conf.hexConvert, conf.binaryFields = False, None
+            for conf.noCast, expected in ((False, (True, u"fine")), (True, (False, u"\xf0\x9f\x98\x80"))):
+                del refetched[:]
+                value = uu.unArrayizeValue(inject.getValue("SELECT name FROM users", dump=True))
+                self.assertEqual((bool(refetched), value), expected)
+        finally:
+            for name in params:
+                setattr(inject, name, params[name])
+            conf.noCast, conf.hexConvert, conf.binaryFields = noCast, hexConvert, binaryFields
+
     def test_plain_value_not_resumed_for_hex(self):
         # value corrupted by the page charset would be otherwise resumed instead of being re-fetched in its hexadecimal form
         store = {}
