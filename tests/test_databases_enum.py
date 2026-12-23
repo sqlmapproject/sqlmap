@@ -1077,6 +1077,15 @@ class TestDatabasesInference(_DbBase):
                 dbmod.inject.getValue = lambda *a, **k: retrieved
                 d.getColumns(onlyColNames=True, dumpMode=True)
                 self.assertEqual([re.search(r"column\(s\) '(.+?)'", _).group(1) for _ in messages], expected)
+
+            # definition of a view can't be retrieved, hence nothing is known about its columns
+            set_dbms("SQLite")
+            del messages[:]
+            d = self._fresh()
+            conf.tbl, conf.col = "v_users", "id"
+            dbmod.inject.getValue = lambda *a, **k: None
+            d.getColumns(onlyColNames=True, dumpMode=True)
+            self.assertEqual(messages, [])
         finally:
             dbmod.logger.warning = saved
 

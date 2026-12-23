@@ -676,7 +676,7 @@ class Databases(object):
                                 types[getUnicode(unArrayizeValue(columnData[0])).lower()] = unArrayizeValue(columnData[1])
 
                     missing = [unsafeSQLIdentificatorNaming(_) for _ in colList if unsafeSQLIdentificatorNaming(_).lower() not in types]
-                    if missing and (types or isNoneValue(values)):
+                    if missing and (types or isNoneValue(values) and Backend.getIdentifiedDbms() not in (DBMS.SQLITE, DBMS.FIREBIRD)):  # Note: query without a column condition returns nothing only if there is no such table (e.g. SQLite view)
                         warnMsg = "unable to find column(s) '%s' in the definition " % ", ".join(missing)
                         warnMsg += "of table '%s' (please check the spelling)" % unsafeSQLIdentificatorNaming(tbl)
                         logger.warning(warnMsg)
