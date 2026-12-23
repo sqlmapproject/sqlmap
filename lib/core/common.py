@@ -3596,6 +3596,12 @@ def findDynamicContent(firstPage, secondPage, merge=False):
                             suffix = trimAlphaNum(suffix)
                         break
 
+            # Note: changing value can (by a chance) have the same start/end in both pages
+            elif prefix and firstPage[blocks[i][0] + blocks[i][2]].isalnum():
+                prefix = re.sub(r"[^\W_]+\Z", "", prefix) or prefix
+            elif suffix and firstPage[blocks[i + 1][0] - 1].isalnum():
+                suffix = re.sub(r"\A[^\W_]+", "", suffix) or suffix
+
             marking = (prefix if prefix else None, suffix if suffix else None)
             if marking not in kb.dynamicMarkings:  # Note: avoiding duplicates (e.g. when accumulating markings across samples)
                 kb.dynamicMarkings.append(marking)

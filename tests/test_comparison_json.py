@@ -110,6 +110,12 @@ class TestDynamicMarkings(_OracleCase):
         findDynamicContent(page % "19:10:41", page % "19:10:42")
         self.assertEqual(self.ratio(page % "19:10:41", page % "20:59:03", "text/html"), 1.0)
 
+    def test_border_marking(self):
+        # start of the changing value can (by a chance) be the same in both pages
+        page = "<html><body><p>Product is available: widget</p><p>%s</p></body></html>"
+        findDynamicContent(page % "r1abcdef", page % "r1uvwxyz")
+        self.assertEqual(self.ratio(page % "r1abcdef", page % "r2ghijkl", "text/html"), 1.0)
+
     def test_volatile_json_values(self):
         # response identifiers, timestamps and such are not to be compared
         page = '{"requestId": "%s", "time": %d, "total": %d}'
