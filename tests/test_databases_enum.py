@@ -605,6 +605,26 @@ class TestDirectBinaryFields(_BaseEnumTest):
             self.assertEqual(queries_, ["SELECT id,HEX(photo) FROM app.photo ORDER BY id", "SELECT id,HEX(photo) FROM photo ORDER BY id"])
         finally:
             conf.binaryFields = saved
+class TestDirectStatements(_BaseEnumTest):
+    def test_not_wrapped_into_select(self):
+        from lib.request.direct import direct
+
+        executed = []
+
+        class _Connector(object):
+            def execute(self, query):
+                executed.append(query)
+
+        set_dbms("MySQL")
+        saved, conf.dbmsConnector = conf.get("dbmsConnector"), _Connector()
+        conf.direct = True
+        try:
+            statements = ["COMMIT", "START TRANSACTION; DELETE FROM a; COMMIT", "BEGIN; DELETE FROM a", "INSERT\nINTO a VALUES(1)"]
+            for statement in statements:
+                direct(statement)
+            self.assertEqual(executed, statements)
+        finally:
+            conf.dbmsConnector = saved
 class TestDirectStructuredValues(_BaseEnumTest):
     def test_array_and_json(self):
         from lib.request.direct import direct

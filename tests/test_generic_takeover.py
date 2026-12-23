@@ -254,14 +254,14 @@ class TestCustomSqlQuery(_GenericBase):
 
 
 class TestCustomSqlFile(_GenericBase):
-    def _runSqlFile(self, content, suffix=".sql"):
+    def _runSqlFile(self, content, suffix=".sql", dbms="MySQL"):
         handle, filename = tempfile.mkstemp(suffix=suffix)
         os.close(handle)
         self.addCleanup(os.unlink, filename)
         with io.open(filename, "w", encoding="utf-8", newline="") as f:
             f.write(content)
 
-        set_dbms("MySQL")
+        set_dbms(dbms)
         cmod.inject.getValue = lambda query, **k: "r"
         conf.sqlFile = filename
         Custom().sqlFile()
@@ -273,6 +273,18 @@ class TestCustomSqlFile(_GenericBase):
     def test_sqlfile_nonselect_snippet(self):
         cmod.inject.goStacked = lambda *a, **k: None
         self.assertEqual(self._runSqlFile(u"DROP TABLE x"), ["DROP TABLE x"])
+
+    def test_sqlfile_direct_multiple_statements(self):
+        cmod.inject.goStacked = lambda *a, **k: None
+        conf.direct = True
+        content = u"BEGIN TRANSACTION;\nINSERT INTO a VALUES('x;y');\nCREATE TRIGGER t AFTER INSERT ON a BEGIN DELETE FROM b; DELETE FROM c; END;\nCOMMIT;\nSELECT 1;"
+        self.assertEqual(self._runSqlFile(content), [content])
+        conf.dumper.sqlQueries = []
+        self.assertEqual(self._runSqlFile(content, dbms="SQLite"), ["INSERT INTO a VALUES('x;y')", "CREATE TRIGGER t AFTER INSERT ON a BEGIN DELETE FROM b; DELETE FROM c; END", "SELECT 1"])
+
+    def test_group_statements(self):
+        for statement in ("DECLARE x INT; BEGIN IF 1=1 THEN BEGIN y; END; END IF; END", "CREATE PROCEDURE p AS x INT; BEGIN y; END p", "BEGIN x; y; END"):
+            self.assertEqual(Custom()._groupStatements(["a"] + statement.split("; ") + ["b"]), ["a", statement, "b"])
 
     def test_sqlfile_preserves_percent_tokens_without_prompting(self):
         saved = common.readInput

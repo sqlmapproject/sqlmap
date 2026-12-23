@@ -289,6 +289,9 @@ DBMS_DICT = {
 # DBMS -> pure-python 'extra/dbwire' wire-protocol module, used as a dependency-free '-d' fallback when
 # neither a native driver nor SQLAlchemy is installed (a single module serves the whole compatible family,
 # e.g. 'postgres' also covers CockroachDB/CrateDB/Redshift/Greenplum)
+# Extra arguments for MySQL drivers (CLIENT.MULTI_STATEMENTS along with keeping of what was done before a failed statement)
+MYSQL_CONNECT_ARGS = {"client_flag": 0x00010000, "autocommit": True}
+
 DBWIRE_MODULES = {
     DBMS.PGSQL: "postgres",
     DBMS.CRATEDB: "postgres",  # CrateDB speaks the PostgreSQL wire protocol
@@ -400,8 +403,7 @@ SQL_STATEMENTS = {
 
     "SQL transaction": (
         "start transaction ",
-        "begin work ",
-        "begin transaction ",
+        "begin ",
         "commit ",
         "rollback ",
     ),

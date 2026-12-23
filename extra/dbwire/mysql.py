@@ -37,6 +37,7 @@ _CLIENT_CONNECT_WITH_DB = 0x00000008
 _CLIENT_PROTOCOL_41 = 0x00000200
 _CLIENT_TRANSACTIONS = 0x00002000
 _CLIENT_SECURE_CONNECTION = 0x00008000
+_CLIENT_MULTI_STATEMENTS = 0x00010000
 _CLIENT_MULTI_RESULTS = 0x00020000
 _CLIENT_PLUGIN_AUTH = 0x00080000
 _SERVER_MORE_RESULTS_EXISTS = 0x0008
@@ -382,7 +383,7 @@ def connect(host=None, port=3306, user=None, password=None, database=None, conne
         if not (server_caps & _CLIENT_PROTOCOL_41):
             raise OperationalError("server does not support the 4.1 protocol, which this client requires")
         wanted = (_CLIENT_LONG_PASSWORD | _CLIENT_LONG_FLAG | _CLIENT_PROTOCOL_41 |
-                  _CLIENT_TRANSACTIONS | _CLIENT_SECURE_CONNECTION | _CLIENT_MULTI_RESULTS | _CLIENT_PLUGIN_AUTH)
+                  _CLIENT_TRANSACTIONS | _CLIENT_SECURE_CONNECTION | _CLIENT_MULTI_STATEMENTS | _CLIENT_MULTI_RESULTS | _CLIENT_PLUGIN_AUTH)
         if database:
             wanted |= _CLIENT_CONNECT_WITH_DB
         flags = wanted & server_caps

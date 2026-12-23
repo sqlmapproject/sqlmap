@@ -221,6 +221,13 @@ class MysqlCapabilityTest(unittest.TestCase):
         except dbwire.OperationalError as ex:
             self.assertIn("4.1 protocol", str(ex))
 
+    def test_multiple_statements_are_requested(self):
+        try:
+            self._connect_with(_mysql._CLIENT_PROTOCOL_41 | _mysql._CLIENT_MULTI_STATEMENTS)
+        except dbwire.Error:
+            pass
+        self.assertTrue(struct.unpack("<I", bytes(self._last_sock.sent)[4:8])[0] & _mysql._CLIENT_MULTI_STATEMENTS)
+
     def test_client_flags_never_exceed_the_server_capabilities(self):
         caps = (_mysql._CLIENT_PROTOCOL_41 | _mysql._CLIENT_SECURE_CONNECTION | _mysql._CLIENT_LONG_PASSWORD)
         try:
@@ -866,10 +873,8 @@ class TestNativeConnectorErrors(unittest.TestCase):
                 raise self.error("foobar")
 
         class _Connection(object):
-            commits = 0
-
             def commit(self):
-                self.commits += 1
+                raise dbwire.ProgrammingError("foobar")
 
         saved = getattr(module, "pymysql", None)
         module.pymysql = dbwire
@@ -879,7 +884,9 @@ class TestNativeConnectorErrors(unittest.TestCase):
             for error in (dbwire.OperationalError, dbwire.ProgrammingError, dbwire.DataError, dbwire.IntegrityError):
                 connector.cursor.error = error
                 self.assertFalse(connector.execute("INSERT INTO foo VALUES (1)"))
-            self.assertEqual(connector.connector.commits, 4)
+
+            connector.cursor.execute = lambda query: None   # Note: error of the following statement
+            self.assertFalse(connector.execute("INSERT INTO foo VALUES (1); INSERT INTO bar VALUES (1)"))
         finally:
             if saved is None:
                 del module.pymysql

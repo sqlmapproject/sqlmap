@@ -16,6 +16,7 @@ import struct
 from lib.core.common import getSafeExString
 from lib.core.data import conf
 from lib.core.data import logger
+from lib.core.dicts import MYSQL_CONNECT_ARGS
 from lib.core.exception import SqlmapConnectionException
 from plugins.generic.connector import Connector as GenericConnector
 
@@ -33,7 +34,7 @@ class Connector(GenericConnector):
         self.initConnection()
 
         try:
-            self.connector = pymysql.connect(host=self.hostname, user=self.user, passwd=self.password, db=self.db, port=self.port, connect_timeout=conf.timeout, use_unicode=True)
+            self.connector = pymysql.connect(host=self.hostname, user=self.user, passwd=self.password, db=self.db, port=self.port, connect_timeout=conf.timeout, use_unicode=True, **MYSQL_CONNECT_ARGS)
         except (pymysql.OperationalError, pymysql.InternalError, pymysql.ProgrammingError, struct.error, UnicodeEncodeError, RuntimeError) as ex:  # Note: RuntimeError in case of missing (optional) 'cryptography' package
             raise SqlmapConnectionException(getSafeExString(ex))
 
@@ -52,13 +53,12 @@ class Connector(GenericConnector):
 
         try:
             self.cursor.execute(query)
+            self.connector.commit()     # Note: errors of the following statements (if any) are being raised here
             retVal = True
         except (pymysql.OperationalError, pymysql.ProgrammingError, pymysql.DataError, pymysql.IntegrityError) as ex:
             logger.log(logging.WARN if conf.dbmsHandler else logging.DEBUG, "(remote) %s" % getSafeExString(ex))
         except pymysql.InternalError as ex:
             raise SqlmapConnectionException(getSafeExString(ex))
-
-        self.connector.commit()
 
         return retVal
 

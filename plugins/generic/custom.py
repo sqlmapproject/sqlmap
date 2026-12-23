@@ -173,6 +173,30 @@ class Custom(object):
             elif output != "Quit":
                 dataToStdout("No output\n")
 
+    def _groupStatements(self, parts):
+        """
+        Puts back together statements having a body (e.g. triggers) that were split by a semicolon
+        """
+
+        retVal = []
+        depth = 0
+        opened = False
+
+        for part in parts:
+            if opened:
+                retVal[-1] += "; %s" % part
+            else:
+                retVal.append(part)
+                opened = re.search(r"(?i)\A(DECLARE\b|EXECUTE\s+BLOCK\b|CREATE\b.*\b(TRIGGER|PROCEDURE|FUNCTION|PACKAGE)\b|BEGIN\s+(?!(DEFERRED|IMMEDIATE|EXCLUSIVE|TRANSACTION|WORK)\b))", maskNested(part)) is not None
+
+            if opened:
+                begins = len(re.findall(r"(?i)\bBEGIN\b", maskNested(part)))
+                ends = 1 if re.search(r"(?i)\AEND\b(?!\s+(IF|LOOP|CASE|WHILE)\b)", part) else 0
+                depth += begins - ends
+                opened = depth > 0 or not (begins or ends)
+
+        return retVal
+
     def sqlFile(self):
         infoMsg = "executing SQL statements from given file(s)"
         logger.info(infoMsg)
@@ -194,7 +218,13 @@ class Custom(object):
 
             queries = [_.strip() for _ in queries if _.strip()]
 
-            if queries and all(query.lower().startswith(SQL_STATEMENTS["SQL SELECT statement"]) for query in queries):
+            if conf.direct and Backend.getIdentifiedDbms() not in (DBMS.MYSQL, DBMS.PGSQL, DBMS.MSSQL, DBMS.SYBASE) and zeroDepthSearch(snippet, ';'):  # Note: other drivers accept only one statement at a time
+                queries = [_ for _ in self._groupStatements(queries) if not re.search(r"(?i)\A(BEGIN|START|COMMIT|END)(\s+(DEFERRED|IMMEDIATE|EXCLUSIVE|TRANSACTION|WORK))*\Z", _)]  # Note: each statement is being committed on its own
+                single = True
+            else:
+                single = False
+
+            if queries and (single or all(query.lower().startswith(SQL_STATEMENTS["SQL SELECT statement"]) for query in queries)):
                 for query in queries:
                     conf.dumper.sqlQuery(query, self.sqlQuery(query))
             elif queries:

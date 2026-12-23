@@ -56,9 +56,11 @@ def direct(query, content=True, resume=True, dump=False):
     if Backend.isDbms(DBMS.ORACLE) and query.upper().startswith("SELECT ") and " FROM " not in query.upper():
         query = "%s FROM DUAL" % query
 
+    statement = re.sub(r"[\s;]+|\Z", " ", query.lower(), count=2)  # e.g. 'COMMIT', 'START TRANSACTION;...', 'INSERT\nINTO...'
+
     for sqlTitle, sqlStatements in SQL_STATEMENTS.items():
         for sqlStatement in sqlStatements:
-            if query.lower().startswith(sqlStatement) and sqlTitle != "SQL SELECT statement":
+            if statement.startswith(sqlStatement) and sqlTitle != "SQL SELECT statement":
                 select = False
                 break
 

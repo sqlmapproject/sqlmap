@@ -68,6 +68,32 @@ class TestSQLAlchemySqlitePath(unittest.TestCase):
         for value in (":b", "a :b", "::text", "\\:b", "\\\\:b:c", "12:30 %s 5%", "\\"):
             self.assertEqual(sa.select("SELECT '%s' FROM t WHERE x!=':b'" % value), [(value,)])
 
+    def test_mysql_error_of_following_statement(self):
+        class _Cursor(object):
+            executed = []
+
+            def execute(self, query):
+                self.executed.append(query)
+
+            def nextset(self):
+                raise ValueError("foobar")
+
+            def close(self):
+                pass
+
+        class _Connection(object):
+            connection = property(lambda self: self)
+
+            def cursor(self):
+                return _Cursor()
+
+        conf.direct = "mysql://foo:bar@localhost/baz"
+        conf.dbmsUser = conf.dbmsPass = None
+        sa = SQLAlchemy(dialect="mysql")
+        sa.connector = _Connection()
+        self.assertFalse(sa.execute("INSERT INTO a VALUES(':b'); INSERT INTO c VALUES(1)"))
+        self.assertEqual(_Cursor.executed, ["INSERT INTO a VALUES(':b'); INSERT INTO c VALUES(1)"])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

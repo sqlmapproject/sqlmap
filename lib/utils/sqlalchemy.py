@@ -57,6 +57,7 @@ def getSqlalchemy():
 
 from lib.core.data import conf
 from lib.core.data import logger
+from lib.core.dicts import MYSQL_CONNECT_ARGS
 from lib.core.exception import SqlmapConnectionException
 from lib.core.exception import SqlmapFilePathException
 from lib.core.exception import SqlmapMissingDependence
@@ -109,6 +110,8 @@ class SQLAlchemy(GenericConnector):
                     engine = _sqlalchemy.create_engine(self.address)
                 elif self.dialect == "postgresql":
                     engine = _sqlalchemy.create_engine(self.address, connect_args={"connect_timeout": int(conf.timeout)})
+                elif self.dialect == "mysql":
+                    engine = _sqlalchemy.create_engine(self.address, connect_args=dict(MYSQL_CONNECT_ARGS))
                 else:
                     engine = _sqlalchemy.create_engine(self.address, connect_args={})
 
@@ -167,6 +170,21 @@ class SQLAlchemy(GenericConnector):
     def execute(self, query, commit=True):
         _sqlalchemy = getSqlalchemy()
         retVal = False
+
+        if commit and self.dialect == "mysql":  # Note: SQLAlchemy hides (i.e. dumps to the stderr) errors of all statements after the first one
+            cursor = self.connector.connection.cursor()
+
+            try:
+                cursor.execute(query)
+                while cursor.nextset():
+                    pass
+                retVal = True
+            except Exception as ex:
+                logger.log(logging.WARN if conf.dbmsHandler else logging.DEBUG, "(remote) %s" % getSafeExString(ex))
+            finally:
+                cursor.close()
+
+            return retVal
 
         # Reference: https://stackoverflow.com/a/69491015
         if hasattr(_sqlalchemy, "text"):
