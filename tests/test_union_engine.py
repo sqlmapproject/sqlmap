@@ -343,7 +343,26 @@ class TestMssqlJsonAggFalsyValues(unittest.TestCase):
         self.assertEqual(self._dump('[{&quot;a&quot;:&quot;x &amp;amp;&quot;}]'), ["x &amp;"])     # page not being decoded (e.g. because of its Content-Type)
 
 
-class TestOldSqlite(unittest.TestCase):
+class TestUnionPosition(unittest.TestCase):
+    def _run(self, oracle, function, *args):
+        savedKb = dict((_, kb.get(_)) for _ in ("uChar", "forceWhere", "dbms", "forcedDbms", "stickyDBMS", "htmlFp", "tableFrom", "unionTemplate", "unionDuplicates", "errorIsNone", "resolutionDbms"))
+        savedConf = dict((_, conf.get(_)) for _ in ("parameters", "paramDict", "dbms", "dbmsHandler", "base64Parameter", "hashDB"))
+        savedInjection = (kb.injection.place, kb.injection.parameter, kb.injection.dbms)
+        savedQueryPage = Connect.queryPage
+        try:
+            reset_dbms()
+            kb.uChar, kb.forceWhere, kb.dbms, kb.htmlFp, kb.tableFrom, kb.unionTemplate = "NULL", None, None, [], None, None
+            kb.injection.place = kb.injection.parameter = kb.injection.dbms = None
+            conf.parameters, conf.paramDict, conf.dbms, conf.dbmsHandler, conf.base64Parameter, conf.hashDB = {PLACE.GET: "id=1"}, {PLACE.GET: {"id": "1"}}, None, None, (), None
+            Connect.queryPage = ut.Request.queryPage = staticmethod(oracle)
+            return function("-- -", PLACE.GET, "id", "", "", 2, *args)[1], kb.dbms
+        finally:
+            Connect.queryPage = ut.Request.queryPage = savedQueryPage
+            for target, saved in ((kb, savedKb), (conf, savedConf)):
+                for key in saved:
+                    target[key] = saved[key]
+            kb.injection.place, kb.injection.parameter, kb.injection.dbms = savedInjection
+
     def test_position_without_concat(self):
         # generic (i.e. DBMS not known) concatenation with CONCAT() is not supported on SQLite < 3.44
         def oracle(payload=None, place=None, content=False, raise404=True, **kwargs):
@@ -359,25 +378,25 @@ class TestOldSqlite(unittest.TestCase):
                 connection.close()
             return page, None, 200
 
-        savedKb = dict((_, kb.get(_)) for _ in ("uChar", "forceWhere", "dbms", "forcedDbms", "stickyDBMS", "htmlFp", "tableFrom", "unionTemplate", "unionDuplicates", "errorIsNone", "resolutionDbms"))
-        savedConf = dict((_, conf.get(_)) for _ in ("parameters", "paramDict", "dbms", "dbmsHandler", "base64Parameter", "hashDB"))
-        savedInjection = (kb.injection.place, kb.injection.parameter, kb.injection.dbms)
-        savedQueryPage = Connect.queryPage
-        try:
-            reset_dbms()
-            kb.uChar, kb.forceWhere, kb.dbms, kb.htmlFp, kb.tableFrom, kb.unionTemplate = "NULL", None, None, [], None, None
-            kb.injection.place = kb.injection.parameter = kb.injection.dbms = None
-            conf.parameters, conf.paramDict, conf.dbms, conf.dbmsHandler, conf.base64Parameter, conf.hashDB = {PLACE.GET: "id=1"}, {PLACE.GET: {"id": "1"}}, None, None, (), None
-            Connect.queryPage = ut.Request.queryPage = staticmethod(oracle)
-            payload, vector = ut._unionPosition("-- -", PLACE.GET, "id", "", "", 2, PAYLOAD.WHERE.NEGATIVE)
-            self.assertEqual(vector[0], 0)
-            self.assertEqual(kb.dbms, "SQLite")
-        finally:
-            Connect.queryPage = ut.Request.queryPage = savedQueryPage
-            for target, saved in ((kb, savedKb), (conf, savedConf)):
-                for key in saved:
-                    target[key] = saved[key]
-            kb.injection.place, kb.injection.parameter, kb.injection.dbms = savedInjection
+        vector, dbms = self._run(oracle, ut._unionPosition, PAYLOAD.WHERE.NEGATIVE)
+        self.assertEqual(vector[0], 0)
+        self.assertEqual(dbms, "SQLite")
+
+    def test_single_row_in_random_order(self):
+        # page shows only the first row, while DBMS (e.g. TiDB) returned the injected one before the original one by chance
+        def oracle(payload=None, place=None, content=False, raise404=True, **kwargs):
+            payload = agent.adjustLateValues(agent.removePayloadDelimiters(payload)).split('=', 1)[1]
+            values = re.findall(r"'([^']+)'", payload.split("UNION ALL SELECT")[1])
+            return "Hello %s" % "".join(values), None, 200
+
+        for unstable, where in ((True, PAYLOAD.WHERE.NEGATIVE), (False, PAYLOAD.WHERE.ORIGINAL)):
+            def server(payload=None, unstable=unstable, **kwargs):
+                page, headers, code = oracle(payload, **kwargs)
+                if not unstable:            # all of the rows are being shown
+                    page = "Hello luther %s" % " ".join("".join(re.findall(r"'([^']+)'", _)) * (15 if " FROM (" in _ else 1) for _ in agent.removePayloadDelimiters(payload).split("UNION ALL SELECT")[1:])
+                return page, headers, code
+            vector = self._run(server, ut._unionConfirm)[0]
+            self.assertEqual(vector[6], where)
 
 
 class TestMysqlJsonAggNoCast(unittest.TestCase):

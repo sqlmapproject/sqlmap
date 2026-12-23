@@ -357,6 +357,12 @@ def _unionConfirm(comment, place, parameter, prefix, suffix, count):
     if not validPayload:
         validPayload, vector = _unionPosition(comment, place, parameter, prefix, suffix, count, where=PAYLOAD.WHERE.NEGATIVE)
 
+    # Note: only some of the rows are being shown, while their order is not guaranteed (e.g. TiDB), hence better without the original ones
+    elif vector[8] and not conf.forcePartial:
+        _ = _unionPosition(comment, place, parameter, prefix, suffix, count, where=PAYLOAD.WHERE.NEGATIVE)
+        if all(_):
+            validPayload, vector = _
+
     return validPayload, vector
 
 def _unionTestByCharBruteforce(comment, place, parameter, value, prefix, suffix):
