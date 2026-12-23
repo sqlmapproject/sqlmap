@@ -55,7 +55,9 @@ class Filesystem(object):
             lengthQuery = "LENGTH(LOAD_FILE('%s'))" % remoteFile
 
         elif Backend.isDbms(DBMS.PGSQL) and not fileRead:
-            lengthQuery = "SELECT SUM(LENGTH(data)) FROM pg_largeobject WHERE loid=%d" % self.oid
+            inject.goStacked("INSERT INTO %s(%s) SELECT lo_import('%s')" % (self.fileTblName, self.tblField, remoteFile), silent=True)
+
+            lengthQuery = "SELECT (SELECT COALESCE(SUM(LENGTH(data)),0) FROM pg_largeobject WHERE loid=CAST(%s.%s AS OID)) FROM %s" % (self.fileTblName, self.tblField, self.fileTblName)  # Note: there is no row if the file is missing
 
         elif Backend.isDbms(DBMS.SQLITE):
             lengthQuery = "LENGTH(readfile('%s'))" % remoteFile

@@ -223,6 +223,26 @@ class TestGenericFilesystem(_FsBase):
             os.remove(path)
         self.assertIs(same, False)
 
+    def test_checkFileLength_pgsql_written_file(self):
+        # Note: written file has to be checked, not the large object it was exported from
+        set_dbms("PostgreSQL")
+        handle, path = tempfile.mkstemp()
+        os.close(handle)
+        stacked, queries = [], []
+        self.patch(self.module.inject, "goStacked", lambda q, *a, **k: stacked.append(q))
+        self.patch(self.module.inject, "getValue", lambda q, *a, **k: queries.append(q) or "0")
+        fs = self._fs()
+        fs.oid = 1234
+        try:
+            self.assertIs(fs._checkFileLength(path, "/tmp/foo"), True)      # Note: empty file
+            self.patch(self.module.inject, "getValue", lambda q, *a, **k: None)
+            self.assertIs(fs._checkFileLength(path, "/tmp/foo"), False)
+        finally:
+            os.remove(path)
+        self.assertIn("lo_import('/tmp/foo')", stacked[0])
+        self.assertIn("COALESCE(SUM(LENGTH(data)),0)", queries[0])
+        self.assertNotIn("1234", queries[0])
+
     # -- readFile ---------------------------------------------------------- #
     def test_readFile_decodes_hex_and_writes(self):
         # Drive the generic readFile orchestration with a stubbed stackedReadFile

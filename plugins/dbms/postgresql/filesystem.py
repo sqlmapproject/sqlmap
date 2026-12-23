@@ -94,5 +94,6 @@ class Filesystem(GenericFilesystem):
         written = self.askCheckWrittenFile(localFile, remoteFile, forceCheck)
 
         inject.goStacked("SELECT lo_unlink(%d)" % self.oid)
+        inject.goStacked("SELECT lo_unlink(CAST(%s AS OID)) FROM %s" % (self.tblField, self.fileTblName))  # Note: imported while checking the written file
 
         return written
