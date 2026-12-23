@@ -72,6 +72,9 @@ from thirdparty.six.moves import http_client as _http_client
 # per-byte Python generator over every response body
 _NON_PRINTABLE_BYTES_REGEX = re.compile(b"[^\t\n\r\x0b\x0c\x20-\x7e]")
 
+# (still open) attribute holding an URL
+_URL_ATTRIBUTE_REGEX = re.compile(b"(?i)\\b(?:href|src|action)\\s*=\\s*[\"']?[^\"'<>]*\\Z")
+
 @lockedmethod
 def forgeHeaders(items=None, base=None):
     """
@@ -425,7 +428,16 @@ def decodePage(page, contentEncoding, contentType, percentDecode=True):
             # e.g. %20%28%29
             if percentDecode:
                 if b"%" in page:
-                    page = re.sub(b"(?i)%([0-9a-f]{2})", lambda _: decodeHex(_.group(1)), page)
+                    def _(match):
+                        if match.group(1):
+                            return decodeHex(match.group(1))
+                        elif _URL_ATTRIBUTE_REGEX.search(page[max(0, match.start() - 1024):match.start()]):
+                            return re.sub(b"(?i)%([0-9a-f]{2})", lambda _: decodeHex(_.group(1)), match.group(0))
+                        else:
+                            return match.group(0)
+
+                    # Note: retrieved values (e.g. 'a%20b') have to be left as is, except inside of URLs (e.g. <a href="?name=a%2520b">)
+                    page = re.sub(("(?is)%%([0-9a-f]{2})|%s.*?%s" % (kb.chars.start, kb.chars.stop)).encode(), _, page)
 
             # e.g. &amp; (Note: escaped references - e.g. &amp;nbsp; - have to wait for the last phase, as those would be otherwise decoded twice)
             if b"&" in page:

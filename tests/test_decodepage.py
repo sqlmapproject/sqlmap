@@ -83,6 +83,21 @@ class TestCharset(unittest.TestCase):
         self.assertIn(u"АБВ", out)
 
 
+class TestPercentDecoding(unittest.TestCase):
+    """page is being URL-decoded, while the retrieved values (e.g. stored URLs) must not be changed"""
+
+    def test_retrieved_values(self):
+        value = "%s%%s%s" % (kb.chars.start, kb.chars.stop)
+        for page, expected in (
+            ("<b>a%20b</b>", "<b>a b</b>"),
+            ("<b>%41" + value % "a%20b" + "%41</b>", "<b>A" + value % "a%20b" + "A</b>"),
+            ("<td>" + value % "%Calendar" + "</td><td>" + value % "%DeepSee" + "</td>",) * 2,
+            ("<a href=\"/x\">" + value % "100%25" + "</a>",) * 2,
+            ("<a href=\"/x?a=1&b=" + value % "a%2520b%20c" + "\">%41</a>", "<a href=\"/x?a=1&b=" + value % "a%20b c" + "\">A</a>"),
+        ):
+            self.assertEqual(decodePage(page.encode("ascii"), None, "text/html; charset=utf-8"), expected)
+
+
 class TestNonAsciiCompatibleCharset(unittest.TestCase):
     """kb.pageEncoding is used for conversion of internal (ASCII) values too"""
 
