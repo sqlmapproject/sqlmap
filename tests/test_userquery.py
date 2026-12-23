@@ -27,6 +27,7 @@ from lib.core.common import maskNested
 from lib.core.common import stripOrderBy
 from lib.core.enums import DBMS
 from lib.core.settings import SQL_SCALAR_REGEX
+from lib.utils.userquery import MAX_LIMIT
 from lib.utils.userquery import forgeUserQuery
 
 ROWS = ((1, "ann", "it", 500), (2, "bob", "it", 300), (3, "cid", "hr", 300), (4, "dee", "hr", 700), (5, "eve", "ops", 100), (6, "fay", None, 100), (7, "o'neil, jr", "ops", 900))
@@ -108,6 +109,22 @@ class TestForgeUserQuery(unittest.TestCase):
                 if " ORDER BY " not in maskNested(cleanStatement(query)):
                     expected, result = sorted(expected, key=repr), sorted(result, key=repr)
                 self.assertEqual(result, expected, msg="%s -> %s" % (query, forged))
+
+    def test_tidb_ordering(self):
+        # results of DISTINCT, GROUP BY and UNION come in a random order on TiDB, while blind techniques retrieve the same row with multiple queries
+        from lib.core.common import Backend
+        from lib.core.enums import FORK
+        set_dbms(DBMS.MYSQL)
+        original = Backend.isFork
+        try:
+            for fork, order in ((FORK.TIDB, " ORDER BY 1 LIMIT %d" % MAX_LIMIT), (FORK.MARIADB, "")):
+                Backend.isFork = staticmethod(lambda _, fork=fork: _ == fork)
+                self.assertEqual(forgeUserQuery("SELECT DISTINCT name FROM emp"), "SELECT name FROM (SELECT DISTINCT name FROM emp%s) x" % order)
+                self.assertEqual(forgeUserQuery("SELECT name FROM emp GROUP BY name"), "SELECT name FROM (SELECT name FROM emp GROUP BY name%s) x" % order)
+                self.assertEqual(forgeUserQuery("SELECT name FROM a UNION SELECT name FROM b"), "SELECT name FROM (SELECT name FROM a UNION SELECT name FROM b%s) x" % order)
+                self.assertEqual(forgeUserQuery("SELECT name FROM emp"), "SELECT name FROM emp")
+        finally:
+            Backend.isFork = staticmethod(original)
 
     def test_untouched(self):
         for dbms in (DBMS.MYSQL, DBMS.PGSQL, DBMS.MSSQL, DBMS.ORACLE, DBMS.SQLITE, DBMS.FIREBIRD):

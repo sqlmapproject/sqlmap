@@ -17,6 +17,7 @@ from lib.core.common import zeroDepthSearch
 from lib.core.compat import xrange
 from lib.core.dicts import FROM_DUMMY_TABLE
 from lib.core.enums import DBMS
+from lib.core.enums import FORK
 from lib.core.enums import PAYLOAD
 
 # Note: all regular expressions are meant for a maskNested() form of a query
@@ -301,7 +302,9 @@ def forgeUserQuery(query, stable=True):
     # Fields of the same row are being retrieved with separate queries, while (e.g.) usage of a different index
     # changes the order of rows, thus silently mixing the data of different ones
     # Note: MySQL materializes such derived table, hence only the ambiguous ORDER BY has to be dealt with
-    if stable and separated and (ordered or dbms != DBMS.MYSQL) and not re.search(r"(?i)\bWITH\s+TIES\b", outer):
+    # Note: TiDB returns results of DISTINCT, GROUP BY and UNION in a random order, hence, even a single field (retrieved character by character) has to be ordered
+    parallel = Backend.isFork(FORK.TIDB) and not isTechniqueAvailable(PAYLOAD.TECHNIQUE.UNION) and (separated or combined or re.search(r"(?i)\A\(*SELECT\s+DISTINCT\b|\bGROUP\s+BY\b", outer) is not None)
+    if stable and (separated or parallel) and (ordered or parallel or dbms != DBMS.MYSQL) and not re.search(r"(?i)\bWITH\s+TIES\b", outer):
         end = limit.start() if limit else len(forged)
         used = [re.sub(r"(?i)\s+(ASC|DESC)\b.*", "", _).strip().lower() for _ in splitFields(forged[ordered.end():end])] if ordered else []
         ties = [str(i + 1) for i in xrange(len(fields)) if not any(_ in used for _ in (str(i + 1), fields[i][0].lower(), fields[i][1].lower()))]
@@ -317,7 +320,7 @@ def forgeUserQuery(query, stable=True):
             else:
                 index = re.search(SELECT_REGEX, maskNested(forged)).end()
                 forged = "%s TOP %d %s" % (forged[:index].rstrip(), MAX_TOP, forged[index:])
-    elif dbms in (DBMS.MYSQL, DBMS.SQLITE) and not limit and (ordered or separated):
+    elif dbms in (DBMS.MYSQL, DBMS.SQLITE) and not limit and (ordered or separated or parallel):
         forged = "%s LIMIT %d" % (forged, MAX_LIMIT)
 
     # Note: otherwise, the engine would order rows by itself
