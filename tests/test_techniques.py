@@ -2263,6 +2263,24 @@ class TestInferenceProxy(unittest.TestCase):
             restore_attrs(saved)
             restore_attrs(savedAgent)
 
+    def test_multiple_fields_with_distinct(self):
+        # DISTINCT applied only to the first one of (separately retrieved) fields mixes values of different rows
+        saved = save_attrs(inject, "_goInference", "initTechnique", "getTechniqueData")
+        savedAgent = save_attrs(agent, "prefixQuery", "suffixQuery", "payload")
+        queries_ = []
+        set_dbms("H2")
+        try:
+            inject.initTechnique = lambda *args: None
+            inject.getTechniqueData = lambda *args: AttribDict({"vector": "x"})
+            agent.prefixQuery = agent.suffixQuery = lambda value, *args, **kwargs: value
+            agent.payload = lambda *args, **kwargs: "x"
+            inject._goInference = lambda payload, expression, *args, **kwargs: queries_.append(expression) or "x"
+            inject._goInferenceProxy("SELECT DISTINCT(name),surname FROM users LIMIT 1 OFFSET 0")
+        finally:
+            restore_attrs(saved)
+            restore_attrs(savedAgent)
+        self.assertEqual(queries_, ["SELECT name FROM users LIMIT 1 OFFSET 0", "SELECT surname FROM users LIMIT 1 OFFSET 0"])
+
 
 class TestValueParallelEncoding(unittest.TestCase):
     def test_values_are_encoded(self):

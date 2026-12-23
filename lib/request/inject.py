@@ -207,6 +207,11 @@ def _goInferenceProxy(expression, fromUser=False, batch=False, unpack=True, char
     if not unpack:
         return _goInference(payload, expression, charsetType, firstChar, lastChar, dump)
 
+    match = re.search(r"\ASELECT DISTINCT\(([^()]+)\),", expression)
+    if match:  # Note: fields are being retrieved one by one, while DISTINCT would apply (and reorder) only the first one
+        singleTimeWarnMessage("DISTINCT is not supported in provided SQL queries (results can contain duplicates)")
+        expression = expression.replace("DISTINCT(%s)" % match.group(1), match.group(1), 1)
+
     _, _, _, _, _, expressionFieldsList, expressionFields, _ = agent.getFields(expression)
 
     rdbRegExp = re.search(r"RDB\$GET_CONTEXT\([^)]+\)", expression, re.I)
