@@ -75,6 +75,7 @@ class TestLimitQuery(unittest.TestCase):
         # DESC was left before the (moved) ORDER BY clause, thus being used as an alias of the table
         set_dbms(DBMS.HSQLDB)
         self.assertEqual(agent.limitQuery(1, "SELECT id FROM users ORDER BY id DESC, name ASC", "id"), "SELECT LIMIT 1 1 id FROM users ORDER BY id DESC, name ASC")
+        self.assertEqual(agent.limitQuery(1, "SELECT DISTINCT(table_schem) FROM t"), "SELECT DISTINCT(table_schem) FROM t ORDER BY 1 LIMIT 1 OFFSET 1")
 
     def test_mssql_is_top_based(self):
         set_dbms(DBMS.MSSQL)

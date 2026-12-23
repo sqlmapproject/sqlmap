@@ -1209,7 +1209,7 @@ class Agent(object):
         orderBy = None
 
         # Note: some DBMSes (e.g. TiDB) return the distinct values in a random order, while (e.g.) blind techniques retrieve the same one with multiple queries
-        if limitedQuery.startswith("SELECT DISTINCT(") and len(splitFields(untilFrom[7:])) == 1 and " ORDER BY " not in limitedQuery and Backend.getIdentifiedDbms() in (DBMS.MYSQL, DBMS.PGSQL, DBMS.PRESTO, DBMS.CRATEDB, DBMS.CLICKHOUSE, DBMS.VERTICA):
+        if limitedQuery.startswith("SELECT DISTINCT(") and len(splitFields(untilFrom[7:])) == 1 and " ORDER BY " not in limitedQuery and Backend.getIdentifiedDbms() in (DBMS.MYSQL, DBMS.PGSQL, DBMS.PRESTO, DBMS.CRATEDB, DBMS.CLICKHOUSE, DBMS.VERTICA, DBMS.HSQLDB):
             limitedQuery += " ORDER BY 1"
 
         if Backend.getIdentifiedDbms() in (DBMS.MYSQL, DBMS.PGSQL, DBMS.SQLITE, DBMS.VERTICA, DBMS.PRESTO, DBMS.MIMERSQL, DBMS.CUBRID, DBMS.EXTREMEDB, DBMS.DERBY):
@@ -1257,7 +1257,7 @@ class Agent(object):
                 limitedQuery = re.sub(r"\s*%s\s*" % re.escape(match.group(0)), " ", limitedQuery).strip()
                 limitedQuery += " %s" % match.group(0)
 
-            if query.startswith("SELECT "):
+            if query.startswith("SELECT ") and not query.startswith("SELECT DISTINCT("):
                 limitStr = queries[Backend.getIdentifiedDbms()].limit.query % (num, 1)
                 limitedQuery = limitedQuery.replace("SELECT ", "SELECT %s " % limitStr, 1)
             else:
