@@ -276,6 +276,10 @@ class XP_cmdshell(object):
                 hashDBWrite(HASHDB_KEYS.KB_XP_CMDSHELL_AVAILABLE, kb.xpCmdshellAvailable)
 
             if not kb.xpCmdshellAvailable:
+                if self.xpCmdshellStr != "master..xp_cmdshell":  # Note: must not be left behind
+                    inject.goStacked(agent.runAsDBMSUser("EXEC master..sp_executesql N'DROP PROCEDURE %s'" % self.xpCmdshellStr.split('.')[-1]), silent=True)
+                    self.xpCmdshellStr = "master..xp_cmdshell"
+
                 errMsg = "unable to proceed without xp_cmdshell"
                 raise SqlmapUnsupportedFeatureException(errMsg)
 

@@ -57,6 +57,27 @@ class TestXpCmdshellForge(unittest.TestCase):
         self.assertIn("6101", fs._forgedCmd.lower())        # U+0161 little-endian (0x61 0x01)
         self.assertNotIn("c5a1", fs._forgedCmd.lower())     # UTF-8 encoding (the bug)
 
+    def test_created_procedure_is_removed_after_failure(self):
+        from lib.core.exception import SqlmapUnsupportedFeatureException
+        from lib.takeover import xp_cmdshell
+
+        fs = _mssqlHandler()
+        fs.xpCmdshellStr = "master..xp_cmdshell"
+        fs._xpCmdshellCheck = lambda: False
+        fs._xpCmdshellConfigure = lambda mode: None
+        fs._xpCmdshellCreate = lambda: setattr(fs, "xpCmdshellStr", "master..new_xp_cmdshell")
+
+        queries = []
+        saved = xp_cmdshell.inject.goStacked, xp_cmdshell.hashDBWrite, conf.batch, kb.xpCmdshellAvailable
+        xp_cmdshell.inject.goStacked, xp_cmdshell.hashDBWrite, conf.batch, kb.xpCmdshellAvailable = lambda query, *args, **kwargs: queries.append(query), lambda *args: None, True, False
+        try:
+            self.assertRaises(SqlmapUnsupportedFeatureException, fs.xpCmdshellInit)
+        finally:
+            xp_cmdshell.inject.goStacked, xp_cmdshell.hashDBWrite, conf.batch, kb.xpCmdshellAvailable = saved
+
+        self.assertEqual(queries, ["EXEC master..sp_executesql N'DROP PROCEDURE new_xp_cmdshell'"])
+        self.assertEqual(fs.xpCmdshellStr, "master..xp_cmdshell")
+
     def test_blank_line_is_echoed_as_echo_dot(self):
         fs = _mssqlHandler()
         emitted = []
