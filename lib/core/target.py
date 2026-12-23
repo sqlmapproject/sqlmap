@@ -529,6 +529,7 @@ def _resumeHashDBValues():
     kb.brute.columns = hashDBRetrieve(HASHDB_KEYS.KB_BRUTE_COLUMNS, True) or kb.brute.columns
     kb.chars = hashDBRetrieve(HASHDB_KEYS.KB_CHARS, True) or kb.chars
     kb.dynamicMarkings = hashDBRetrieve(HASHDB_KEYS.KB_DYNAMIC_MARKINGS, True) or kb.dynamicMarkings
+    kb.dynamicStructure, kb.pageStructurallyStable, kb.heavilyDynamic = hashDBRetrieve(HASHDB_KEYS.KB_DYNAMIC_STRUCTURE, True) or (kb.dynamicStructure, kb.pageStructurallyStable, kb.heavilyDynamic)
     # Note: the value is stored as text ("True"/"False"); coerce back to bool, otherwise a resumed
     # "False" is a truthy string and would wrongly mark xp_cmdshell as available
     kb.xpCmdshellAvailable = (hashDBRetrieve(HASHDB_KEYS.KB_XP_CMDSHELL_AVAILABLE) == str(True)) or kb.xpCmdshellAvailable

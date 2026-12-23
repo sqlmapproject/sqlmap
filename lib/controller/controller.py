@@ -316,6 +316,7 @@ def _saveToHashDB():
 
     if not hashDBRetrieve(HASHDB_KEYS.KB_DYNAMIC_MARKINGS):
         hashDBWrite(HASHDB_KEYS.KB_DYNAMIC_MARKINGS, kb.dynamicMarkings, True)
+        hashDBWrite(HASHDB_KEYS.KB_DYNAMIC_STRUCTURE, [kb.dynamicStructure, kb.pageStructurallyStable, kb.heavilyDynamic], True)
 
 def _saveToResultsFile():
     if not conf.resultsFP:

@@ -507,6 +507,27 @@ class TestResumeHashDBValues(_TargetTestBase):
                 kb[key] = value
 
 
+    def test_page_comparison(self):
+        # way of page comparison used for detection has to be used for the resumed injection too
+        import lib.controller.controller as controller
+
+        names = ("dynamicStructure", "pageStructurallyStable", "heavilyDynamic")
+        saved = dict((_, kb.get(_)) for _ in names + ("tamperFunctions", "injections", "absFilePaths", "dynamicMarkings"))
+
+        try:
+            self._base()
+            kb.absFilePaths, kb.injections, kb.tamperFunctions, kb.dynamicMarkings = set(), [], [], []
+            kb.dynamicStructure, kb.pageStructurallyStable, kb.heavilyDynamic = True, None, True
+            controller._saveToHashDB()
+            conf.hashDB.flush()
+            kb.dynamicStructure, kb.pageStructurallyStable, kb.heavilyDynamic = False, None, False
+            _resumeHashDBValues()
+            self.assertEqual([kb[_] for _ in names], [True, None, True])
+        finally:
+            for key, value in saved.items():
+                kb[key] = value
+
+
 class TestSetHashDB(_TargetTestBase):
     def test_derives_session_file_under_output_path(self):
         out = self._outdir("hdb_out")
