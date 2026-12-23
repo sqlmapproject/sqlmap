@@ -270,7 +270,7 @@ class TestCharComparisonHuffman(unittest.TestCase):
         Connect.queryPage = self._saved_qp
         inf.Request.queryPage = self._saved_qp
 
-    def _extract(self, secret, no_huffman=False, length="auto"):
+    def _extract(self, secret, no_huffman=False, length="auto", charsetType=None):
         db = sqlite3.connect(":memory:")
         db.execute("CREATE TABLE v (s TEXT)")
         db.execute("INSERT INTO v VALUES (?)", (secret,))
@@ -304,7 +304,7 @@ class TestCharComparisonHuffman(unittest.TestCase):
         td = getCurrentThreadData()
         td.shared.value = ""
         count, value = inf.bisection("SUBSTR((%s),%d,1)>'%c'", "SELECT s FROM v",
-                                     length=len(secret) if length == "auto" else length, dump=True)
+                                     length=len(secret) if length == "auto" else length, charsetType=charsetType, dump=True)
         db.close()
         huffmanProbes = kb.huffmanProbes
         return value, count, huffmanProbes
@@ -324,6 +324,18 @@ class TestCharComparisonHuffman(unittest.TestCase):
         for secret in (u"caf\xe9", u"a\u4e2dZ"):
             value, _, _ = self._extract(secret)
             self.assertEqual(value, secret)
+
+    def test_blank_instead_of_number(self):
+        # NULL is retrieved as a blank, also when a number (e.g. length) is expected
+        value, count, _ = self._extract(" ", length=None, charsetType=CHARSET_TYPE.DIGITS)
+        self.assertFalse(value)
+        self.assertLess(count, 10)
+        self.assertEqual(self._extract("105", length=None, charsetType=CHARSET_TYPE.DIGITS)[0], "105")
+
+    def test_newlines(self):
+        for no_huffman in (False, True):
+            for secret in ("a\nb\n", "a\r\nb\r\n"):
+                self.assertEqual(self._extract(secret, no_huffman=no_huffman)[0], secret)
 
     def test_repeated_value_uses_fewer_requests_than_classic(self):
         secret = "a" * 30

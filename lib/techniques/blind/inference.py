@@ -1218,11 +1218,8 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
                 shiftTable = [8, 4, 2, 2, 3, 3, 3]
 
             if "'%s'" % CHAR_INFERENCE_MARK in payload:
-                for char in ('\n', '\r'):
-                    if ord(char) in charTbl:
-                        if not isinstance(charTbl, list):
-                            charTbl = list(charTbl)
-                        charTbl.remove(ord(char))
+                # Note: into a new list, as the given one is shared between the characters
+                charTbl = [_ for _ in charTbl if _ not in (ord('\n'), ord('\r'))]
 
             if not charTbl:
                 return None
@@ -1379,7 +1376,7 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
                         else:
                             retVal = minValue + 1
 
-                            if retVal in originalTbl or (retVal == ord('\n') and CHAR_INFERENCE_MARK in payload):
+                            if retVal in originalTbl:
                                 # Once jitter has been observed this run, confirm EVERY resolved character
                                 # (via the best-of-3 vote in validateChar), not only visibly-glitched ones:
                                 # a same-HTTP-code junk that resembles a model corrupts a bit INVISIBLY, and a
