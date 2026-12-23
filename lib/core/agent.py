@@ -584,8 +584,8 @@ class Agent(object):
                 elif Backend.isDbms(DBMS.MYSQL) and kb.get("mysqlUtf8mb4"):
                     # NCHAR (utf8mb3) downgrades 4-byte chars (emoji) to '?'; utf8mb4 preserves them
                     nulledCastedField = "CAST(%s AS CHAR CHARACTER SET utf8mb4)" % field
-                elif Backend.isDbms(DBMS.DERBY) and re.search(r"(?i)\bCOUNT\(", field):
-                    # Derby rejects CAST(INTEGER AS VARCHAR); route the numeric COUNT through a CHAR intermediate
+                elif Backend.isDbms(DBMS.DERBY) and re.search(r"(?i)\bCOUNT\(|\ALENGTH\(", field):
+                    # Derby rejects CAST(INTEGER AS VARCHAR); route the numeric COUNT/LENGTH through a CHAR intermediate
                     nulledCastedField = rootQuery.cast.query % ("CAST(%s AS CHAR(254))" % field)
                 elif not (Backend.isDbms(DBMS.SQLITE) and not isDBMSVersionAtLeast('3')):
                     nulledCastedField = rootQuery.cast.query % field
@@ -748,7 +748,7 @@ class Agent(object):
         try:
             columns = kb.data.cachedColumns[safeSQLIdentificatorNaming(conf.db)][safeSQLIdentificatorNaming(table, True)]
             for name, type_ in columns.items():
-                type_ = type_.upper().split('(')[0] if type_ else type_  # e.g. array(integer)
+                type_ = re.sub(r"\(.*| NOT NULL\Z", "", type_.upper()) if type_ else type_  # e.g. array(integer)
                 if type_ and type_ in DUMP_DATA_PREPROCESS.get(Backend.getDbms(), {}) and name == field:
                     retVal = DUMP_DATA_PREPROCESS[Backend.getDbms()][type_] % name
                     break

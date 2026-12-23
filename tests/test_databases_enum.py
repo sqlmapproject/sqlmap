@@ -540,6 +540,36 @@ class TestPreprocessField(_BaseEnumTest):
                 self.assertEqual(agent.preprocessField(table, "img"), "CONVERT(VARBINARY(MAX),img)", table)
         finally:
             kb.dbms, kb.data.cachedColumns = saved, savedColumns
+
+    def test_derby_numeric_columns(self):
+        # Derby refuses CAST(<numeric> AS VARCHAR)
+        from lib.core.agent import agent
+
+        set_dbms("Apache Derby")
+        saved, savedColumns = kb.dbms, kb.data.get("cachedColumns")
+        try:
+            kb.dbms = "Apache Derby"
+            conf.db = "APP"
+            kb.data.cachedColumns = {"APP": {"T": {"A": "INTEGER NOT NULL", "B": "DECIMAL(5,2) NOT NULL", "C": "DOUBLE", "D": "VARCHAR(5) NOT NULL"}}}
+            self.assertEqual([agent.preprocessField("APP.T", _) for _ in "ABCD"], ["CHAR(A)", "CHAR(B)", "CHAR(C)", "D"])
+            self.assertEqual(agent.nullAndCastField("LENGTH(D)"), "COALESCE(RTRIM(CAST(CAST(LENGTH(D) AS CHAR(254)) AS VARCHAR(32672))),' ')")
+        finally:
+            kb.dbms, kb.data.cachedColumns = saved, savedColumns
+
+    def test_derby_blind_column_type(self):
+        set_dbms("Apache Derby")
+        d = self._fresh()
+        conf.db, conf.tbl = "APP", "T"
+        seen = []
+
+        def getValue(query, *args, **kwargs):
+            seen.append(query)
+            return "1" if "COUNT(" in query else "ID" if "CASE" not in query else 'B'
+        dbmod.inject.getValue = getValue
+        self._enable_inference()
+        columns = d.getColumns(onlyColNames=True, dumpMode=True)
+        self.assertIn("WHEN UPPER(RTRIM(CAST(COLUMNDATATYPE AS CHAR(254)))) LIKE 'INTEGER%' THEN", seen[-1])
+        self.assertEqual(list(columns.values()), [{"T": {"ID": "DECIMAL"}}])
 class TestDirectBinaryFields(_BaseEnumTest):
     def test_table_named_as_binary_column(self):
         from lib.request.direct import direct

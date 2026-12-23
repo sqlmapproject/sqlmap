@@ -464,6 +464,15 @@ DUMP_DATA_PREPROCESS = {
     DBMS.MYSQL: {
         "GEOMETRY": "ST_AsText(%s)"
     },
+    DBMS.DERBY: {       # Note: can't be casted to VARCHAR
+        "SMALLINT": "CHAR(%s)",
+        "INTEGER": "CHAR(%s)",
+        "BIGINT": "CHAR(%s)",
+        "DECIMAL": "CHAR(%s)",
+        "NUMERIC": "CHAR(%s)",
+        "REAL": "CHAR(%s)",
+        "DOUBLE": "CHAR(%s)"
+    },
     DBMS.PRESTO: {      # Note: can't be casted to VARCHAR
         "ARRAY": "JSON_FORMAT(CAST(%s AS JSON))",
         "JSON": "JSON_FORMAT(CAST(%s AS JSON))",
