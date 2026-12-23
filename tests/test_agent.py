@@ -30,6 +30,7 @@ stdlib unittest only (no pytest / no pip); works on Python 2.7 and 3.x.
 
 import os
 import re
+import sqlite3
 import sys
 import unittest
 
@@ -751,6 +752,23 @@ class TestNullAndCastFieldNoCast(DbmsStateMixin, unittest.TestCase):
                 self.assertIn(expected, agent.hexConvertField("img"))
         finally:
             kb.dbmsVersion = saved
+
+    def test_sqlite_binary_field_null(self):
+        # HEX(NULL) is an empty string in SQLite, hence NULL would be shown as a blank value
+        saved = conf.get("binaryFields"), conf.get("direct")
+        set_dbms(DBMS.SQLITE)
+        try:
+            conf.binaryFields, conf.direct, conf.noCast = ["photo"], None, False
+            connection = sqlite3.connect(":memory:")
+            for value, expected in (("NULL", " "), ("X''", ""), ("X'00FF'", "00FF")):
+                query = "SELECT %s FROM (SELECT %s AS photo)" % (agent.nullAndCastField("photo"), value)
+                self.assertEqual(connection.execute(query).fetchone()[0], expected)
+            connection.close()
+            self.assertEqual(agent.hexConvertField("name"), "HEX(name)")
+            conf.noCast = True      # Note: NULL would result with a loss of the whole row
+            self.assertEqual(agent.hexConvertField("photo"), "HEX(photo)")
+        finally:
+            conf.binaryFields, conf.direct = saved
 
     def test_binary_field_with_hex_switch(self):
         # value is being decoded once in case of --hex, thus raw bytes have to be sent as hexadecimal text

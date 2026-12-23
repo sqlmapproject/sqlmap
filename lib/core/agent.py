@@ -513,6 +513,8 @@ class Agent(object):
 
             if Backend.isDbms(DBMS.MSSQL) and isDBMSVersionAtLeast("2008"):  # Note: fn_varbintohexstr() is too slow (quadratic) for anything longer than 8000 bytes, hence those are trimmed there
                 hexField = "CONVERT(NVARCHAR(MAX),CAST(%s AS VARBINARY(MAX)),1)" % field
+            elif Backend.isDbms(DBMS.SQLITE) and field in (conf.binaryFields or []) and (conf.direct or not conf.noCast):  # Note: HEX(NULL) is an empty string there
+                hexField = "(CASE WHEN %s IS NULL THEN NULL ELSE %s END)" % (field, hexField)
         else:
             warnMsg = "switch '--hex' is currently not supported on DBMS '%s'" % Backend.getIdentifiedDbms()
             singleTimeWarnMessage(warnMsg)
