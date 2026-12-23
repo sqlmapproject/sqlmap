@@ -356,6 +356,18 @@ class TestGetTables(_BaseEnumTest):
         dbmod.inject.getValue = lambda query, *a, **k: "1" if k.get("expected") == EXPECTED.INT else ["users"]
         self.assertEqual(d.getTables(), {"test": ["users"]})
 
+    def test_get_tables_inference_exclude_sysdbs_cockroachdb(self):
+        from lib.core.settings import PGSQL_SYSTEM_DBS
+        set_dbms("PostgreSQL")
+        self._enable_inference()
+        d = self._fresh()
+        d.excludeDbsList = PGSQL_SYSTEM_DBS
+        kb.data.cachedDbs = ["crdb_internal", "information_schema", "pg_catalog", "pg_extension", "public"]
+        conf.db = conf.tbl = None
+        conf.excludeSysDbs = True
+        dbmod.inject.getValue = lambda query, *a, **k: "1" if k.get("expected") == EXPECTED.INT else ["users"]
+        self.assertEqual(d.getTables(), {"public": ["users"]})
+
 
 class TestGetColumns(_BaseEnumTest):
     def _run_direct(self, dbms, db, tbl, rows):
