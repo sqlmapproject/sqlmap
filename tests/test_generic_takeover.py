@@ -796,7 +796,30 @@ class TestPostgreSQLCopyExec(_GenericBase):
             pmod.inject.goStacked, pmod.inject.getValue = saved
 
         self.assertEqual(output, "a\tb\nc\\d")
-        self.assertIn("FROM PROGRAM E'(echo ''x''\n)||true' WITH (FORMAT csv, DELIMITER E'\\x01', QUOTE E'\\x02', NULL E'\\x03')", queries[0])
+        self.assertIn("FROM PROGRAM E'(echo ''x''\n)|tr -d ''\\134000-\\134003\\134015''' WITH (FORMAT csv, DELIMITER E'\\x01', QUOTE E'\\x02', NULL E'\\x03', ENCODING 'LATIN1')", queries[0])
+
+    def test_output_charset(self):
+        import plugins.dbms.postgresql.takeover as pmod
+
+        set_dbms("PostgreSQL")
+        conf.direct = True
+        saved = (pmod.inject.goStacked, pmod.inject.getValue, pmod.inject.checkBooleanExpression)
+        self._force_os(OS.LINUX)
+        handler = pmod.Takeover()
+        handler.cmdTblName, handler.tblField = "cmdtbl", "data"
+
+        try:
+            pmod.inject.goStacked = lambda query, **kwargs: None
+            for utf8, retrieved, expected in (
+                (True, u"\xc5\xa1 \xe6\x97\xa5", u"\u0161 \u65e5"),     # UTF-8 output being read as LATIN1
+                (True, u"caf\xe9 \xff", u"caf\xe9 \xff"),               # not a valid UTF-8
+                (False, u"\xc5\xa1", u"\xc5\xa1"),
+            ):
+                pmod.inject.checkBooleanExpression = lambda query, **kwargs: utf8
+                pmod.inject.getValue = lambda query, **kwargs: retrieved
+                self.assertEqual(handler.copyExecCmd("foobar"), expected)
+        finally:
+            pmod.inject.goStacked, pmod.inject.getValue, pmod.inject.checkBooleanExpression = saved
 
 
 class TestHexadecimalEscapesInCommands(_GenericBase):
