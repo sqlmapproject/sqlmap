@@ -111,12 +111,15 @@ class SQLAlchemy(GenericConnector):
                 elif self.dialect == "postgresql":
                     engine = _sqlalchemy.create_engine(self.address, connect_args={"connect_timeout": int(conf.timeout)})
                 elif self.dialect == "mysql":
-                    engine = _sqlalchemy.create_engine(self.address, connect_args=dict(MYSQL_CONNECT_ARGS))
+                    engine = _sqlalchemy.create_engine(self.address, connect_args=dict(MYSQL_CONNECT_ARGS, connect_timeout=int(conf.timeout), read_timeout=int(conf.timeout)))
                 else:
                     engine = _sqlalchemy.create_engine(self.address, connect_args={})
 
                 self.engine = engine
                 self.connector = engine.connect()
+
+                if self.dialect == "mysql":     # Note: needed only for services not responding with a greeting, while queries can last longer
+                    self.connector.connection.connection._read_timeout = None
             except (TypeError, ValueError) as ex:
                 if "_get_server_version_info" in traceback.format_exc():
                     try:

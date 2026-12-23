@@ -34,9 +34,11 @@ class Connector(GenericConnector):
         self.initConnection()
 
         try:
-            self.connector = pymysql.connect(host=self.hostname, user=self.user, passwd=self.password, db=self.db, port=self.port, connect_timeout=conf.timeout, use_unicode=True, **MYSQL_CONNECT_ARGS)
+            self.connector = pymysql.connect(host=self.hostname, user=self.user, passwd=self.password, db=self.db, port=self.port, connect_timeout=conf.timeout, read_timeout=conf.timeout, use_unicode=True, **MYSQL_CONNECT_ARGS)
         except (pymysql.OperationalError, pymysql.InternalError, pymysql.ProgrammingError, struct.error, UnicodeEncodeError, RuntimeError) as ex:  # Note: RuntimeError in case of missing (optional) 'cryptography' package
             raise SqlmapConnectionException(getSafeExString(ex))
+
+        self.connector._read_timeout = None     # Note: needed only for services not responding with a greeting, while queries can last longer
 
         self.initCursor()
         self.printConnected()

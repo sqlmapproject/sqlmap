@@ -30,7 +30,9 @@ class Connector(GenericConnector):
         self.initConnection()
 
         try:
-            self.connector = clickhouse_connect.dbapi.connect(host=self.hostname, port=self.port, username=self.user, password=self.password, database=self.db)
+            self.connector = clickhouse_connect.dbapi.connect(host=self.hostname, port=self.port, username=self.user, password=self.password, database=self.db, connect_timeout=int(conf.timeout), send_receive_timeout=int(conf.timeout))
+            timeout = self.connector.client.timeout     # Note: response timeout is needed only for not responding services, while queries can last longer
+            self.connector.client.timeout = timeout.__class__(connect=int(conf.timeout), read=None)
         except clickhouse_connect.dbapi.Error as ex:
             raise SqlmapConnectionException(getSafeExString(ex))
 
