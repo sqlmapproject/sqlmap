@@ -303,7 +303,8 @@ def forgeUserQuery(query, stable=True):
     # changes the order of rows, thus silently mixing the data of different ones
     # Note: MySQL materializes such derived table, hence only the ambiguous ORDER BY has to be dealt with
     # Note: TiDB returns results of DISTINCT, GROUP BY and UNION in a random order, hence, even a single field (retrieved character by character) has to be ordered
-    parallel = Backend.isFork(FORK.TIDB) and not isTechniqueAvailable(PAYLOAD.TECHNIQUE.UNION) and (separated or combined or re.search(r"(?i)\A\(*SELECT\s+DISTINCT\b|\bGROUP\s+BY\b", outer) is not None)
+    # Note: PostgreSQL can switch to a different plan (e.g. hashing instead of sorting) for the bigger OFFSET
+    parallel = (Backend.isFork(FORK.TIDB) or Backend.isDbms(DBMS.PGSQL)) and not isTechniqueAvailable(PAYLOAD.TECHNIQUE.UNION) and (separated or combined or re.search(r"(?i)\A\(*SELECT\s+DISTINCT\b|\bGROUP\s+BY\b", outer) is not None)
     if stable and (separated or parallel) and (ordered or parallel or dbms != DBMS.MYSQL) and not re.search(r"(?i)\bWITH\s+TIES\b", outer):
         end = limit.start() if limit else len(forged)
         used = [re.sub(r"(?i)\s+(ASC|DESC)\b.*", "", _).strip().lower() for _ in splitFields(forged[ordered.end():end])] if ordered else []

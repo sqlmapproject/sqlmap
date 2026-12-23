@@ -126,6 +126,14 @@ class TestForgeUserQuery(unittest.TestCase):
         finally:
             Backend.isFork = staticmethod(original)
 
+    def test_pgsql_ordering(self):
+        # e.g. the same DISTINCT query comes ordered (index) for OFFSET 0, and unordered (hash) for OFFSET 5
+        set_dbms(DBMS.PGSQL)
+        self.assertEqual(forgeUserQuery("SELECT DISTINCT(b) FROM dup WHERE a=1"), "SELECT c1 FROM (SELECT DISTINCT(b) AS c1 FROM dup WHERE a=1 ORDER BY 1) x")
+        self.assertEqual(forgeUserQuery("SELECT b FROM dup GROUP BY b"), "SELECT b FROM (SELECT b FROM dup GROUP BY b ORDER BY 1) x")
+        self.assertEqual(forgeUserQuery("SELECT DISTINCT b FROM dup ORDER BY b DESC"), "SELECT b FROM (SELECT DISTINCT b FROM dup ORDER BY b DESC) x")
+        self.assertEqual(forgeUserQuery("SELECT DISTINCT b FROM dup", False), "SELECT b FROM (SELECT DISTINCT b FROM dup) x")
+
     def test_untouched(self):
         for dbms in (DBMS.MYSQL, DBMS.PGSQL, DBMS.MSSQL, DBMS.ORACLE, DBMS.SQLITE, DBMS.FIREBIRD):
             set_dbms(dbms)
