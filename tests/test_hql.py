@@ -152,7 +152,7 @@ class TestHttpErrorBodies(unittest.TestCase):
     bodies even though the boolean oracle must still reject 5xx as a sample."""
 
     def setUp(self):
-        self._saved = (hql.conf.get("parameters"), hql.conf.get("paramDict"), hql.conf.get("delay"), hql.conf.get("verbose"), hql.Request.getPage)
+        self._saved = (hql.conf.get("parameters"), hql.conf.get("paramDict"), hql.conf.get("delay"), hql.conf.get("verbose"), hql.Request.__dict__["getPage"])
         hql.conf.parameters = {"GET": "name=alice"}
         hql.conf.paramDict = {"GET": {"name": "alice"}}
         hql.conf.delay = 0

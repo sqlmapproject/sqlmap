@@ -1059,7 +1059,7 @@ class TestGetTransport(unittest.TestCase):
         import lib.techniques.nosql.inject as engine
 
         sent = []
-        saved = (conf.parameters, conf.paramDict, conf.verbose, engine.Request.getPage)
+        saved = (conf.parameters, conf.paramDict, conf.verbose, engine.Request.__dict__["getPage"])
         try:
             conf.parameters = {PLACE.GET: "q=x&name=John Smith"}
             conf.paramDict = {PLACE.GET: {"q": "x", "name": "John Smith"}}
@@ -1192,7 +1192,7 @@ class TestNoSqlCustomPost(unittest.TestCase):
         from lib.core.data import kb
         from lib.request.connect import Connect
         self.kb, self.connect = kb, Connect
-        self._saved = (Connect.getPage, kb.postHint, kb.customInjectionMark, ni.conf.data)
+        self._saved = (Connect.__dict__["getPage"], kb.postHint, kb.customInjectionMark, ni.conf.data)
         self.sent = []
         Connect.getPage = staticmethod(lambda **kwargs: self.sent.append(kwargs.get("post")) or ("", {}, 200))
         kb.customInjectionMark = "*"

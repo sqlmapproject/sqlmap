@@ -751,7 +751,7 @@ class TestWebBackdoor(unittest.TestCase):
         urls = []
         handler = wmod.Web()
         handler.webBackdoorUrl = "http://127.0.0.1/tmpb.php"
-        original = wmod.Request.getPage
+        original = wmod.Request.__dict__["getPage"]
         wmod.Request.getPage = staticmethod(lambda **kwargs: urls.append(kwargs["url"]) or ("<pre>out</pre>", None, None))
 
         try:
@@ -772,7 +772,7 @@ class TestWebBackdoor(unittest.TestCase):
         seen = {}
         handler = wmod.Web()
         handler.webBackdoorUrl = "http://127.0.0.1/tmpb.php"
-        original = wmod.Request.getPage
+        original = wmod.Request.__dict__["getPage"]
         saved = kb.get("disableHtmlDecoding")
 
         def fake(**kwargs):
@@ -804,7 +804,7 @@ class TestWebInit(_GenericBase):
         }
         saved = dict((_, getattr(wmod, _)) for _ in patches)
         saved_conf = dict((_, conf.get(_)) for _ in ("url", "scheme", "hostname", "port", "ipv6"))
-        saved_paths, saved_getPage = kb.absFilePaths, wmod.Request.getPage
+        saved_paths, saved_getPage = kb.absFilePaths, wmod.Request.__dict__["getPage"]
 
         handler = wmod.Web()
         handler.checkDbmsOs = lambda *args: None

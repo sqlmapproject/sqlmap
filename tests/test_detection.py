@@ -42,7 +42,7 @@ class _Headers(dict):
 
 class TestDetection(unittest.TestCase):
     def setUp(self):
-        self._conf, self._kb, self._queryPage = dict(conf), dict(kb), Connect.queryPage
+        self._conf, self._kb, self._queryPage = dict(conf), dict(kb), Connect.__dict__["queryPage"]
         _setKnowledgeBaseAttributes()
         kb.wizardMode = True
         conf.batch, conf.hashDB, conf.level, conf.risk = True, None, 1, 1

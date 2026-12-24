@@ -55,7 +55,7 @@ class TestOneShotErrorUse(unittest.TestCase):
             "kb.forceWhere": kb.get("forceWhere"), "kb.technique": kb.get("technique"),
             "td.technique": getCurrentThreadData().technique,
             "kb.inj": (kb.injection.place, kb.injection.parameter, kb.injection.data),
-            "qp": Connect.queryPage,
+            "qp": Connect.__dict__["queryPage"],
         }
         conf.hexConvert = False
         conf.charset = None
@@ -159,7 +159,7 @@ class TestErrorChunkLengthHex(unittest.TestCase):
             "forceWhere": kb.get("forceWhere"), "technique": kb.get("technique"),
             "td.technique": getCurrentThreadData().technique,
             "inj": (kb.injection.place, kb.injection.parameter, kb.injection.data),
-            "qp": Connect.queryPage,
+            "qp": Connect.__dict__["queryPage"],
             "dbmsHandler": conf.get("dbmsHandler"), "forceDbms": conf.get("forceDbms"),
             "charsStart": kb.chars.start, "charsStop": kb.chars.stop,
         }

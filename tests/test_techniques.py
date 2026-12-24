@@ -90,7 +90,7 @@ class _UnionCase(unittest.TestCase):
     def setUp(self):
         self._sc = {k: conf.get(k) for k in _UU_CONF}
         self._sk = {k: kb.get(k) for k in _UU_KB}
-        self._sqp = Request.queryPage
+        self._sqp = Request.__dict__["queryPage"]
         self._scounters = kb.get("counters")
         self._sinj_data = kb.injection.data
         self._shashdb = conf.get("hashDB")
@@ -388,7 +388,7 @@ class _UnionLimitCase(unittest.TestCase):
     def setUp(self):
         self._sc = {k: conf.get(k) for k in _UU_CONF_LIMIT}
         self._sk = {k: kb.get(k) for k in _UU_KB_LIMIT}
-        self._sqp = Request.queryPage
+        self._sqp = Request.__dict__["queryPage"]
         self._scounters = kb.get("counters")
         self._sinj_data = kb.injection.data
         self._shashdb = conf.get("hashDB")
@@ -591,7 +591,7 @@ class _ErrorCase(unittest.TestCase):
     def setUp(self):
         self._sc = {k: conf.get(k) for k in _ERR_CONF}
         self._sk = {k: kb.get(k) for k in _ERR_KB}
-        self._sqp = Request.queryPage
+        self._sqp = Request.__dict__["queryPage"]
         self._scounters = kb.get("counters")
         self._stechnique = kb.get("technique")
         self._sinj_data = kb.injection.data
@@ -1604,7 +1604,7 @@ class _InferenceCase(unittest.TestCase):
     def setUp(self):
         self._saved_conf = {k: conf.get(k) for k in _CONF}
         self._saved_kb = {k: kb.get(k) for k in _KB}
-        self._saved_qp = Connect.queryPage
+        self._saved_qp = Connect.__dict__["queryPage"]
         self._saved_processChar = kb.data.get("processChar")
         for k, v in _CONF.items():
             conf[k] = v

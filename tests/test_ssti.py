@@ -172,7 +172,7 @@ class TestHttpErrorBodies(unittest.TestCase):
     bodies while boolean/normal probes still reject 5xx as an oracle sample."""
 
     def setUp(self):
-        self._saved = (ssti.conf.get("parameters"), ssti.conf.get("paramDict"), ssti.conf.get("delay"), ssti.conf.get("verbose"), ssti.Request.getPage)
+        self._saved = (ssti.conf.get("parameters"), ssti.conf.get("paramDict"), ssti.conf.get("delay"), ssti.conf.get("verbose"), ssti.Request.__dict__["getPage"])
         ssti.conf.parameters = {"GET": "q=x"}
         ssti.conf.paramDict = {"GET": {"q": "x"}}
         ssti.conf.delay = 0

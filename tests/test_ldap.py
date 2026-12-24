@@ -295,7 +295,7 @@ class TestBooleanDetection(unittest.TestCase):
         # a 403 (WAF / rate-limit) must NOT enter the oracle as a page - _send returns None
         from lib.request.connect import Connect
         from lib.core.enums import PLACE
-        orig = Connect.getPage
+        orig = Connect.__dict__["getPage"]
         Connect.getPage = staticmethod(lambda **kw: ("blocked by WAF", {}, 403))
         try:
             self.assertIsNone(ldap._send(PLACE.GET, 'q', 'x'))
@@ -556,7 +556,7 @@ class TestGetTransport(unittest.TestCase):
         import lib.techniques.ldap.inject as engine
 
         sent = []
-        saved = (conf.parameters, conf.paramDict, conf.verbose, engine.Request.getPage)
+        saved = (conf.parameters, conf.paramDict, conf.verbose, engine.Request.__dict__["getPage"])
         try:
             conf.parameters = {PLACE.GET: "q=x&name=John Smith"}
             conf.paramDict = {PLACE.GET: {"q": "x", "name": "John Smith"}}

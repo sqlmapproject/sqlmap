@@ -137,7 +137,7 @@ class _MockServer(object):
 
 class JWTEngineTest(unittest.TestCase):
     def setUp(self):
-        self._origGetPage = inject.Request.getPage
+        self._origGetPage = inject.Request.__dict__["getPage"]
         self._origParams = conf.parameters
         self._origSecrets = inject._wordlistSecrets
         conf.skipUrlEncode = False

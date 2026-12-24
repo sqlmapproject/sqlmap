@@ -20,7 +20,7 @@ from lib.parse import sitemap
 
 class TestSitemapState(unittest.TestCase):
     def setUp(self):
-        self._savedGetPage = sitemap.Request.getPage
+        self._savedGetPage = sitemap.Request.__dict__["getPage"]
         self._savedMaxUrls = sitemap.MAX_SITEMAP_URLS
         self._savedMaxFetches = sitemap.MAX_SITEMAP_FETCHES
         self._savedFollow = sitemap.kb.followSitemapRecursion

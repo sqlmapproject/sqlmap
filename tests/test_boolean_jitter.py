@@ -109,7 +109,7 @@ class _BooleanJitterBase(unittest.TestCase):
         self._saved_conf = {k: conf.get(k) for k in self._CONF}
         self._saved_kb = {k: kb.get(k) for k in self._KB}
         self._saved_inj = kb.injection.data
-        self._saved_qp = Connect.queryPage
+        self._saved_qp = Connect.__dict__["queryPage"]
         self._saved_technique = getCurrentThreadData().technique
 
     def tearDown(self):

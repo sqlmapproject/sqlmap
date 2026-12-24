@@ -60,7 +60,7 @@ class _EngineCase(unittest.TestCase):
     def setUp(self):
         self._saved_conf = {k: conf.get(k) for k in _CONF}
         self._saved_kb = {k: kb.get(k) for k in _KB}
-        self._saved_qp = Connect.queryPage
+        self._saved_qp = Connect.__dict__["queryPage"]
         self._saved_processChar = kb.data.get("processChar")
         self._saved_counters = kb.get("counters")
         for k, v in _CONF.items():
@@ -241,7 +241,7 @@ class TestCharComparisonHuffman(unittest.TestCase):
     def setUp(self):
         self._saved_conf = {k: conf.get(k) for k in self._CONF}
         self._saved_kb = {k: kb.get(k) for k in self._KB}
-        self._saved_qp = Connect.queryPage
+        self._saved_qp = Connect.__dict__["queryPage"]
         self._saved_processChar = kb.data.get("processChar")
         self._saved_inj_data = kb.injection.data
 

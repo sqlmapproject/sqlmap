@@ -629,7 +629,7 @@ class TestMetaCharacters(unittest.TestCase):
         from lib.core.enums import PLACE
         from lib.request.connect import Connect as Request
         seen = []
-        oldParameters, oldGetPage = conf.parameters, Request.getPage
+        oldParameters, oldGetPage = conf.parameters, Request.__dict__["getPage"]
         conf.parameters = {PLACE.GET: "q=x&z=1"}
         Request.getPage = staticmethod(lambda **kwargs: (seen.append(conf.parameters[PLACE.GET]) or ("", {}, 200)))
         try:

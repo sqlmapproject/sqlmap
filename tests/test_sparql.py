@@ -148,7 +148,7 @@ class TestNoAmpersandInvariant(unittest.TestCase):
         by a truncated query."""
         sent = []
         savedParams, sparql.conf.parameters = sparql.conf.parameters, {sparql.PLACE.GET: "q=luther"}
-        savedGet = sparql.Request.getPage
+        savedGet = sparql.Request.__dict__["getPage"]
         sparql.Request.getPage = staticmethod(
             lambda **kwargs: (sent.append(sparql.conf.parameters[sparql.PLACE.GET]), "", None, 200)[1:])
         try:
@@ -249,7 +249,7 @@ class TestErrorStatusIsNeverAnOracleSample(unittest.TestCase):
 
     def _sendWithCode(self, code, raw):
         savedParams, sparql.conf.parameters = sparql.conf.parameters, {sparql.PLACE.GET: "q=luther"}
-        savedGet = sparql.Request.getPage
+        savedGet = sparql.Request.__dict__["getPage"]
         sparql.Request.getPage = staticmethod(lambda **kwargs: ("BODY", None, code))
         try:
             return sparql._send(sparql.PLACE.GET, "q", "x", raw=raw)

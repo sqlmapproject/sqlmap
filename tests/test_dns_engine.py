@@ -114,7 +114,7 @@ class _DnsCase(unittest.TestCase):
     def setUp(self):
         self._saved_conf = {k: conf.get(k) for k in _CONF}
         self._saved_kb = {k: kb.get(k) for k in _KB}
-        self._saved_qp = Connect.queryPage
+        self._saved_qp = Connect.__dict__["queryPage"]
         self._saved_randomStr = dnsmod.randomStr
         self._saved_randomInt = dnstestmod.randomInt
         self._saved_dnsServer = conf.get("dnsServer")

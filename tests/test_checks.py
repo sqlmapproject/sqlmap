@@ -91,8 +91,8 @@ class _ChecksTestBase(unittest.TestCase):
         # remember the real seams so monkeypatches can't leak. agent.payload /
         # addPayloadDelimiters are class methods on a shared singleton, so they need
         # save_attrs()/restore_attrs() rather than a plain reassignment (see _testutils).
-        self._origQueryPage = checks.Request.queryPage
-        self._origGetPage = checks.Request.getPage
+        self._origQueryPage = checks.Request.__dict__["queryPage"]
+        self._origGetPage = checks.Request.__dict__["getPage"]
         self._savedAgent = save_attrs(checks.agent, "payload", "addPayloadDelimiters")
         self._origReadInput = checks.readInput
         self._origDbmsErr = checks.wasLastResponseDBMSError

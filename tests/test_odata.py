@@ -180,7 +180,7 @@ class TestNoAmpersandInvariant(unittest.TestCase):
         and the resulting InconclusiveError aborts the WHOLE property (it dumped as '?')."""
         sent = []
         savedParams, odata.conf.parameters = odata.conf.parameters, {odata.PLACE.GET: "name=luther"}
-        savedGet = odata.Request.getPage
+        savedGet = odata.Request.__dict__["getPage"]
         odata.Request.getPage = staticmethod(
             lambda **kwargs: (sent.append(odata.conf.parameters[odata.PLACE.GET]), "", None, 200)[1:])
         try:

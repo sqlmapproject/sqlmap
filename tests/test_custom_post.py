@@ -144,10 +144,10 @@ class TestNonSqlCustomPostDelivery(unittest.TestCase):
             "skipXmlEncode": conf.get("skipXmlEncode"), "data": conf.get("data"),
             "customInjectionMark": kb.get("customInjectionMark"), "postHint": kb.get("postHint"),
             "postUrlEncode": kb.get("postUrlEncode"),
-            "getPage": hql.Request.getPage, "getPage2": ssti.Request.getPage,
-            "getPage3": sparql.Request.getPage, "getPage4": odata.Request.getPage,
-            "getPage5": xslt.Request.getPage, "getPage6": ldap.Request.getPage,
-            "getPage7": xpath.Request.getPage,
+            "getPage": hql.Request.__dict__["getPage"], "getPage2": ssti.Request.__dict__["getPage"],
+            "getPage3": sparql.Request.__dict__["getPage"], "getPage4": odata.Request.__dict__["getPage"],
+            "getPage5": xslt.Request.__dict__["getPage"], "getPage6": ldap.Request.__dict__["getPage"],
+            "getPage7": xpath.Request.__dict__["getPage"],
         }
         conf.delay, conf.verbose = 0, 0
         conf.method = HTTPMETHOD.POST
@@ -236,7 +236,7 @@ class TestNonAsciiValue(unittest.TestCase):
     """Python 2's own quote() fails with KeyError on non-ASCII characters, while its unquote() returns a character for each byte"""
 
     def test_sent_value(self):
-        saved = conf.get("parameters"), conf.get("paramDict"), nosql.Request.getPage
+        saved = conf.get("parameters"), conf.get("paramDict"), nosql.Request.__dict__["getPage"]
         sent = []
 
         def getPage(*args, **kwargs):
@@ -254,7 +254,7 @@ class TestNonAsciiValue(unittest.TestCase):
                     (engine._fetchValue if engine is nosql else engine._send)(place, "name", original)
                     self.assertEqual(sent, ["name=J%C3%B6rg"], (engine.__name__, place))
         finally:
-            conf.parameters, conf.paramDict, nosql.Request.getPage = saved[0], saved[1], staticmethod(saved[2])
+            conf.parameters, conf.paramDict, nosql.Request.getPage = saved[0], saved[1], saved[2]
 
 
 class TestSkipParameter(unittest.TestCase):

@@ -322,7 +322,7 @@ class TestAuthRefresh(unittest.TestCase):
 
     def test_auth_refresh_latency_is_excluded_from_query_timing(self):
         import lib.request.connect as connect
-        originalPage, originalDelta = Connect.getPage, connect.calculateDeltaSeconds
+        originalPage, originalDelta = Connect.__dict__["getPage"], connect.calculateDeltaSeconds
 
         def getPage(**kwargs):
             getCurrentThreadData().excludedTime += 12
@@ -334,7 +334,7 @@ class TestAuthRefresh(unittest.TestCase):
             Connect.queryPage(content=True)
             self.assertEqual(getCurrentThreadData().lastQueryDuration, 3)
         finally:
-            Connect.getPage = staticmethod(originalPage)
+            Connect.getPage = originalPage
             connect.calculateDeltaSeconds = originalDelta
 
 
