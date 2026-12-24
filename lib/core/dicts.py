@@ -459,6 +459,10 @@ DUMP_DATA_PREPROCESS = {
         "GEOMETRY": "(%s).STAsText()",
         "GEOGRAPHY": "(%s).STAsText()"
     },
+    DBMS.DB2: {
+        "BLOB": "CAST(%s AS VARCHAR(16000) FOR BIT DATA)",    # Note: 16336 bytes is the limit for HEX()
+        "XML": "XMLSERIALIZE(%s AS CLOB(1M))"
+    },
     DBMS.PGSQL: {
         "GEOMETRY": "ST_AsText(%s)",
         "GEOGRAPHY": "ST_AsText(%s)"

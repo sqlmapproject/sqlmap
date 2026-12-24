@@ -80,7 +80,7 @@ def _oneShotErrorUse(expression, field=None, chunkTest=False):
 
     threadData.resumed = retVal is not None and not partialValue
 
-    if any(Backend.isDbms(dbms) for dbms in (DBMS.MYSQL, DBMS.MSSQL, DBMS.SYBASE, DBMS.ORACLE, DBMS.FIREBIRD)) and kb.errorChunkLength is None and not chunkTest and not kb.testMode:
+    if any(Backend.isDbms(dbms) for dbms in (DBMS.MYSQL, DBMS.MSSQL, DBMS.SYBASE, DBMS.ORACLE, DBMS.FIREBIRD, DBMS.DB2)) and kb.errorChunkLength is None and not chunkTest and not kb.testMode:
         debugMsg = "searching for error chunk length..."
         logger.debug(debugMsg)
 
@@ -92,10 +92,10 @@ def _oneShotErrorUse(expression, field=None, chunkTest=False):
             if Backend.isDbms(DBMS.ORACLE) or Backend.isDbms(DBMS.FIREBIRD):
                 testQuery = "RPAD('%s',%d,'%s')" % (testChar, current, testChar)
             else:
-                testQuery = "%s('%s',%d)" % ("REPEAT" if Backend.isDbms(DBMS.MYSQL) else "REPLICATE", testChar, current)
+                testQuery = "%s('%s',%d)" % ("REPEAT" if Backend.getIdentifiedDbms() in (DBMS.MYSQL, DBMS.DB2) else "REPLICATE", testChar, current)
                 # chunk length is the channel's CHAR capacity (hex-independent); a hex-wrapped probe doubles
                 # the length and mis-detects (pins to the minimum), so probe plain even under --hex
-                testQuery = "SELECT %s" % testQuery
+                testQuery = "SELECT %s%s" % (testQuery, FROM_DUMMY_TABLE.get(Backend.getIdentifiedDbms(), ""))
 
             result = unArrayizeValue(_oneShotErrorUse(testQuery, chunkTest=True))
             seen.add(current)
@@ -129,7 +129,7 @@ def _oneShotErrorUse(expression, field=None, chunkTest=False):
                 if field:
                     nulledCastedField = agent.nullAndCastField(field)
 
-                    if any(Backend.isDbms(dbms) for dbms in (DBMS.MYSQL, DBMS.MSSQL, DBMS.SYBASE, DBMS.ORACLE, DBMS.FIREBIRD)) and not re.search(r"\bCOUNT\(|\bCASE\b", field) and chunkLength and not chunkTest:
+                    if any(Backend.isDbms(dbms) for dbms in (DBMS.MYSQL, DBMS.MSSQL, DBMS.SYBASE, DBMS.ORACLE, DBMS.FIREBIRD, DBMS.DB2)) and not re.search(r"\bCOUNT\(|\bCASE\b", field) and chunkLength and not chunkTest:
                         extendedField = re.search(r"[^ ,]*%s[^ ,]*" % re.escape(field), expression).group(0)
                         if extendedField != field:  # e.g. MIN(surname)
                             nulledCastedField = extendedField.replace(field, nulledCastedField)
@@ -210,7 +210,7 @@ def _oneShotErrorUse(expression, field=None, chunkTest=False):
                 elif output and Backend.isDbms(DBMS.H2) and isDBMSVersionAtLeast("2"):
                     output = re.sub(r"(?i)\\\\|\"\"|\\(?:\+([0-9a-f]{6})|([0-9a-f]{4}))", lambda match: decodeHex(match.group(match.lastindex).zfill(8)).decode("utf-32-be", "replace") if match.lastindex else match.group(0)[0], output)
 
-                if any(Backend.isDbms(dbms) for dbms in (DBMS.MYSQL, DBMS.MSSQL, DBMS.SYBASE, DBMS.ORACLE, DBMS.FIREBIRD)):
+                if any(Backend.isDbms(dbms) for dbms in (DBMS.MYSQL, DBMS.MSSQL, DBMS.SYBASE, DBMS.ORACLE, DBMS.FIREBIRD, DBMS.DB2)):
                     if offset == 1:
                         retVal = output
                     else:

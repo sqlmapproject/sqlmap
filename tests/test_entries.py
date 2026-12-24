@@ -997,6 +997,18 @@ class TestEntriesInference(_EntriesBase):
             emod.inject.checkBooleanExpression = check
             connection.close()
 
+    def test_dump_table_inference_db2(self):
+        # rows have to be ordered by the column itself, not by its (casted) value
+        queries = []
+        set_dbms("IBM DB2")
+        e = self._entries()
+        conf.db, conf.tbl, conf.col = "TESTDB", "USERS", None
+        e.getColumnsResult = {"TESTDB": {"USERS": {"id": "INTEGER", "name": "VARCHAR(100)"}}}
+        kb.data.cachedColumns = e.getColumnsResult
+        emod.inject.getValue = lambda query, *a, **k: queries.append(query) or "1"
+        e.dumpTable()
+        self.assertTrue(any(re.search(r"^SELECT id FROM \(SELECT ROW_NUMBER\(\) OVER \(ORDER BY \w+\) AS CAP,testdb\.users\.\* FROM testdb\.users\) AS qq WHERE CAP=1$", _, re.I) for _ in queries), queries)
+
     def test_dump_table_inference_column_pivot(self):
         # Blind dump (conf.direct=False, BOOLEAN available): a row count, then one
         # value per (index, column). Assert the per-column pivoted values match.

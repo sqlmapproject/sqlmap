@@ -265,7 +265,8 @@ class Entries(object):
                     elif Backend.isDbms(DBMS.MONETDB):
                         query = rootQuery.blind.query % (agent.preprocessField(tbl, column), order, conf.db, tbl, index)
                     elif Backend.isDbms(DBMS.DB2):
-                        query = rootQuery.blind.query % (order, agent.preprocessField(tbl, column), tbl if not conf.db else ("%s.%s" % (conf.db, tbl)), index)
+                        table = tbl if not conf.db else ("%s.%s" % (conf.db, tbl))
+                        query = rootQuery.blind.query % (agent.preprocessField(tbl, column), order, table, table, index)
                     elif Backend.isDbms(DBMS.ORACLE):
                         query = rootQuery.blind.query % (agent.preprocessField(tbl, column), tbl if not conf.db else ("%s.%s" % (conf.db, tbl)), index)
                     elif Backend.getIdentifiedDbms() in (DBMS.MIMERSQL, DBMS.DERBY, DBMS.ALTIBASE):
