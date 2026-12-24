@@ -1610,6 +1610,12 @@ class TestCommonDecodeIntToUnicode(unittest.TestCase):
         # value > 255 on PGSQL takes the _unichr(value) branch
         self.assertEqual(decodeIntToUnicode(0x2122), u"\u2122")
 
+    def test_mssql_ascii_only_bytes(self):
+        from lib.core.common import decodeIntToUnicode
+        set_dbms(DBMS.MSSQL)
+        for value in (0x160, 0x10d, 0x416, 0x2122, 0xd83d):      # Note: both bytes of the first ones are ASCII
+            self.assertEqual(ord(decodeIntToUnicode(value)), value)
+
 
 class TestCommonDecodeDbmsHex(unittest.TestCase):
     def setUp(self):
