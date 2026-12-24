@@ -179,6 +179,8 @@
 * The crash report now shows the CPU and the JIT or free-threading mode of the interpreter. sqlmap also warns about the Vmin Shift instability of Intel 13th and 14th generation CPUs.
 * Corrected Microsoft Access, now tested on a real one: NULL and blank values were swapped, long and non-ASCII values were damaged, and the UNION technique needed a readable system table. sqlmap now looks for a usable table itself (`--union-from` still sets it).
 * Corrected the dumps on DBMSes without row numbers (e.g. Microsoft Access) and with `--force-pivoting`. Duplicate rows, and rows without a unique column, were lost.
+* Corrected SAP MaxDB, now tested on a real one: `--tables` and the dumps cover all schemas, LONG and BYTE columns can be dumped (UNION), underscores and non-ASCII characters are kept, and `--hostname` works.
+* Corrected the dumps of columns with short uppercase names (e.g. `A`) on DBMSes without row numbers and with `--force-pivoting`. The values came back blank or wrong.
 * When the column names can't be read, the option `-C` now makes sqlmap check only the given columns.
 
 ## Changed behavior
