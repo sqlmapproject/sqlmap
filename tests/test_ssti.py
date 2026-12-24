@@ -127,8 +127,14 @@ class TestArithmeticDetection(unittest.TestCase):
             return "Result: %s" % (int(match.group(1)) * int(match.group(2)) if match else "n/a")
 
         ssti._send = mock
-        for engine in ssti._ENGINE_TABLE:
-            self.assertFalse(ssti._probeArithmetic("GET", "q", engine), engine.name)
+        original = ssti._originalValue
+        try:
+            for value in ("", "foobar", "1"):
+                ssti._originalValue = lambda place, parameter: value
+                for engine in ssti._ENGINE_TABLE:
+                    self.assertFalse(ssti._probeArithmetic("GET", "q", engine), "%s (%s)" % (engine.name, value))
+        finally:
+            ssti._originalValue = original
 
     def test_arithmetic_requires_both_results_correct(self):
         engine = ssti._ENGINE_TABLE[0]

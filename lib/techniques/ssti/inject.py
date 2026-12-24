@@ -388,7 +388,7 @@ def _probeArithmetic(place, parameter, engine):
         # Each result must appear in its own response and NOT in the other
         if result1 in norm1 and result2 not in norm1 and result2 in norm2 and result1 not in norm2:
             # Note: same expression without the template syntax must not be evaluated (e.g. page being a calculator)
-            control = _send(place, parameter, original + "%d*%d" % (a, b))
+            control = _send(place, parameter, original + " %d*%d" % (a, b))
             return control is not None and result1 not in _degroup(control)
 
     return False
