@@ -1051,6 +1051,10 @@ def _extract(template, fetchFn, lengthValue, charValue, truthFn=None, strict=Fal
         debugMsg = "retrieving the value (%d characters)" % low
         logger.debug(debugMsg)
 
+        if low >= NOSQL_MAX_LENGTH:                             # Note: (probably) longer value, hence the rest of it has to be matched too
+            logger.warning("value is at least %d characters long, so the retrieved one might be truncated" % NOSQL_MAX_LENGTH)
+            tail = tail.replace("{%d}", "{%d,}")
+
         retVal = ""
         for _ in xrange(low):
             # Note: without the length being respected, characters of a shorter value (i.e. from other document) could be mixed in

@@ -513,13 +513,13 @@ class _Enumeration(object):
         # marker framing (so no concat) and its NULL is detected directly (so no hex 'N'
         # sentinel) - this is how a dump still works on a back-end that can neither
         # concatenate nor hex-encode. Slower (one extraction per cell), but it retrieves.
-        row = []
+        # Note: an unreadable cell (e.g. binary content) invalidates the row, but doesn't drop its other cells
+        row, valid = [], True
         for c in cols:
             res = self.extractResult("(SELECT %s FROM %s WHERE %s)" % (self.quoteIdent(c), qtable, where))
-            if not res.complete:
-                return None, False
-            row.append(res.value)
-        return row, True
+            valid = valid and res.complete
+            row.append(res.value if res.complete else (res.value or _REPL))
+        return row, valid
 
     @staticmethod
     def _hasLength(value, declared):
@@ -653,7 +653,7 @@ class _Enumeration(object):
                     row, valid = readrow("%s=%s" % (keyexpr, bound))
                     if not valid:                    # a truncated/invalid cell != complete row
                         ok = False
-                        break
+                        self.dialect.notes.append("dump %s: unreadable value(s) in the row with key %s" % (table, bound))
                     rows.append(row)
                     self._emit(", ".join("NULL" if c is None else c for c in row))
                     prev = key

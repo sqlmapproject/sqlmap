@@ -606,6 +606,30 @@ class TestDetectionOnRealXPath(unittest.TestCase):
             for original in ("luther", "unknown"):
                 self.assertTrue(self._detect(template, original), (template, original))
 
+    def test_numeric_with_all_rows_page(self):
+        # ' or 1=1' lists everything, while ' and 1=1' lists only one record, that looks more like an empty page than like the whole list
+        try:
+            from lxml import etree
+        except ImportError:
+            self.skipTest("lxml not available")
+
+        document = etree.fromstring("<users>%s</users>" % "".join("<user id='%d'>user number %d</user>" % (_, _ * 7919) for _ in range(30))).getroottree()
+
+        def fakeSend(place, parameter, value):
+            try:
+                return "<h1>Welcome to our shop</h1>%s<p>All rights reserved</p>" % ("".join("<li>%s</li>" % _.text for _ in document.xpath("//user[@id=%s]" % value)) or "nothing found")
+            except etree.XPathError:
+                return None
+
+        saved = (xpath._send, xpath._originalValue)
+        try:
+            xpath._send, xpath._originalValue = fakeSend, lambda place, parameter: "1"
+            template, payload, boundary = xpath._detectBoolean("GET", "id")
+            self.assertEqual(payload, "1 or 1=1")
+            self.assertTrue(xpath._makeOracle("GET", "id", boundary, "1"))
+        finally:
+            xpath._send, xpath._originalValue = saved
+
 
 class TestMetaCharacters(unittest.TestCase):
     def test_infer_string_metacharacters(self):

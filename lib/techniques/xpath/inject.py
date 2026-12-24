@@ -338,8 +338,11 @@ def _detectBoolean(place, parameter):
             boundary = _BREAKOUT_BOUNDARY.get(breakout)
             # an extractable (boundary-carrying) break-out shares its syntax with SQL injection;
             # require an XPath-specific confirm before accepting it, else keep looking
-            if boundary and not (_evaluated(place, parameter, template, falseSpecific, lambda _: _makePayload(_extractionBase(original, boundary), boundary, _)) and _xpathConfirm(place, parameter, original, boundary)):
-                continue
+            if boundary:
+                # Note: page has to come from the same boundary, as e.g. ' or 1=1' matches everything, while ' and 1=1' matches only the original record
+                wrap = lambda _, boundary=boundary: _makePayload(_extractionBase(original, boundary), boundary, _)
+                if not (_evaluated(place, parameter, _send(place, parameter, wrap("true()")) or "", wrap("false()"), wrap) and _xpathConfirm(place, parameter, original, boundary)):
+                    continue
             return template, truePayload, boundary
 
     # NOTE: no bare `*`-vs-sentinel wildcard fallback. A wildcard that returns more rows than a random

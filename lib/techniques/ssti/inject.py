@@ -380,17 +380,16 @@ def _probeArithmetic(place, parameter, engine):
         text1 = getUnicode(page1)
         text2 = getUnicode(page2)
 
-        # Raw payload reflection means the template did NOT execute
-        if p1 in text1 or p2 in text2:
-            continue
-
         # Match against a digit-group-stripped copy so a grouped result (e.g. FreeMarker's
-        # "132,678") still counts; the raw-reflection check above stays on the original text.
+        # "132,678") still counts. Note: reflected payload carries only the operands, hence a page
+        # that both repeats the value (e.g. inside of a search box) and evaluates it counts too
         norm1, norm2 = _degroup(text1), _degroup(text2)
 
         # Each result must appear in its own response and NOT in the other
         if result1 in norm1 and result2 not in norm1 and result2 in norm2 and result1 not in norm2:
-            return True
+            # Note: same expression without the template syntax must not be evaluated (e.g. page being a calculator)
+            control = _send(place, parameter, original + "%d*%d" % (a, b))
+            return control is not None and result1 not in _degroup(control)
 
     return False
 

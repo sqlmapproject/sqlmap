@@ -108,6 +108,28 @@ class TestArithmeticDetection(unittest.TestCase):
         ssti._send = mock
         self.assertTrue(ssti._probeArithmetic("GET", "q", engine))
 
+    def test_arithmetic_with_reflected_payload(self):
+        # value is both repeated (e.g. inside of a search box) and evaluated
+        def mock(place, parameter, value, errorBody=False):
+            return '<input value="%s"><p>Hello %s</p>' % (value, re.sub(r"\{\{ (\d+)\*(\d+) \}\}", lambda match: str(int(match.group(1)) * int(match.group(2))), value))
+
+        ssti._send = mock
+        self.assertTrue(ssti._probeArithmetic("GET", "q", ssti._ENGINE_TABLE[0]))
+
+        # value is only repeated
+        ssti._send = lambda place, parameter, value, errorBody=False: '<input value="%s">' % value
+        self.assertFalse(ssti._probeArithmetic("GET", "q", ssti._ENGINE_TABLE[0]))
+
+    def test_calculator_is_not_a_template(self):
+        # page evaluates the multiplication itself, no matter what surrounds it
+        def mock(place, parameter, value, errorBody=False):
+            match = re.search(r"(\d+)\s*\*\s*(\d+)", value)
+            return "Result: %s" % (int(match.group(1)) * int(match.group(2)) if match else "n/a")
+
+        ssti._send = mock
+        for engine in ssti._ENGINE_TABLE:
+            self.assertFalse(ssti._probeArithmetic("GET", "q", engine), engine.name)
+
     def test_arithmetic_requires_both_results_correct(self):
         engine = ssti._ENGINE_TABLE[0]
 

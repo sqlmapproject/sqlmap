@@ -817,6 +817,28 @@ class TestEsperanto(unittest.TestCase):
         self.assertTrue(dq["complete"] and got == want and esp.dialect.identQuote,
                         "quoted-identifier dump failed: %r" % dq["rows"])
 
+    def test_dump_with_binary_cell(self):
+        # an unreadable (binary) cell must not hide the other cells and rows of the table
+        con = sqlite3.connect(":memory:")
+        self.addCleanup(con.close)
+        con.execute("CREATE TABLE f (id INTEGER PRIMARY KEY, name TEXT, data BLOB)")
+        con.execute("INSERT INTO f VALUES (1, 'first', X'00FF41')")
+        con.execute("INSERT INTO f VALUES (2, 'second', 'text')")
+        con.commit()
+
+        def ask(cond):
+            try:
+                return con.execute("SELECT CASE WHEN (%s) THEN 1 ELSE 0 END" % cond).fetchone()[0] == 1
+            except sqlite3.DatabaseError:
+                return False
+        esp = Esperanto(ask)
+        esp.discover()
+        result = esp.dump("f", columns=["id", "name", "data"])
+        self.assertEqual([row[:2] for row in result["rows"]], [["1", "first"], ["2", "second"]])
+        self.assertEqual(result["rows"][1][2], "text")
+        self.assertIn(u"\uFFFD", result["rows"][0][2])
+        self.assertFalse(result["complete"])
+
     def test_strategy_handoff(self):
         # the frozen InferenceStrategy is a *sufficient* host interface, and immutable
         con = sqlite3.connect(":memory:")

@@ -482,6 +482,19 @@ class TestNoSqlTriStateOracle(unittest.TestCase):
         self.assertIsNone(ni._extract("TMPL", lambda v: None,
                                       lambda n: "len>=%d" % n, lambda k, c: "char", truthFn=None))
 
+    def test_extract_value_longer_than_limit(self):
+        # the rest of a value that is cut because of its length has to be matched too, otherwise nothing but '?' is recovered
+        value = "abcdefghij" * 3
+        limit, ni.NOSQL_MAX_LENGTH = ni.NOSQL_MAX_LENGTH, 16
+        try:
+            for tail in (ni.VALUE_TAIL, ".{%d}"):
+                anchor = "" if tail.endswith("$") else "$"
+                retVal = ni._extract(None, None, lambda n: "(?s)^.{%d,}$" % n, lambda known, klass: "^%s%s%s" % (ni._javaEscape(known), klass, anchor),
+                                     lambda regex: re.search(regex, value) is not None, tail=tail)
+                self.assertEqual(retVal, value[:16])
+        finally:
+            ni.NOSQL_MAX_LENGTH = limit
+
     def test_timed_bit_rejects_blocked_slow_response(self):
         # a slow response that is BLOCKED (WAF/5xx) must not count as a true timing bit
         self._fv = ni._fetchValue
