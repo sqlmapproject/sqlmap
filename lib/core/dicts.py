@@ -493,7 +493,7 @@ DUMP_DATA_PREPROCESS = {
         "CLOB": "TO_NCLOB(%s)",
         "TEXT": "TO_NCLOB(%s)",
         "BINTEXT": "TO_NCLOB(%s)",
-        "ARRAY": "'<'||CARDINALITY(%s)||' elements>'"   # Note: not convertible to text (i.e. loss of the whole row)
+        "ARRAY": "TO_NCLOB(CASE WHEN CARDINALITY(%s) IS NOT NULL THEN '{'||IFNULL((SELECT STRING_AGG(V,',' ORDER BY N) FROM (SELECT IFNULL(TO_NVARCHAR(MEMBER_AT(%s,ELEMENT_NUMBER)),'NULL') AS V,ELEMENT_NUMBER AS N FROM SERIES_GENERATE_INTEGER(1,0,65535) WHERE ELEMENT_NUMBER<=CARDINALITY(%s)) x),'')||'}' END)"   # Note: not convertible to text (i.e. loss of the whole row), while function UNNEST can't be used for a single row
     },
     DBMS.PGSQL: {
         "GEOMETRY": "ST_AsText(%s)",

@@ -282,7 +282,7 @@ class MultibitTest(unittest.TestCase):
         # only the SQLite path is executed above; the others must at least produce balanced, fully
         # substituted SQL - including the negative shift a later window produces ("id--67" would be a
         # comment, so it has to come out parenthesized)
-        for dbms in (DBMS.MYSQL, DBMS.PGSQL, DBMS.MSSQL, DBMS.ORACLE, DBMS.SQLITE, DBMS.H2, DBMS.HSQLDB, DBMS.MONETDB, DBMS.CRATEDB, DBMS.CLICKHOUSE, DBMS.PRESTO):
+        for dbms in (DBMS.MYSQL, DBMS.PGSQL, DBMS.MSSQL, DBMS.ORACLE, DBMS.SQLITE, DBMS.H2, DBMS.HSQLDB, DBMS.MONETDB, DBMS.CRATEDB, DBMS.CLICKHOUSE, DBMS.PRESTO, DBMS.HANA):
             set_dbms(dbms)
             expressions = (multibit._bitcol("id", 5, 3),
                            queries[dbms].bitmap.query % ("SELECT s FROM v", "id", "(-67)", 8, "id", "(-67)", 8))

@@ -1205,7 +1205,7 @@ class Databases(object):
             for index in indexRange:
                 value = None
 
-                if Backend.getIdentifiedDbms() in (DBMS.MYSQL,):  # case with multiple processes
+                if Backend.getIdentifiedDbms() in (DBMS.MYSQL, DBMS.HANA):  # case with multiple processes
                     query = rootQuery.blind.query3 % index
                     identifier = unArrayizeValue(inject.getValue(query, union=False, error=False, expected=EXPECTED.INT))
 

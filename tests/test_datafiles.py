@@ -217,9 +217,18 @@ class TestXmlWellFormed(unittest.TestCase):
     def test_hana_error_vectors(self):
         payloads = ET.parse(os.path.join(ROOT, "data", "xml", "payloads", "error_based.xml")).getroot()
         vectors = [test.findtext("vector") for test in payloads.iter("test") if "SAP HANA" in test.findtext("title")]
-        self.assertEqual(len(vectors), 4)
+        self.assertEqual(len(vectors), 5)
         for vector in vectors:
             self.assertIn("REPLACE(([QUERY]),CHAR(92),'[BACKSLASH_REPLACE]')", vector)      # Note: backslashes are being dropped from messages
+
+    def test_hana_insert(self):
+        # Note: FROM is mandatory (e.g. "INSERT INTO users VALUES('[here]')")
+        boundaries = ET.parse(os.path.join(ROOT, "data", "xml", "boundaries.xml")).getroot()
+        self.assertTrue(any("FROM DUMMY" in (_.findtext("prefix") or "") and "9" in _.findtext("clause").split(',') for _ in boundaries.iter("boundary")))
+        payloads = ET.parse(os.path.join(ROOT, "data", "xml", "payloads", "error_based.xml")).getroot()
+        for test in payloads.iter("test"):
+            if re.search(r"SAP HANA (AND|OR) ", test.findtext("title")):
+                self.assertIn("9", test.findtext("clause").split(','))
 
     def test_or_payloads_risk(self):
         # Note: OR payloads can affect all rows (e.g. inside of an UPDATE statement)

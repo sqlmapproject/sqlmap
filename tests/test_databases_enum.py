@@ -434,6 +434,13 @@ class TestGetColumns(_BaseEnumTest):
             self.assertIn("SYS.TABLE_COLUMNS", query)
             self.assertIn("SYS.VIEW_COLUMNS", query)
 
+    def test_hana_blind_union(self):
+        # Note: subquery having UNION can't be used with neither IN nor BETWEEN (e.g. "subqueries with TOP/LIMIT clauses")
+        root = queries["SAP HANA"]
+        for query in (root.columns.blind.query, root.columns.blind.query2, root.columns.blind.count, root.table_comment.query, root.column_comment.query):
+            self.assertNotIn("UNION", query)
+            self.assertNotIn("FULL OUTER JOIN", query)    # Note: heavy query (i.e. time-based) is being run for false conditions too
+
     def test_blank_comments(self):
         # Note: missing comments are being retrieved as ' ' (i.e. value used for NULLs)
         saved, savedInfo = conf.getComments, dbmod.logger.info
@@ -542,7 +549,7 @@ class TestGetColumns(_BaseEnumTest):
             def gv(query, *a, **k):
                 if k.get("expected") == EXPECTED.INT:
                     return "1"
-                elif query.startswith("SELECT %s FROM " % typeColumn) and "='FOO'" in query:
+                elif query.startswith("SELECT %s FROM " % typeColumn) and "'FOO'" in query:
                     return ["varchar"]
                 return ["FOO"]
 
@@ -684,6 +691,9 @@ class TestPreprocessField(_BaseEnumTest):
     def test_hana_lob_and_array_columns(self):
         # Note: NVARCHAR is limited to 5000 characters, while arrays can't be converted to text
         from lib.core.agent import agent
+        from lib.core.dicts import DUMP_DATA_PREPROCESS
+
+        self.assertIn("STRING_AGG(", DUMP_DATA_PREPROCESS["SAP HANA"]["ARRAY"])
 
         set_dbms("SAP HANA")
         saved, savedColumns = kb.dbms, kb.data.get("cachedColumns")
@@ -691,7 +701,7 @@ class TestPreprocessField(_BaseEnumTest):
             kb.dbms = "SAP HANA"
             conf.db = "APP"
             kb.data.cachedColumns = {"APP": {"USERS": {"BIO": "NCLOB", "TAGS": "ARRAY", "NAME": "NVARCHAR"}}}
-            for column, expected in (("BIO", "IFNULL(TO_NCLOB(BIO),' ')"), ("TAGS", "IFNULL(CAST('<'||CARDINALITY(TAGS)||' elements>' AS NVARCHAR(5000)),' ')"), ("NAME", "IFNULL(CAST(NAME AS NVARCHAR(5000)),' ')")):
+            for column, expected in (("BIO", "IFNULL(TO_NCLOB(BIO),' ')"), ("TAGS", "IFNULL(%s,' ')" % DUMP_DATA_PREPROCESS["SAP HANA"]["ARRAY"].replace("%s", "TAGS")), ("NAME", "IFNULL(CAST(NAME AS NVARCHAR(5000)),' ')")):
                 self.assertEqual(agent.nullAndCastField(agent.preprocessField("USERS", column)), expected)
         finally:
             kb.dbms, kb.data.cachedColumns = saved, savedColumns
@@ -948,6 +958,18 @@ class TestGetStatements(_BaseEnumTest):
         self.assertEqual(d.getStatements(), stmts)
         self.assertNotIn((root.blind.query2 % ids[0], EXPECTED.INT), calls)
         self.assertIn((root.blind.query2 % ids[0], None), calls)
+
+    def test_statements_hana(self):
+        # Note: own requests are being cached too, hence positions are changing during the retrieval
+        set_dbms("SAP HANA")
+        self._enable_inference()
+        d = self._fresh()
+        root = queries["SAP HANA"].statements
+        self.assertIn("NOT LIKE '%[DELIMITER_START]%'", root.inband.query)
+        retrieved = {root.blind.count: "1", root.blind.query3 % 0: 101, root.blind.query2 % 101: ["SELECT 1 FROM DUMMY"]}
+        dbmod.inject.getValue = lambda query, *a, **k: retrieved.get(query)
+        self.assertEqual(d.getStatements(), ["SELECT 1 FROM DUMMY"])
+        self.assertTrue(all("NOT LIKE '%M_SQL_PLAN_CACHE%'" in _ for _ in (root.blind.count, root.blind.query % 0, root.blind.query3 % 0)))
 
     def test_statements_inference_all_dbms(self):
         for dbms in queries:
@@ -1249,7 +1271,7 @@ class TestDatabasesInference(_DbBase):
             def gv(query, *a, **k):
                 if k.get("expected") == EXPECTED.INT:
                     return "1"
-                return [retrieved] if re.search(r"(?i)name='email'", query) else ["email"]
+                return [retrieved] if "'email'" in query else ["email"]
 
             dbmod.inject.getValue = gv
             self.assertEqual([list(_.values()) for db in d.getColumns().values() for _ in db.values()], [[expected]], dbms)

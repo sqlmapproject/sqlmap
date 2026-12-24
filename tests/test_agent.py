@@ -800,6 +800,18 @@ class TestPrefixSuffixArgs(DbmsStateMixin, unittest.TestCase):
         self.assertIn("')", out, msg=out)
         self.assertTrue(out.endswith("1=1"), msg=out)
 
+    def test_pre_where_prefix(self):
+        # random string has to stay a string (Note: DBMS is either not known during the detection or its strings are not being escaped)
+        prefix = "'||(SELECT '[RANDSTR]' WHERE 1=1"
+        try:
+            for dbms in (None, "SAP HANA"):
+                reset_dbms()
+                if dbms:
+                    set_dbms(dbms)
+                self.assertTrue(re.search(r"\A'\|\|\(SELECT '\w+' WHERE 1=1 AND 2=2\Z", agent.prefixQuery("AND 2=2", prefix=prefix)), dbms)
+        finally:
+            reset_dbms()
+
     def test_prefix_group_by_clause_uses_prefix_verbatim(self):
         set_dbms(DBMS.MYSQL)
         # clause == [2] (GROUP BY / ORDER BY) => no trailing space added
