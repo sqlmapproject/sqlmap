@@ -264,6 +264,15 @@ def _oneShotUnionUse(expression, unpack=True, limited=False):
 
     return retVal
 
+def _resumeInfo(value):
+    """
+    Informs that the (whole) output comes from the session file (i.e. could be outdated)
+    """
+
+    if value and getCurrentThreadData().resumed and not kb.bruteMode:
+        count = len(arrayizeValue(value))
+        logger.info("resumed %d entr%s from the stored session" % (count, 'y' if count == 1 else "ies"))
+
 def configUnion(char=None, columns=None):
     def _configUnionChar(char):
         if not isinstance(char, six.string_types):
@@ -457,6 +466,7 @@ def unionUse(expression, unpack=True, dump=False):
                 query = expression.replace(expressionFields, "LIST('%s'||%s||'%s','')" % (kb.chars.start, ("||'%s'||" % kb.chars.delimiter).join(agent.nullAndCastField(field) for field in expressionFieldsList), kb.chars.stop), 1)
             output = _oneShotUnionUse(query, False)
             value = parseUnionPage(output)
+            _resumeInfo(value)
             kb.jsonAggMode = False
 
             # If the single-shot aggregate failed (typically too large for the DBMS packet limit /
@@ -649,6 +659,7 @@ def unionUse(expression, unpack=True, dump=False):
 
         output = _oneShotUnionUse(expression, unpack, limited)
         value = parseUnionPage(output)
+        _resumeInfo(value)
 
     duration = calculateDeltaSeconds(start)
 

@@ -264,6 +264,23 @@ def _showInjections():
             warnMsg += "or '--fresh-queries' to ignore cached query results"
             logger.warning(warnMsg)
 
+        # Note: session is bound to the path only, while (e.g.) 'index.php?page=news&id=1' and 'index.php?page=about&id=1' can be completely different pages (exceptions: random form values and anti-CSRF tokens)
+        delimiter = conf.paramDel or DEFAULT_GET_POST_DELIMITER
+        changed = set()
+        for injection in kb.injections:
+            if injection.place in (PLACE.GET, PLACE.POST) and not conf.forms and delimiter in (conf.parameters.get(injection.place) or ""):
+                payloads = [urldecode(_.payload, convall=True) for _ in injection.data.values()]
+                for part in urldecode(conf.parameters[injection.place], convall=True).split(delimiter):
+                    name = part.split('=')[0]
+                    if part and name not in (injection.parameter, conf.csrfToken) and not any(part in _.split(delimiter) for _ in payloads):
+                        changed.add(name)
+
+        if changed:
+            warnMsg = "results above were resumed from a session made with different value(s) "
+            warnMsg += "of parameter(s) '%s'. If that makes it a different page, " % ', '.join(sorted(changed))
+            warnMsg += "rerun with '--flush-session' to retest"
+            logger.warning(warnMsg)
+
     if conf.tamper:
         warnMsg = "changes made by tamper scripts are not "
         warnMsg += "included in shown payload content(s)"

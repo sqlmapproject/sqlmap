@@ -21,6 +21,8 @@ import lib.controller.controller as controller
 import lib.core.option as option
 from lib.core.data import conf
 from lib.core.data import kb
+from lib.core.datatype import AttribDict
+from lib.core.datatype import InjectionDict
 from lib.core.enums import HASHDB_KEYS
 from lib.core.enums import PLACE
 from thirdparty.six.moves.urllib.parse import urlsplit
@@ -133,6 +135,36 @@ class TestMultipleTargets(unittest.TestCase):
             self.assertIn("--random-agent", messages[1])
         finally:
             controller.hashDBRetrieve, controller.logger.error = savedRetrieve, savedError
+            conf.update(savedConf)
+            kb.update(savedKb)
+
+
+class TestResumedSessionOfOtherPage(unittest.TestCase):
+    """Session is bound to the path only, hence user has to know when it was made for (e.g.) other 'page' of 'index.php'"""
+
+    def test_warning(self):
+        savedConf = dict((_, conf.get(_)) for _ in ("parameters", "paramDel", "forms", "csrfToken", "dumper", "hashDBFile", "tamper", "hpp", "freshQueries", "api", "reportJson", "wizard"))
+        savedKb = dict((_, kb.get(_)) for _ in ("injections", "testQueryCount"))
+        savedWarning, messages = controller.logger.warning, []
+
+        injection = InjectionDict()
+        injection.place, injection.parameter = PLACE.GET, "id"
+        injection.data = {1: AttribDict({"payload": "page=a b&id=1 AND 1=1&token=x", "title": "", "vector": "", "comment": ""})}
+
+        try:
+            conf.update(dict.fromkeys(savedConf))
+            conf.dumper = AttribDict({"string": lambda *args, **kwargs: None})
+            kb.injections, kb.testQueryCount = [injection], 0
+            controller.logger.warning = messages.append
+
+            for query, forms, csrfToken, expected in (("page=a+b&id=2&token=x", None, None, None), ("page=c&id=1&token=x", None, None, "'page'"), ("page=c&id=1&token=x", True, None, None), ("page=a%20b&id=1&token=y", None, "token", None)):
+                del messages[:]
+                conf.parameters, conf.forms, conf.csrfToken = {PLACE.GET: query}, forms, csrfToken
+                controller._showInjections()
+                self.assertEqual(len(messages), 1 if expected else 0, query)
+                self.assertIn(expected or "", "".join(messages))
+        finally:
+            controller.logger.warning = savedWarning
             conf.update(savedConf)
             kb.update(savedKb)
 

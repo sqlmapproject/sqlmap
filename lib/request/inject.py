@@ -808,6 +808,7 @@ def getValue(expression, blind=True, union=True, error=True, time=True, fromUser
 
                 count += 1
                 found = (value is not None) or (value is None and expectingNone) or count >= MAX_TECHNIQUES_PER_VALUE
+                found |= kb.knownAnswers.get(PAYLOAD.TECHNIQUE.BOOLEAN) is True     # Note: already verified (i.e. empty value), while time-based would just waste at least a delay on it
 
             if time and (isTechniqueAvailable(PAYLOAD.TECHNIQUE.TIME) or isTechniqueAvailable(PAYLOAD.TECHNIQUE.STACKED)) and not found:
                 match = re.search(r"\bFROM\b ([^ ]+).+ORDER BY ([^ ]+)", expression)

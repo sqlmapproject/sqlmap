@@ -279,12 +279,14 @@ class TestCharComparisonHuffman(unittest.TestCase):
 
         def oracle(payload=None, *args, **kwargs):
             if outage and outage():
+                getCurrentThreadData().lastPage = "Please log in to continue"
                 return False
             sql = "SELECT CASE WHEN (%s) THEN 1 ELSE 0 END" % payload
             try:
                 row = db.execute(sql).fetchone()
             except Exception as ex:
                 raise AssertionError("invalid SQL generated: %s (%s)" % (sql, ex))
+            getCurrentThreadData().lastPage = "<html>product found</html>" if row and row[0] else "<html>nothing here</html>"
             return bool(row and row[0])
 
         Connect.queryPage = staticmethod(oracle)
@@ -380,6 +382,24 @@ class TestCharComparisonHuffman(unittest.TestCase):
             restore_attrs(saved)
             inf.getTechniqueData, connect.time, kb.threadContinue = savedGetTechniqueData, savedTime, savedThreadContinue
             kb.knownAnswers, kb.targetLost = {}, False
+
+    def test_transient_junk_in_resumed_session(self):
+        # e.g. login page of a single node behind the load balancer (Note: models are not calibrated in resumed session)
+        saved = save_attrs(inf.agent, "prefixQuery", "suffixQuery", "payload")
+        savedGetTechniqueData, savedKb = inf.getTechniqueData, dict((_, kb.get(_)) for _ in ("knownAnswers", "trueTemplate", "falseTemplate", "nullConnection", "jitterSeen"))
+        inf.getTechniqueData = lambda: AttribDict({"vector": inf.INFERENCE_MARKER, "trueCode": None, "falseCode": None})
+        inf.agent.prefixQuery = inf.agent.suffixQuery = lambda query: query
+        payload = inf.agent.payload
+        inf.agent.payload = lambda *args, **kwargs: kwargs["newValue"] if list(kwargs) == ["newValue"] else payload(*args, **kwargs)
+        try:
+            for step in (5, 7, 11):
+                state = []
+                kb.knownAnswers, kb.trueTemplate, kb.falseTemplate, kb.nullConnection = {}, None, None, None
+                self.assertEqual(self._extract("luther blisset", length=None, outage=lambda: state.append(None) or len(state) % step == 0)[0], "luther blisset")
+        finally:
+            restore_attrs(saved)
+            inf.getTechniqueData = savedGetTechniqueData
+            kb.update(savedKb)
 
     def test_newlines(self):
         for no_huffman in (False, True):
@@ -521,6 +541,12 @@ class TestCustomCharset(_EngineCase):
         value, count = self._extract("deadbeef0042")
         self.assertEqual(value, "deadbeef0042")
         self.assertLessEqual(count, len(value) * 6)
+
+    def test_characters_outside_of_charset(self):
+        # must not be taken for the end of the value (i.e. dumped and stored as a complete one)
+        conf.charset = "0123456789abcdef"
+        for value, expected in (("12-ab", "12?ab"), ("abcx", "abc?"), ("xabc", "?abc"), (" ", " "), ("ab", "ab")):
+            self.assertEqual(self._extract(value)[0], expected)
 
 
 class TestNameEnumerationNullEnd(_EngineCase):

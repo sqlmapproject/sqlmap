@@ -338,6 +338,20 @@ class TestUnionUse(_UnionCase):
         value = uu.unionUse("SELECT 1")
         self.assertIsNone(value)
 
+    def test_resumed_output_is_announced(self):
+        # Note: otherwise (e.g. whole table dump) stored data looks like freshly retrieved
+        self._install_page(_wrap(kb.chars.start, "v"))
+        saved, savedInfo, messages = uu.hashDBRetrieve, uu.logger.info, []
+        uu.logger.info = messages.append
+        try:
+            uu.unionUse("SELECT 1")
+            self.assertEqual(messages, [])
+            uu.hashDBRetrieve = lambda *args, **kwargs: _wrap(kb.chars.start, "a") + _wrap(kb.chars.start, "b")
+            uu.unionUse("SELECT 1")
+            self.assertEqual(messages, ["resumed 2 entries from the stored session"])
+        finally:
+            uu.hashDBRetrieve, uu.logger.info = saved, savedInfo
+
     def test_ordering_kept_along_with_limit(self):
         # Note: otherwise, 'ORDER BY id DESC LIMIT 1' results with an arbitrary row
         set_dbms("CrateDB")
@@ -2278,6 +2292,24 @@ class TestInferenceProxy(unittest.TestCase):
         finally:
             restore_attrs(saved)
             restore_attrs(savedAgent)
+
+    def test_verified_empty_value_is_not_repeated(self):
+        # time-based costs (at least) a whole '--time-sec' for each empty value
+        saved = save_attrs(inject, "_goInferenceProxy", "isTechniqueAvailable")
+        savedAnswers, savedTechnique, used = kb.knownAnswers, inject.getTechnique(), []
+        set_dbms("MySQL")
+        try:
+            inject.isTechniqueAvailable = lambda technique: technique in (PAYLOAD.TECHNIQUE.BOOLEAN, PAYLOAD.TECHNIQUE.TIME)
+            inject._goInferenceProxy = lambda *args: used.append(inject.getTechnique())
+            for answers, expected in (({PAYLOAD.TECHNIQUE.BOOLEAN: True}, [PAYLOAD.TECHNIQUE.BOOLEAN]), ({}, [PAYLOAD.TECHNIQUE.BOOLEAN, PAYLOAD.TECHNIQUE.TIME])):
+                kb.knownAnswers = answers
+                del used[:]
+                self.assertIsNone(inject.getValue("SELECT name FROM users LIMIT 0,1", dump=True))
+                self.assertEqual(used, expected)
+        finally:
+            kb.knownAnswers = savedAnswers
+            inject.setTechnique(savedTechnique)
+            restore_attrs(saved)
 
     def test_multiple_fields_with_distinct(self):
         # DISTINCT applied only to the first one of (separately retrieved) fields mixes values of different rows

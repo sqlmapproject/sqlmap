@@ -152,6 +152,9 @@
 * Custom queries can now be typed carelessly: in lowercase, without spaces (e.g. `select*from users`), with quoted names (e.g. `` `it's` ``), comments, and more statements in one line. sqlmap now also tells you when a query probably failed.
 * Corrected the reading of request files: UTF-16 files (e.g. from Windows PowerShell), a response saved after the request, lowercase headers from HTTP/2, and HAR files with only the parsed parameters.
 * Corrected the targets from the standard input. A URL without `http://` and with a page name (e.g. `www.site.com/index.php?id=1`) was sent to a wrong host.
+* Corrected the blind dumps when the target sometimes answers with a wrong page (e.g. a login or an error page from one server behind a load balancer). Such an answer gave wrong characters without a warning.
+* With `--charset`, a character outside of that charset is now shown as `?`. Before, the value was cut there and stored as complete.
+* Corrected the UNION dumps of smaller tables when the server cuts long responses. Rows were lost without a warning.
 * Corrected `--os-cmd` on H2. Command was run again with each request of the blind technique.
 * Corrected the data retrieved with the error-based technique on H2 (doubled backslashes and quotes).
 * Corrected the detection on pages with changing numbers next to the affected content.

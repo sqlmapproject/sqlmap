@@ -471,6 +471,12 @@ class Dump(object):
                 retVal = "%s-%s" % (retVal, hashlib.md5(getBytes(name)).hexdigest()[:8])
             return retVal
 
+        columns = prioritySortColumns(list(tableValues.keys()))
+
+        if conf.col:
+            cols = conf.col.split(',')
+            columns = sorted(columns, key=lambda _: cols.index(_) if _ in cols else 0)
+
         safeDb = _safeName(db)
         safeTable = _safeName(table)
 
@@ -528,6 +534,16 @@ class Dump(object):
                 # Note: appending (e.g. of --start/--stop ranges) only to the same table's file (i.e. not to a --dump-file shared among multiple tables)
                 appendToFile = any((conf.limitStart, conf.limitStop)) and self._dumpFiles.get(dumpFileName, table) == table
 
+                # Note: rows of other columns (e.g. different -C) must not end up under the existing header
+                if appendToFile and conf.dumpFormat in (DUMP_FORMAT.CSV, DUMP_FORMAT.HTML):
+                    names = [unsafeSQLIdentificatorNaming(_) for _ in columns if _ != "__infos__"]
+                    with openFile(dumpFileName, "r") as f:
+                        if conf.dumpFormat == DUMP_FORMAT.CSV:
+                            header = "%s\n" % (conf.csvDel or ',').join(safeCSValue(_) for _ in names)
+                            appendToFile = f.read(len(header)) == header
+                        else:
+                            appendToFile = re.findall(r"<th [^>]*>(.*?)</th>", f.read()) == [getUnicode(htmlEscape(_).encode("ascii", "xmlcharrefreplace")) for _ in names]
+
                 if not appendToFile:
                     count = 1
                     while True:
@@ -565,12 +581,6 @@ class Dump(object):
         separator = str()
         field = 1
         fields = len(tableValues) - 1
-
-        columns = prioritySortColumns(list(tableValues.keys()))
-
-        if conf.col:
-            cols = conf.col.split(',')
-            columns = sorted(columns, key=lambda _: cols.index(_) if _ in cols else 0)
 
         for column in columns:
             if column != "__infos__":

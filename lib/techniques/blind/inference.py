@@ -570,8 +570,11 @@ def _checkOracle(timeBasedCompare, value=None, initial=False):
 
     if technique not in kb.knownAnswers and (initial or value):
         if check():
+            truePage = getCurrentThreadData().lastPage
             if initial and not check(False):    # e.g. already expired session (i.e. all pages are the same as the original one)
                 Request.checkTarget(lambda: check() and check(False))
+            elif initial and not timeBasedCompare and not any((kb.trueTemplate, kb.falseTemplate)):     # e.g. resumed session
+                kb.trueTemplate, kb.falseTemplate = truePage, getCurrentThreadData().lastPage
             kb.knownAnswers[technique] = True
         elif value:
             kb.knownAnswers[technique] = False      # Note: check itself is not usable for the target (e.g. WAF)
@@ -582,13 +585,13 @@ def _checkOracle(timeBasedCompare, value=None, initial=False):
 def _resemblesNeitherModel(page):
     """
     Returns True when a boolean extraction response resembles NEITHER the calibrated TRUE nor FALSE
-    model (kb.trueTemplate / kb.falseTemplate). A transient response that keeps the expected HTTP code
+    model (kb.trueTemplate / kb.falseTemplate - for a resumed session set by _checkOracle()). A transient response that keeps the expected HTTP code
     but swaps the body for junk (WAF/CDN interstitial, captcha, maintenance banner, empty/truncated
     page) is invisible to the HTTP-code check, so it is flagged here for an extra validateChar re-check.
 
     This only ever ADDS a re-validation - it never changes a decided bit - so it is a safe no-op on a
-    clean target (every response resembles its own model) and when no models were recorded (a resumed
-    session, or a non-boolean technique).
+    clean target (every response resembles its own model) and when no models were recorded (a non-boolean
+    technique).
     """
 
     refs = [_ for _ in (kb.trueTemplate, kb.falseTemplate) if _]
@@ -596,6 +599,8 @@ def _resemblesNeitherModel(page):
         return False
     if page is None:
         return True
+    if page in refs:
+        return False
 
     cleaned = removeDynamicContent(page)
     for ref in refs:
@@ -671,7 +676,7 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
     if charsetType is None and conf.charset:
         # conf.charset is fixed for the whole run; compute the table once, not per bisection() call
         if kb.cache.charsetAsciiTbl is None:
-            kb.cache.charsetAsciiTbl = sorted(set(ord(_) for _ in conf.charset))
+            kb.cache.charsetAsciiTbl = sorted(set(ord(_) for _ in conf.charset + ' '))  # Note: space being used in place of NULL
         asciiTbl = kb.cache.charsetAsciiTbl
     else:
         if charsetType is not None and conf.hexConvert and Backend.isDbms(DBMS.MSSQL):
@@ -1014,6 +1019,23 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
                     hits, tries = kb.dumpMatch["accuracy"].get(accuracyKey, (1, 2))
                     kb.dumpMatch["accuracy"][accuracyKey] = (hits + (actual == predicted), tries + 1)
 
+        def queryMembership(forgedPayload):
+            """
+            Note: Huffman retrieval has no per-character validation, hence a transient response resembling neither
+            of (boolean) models (e.g. login page of a single node behind the load balancer) has to be repeated
+            """
+
+            for _ in xrange(MAX_REVALIDATION_STEPS):
+                result = Request.queryPage(forgedPayload, timeBasedCompare=timeBasedCompare, raise404=False)
+                incrementCounter(getTechnique())
+
+                if timeBasedCompare or kb.nullConnection or not _resemblesNeitherModel(getCurrentThreadData().lastPage):
+                    break
+            else:
+                kb.trueTemplate = kb.falseTemplate = None   # Note: models are not representative (e.g. dynamic page)
+
+            return result
+
         def endProbe(idx):
             """
             Returns whether there is a character at the given position ('>0' with the classic template,
@@ -1025,9 +1047,7 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
             else:
                 forgedPayload = safeStringFormat(payload, (expressionUnescaped, idx, 0))
 
-            result = Request.queryPage(forgedPayload, timeBasedCompare=timeBasedCompare, raise404=False)
-            incrementCounter(getTechnique())
-            return result
+            return queryMembership(forgedPayload)
 
         def huffmanChar(idx):
             """
@@ -1144,8 +1164,7 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
                 else:
                     setExpr = ','.join(str(_) for _ in testSet)
                     forgedPayload = safeStringFormat(template, (expressionUnescaped, idx, setExpr))
-                result = Request.queryPage(forgedPayload, timeBasedCompare=timeBasedCompare, raise404=False)
-                incrementCounter(getTechnique())
+                result = queryMembership(forgedPayload)
 
                 # Guard against target-side length limits / WAFs that reject the (potentially long)
                 # "IN (...)" list: an HTTP error code that is not the technique's own true/false code means
@@ -1193,8 +1212,7 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
                     verifyPayload = _charMembershipPayload(payload, charOperand, [value], expressionUnescaped, idx)
                 else:
                     verifyPayload = safeStringFormat(replaceInferenceOperator(payload, INFERENCE_EQUALS_CHAR), (expressionUnescaped, idx, value))
-                verified = Request.queryPage(verifyPayload, timeBasedCompare=timeBasedCompare, raise404=False)
-                incrementCounter(getTechnique())
+                verified = queryMembership(verifyPayload)
                 if verified:
                     kb.huffmanValidated = True
                 else:
@@ -1494,6 +1512,15 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
                         # (or is end-of-string) - re-extract over the full charset, which validates the value
                         # and detects end-of-string correctly
                         return getChar(idx, asciiTbl, True, retried=retried)
+                    elif charsetType is None and conf.charset:
+                        # Note: character outside of the used charset is not the end of the value (which would be stored as a complete one)
+                        forgedPayload = safeStringFormat(payload, (expressionUnescaped, idx, 0))
+                        result = Request.queryPage(forgedPayload, timeBasedCompare=timeBasedCompare, raise404=False)
+                        incrementCounter(getTechnique())
+
+                        if result:
+                            singleTimeWarnMessage("some of the characters (marked with '%s') are outside of the charset provided with option '--charset'" % INFERENCE_UNKNOWN_CHAR)
+                            return INFERENCE_UNKNOWN_CHAR
 
         # Multi-bit inference ('--multi-bit'): on a listing page a single response carries WHICH rows came
         # back, i.e. a whole bit vector rather than one boolean, giving several characters per request. It

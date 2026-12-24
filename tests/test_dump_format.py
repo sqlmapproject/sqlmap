@@ -333,6 +333,22 @@ class TestCsvDump(_FileDumpCase):
         content = self._dump(self._sample(), DUMP_FORMAT.CSV, "csv")
         self.assertEqual(content.splitlines()[0].split(";"), ["id", "name"])
 
+    def test_append_only_under_same_header(self):
+        # rows of some other column(s) (e.g. later --start/--stop run with different -C) must not land under the existing header
+        conf.limitStart, conf.limitStop = 1, 2
+        for fmt, ext in ((DUMP_FORMAT.CSV, "csv"), (DUMP_FORMAT.HTML, "html")):
+            self._dump(self._sample(), fmt, ext)
+            content = self._dump(self._sample(), fmt, ext)
+            self.assertEqual(content.count("luther"), 2)
+
+            other = self._sample()
+            other["secret"] = other.pop("name")
+            content = self._dump(other, fmt, ext)
+            self.assertIn("secret", content)
+            self.assertEqual(content.count("luther"), 1)
+            with io.open("%s.1" % self._path(other, ext), encoding="utf-8") as f:   # previous content is kept
+                self.assertEqual(f.read().count("luther"), 2)
+
 
 class TestHtmlDump(_FileDumpCase):
     def _sample(self):
