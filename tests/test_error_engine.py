@@ -19,18 +19,21 @@ pre-set so the MySQL/MSSQL chunk-length probing loop is skipped.
 
 import os
 import re
+import sqlite3
 import sys
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _testutils import bootstrap, set_dbms, reset_dbms
+from _testutils import bootstrap, set_dbms, reset_dbms, restore_attrs, save_attrs
 bootstrap()
 
 from lib.core.common import getCurrentThreadData, setTechnique
 from lib.core.data import conf, kb
 from lib.core.datatype import AttribDict
 from lib.core.enums import PAYLOAD, PLACE
+from lib.core.exception import SqlmapConnectionException
 from lib.core.settings import MIN_ERROR_CHUNK_LENGTH
+from lib.request import connect
 from lib.request.connect import Connect
 import lib.techniques.error.use as eu
 
@@ -352,6 +355,14 @@ class TestErrorCutMessage(TestOneShotErrorUse):
         eu.Request.queryPage = staticmethod(oracle)
         self.assertEqual(eu._oneShotErrorUse("SELECT name FROM users", "name"), "ab\\xff")
 
+        # no re-fetch in case of '--no-cast'
+        noCast = conf.get("noCast")
+        try:
+            conf.noCast = True
+            self.assertNotIn("\\xff", eu._oneShotErrorUse("SELECT name FROM users", "name"))
+        finally:
+            conf.noCast = noCast
+
 
 class TestErrorReplaceChars(unittest.TestCase):
     def test_adjacent_markers(self):
@@ -363,6 +374,152 @@ class TestErrorReplaceChars(unittest.TestCase):
                 self.assertEqual(eu._errorReplaceChars(value), expected)
         finally:
             kb.chars.update(saved)
+
+
+class TestErrorRows(TestOneShotErrorUse):
+    """Dumps an actual table through an error message able to show only up to 32 characters (MySQL queries are being run on SQLite)"""
+
+    ROWS = [(1, "luther", None, "x" * 100, ""), (2, "fluffy", None, "0123456789" * 7, ""), (3, "luther", None, "a <b>&amp;</b> 'c'", ""), (4, None, None, "", ""), (5, "wu", None, u"\u0161\u0111\u4e2d" * 11, "")]
+    COLUMNS = "id,name,`none`,data,blank"
+
+    def setUp(self):
+        super(TestErrorRows, self).setUp()
+        self._more = dict((_, conf.get(_)) for _ in ("threads", "limitStart", "limitStop", "eta", "dbmsHandler", "forceDbms")), dict((_, kb.get(_)) for _ in ("threadContinue", "dumpTable", "bruteMode", "counters", "safeCharEncode")), eu.initTechnique, eu.CHECK_ZERO_COLUMNS_THRESHOLD
+        for _ in self._more[0]:
+            conf[_] = None
+        conf.threads = 1
+        kb.threadContinue, kb.dumpTable, kb.bruteMode, kb.counters, kb.safeCharEncode = True, "users", False, {}, False
+        kb.errorChunkLength = None
+        eu.initTechnique = lambda technique: None
+        kb.injection.data[PAYLOAD.TECHNIQUE.ERROR].vector = "AND SQLMAP([QUERY])"
+
+        self.connection = sqlite3.connect(":memory:", check_same_thread=False)
+        self.connection.create_function("MID", 3, lambda value, start, length: value[start - 1:][:length])
+        self.connection.create_function("REPEAT", 2, lambda value, count: value * count)
+        self.connection.execute("CREATE TABLE users(id INTEGER,name TEXT,`none` TEXT,data TEXT,blank TEXT)")
+        self.connection.executemany("INSERT INTO users VALUES(?,?,?,?,?)", self.ROWS)
+        self.queries = []
+        eu.Request.queryPage = staticmethod(self._queryPage)
+
+    def tearDown(self):
+        self.connection.close()
+        for dictionary, saved in zip((conf, kb), self._more):
+            for _ in saved:
+                dictionary[_] = saved[_]
+        eu.initTechnique, eu.CHECK_ZERO_COLUMNS_THRESHOLD = self._more[2:]
+        super(TestErrorRows, self).tearDown()
+
+    def _queryPage(self, payload=None, content=False, raise404=True, **kwargs):
+        query = re.search(r"SQLMAP\((.+)\)", payload).group(1)
+        self.queries.append(query)
+        query = re.sub(r"\b0x([0-9a-f]+)", r"CAST(X'\1' AS TEXT)", query)
+        value = "%s" % self.connection.execute(query).fetchone()[0]
+        page = u"%s%s%s" % (kb.chars.start, re.sub("[ $@#\\\\]", lambda match: {' ': kb.chars.space, '$': kb.chars.dollar, '@': kb.chars.at, '#': kb.chars.hash_, '\\': kb.chars.backslash}[match.group(0)], value), kb.chars.stop)
+        return "XPATH syntax error: '%s'" % page[:32], {"Content-Type": "text/html"}, 200
+
+    def _expected(self, start=1, stop=None):
+        return [["%s" % (' ' if _ is None else _) for _ in row] for row in self.ROWS[start - 1:stop]]
+
+    def _dump(self, dump=True):
+        return [list(_) for _ in eu.errorUse("SELECT %s FROM users ORDER BY id" % self.COLUMNS, dump)]
+
+    def test_rows(self):
+        self.assertEqual(self._dump(), self._expected())
+        self.assertEqual(self._dump(False), self._expected())
+        self.assertGreater(kb.errorChunkLength, MIN_ERROR_CHUNK_LENGTH)
+
+        for conf.limitStart, conf.limitStop in ((None, 2), (3, None), (2, 3), (5, 10)):
+            self.assertEqual(self._dump(), self._expected(conf.limitStart or 1, conf.limitStop))
+
+    def test_empty_columns(self):
+        # only columns without a single value are not being retrieved
+        eu.CHECK_ZERO_COLUMNS_THRESHOLD = 1
+        self.assertEqual([list(_) for _ in eu.errorUse("SELECT id,`none`,blank FROM users ORDER BY id", True)], [[str(row[0]), ' ', row[4]] for row in self.ROWS])
+        self.assertFalse(any("`none`" in _ and "LIMIT" in _ for _ in self.queries))
+        self.assertTrue(any("blank" in _ and "LIMIT" in _ for _ in self.queries))
+
+    def test_partial_value(self):
+        # already retrieved chunks are not being repeated after an interruption
+        session, failing = {}, [True]
+        saved = eu.hashDBRetrieve, eu.hashDBWrite
+
+        def queryPage(payload=None, **kwargs):
+            if failing[0] and re.search(r",(3\d|4\d),\d+\)", payload):
+                raise SqlmapConnectionException("timeout")
+            return self._queryPage(payload, **kwargs)
+
+        try:
+            eu.hashDBRetrieve, eu.hashDBWrite = lambda key, *args, **kwargs: session.get(key), session.__setitem__
+            eu.Request.queryPage = staticmethod(queryPage)
+            query = "SELECT data FROM users WHERE id=2"
+            self.assertRaises(SqlmapConnectionException, eu._oneShotErrorUse, query, "data")
+            count, failing[0] = len(self.queries), False
+            self.assertEqual(eu._oneShotErrorUse(query, "data"), self.ROWS[1][3])
+            self.assertFalse(any(re.search(r",1,\d+\)", _) for _ in self.queries[count:]))
+            count = len(self.queries)
+            self.assertEqual(eu._oneShotErrorUse(query, "data"), self.ROWS[1][3])
+            self.assertEqual(len(self.queries), count)
+        finally:
+            eu.hashDBRetrieve, eu.hashDBWrite = saved
+
+    def test_chunk_length(self):
+        # each DBMS has its own way for generation of a string of a given length
+        for dbms, regex in (("MySQL", r"SELECT REPEAT\(.+?,(\d+)\)\)"), ("IBM DB2", r"SELECT REPEAT\(.+?,(\d+)\) FROM SYSIBM\.SYSDUMMY1\)"), ("Microsoft SQL Server", r"SELECT REPLICATE\(.+?,(\d+)\)\)"), ("Sybase", r"SELECT REPLICATE\(.+?,(\d+)\)\)"), ("Oracle", r"\(RPAD\(.+?,(\d+),.+\)\)"), ("Firebird", r"\(RPAD\(.+?,(\d+),.+\)\)"), ("Microsoft Access", r"\(STRING\((\d+),.+\)\)")):
+            def queryPage(payload=None, **kwargs):
+                match = re.search(regex, payload)
+                value = str(int(match.group(1)) % 10) * int(match.group(1)) if match else "syntax"
+                return ("'%s%s%s" % (kb.chars.start, value, kb.chars.stop))[:81], {}, 200
+
+            kb.errorChunkLength = None
+            set_dbms(dbms)
+            eu.Request.queryPage = staticmethod(queryPage)
+            eu._oneShotErrorUse("SELECT 1")
+            self.assertEqual(kb.errorChunkLength, 80 - len(kb.chars.start + kb.chars.stop), msg=dbms)
+
+    def test_number_of_requests(self):
+        # missing value is being checked twice (e.g. temporary error), but not in case of brute-forcing
+        requests = []
+        eu.Request.queryPage = staticmethod(lambda payload=None, **kwargs: requests.append(payload) or ("nothing", {}, 200))
+        kb.errorChunkLength = 10
+        for kb.bruteMode, kb.testMode, expected in ((False, False, 2), (True, False, 1), (False, True, 1)):
+            del requests[:]
+            self.assertIsNone(eu._oneShotErrorUse("SELECT name FROM users", "name"))
+            self.assertEqual(len(requests), expected)
+
+    def test_outage(self):
+        # value missing because of the target itself (e.g. expired session) must not look like an empty one
+        saved = save_attrs(connect, "TARGET_RECOVERY_DELAYS")
+        counter = [0]
+
+        def queryPage(payload=None, **kwargs):
+            counter[0] += 1
+            return self._queryPage(payload, **kwargs) if not start <= counter[0] < stop else ("Please log in", {}, 200)
+
+        try:
+            connect.TARGET_RECOVERY_DELAYS = (0,) * 5
+            eu.Request.queryPage = staticmethod(queryPage)
+            for start in range(2, 44, 7):
+                for stop in (start + 1, start + 2, start + 4) + ((10000,) if start == 16 else ()):
+                    counter[0], kb.knownAnswers, kb.targetLost = 0, {}, False
+                    if stop == 10000:
+                        try:
+                            rows = self._dump()     # Note: only rows retrieved until the outage
+                            self.assertEqual(rows, self._expected()[:len(rows)])
+                        except SqlmapConnectionException:
+                            pass
+                        self.assertTrue(kb.targetLost)
+                    else:
+                        self.assertEqual(self._dump(), self._expected(), msg=(start, stop))
+        finally:
+            restore_attrs(saved)
+            kb.knownAnswers, kb.targetLost = {}, False
+
+    def test_sqlite_quotes(self):
+        # value inside of the message "bad JSON path: '...'"
+        set_dbms("SQLite")
+        for vector, expected in (("AND JSON_EXTRACT('{}',[QUERY])", "it's"), ("AND ABS([QUERY])", "it''s")):
+            kb.injection.data[PAYLOAD.TECHNIQUE.ERROR].vector = vector
+            self.assertEqual(self._extract("it''s"), expected)
 
 
 if __name__ == "__main__":

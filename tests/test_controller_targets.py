@@ -25,6 +25,7 @@ from lib.core.datatype import AttribDict
 from lib.core.datatype import InjectionDict
 from lib.core.enums import HASHDB_KEYS
 from lib.core.enums import PLACE
+from thirdparty import six
 from thirdparty.six.moves.urllib.parse import urlsplit
 
 
@@ -107,7 +108,7 @@ class TestMultipleTargets(unittest.TestCase):
     def test_fill_blank_fields(self):
         batch, conf.batch = conf.batch, True
         try:
-            for value, regex in (("name=&username=Smith&user_name=", r"\Aname=\w+&username=Smith&user_name=\w+\Z"), ("csrf_token=abc&token=&user_id=&a=", r"\Acsrf_token=abc&token=\w+&user_id=\d+&a=\w+\Z"), ("a=1&b=2", r"\Aa=1&b=2\Z")):
+            for value, regex in (("name=&username=Smith&user_name=", r"\Aname=\w+&username=Smith&user_name=\w+\Z"), ("csrf_token=abc&token=&user_id=&a=", r"\Acsrf_token=abc&token=\w+&user_id=\d+&a=\w+\Z"), ("__VIEWSTATE=&ctl00$name=&a=", r"\A__VIEWSTATE=&ctl00\$name=&a=[A-Za-z]+\Z"), ("a=1&b=2", r"\Aa=1&b=2\Z")):
                 self.assertTrue(re.search(regex, controller._randomFillBlankFields(value)), value)
         finally:
             conf.batch = batch
@@ -157,7 +158,7 @@ class TestResumedSessionOfOtherPage(unittest.TestCase):
             kb.injections, kb.testQueryCount = [injection], 0
             controller.logger.warning = messages.append
 
-            for query, forms, csrfToken, expected in (("page=a+b&id=2&token=x", None, None, None), ("page=c&id=1&token=x", None, None, "'page'"), ("page=c&id=1&token=x", True, None, None), ("page=a%20b&id=1&token=y", None, "token", None)):
+            for query, forms, csrfToken, expected in (("page=a+b&id=2&token=x", None, None, None), ("page=c&id=1&token=x", None, None, "'page'"), ("page=c&id=1&token=x", True, None, None), ("page=a%20b&id=1&token=y", None, "token", None), ("page=c&id=1&&token=y", None, None, "'page, token'"), ("page=a", None, None, None), ("page=a&id=1&token=x", None, None, "'page'")):
                 del messages[:]
                 conf.parameters, conf.forms, conf.csrfToken = {PLACE.GET: query}, forms, csrfToken
                 controller._showInjections()
@@ -166,6 +167,57 @@ class TestResumedSessionOfOtherPage(unittest.TestCase):
         finally:
             controller.logger.warning = savedWarning
             conf.update(savedConf)
+            kb.update(savedKb)
+
+
+class TestResultsFile(unittest.TestCase):
+    def test_lines(self):
+        savedConf, savedKb = dict((_, conf.get(_)) for _ in ("resultsFP", "url", "csvDel")), dict((_, kb.get(_)) for _ in ("injections", "falsePositives", "originalUrls"))
+
+        def injection(place, parameter, techniques, *notes):
+            retVal = InjectionDict()
+            retVal.place, retVal.parameter, retVal.notes = place, parameter, list(notes)
+            retVal.data = dict((_, None) for _ in techniques)
+            return retVal
+
+        try:
+            kb.injections, kb.falsePositives = [injection(PLACE.GET, "id", (6, 1)), injection(PLACE.GET, "id", (5,)), injection(None, None, ())], [injection(PLACE.POST, "a,b", (1,), "false positive")]
+            for conf.url, conf.csvDel, expected in (("http://t/?id=1*", ',', ['"http://t/?a=1,2",GET,id,BTU,', '"http://t/?a=1,2",POST,"a,b",B,false positive']), ("http://t/?id=2", ';', ["http://t/?id=2;GET;id;BTU;", 'http://t/?id=2;POST;a,b;B;false positive'])):
+                conf.resultsFP, kb.originalUrls = six.StringIO(), {"http://t/?id=1*": "http://t/?a=1,2"}
+                controller._saveToResultsFile()
+                self.assertEqual(sorted(conf.resultsFP.getvalue().splitlines()), expected)
+        finally:
+            conf.update(savedConf)
+            kb.update(savedKb)
+
+
+class TestAutoWafBypass(unittest.TestCase):
+    def test_technique(self):
+        savedConf, savedKb = conf.technique, dict((_, kb.get(_)) for _ in ("tamperFunctions", "droppingRequests", "identifiedWafs"))
+        saved, seen = controller.checkSqlInjection, []
+
+        def check(place, parameter, value):
+            seen.append(conf.technique)
+            retVal = InjectionDict()
+            if successful and len(seen) == 2:
+                retVal.place = place
+            return retVal
+
+        try:
+            controller.checkSqlInjection = check
+            kb.droppingRequests, kb.identifiedWafs = False, set()
+
+            # Note: only a (quick) boolean-based check, except if that technique should not be used
+            for technique, expected in (([], [1]), ([1, 5], [1]), ([6], [6])):
+                for successful in (True, False):
+                    del seen[:]
+                    conf.technique, kb.tamperFunctions = technique, ["original"]
+                    retVal = controller._autoWafBypass(PLACE.GET, "id", '1')
+                    self.assertEqual(seen, [expected] * len(seen))
+                    self.assertEqual(conf.technique, technique)
+                    self.assertEqual((retVal is not None, len(seen) == 2, kb.tamperFunctions != ["original"]), (successful,) * 3)
+        finally:
+            controller.checkSqlInjection, conf.technique = saved, savedConf
             kb.update(savedKb)
 
 

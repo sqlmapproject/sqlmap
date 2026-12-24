@@ -22,6 +22,7 @@ from _testutils import bootstrap
 bootstrap()
 
 from lib.request.comparison import comparison, _adjust
+from lib.core.common import getCurrentThreadData
 from lib.core.common import removeReflectiveValues
 from lib.core.settings import REFLECTED_VALUE_MARKER
 from lib.core.data import conf, kb
@@ -106,6 +107,34 @@ class TestAdjustNegativeLogic(unittest.TestCase):
     def test_negative_logic_leaves_none(self):
         kb.negativeLogic = True
         self.assertIsNone(_adjust(None, False))
+
+
+class TestErrorResponse(unittest.TestCase):
+    def test_error_response(self):
+        # neither True nor False, except when it was expected (or being the one to compare with)
+        threadData = getCurrentThreadData()
+        saved = [(_, kb.get(_)) for _ in ("errorIsNone", "negativeLogic", "pageTemplate", "matchRatio", "nullConnection", "testMode")], conf.get("ignoreCode"), threadData.lastErrorPage, threadData.lastHTTPError, threadData.lastRequestUID
+        _reset_match_conf()
+
+        try:
+            kb.pageTemplate, kb.matchRatio, kb.nullConnection, kb.testMode, threadData.lastRequestUID = "<html>luther</html>", None, None, False, 5
+            for errorIsNone, negativeLogic, dbmsError, httpError, ignoreCode, expected in (
+                (True, False, None, None, None, True),
+                (True, False, (5, "syntax error"), None, None, None),
+                (True, False, (4, "syntax error"), None, None, True),
+                (True, False, None, (5, 500, ""), None, None),
+                (True, False, None, (4, 500, ""), None, True),
+                (True, False, None, (5, 500, ""), [404], None),
+                (True, False, None, (5, 500, ""), [500], True),
+                (True, False, (5, "syntax error"), (4, 500, ""), [500], None),
+                (False, False, (5, "syntax error"), (5, 500, ""), None, True),
+                (True, True, (5, "syntax error"), (5, 500, ""), None, False),
+            ):
+                kb.errorIsNone, kb.negativeLogic, threadData.lastErrorPage, threadData.lastHTTPError, conf.ignoreCode = errorIsNone, negativeLogic, dbmsError, httpError, ignoreCode
+                self.assertIs(comparison(kb.pageTemplate, None, code=200), expected, msg=(errorIsNone, negativeLogic, dbmsError, httpError, ignoreCode))
+        finally:
+            kb.update(saved[0])
+            conf.ignoreCode, threadData.lastErrorPage, threadData.lastHTTPError, threadData.lastRequestUID = saved[1:]
 
 
 class TestRemoveReflectiveValues(unittest.TestCase):

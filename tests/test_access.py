@@ -265,9 +265,33 @@ class TestUnionTable(_AccessCase):
         self.assertFalse(found)
         self.assertIsNone(kb.tableFrom)
         self.assertLess(len(payloads), 60)
+        self.assertGreater(len(payloads), 10)
 
         import lib.techniques.union.test as union
+        count = len(payloads)
         self.assertFalse(union._findUnionTable("GET", "id", "", "", "", 2))     # Note: done only once per parameter
+        self.assertEqual(len(payloads), count)
+
+    def test_search_only_when_needed(self):
+        import lib.techniques.union.test as union
+
+        searches = []
+
+        def findUnionTable(*args):
+            searches.append(args)
+            kb.tableFrom = "found"
+            return True
+
+        self._patch(union, _findUnionCharCount=lambda *args: 2, _findUnionTable=findUnionTable, _unionConfirm=lambda *args: ("payload", "vector") if usable or kb.tableFrom else (None, None), readInput=lambda *args, **kwargs: False)
+        self._patch(kb, futileUnion=False, fuzzUnionTest=False)
+        self._patch(conf, dbms=None, uChar=None, uCols=None, uColsStart=1, uColsStop=10)
+
+        for dbms, usable, orderByColumns, uFrom, expected in ((DBMS.ACCESS, False, 2, None, True), (DBMS.ACCESS, True, 2, None, False), (DBMS.ACCESS, False, 2, "users", False), (DBMS.MSSQL, False, 2, None, False)):
+            del searches[:]
+            set_dbms(dbms)
+            kb.uChar, kb.tableFrom, kb.orderByColumns, conf.uFrom = "NULL", None, orderByColumns, uFrom
+            self.assertEqual(any(union._unionTestByCharBruteforce("", "GET", "id", "1", "", "")), expected or usable)
+            self.assertEqual(len(searches), int(expected))
 
     def test_table_not_forgotten(self):
         # Note: it was being reset by every second response
@@ -280,12 +304,10 @@ class TestUnionTable(_AccessCase):
 
 
 class TestTrimmedUnion(_AccessCase):
-    ROWS = ["short", "x" * 200 + "y" * 250]
-
     def test_entries_longer_than_255(self):
         import lib.techniques.union.use as union
 
-        stored = []
+        self.ROWS, stored = ["short", "x" * 200 + "y" * 250], []
 
         def server(payload=None, **kwargs):
             row = re.search(r"row=(\d+)", payload)
@@ -313,6 +335,11 @@ class TestTrimmedUnion(_AccessCase):
 
         self.assertEqual(sorted(union.unionUse("SELECT bio FROM memos")), sorted(self.ROWS))
         self.assertFalse([_ for _ in stored if _ and _.count(kb.chars.start) != _.count(kb.chars.stop)])      # Note: otherwise, trimmed values would be resumed
+        self.assertIsNone(conf.forcePartial)
+
+        # single entry
+        del self.ROWS[0]
+        self.assertEqual(union.unionUse("SELECT TOP 1 bio FROM memos"), self.ROWS[0])
 
 
 class TestErrorBased(_AccessCase):

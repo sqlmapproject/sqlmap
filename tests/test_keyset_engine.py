@@ -21,6 +21,7 @@ the composite walk must still retrieve every row via the portable
 
 import os
 import re
+import sqlite3
 import sys
 import unittest
 
@@ -203,6 +204,81 @@ class TestKeysetSingleCursorTruncation(unittest.TestCase):
 
         inject.getValue = forbidden
         self.assertIsNone(ks.keysetDumpTable("users", ["id", "name"], len(_SINGLE_ROWS), ["id"]))
+
+
+class TestKeysetRows(unittest.TestCase):
+    """Dumps actual tables (MySQL queries are being run on SQLite)"""
+
+    ROWS = [(_ % 4, _ - 3, None if _ == 5 else "name%d" % _, "even" if _ % 2 == 0 else "odd") for _ in range(12)]    # Note: '10' has to come after '9'
+    COLUMNS = ["a", "b", "name", "kind"]
+
+    def setUp(self):
+        self._conf = dict((_, conf.get(_)) for _ in ("db", "limitStart", "limitStop", "dumpWhere", "tbl"))
+        self._saved = inject.getValue, kb.data.get("cachedColumns"), ks.unescaper
+        for _ in self._conf:
+            conf[_] = None
+        conf.db, conf.tbl = "testdb", "t"
+        kb.data.cachedColumns = {}
+        set_dbms("MySQL")
+
+        self.keys, self.lost = [], None
+        self.connection = sqlite3.connect(":memory:")
+        self.connection.execute("ATTACH ':memory:' AS testdb")
+        self.connection.execute("CREATE TABLE testdb.t(a INTEGER,b INTEGER,name TEXT,kind TEXT)")
+        self.connection.executemany("INSERT INTO testdb.t VALUES(?,?,?,?)", reversed(self.ROWS))
+        inject.getValue = self._getValue
+
+    def tearDown(self):
+        self.connection.close()
+        for _ in self._conf:
+            conf[_] = self._conf[_]
+        inject.getValue, kb.data.cachedColumns, ks.unescaper = self._saved
+        reset_dbms()
+
+    def _getValue(self, query, **kwargs):
+        if "INFORMATION_SCHEMA" in query:
+            self.assertIn("TABLE_SCHEMA='testdb' AND TABLE_NAME='t'", query)
+            match = re.search(r"LIMIT (\d+),1\Z", query)
+            return self.keys[int(match.group(1))] if match else len(self.keys)
+        row = self.connection.execute(query).fetchone()
+        return None if row is None or row[0] is None else ("%s" % row[0]) if row[0] != self.lost else None
+
+    def _dump(self, cursor, count=None):
+        retVal = ks.keysetDumpTable("t", self.COLUMNS, count or len(self.ROWS), cursor)
+        return retVal and list(zip(*(retVal[0][_] for _ in self.COLUMNS)))
+
+    def _rows(self, rows):
+        return [tuple("" if _ is None else "%s" % _ for _ in row) for row in rows]
+
+    def test_ranges(self):
+        for cursor, rows in ((["b"], self.ROWS), (["a", "b"], sorted(self.ROWS, key=lambda _: _[:2]))):
+            for start, stop in ((None, None), (None, 3), (1, 1), (2, 5), (11, None), (12, 12), (4, 20)):
+                conf.limitStart, conf.limitStop = start, stop
+                self.assertEqual(self._dump(cursor), self._rows(rows[(start or 1) - 1:stop]), msg=(cursor, start, stop))
+
+    def test_where(self):
+        conf.dumpWhere = "kind='even' OR kind='none'"
+        rows = [_ for _ in self.ROWS if _[3] == "even"]
+        self.assertEqual(self._dump(["b"], len(rows)), self._rows(rows))
+        self.assertEqual(self._dump(["a", "b"], len(rows)), self._rows(sorted(rows, key=lambda _: _[:2])))
+
+    def test_single_missing_row(self):
+        # the last row not being retrieved must not look like the end of the table
+        for self.lost, start, stop in ((8, None, None), (8, 3, 20), (1, 2, 5)):
+            conf.limitStart, conf.limitStop = start, stop
+            self.assertIsNone(self._dump(["b"]))
+
+    def test_cursor(self):
+        columns = [_.upper() for _ in self.COLUMNS]
+        for keys, expected in (([], None), (["b"], ["B"]), (["a", "b"], ["A", "B"]), (["name"], None), (["b", "name"], None), (["other"], None), (["b", None], None)):
+            self.keys = keys
+            self.assertEqual(ks.resolveKeysetCursor("t", columns), expected, msg=keys)
+
+        set_dbms("SQLite")
+        self.assertEqual(ks.resolveKeysetCursor("t", columns), ["rowid"])
+
+        set_dbms("Firebird")
+        self.assertIsNone(ks.resolveKeysetCursor("t", columns))
 
 
 if __name__ == "__main__":

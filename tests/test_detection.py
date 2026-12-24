@@ -189,8 +189,9 @@ class TestDetection(unittest.TestCase):
 
         conf.level = 5
         conf.tests = [_ for _ in conf.tests if _.title == "PostgreSQL boolean-based blind - Stacked queries"]
-        self.assertIn(PAYLOAD.TECHNIQUE.BOOLEAN, self._detect("1", "%s", render).data)
-        self.assertIsNone(conf.string)
+        injection = self._detect("1", "%s", render)
+        self.assertIn(PAYLOAD.TECHNIQUE.BOOLEAN, injection.data)
+        self.assertIsNone(injection.conf.string)
 
     def test_dbms_heuristics_with_invalid_as_true(self):
         # in case that invalid statements are being evaluated to True, DBMS can't be recognized by its functions

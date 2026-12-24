@@ -43,6 +43,7 @@ from lib.core.enums import PAYLOAD
 from lib.core.enums import PLACE
 from lib.core.settings import SINGLE_QUOTE_MARKER
 from lib.core.common import getCurrentThreadData
+from lib.core.common import removeDynamicContent
 from lib.parse.html import htmlParser
 
 
@@ -370,6 +371,22 @@ class TestCheckDynamicContent(_ChecksTestBase):
         self._patchQueryPage(lambda *a, **kw: self.fail("should not request"))
         self.assertIsNone(checks.checkDynamicContent("identical content", "identical content"))
 
+    def test_stable_text_between_dynamic_values(self):
+        # Note: (short) text between dynamic values can be the only difference between True and False responses
+        saved = dict((_, kb.get(_)) for _ in ("dynamicMarkings", "dynamicStructure", "skipSeqMatcher"))
+        page = "<html><body><p>Here you can find the current token</p><b>%s</b><p>of this session</p>%s<p>Visits: %d</p><ul><li>luther</li></ul><p>Online: %d</p><div>Copyright by some company</div></body></html>"
+        self._patchQueryPage(lambda *a, **kw: True)
+
+        try:
+            for filler, stays in (("<p>lorem ipsum dolor sit amet</p>" * 40, True), ("", False)):
+                first, second = page % ("8f2a", filler, 12, 34), page % ("c71d", filler, 56, 78)
+                checks.checkDynamicContent(first, second)
+                self.assertEqual("8f2a" in removeDynamicContent(first), False)
+                self.assertEqual("luther" in removeDynamicContent(first), stays)
+                self.assertEqual(kb.dynamicStructure, not stays)
+        finally:
+            kb.update(saved)
+
 
 class TestCheckStability(_ChecksTestBase):
     def setUp(self):
@@ -588,12 +605,23 @@ class TestCheckWaf(_ChecksTestBase):
             conf.randomAgent = conf.mobile = None
             conf.hostname = "127.0.0.1"
             for accepted in (True, False):
-                conf.agent, conf.httpHeaders = None, list(headers)
+                conf.agent, conf.httpHeaders, conf.parameters[PLACE.USER_AGENT] = None, list(headers), "sqlmap/2.0"
                 kb.originalCode, kb.originalPage, kb.wafBypass = 403, "blocked", None
                 checks.readInput = lambda message, *args, **kwargs: accepted or "bypass" not in message
                 self.assertTrue(checks.checkWaf())
                 self.assertEqual(blocked(), not accepted)
+                self.assertEqual(conf.parameters[PLACE.USER_AGENT] == "sqlmap/2.0", not accepted)
                 self.assertEqual((kb.originalCode, kb.originalPage), (200, "page") if accepted else (403, "blocked"))
+
+            # accepted bypass is being resumed from the session
+            conf.agent, conf.httpHeaders = None, list(headers)
+            kb.originalCode, kb.originalPage, kb.wafBypass = 403, "blocked", None
+            savedRetrieve, checks.hashDBRetrieve = checks.hashDBRetrieve, lambda *args: True
+            try:
+                self.assertTrue(checks.checkWaf())
+            finally:
+                checks.hashDBRetrieve = savedRetrieve
+            self.assertEqual((blocked(), kb.originalCode, kb.originalPage), (False, 200, "page"))
 
             # User-Agent chosen by the user is not touched
             conf.agent, conf.httpHeaders, kb.originalCode = "sqlmap", list(headers), 403
@@ -704,6 +732,10 @@ class TestCheckFalsePositivesFallback(_ChecksTestBase):
 
             injection.data = {PAYLOAD.TECHNIQUE.BOOLEAN: AttribDict()}
             self.assertFalse(checks.checkFalsePositives(injection))
+
+            injection.data = {PAYLOAD.TECHNIQUE.STACKED: AttribDict(), PAYLOAD.TECHNIQUE.TIME: AttribDict()}
+            checks.checkBooleanExpression = lambda expression: False
+            self.assertFalse(checks.checkFalsePositives(injection))
         finally:
             conf.level = savedLevel
 
@@ -726,11 +758,13 @@ class TestCheckFilteredChars(_ChecksTestBase):
         injection.data = {PAYLOAD.TECHNIQUE.BOOLEAN: AttribDict(), PAYLOAD.TECHNIQUE.TIME: AttribDict()}
         conf.tamper = None
 
-        for removed, expected in ((True, ["between"]), (False, [])):
+        for removed, expected in ((True, ["between"]), (False, []), (None, ["between"])):
             def _check(expression, *args, **kwargs):
                 for function in kb.tamperFunctions:
                     expression = function(payload="1 AND %s" % expression)[len("1 AND "):]
-                if removed:
+                if removed is None and '>' in expression:   # Note: request is being blocked
+                    return False
+                elif removed:
                     expression = expression.replace('>', "")
                 match = re.search(r"\A(\d+)>(\d+)\Z", expression)
                 return int(match.group(1)) > int(match.group(2)) if match else True

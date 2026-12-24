@@ -9,6 +9,7 @@ Pivot based row retrieval (lib/utils/pivotdumptable.py)
 
 import os
 import re
+import sqlite3
 import sys
 import unittest
 
@@ -18,8 +19,11 @@ bootstrap()
 
 import lib.utils.pivotdumptable as P
 from lib.core.data import conf, kb
+from lib.core.enums import DBMS
 from lib.core.enums import EXPECTED
+from lib.core.exception import SqlmapNoneDataException
 from lib.core.unescaper import Unescaper
+from plugins.dbms.sybase.syntax import Syntax
 
 
 class TestPivotDumpTable(unittest.TestCase):
@@ -174,6 +178,93 @@ class TestPivotDumpTable(unittest.TestCase):
         self.assertEqual(sorted(entries), ["key", "key_id"])
         self.assertEqual(len(entries["key"]), 2)
         self.assertTrue(any("CHR(HEX(SYSKEY))='b'" in _ for _ in seen), msg=seen)
+
+
+class TestPivotDumpRows(unittest.TestCase):
+    """Dumps an actual table (Sybase queries are being run on SQLite)"""
+
+    ROWS = [("luther", "x"), ("luther", "y"), ("it's", "x"), ("it's", "x"), ("it's", "x"), (None, "y"), ("", "y")]
+
+    def setUp(self):
+        self._saved = P.inject.getValue, P.unescaper, kb.data.get("cachedColumns"), kb.dumpTable
+        self._conf = dict((_, conf.get(_)) for _ in ("db", "pivotColumn", "limitStart", "limitStop", "dumpWhere", "tbl"))
+        for _ in self._conf:
+            conf[_] = None
+        P.unescaper = Unescaper()
+        kb.data.cachedColumns, kb.dumpTable = {}, "t"
+        set_dbms("Sybase")
+
+        self.connection = sqlite3.connect(":memory:")
+        self.connection.create_function("TXT", 1, lambda value: value)
+        self.connection.execute("CREATE TABLE t(a TEXT,b TEXT)")
+        self.connection.executemany("INSERT INTO t VALUES(?,?)", self.ROWS)
+        P.inject.getValue = self._getValue
+
+    def tearDown(self):
+        self.connection.close()
+        P.inject.getValue, P.unescaper, kb.data.cachedColumns, kb.dumpTable = self._saved
+        for _ in self._conf:
+            conf[_] = self._conf[_]
+        reset_dbms()
+
+    def _getValue(self, query, blind=True, union=True, error=True, **kwargs):
+        self.assertEqual((blind, union, error), (self.blind, not self.blind, not self.blind), msg=query)
+        query = query.replace("CONVERT(VARCHAR(16384),", "TXT(").replace("ISNULL(", "IFNULL(").replace('+', "||")
+        return self.connection.execute(query).fetchone()[0]
+
+    def _dump(self, table="t", columns=("a", "b"), **kwargs):
+        retVal = []
+        for self.blind in (True, False):
+            entries, _ = P.pivotDumpTable(table, list(columns), blind=self.blind, **kwargs)
+            self.assertEqual(sorted(entries), sorted(columns))
+            retVal.append(sorted(zip(*(entries[_] for _ in columns))))
+        self.assertEqual(retVal[0], retVal[1])
+        return retVal[0]
+
+    def _rows(self, *rows):
+        return sorted(tuple("" if _ is None else _ for _ in row) for row in rows)
+
+    def test_rows(self):
+        # not a single column is having unique values, while some rows are the same
+        self.assertEqual(self._dump(), self._rows(*self.ROWS))
+
+        P.unescaper[DBMS.SYBASE] = Syntax.escape
+        self.assertEqual(self._dump(), self._rows(*self.ROWS))
+
+    def test_ranges(self):
+        for start, stop, expected in ((None, 2, 2), (3, None, 3), (2, 3, 2)):
+            conf.limitStart, conf.limitStop = start, stop
+            self.assertEqual(len(self._dump()), expected, msg=(start, stop))
+
+    def test_where(self):
+        conf.tbl, conf.dumpWhere = "t", "b='x'"
+        self.assertEqual(self._dump(), self._rows(*(_ for _ in self.ROWS if _[1] == 'x')))
+
+        # option '--where' is related only to the dumped table (e.g. not to the enumeration of names)
+        self.assertEqual(self._dump("(SELECT DISTINCT b AS name FROM t) AS qq", ["qq.name"], alias="qq"), [("x",), ("y",)])
+
+    def test_empty(self):
+        self.connection.execute("DELETE FROM t")
+        self.assertEqual(self._dump(), [])
+
+    def test_no_columns(self):
+        P.inject.getValue = lambda query, *args, **kwargs: None if "DISTINCT" in query else 4
+        self.assertRaises(SqlmapNoneDataException, P.pivotDumpTable, "t", ["a", "b"])
+
+    def test_lost_pivot_value(self):
+        # retrieval continues with the following character, while an already retrieved value (e.g. because of ignored
+        # punctuation in case of a language specific sorting) is not a new row
+        rows = {" ": "a-b", "a-b": None, "a.": "c", "c": None, "d": "a-b"}
+        self.blind = True
+
+        def getValue(query, *args, **kwargs):
+            if kwargs.get("expected") == EXPECTED.INT:
+                return 4
+            pivot = re.search(r">'(.+)'\Z", query)
+            return rows.get(pivot.group(1)) if pivot else "1"
+
+        P.inject.getValue = getValue
+        self.assertEqual(list(P.pivotDumpTable("t", ["a", "b"])[0]["a"]), ["a-b", "c"])
 
 
 class TestPivotValueMatching(unittest.TestCase):
