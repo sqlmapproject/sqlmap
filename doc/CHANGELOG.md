@@ -190,6 +190,9 @@
 * Corrected `SELECT *` in custom queries with `UNION`, `USING`, `NATURAL JOIN`, or `ORDER BY` with a column number.
 * Corrected `--comments` on Microsoft SQL Server and `--users` on HSQLDB. They found nothing.
 * An SQLite dump (`--dump-format=SQLITE`) made in parts with `--start` and `--stop` now keeps the earlier parts.
+* Corrected the UNION dumps with `--no-cast` when there are NULL values. The columns were shifted (MySQL), or the rows were missing (H2, HSQLDB, and Firebird).
+* The blind techniques now also notice when the target starts to answer everything with TRUE (e.g. an expired session). Before, sqlmap could retrieve junk without an end.
+* The user names with an apostrophe (e.g. `O'Brien`) now work with `--passwords`, `--privileges`, `--roles`, and `--is-dba`.
 
 ## Changed behavior
 
