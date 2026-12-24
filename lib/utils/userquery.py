@@ -369,6 +369,8 @@ def forgeUserQuery(query, stable=True):
         forged = "SELECT TOP ALL %s FROM (%s) x%s" % (','.join(names), forged[:ordered.start()], forged[ordered.start():]) if combined else re.sub(r"(?i)\ASELECT((?:\s+DISTINCT\b)?)", r"SELECT\g<1> TOP ALL", forged)
     elif dbms in DERIVED_ORDER_SUFFIX and ordered and not limit and not top:
         forged += DERIVED_ORDER_SUFFIX[dbms]
+    elif Backend.isFork(FORK.OPENGAUSS) and ordered and not limit:
+        forged += " OFFSET 0"   # Note: ORDER BY is being removed from the derived table otherwise
 
     if Backend.isDbms(DBMS.DERBY):
         forged = _castNumeric(forged, names)

@@ -22,6 +22,7 @@ from _testutils import bootstrap, set_dbms, reset_dbms
 bootstrap()
 
 from lib.core.agent import agent
+from lib.core.common import Backend
 from lib.core.common import cleanStatement
 from lib.core.common import maskNested
 from lib.core.common import stripOrderBy
@@ -219,6 +220,18 @@ class TestForgeUserQuery(unittest.TestCase):
         self.assertEqual(forgeUserQuery("SELECT USER"), "(SELECT USER FROM DUAL)")
         set_dbms(DBMS.PGSQL)
         self.assertEqual(forgeUserQuery("SELECT a FROM b WHERE c>now()-INTERVAL '1 day'"), "SELECT a FROM b WHERE c>now()-CAST('1 day' AS INTERVAL)")
+
+    def test_opengauss_order(self):
+        from lib.core.enums import FORK
+        set_dbms(DBMS.PGSQL)
+        query = "SELECT DISTINCT a FROM b ORDER BY a"
+        self.assertNotIn("OFFSET", forgeUserQuery(query))
+        isFork = Backend.isFork
+        Backend.isFork = staticmethod(lambda fork: fork == FORK.OPENGAUSS)
+        try:
+            self.assertIn("ORDER BY a OFFSET 0", forgeUserQuery(query))
+        finally:
+            Backend.isFork = staticmethod(isFork)
 
     def test_nested_limit(self):
         set_dbms(DBMS.MYSQL)
