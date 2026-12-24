@@ -161,7 +161,7 @@ def createApp(engine, tokens):
 
     @_api("/api/parse")
     def parse(body):
-        return engine.parse(body.get("text"))
+        return engine.parse(body.get("text"), body.get("options"))
 
     @_api("/api/command")
     def command(body):

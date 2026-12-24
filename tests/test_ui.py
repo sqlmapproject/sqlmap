@@ -12,6 +12,8 @@ optparse via a lightweight stand-in).
 import argparse
 import json
 import os
+import signal
+import subprocess
 import sys
 import threading
 import unittest
@@ -26,6 +28,33 @@ from lib.utils import gui
 from lib.utils import tui
 from lib.utils import ui
 from thirdparty.six.moves import http_client as _http_client
+
+
+class TestTerminalResize(unittest.TestCase):
+    @unittest.skipIf(tui.curses is None or not hasattr(signal, "SIGWINCH"), "missing 'curses' or SIGWINCH")
+    def test_ncurses_follows_the_terminal(self):
+        # Note: ncurses ignores resizing in case of another signal handler and/or size in the environment (both are left by module readline)
+        state = []
+        wrapper, engine, stdout = tui.curses.wrapper, tui.Engine, sys.stdout
+        handler = signal.signal(signal.SIGWINCH, lambda *_: None)
+        os.putenv("LINES", "7")
+        os.putenv("COLUMNS", "7")
+
+        try:
+            tui.Engine = lambda parser: type("Engine", (), {"close": lambda self: None})()
+            tui.curses.wrapper = lambda _: state.extend((signal.getsignal(signal.SIGWINCH), subprocess.check_output(["sh", "-c", "env"])))
+            sys.stdout = open(os.devnull, "w")
+            tui.runTui(None)
+        finally:
+            sys.stdout.close()
+            tui.curses.wrapper, tui.Engine, sys.stdout = wrapper, engine, stdout
+            signal.signal(signal.SIGWINCH, handler)
+            os.unsetenv("LINES")
+            os.unsetenv("COLUMNS")
+
+        self.assertEqual(state[0], signal.SIG_DFL)
+        self.assertNotIn(b"LINES=7", state[1])
+        self.assertNotIn(b"COLUMNS=7", state[1])
 
 
 class _OptparseLikeOption(object):
@@ -182,6 +211,11 @@ class TestParseTarget(unittest.TestCase):
         self.assertEqual(ui.parseTarget("sqlmap.py -u http://t/?id=1 --eval=id=2 --tamper=/tmp/foo.py")["local"], ["--eval", "--tamper"])
         self.assertEqual(ui.parseTarget("sqlmap.py -u http://t/?id=1 --tamper=between")["local"], [])
 
+    def test_extra_options(self):
+        # Note: e.g. body of a previously scanned target
+        result = ui.parseTarget("http://t/", None, {"data": "id=1", "cookie": "a=b"})
+        self.assertEqual((result["method"], result["parameters"], result["options"]), ("POST", [{"place": "POST", "name": "id"}], {"url": "http://t/"}))
+
     def test_invalid(self):
         for text in ("", "foobar", "sqlmap -u", "sqlmap --no-such-option", "curl 'http://www.target.com"):
             self.assertRaises(ui.UIException, ui.parseTarget, text)
@@ -250,6 +284,13 @@ class TestModel(unittest.TestCase):
         self.assertEqual(model["tables"]["shop"]["users"]["columns"], {})   # Note: not all of them are known
         self.assertEqual(model["listed"], [])
 
+    def test_failure_is_not_an_empty_result(self):
+        page = self._page(1, 2, ["a", "b"], db="shop", tbl="users")
+        failed = _Job("rows", [], db="shop", tbl="users", dumpWhere="nam=1")
+        self.assertIn("nam=1", ui.buildModel([page, failed])[0]["tables"]["shop"]["users"]["message"])
+        self.assertIsNone(ui.buildModel([failed, page])[0]["tables"]["shop"]["users"]["message"])
+        self.assertEqual(ui.buildModel([_Job("search", [], [("CRITICAL", "not possible")], col="a")])[0]["found"]["message"], "not possible")
+
     def test_proof(self):
         for header, verdict, proven in (("proved exploitation of the following injection point(s)", "**PROVEN** - x", True), ("could NOT prove exploitation of the reported injection point(s)", "**NOT PROVEN** - x", False)):
             model, _ = ui.buildModel([_Job("proof", [], [(CONSOLE_LOG_LEVEL, "sqlmap %s:\n---\n## Parameter `id` (GET)\n\n%s\n---" % (header, verdict))])])
@@ -284,6 +325,19 @@ class TestWorkspace(unittest.TestCase):
         self.assertGreater(report.count("&lt;script&gt;"), 8)
         for template in ("## %s", "- %s", "**%s**", "`%s`", "| %s |\n| --- |\n| %s |", "```http\n%s\n```", "```http\n%s", "`%s", "| %s"):
             self.assertNotIn("<script", ui.renderMarkdown(template.replace("%s", evil)))
+
+
+@unittest.skipIf(tui.curses is None, "missing 'curses'")
+class TestPaste(unittest.TestCase):
+    def test_bytes(self):
+        class _Screen(object):                                             # Note: without get_wch() (e.g. Python 2)
+            keys = list(bytearray(u"[200~http://t/?id=\u010da\x1b[201~".encode("utf8")))
+            timeout = lambda self, value: None
+            getch = lambda self: self.keys.pop(0) if self.keys else -1
+
+        instance = tui.Tui.__new__(tui.Tui)
+        instance.stdscr = _Screen()
+        self.assertEqual(instance.readEscape(), ("paste", u"http://t/?id=\u010da"))
 
 
 class TestTerminalText(unittest.TestCase):
@@ -334,7 +388,7 @@ class TestTerminalKeys(unittest.TestCase):
 class _Engine(object):
     groups, workspaces = [], []
 
-    def parse(self, text):
+    def parse(self, text, extra=None):
         return ui.parseTarget(text)
 
 

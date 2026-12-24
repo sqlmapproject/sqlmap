@@ -146,6 +146,7 @@ function setOption(dest, value) {
     if (S.parsed) delete S.parsed.options[dest];
   } else S.manual[dest] = value;
   refreshComposer();
+  if (dest === "data" || dest === "method") parse();
 }
 
 const refreshCommand = debounce(guard(async () => {
@@ -157,7 +158,7 @@ const parse = debounce(async () => {
   const text = S.text;
   let parsed = null, error = "";
   if (text.trim()) {
-    try { parsed = await api("parse", { text }); } catch (ex) { error = ex.message; }
+    try { parsed = await api("parse", { text, options: S.manual }); } catch (ex) { error = ex.message; }
   }
   if (text !== S.text) return;
   S.parsed = parsed; S.error = error; S.params.clear();
@@ -179,7 +180,7 @@ function showUnder() {
     out.push(h("div", { class: "row" }, h("span", { class: "small muted" }, "Test:"),
       h("button", { class: "chip", "aria-pressed": String(!S.params.size), onclick: () => { S.params.clear(); refreshComposer(); } }, "all"),
       p.parameters.map(({ place, name }) => h("button", { class: "chip", title: place + " parameter", "aria-pressed": String(S.params.has(name)), onclick: () => { S.params.has(name) ? S.params.delete(name) : S.params.add(name); refreshComposer(); } }, name))));
-  else if (p.url && !/\*/.test(p.url + (p.options.data || "")) && !p.options.data && !p.options.requestFile)
+  else if (p.url && !/\*/.test(p.url + (p.options.data || "")) && !p.options.data && !S.manual.data && !p.options.requestFile)
     out.push(h("div", { class: "row small" }, h("span", { class: "muted" }, "No parameters in here. Want sqlmap to look for some?"),
       [["forms", true, "In forms on the page"], ["crawlDepth", 2, "By crawling the site"], ["mineParams", true, "Hidden ones"]].map(([dest, value, label]) => h("label", { class: "check" }, h("input", { type: "checkbox", checked: !!S.manual[dest], onchange: e => setOption(dest, e.target.checked && value) }), label))));
   if (p.local.length) out.push(h("div", { class: "small CRITICAL" }, "Careful: " + p.local.join(", ") + " runs code on your own computer. Continue only if you trust the source of this."));
@@ -223,11 +224,16 @@ const start = guard(async () => {
   if (!hasTarget()) return;
   const { id } = await api("scan", { options: currentOptions() });
   S.tab = "findings";
+  reset("");                                                          // Note: otherwise body, cookies, etc. of this target would be silently sent to the next one
   show(id);
 });
 
-function fill(text, manual) {
+function reset(text, manual) {
   S.text = text; S.parsed = null; S.error = ""; S.params.clear(); S.manual = manual || {}; S.depth = 0; S.overview = true;
+}
+
+function fill(text, manual) {
+  reset(text, manual);
   show(null);
   parse();
 }
@@ -401,7 +407,7 @@ function updateData() {
   paint($("tree"), [dbs, model.tables, model.listed, model.found, S.open, S.filter, S.db, S.table, active, injectable()], () => {
     if (!injectable() || multiple) return h("p", { class: "sub" }, multiple ? "Pick one of the targets in Findings." : "Available once the target turns out to be injectable.");
     const needle = S.filter.toLowerCase(), found = model.found;
-    return [found && [h("div", { class: "sub heading" }, "Columns like \u201c" + found.value + "\u201d" + (found.items.length ? "" : ["queued", "running"].includes(found.status) ? ": searching\u2026" : found.status === "stopped" ? ": stopped" : ": none found")),
+    return [found && [h("div", { class: "sub heading" }, "Columns like \u201c" + found.value + "\u201d" + (found.items.length ? "" : ["queued", "running"].includes(found.status) ? ": searching\u2026" : found.status === "stopped" ? ": stopped" : ": " + (found.message || "none found"))),
       found.items.map(_ => h("button", { class: "item", title: fullName(_.db, _.table) + "." + _.column, onclick: () => { S.open[_.db] = true; pick(_.db, _.table); } }, h("span", { class: "ellipsis" }, fullName(_.db, _.table)), h("span", { class: "count" }, _.column))), h("div", { class: "sub heading" }, "Databases")], dbs.map(db => {
       const tables = model.tables[db], names = tables ? Object.keys(tables).sort().filter(_ => !needle || _.toLowerCase().includes(needle)) : [];
       const open = S.open[db] || (needle && names.length > 0), listed = model.listed.includes(db), loading = working("tables", fullName(db));
@@ -444,6 +450,7 @@ function updateSheet() {
   paint($("bar"), [key, info, chosen, loading, waiting], () => [
     h("div", { class: "row" }, h("h2", { class: "mono" }, name), h("span", { class: "muted small grow" }, info.count === null ? "" : plural(info.count, "row"), info.loaded ? (info.count === null ? "" : ", ") + info.loaded.toLocaleString() + " retrieved" + (info.where ? " where " + info.where : "") : ""),
       info.loaded > 0 && [h("button", { onclick: () => exportRows("csv") }, "Export CSV"), h("button", { onclick: () => exportRows("json") }, "JSON")]),
+    info.message && h("div", { class: "small CRITICAL" }, info.message),
     columns.length > 0 && h("div", { class: "row" }, h("span", { class: "small muted" }, "Columns:"), h("button", { class: "chip", "aria-pressed": String(!chosen.length), onclick: () => { S.columns[key] = []; updateSheet(); } }, "all"),
       columns.map(_ => h("button", { class: "chip", title: info.columns[_] || "", "aria-pressed": String(chosen.includes(_)), onclick: () => { S.columns[key] = chosen.includes(_) ? chosen.filter(x => x !== _) : [...chosen, _]; updateSheet(); } }, _))),
     h("div", { class: "row" }, h("input", { type: "text", class: "mono grow", placeholder: "WHERE\u2026 (optional, e.g. role='admin')", "aria-label": "Condition", value: S.where[key] || "", oninput: e => { S.where[key] = e.target.value; }, onkeydown: e => { if (e.key === "Enter") get(1, 50); } }),
@@ -465,7 +472,7 @@ async function drawGrid(key, info, columns, loading) {
   paint($("grid"), stamp, () => {
     if (!result) {
       if (!columns.length) return h("div", { class: "empty muted" }, loading ? "Retrieving\u2026" : "Columns are not known.");
-      return h("table", { class: "grid" }, h("thead", {}, h("tr", {}, columns.map(_ => h("th", {}, _, h("small", {}, info.columns[_] || ""))))), h("tbody", {}, h("tr", {}, h("td", { class: "null", colspan: columns.length }, loading ? "Retrieving rows\u2026" : "No rows retrieved yet"))));
+      return h("table", { class: "grid" }, h("thead", {}, h("tr", {}, columns.map(_ => h("th", {}, _, h("small", {}, info.columns[_] || ""))))), h("tbody", {}, h("tr", {}, h("td", { class: "null", colspan: columns.length }, loading ? "Retrieving rows\u2026" : info.next === undefined ? "No rows retrieved yet" : "No rows" + (info.where ? " where " + info.where : " in the table")))));
     }
     const first = result.first + S.page * PAGE;
     return [h("table", { class: "grid" }, h("thead", {}, h("tr", {}, h("th", { class: "n" }, "#"), result.columns.map(_ => h("th", {}, _, h("small", {}, info.columns[_] || ""))))),
@@ -511,7 +518,7 @@ function output(item) {
   // Note: columns are joined with a comma. If that is ambiguous, output is shown as is
   if (item.kind === "sql" && rows.length > 1 && split[0].length > 1 && split.every(_ => _.length === split[0].length))
     return h("div", { class: "gridwrap" }, h("table", { class: "grid" }, h("tbody", {}, split.map((row, i) => h("tr", {}, h("td", { class: "n" }, i + 1), row.map(_ => cell(_.trim() === "" && _ !== "" ? null : _)))))));
-  return h("pre", {}, rows.map(_ => typeof _ === "string" ? _ : JSON.stringify(_)).join("\n"));
+  return h("pre", {}, rows.map(_ => _ === " " ? "NULL" : typeof _ === "string" ? _ : JSON.stringify(_)).join("\n"));     // Note: same representation of NULL as in dumps
 }
 
 function updateHistory(kinds) {

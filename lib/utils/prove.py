@@ -134,6 +134,17 @@ def _restoreInjection(saved):
         setattr(conf, attr, value)
 
 
+def _decode(value):
+    """
+    URL decodes a part of the request, except for characters which would make a different request if decoded
+
+    >>> _decode("id=1%20AND%201%3D1%23%0Aa%2Bb+c%26d%25") == "id=1 AND 1=1%23%0Aa%2Bb c%26d%25"
+    True
+    """
+
+    return urldecode(re.sub(r"(?i)%(?=[01][0-9a-f]|2[356b])", "%25", value), convall=True)
+
+
 def _exchange():
     """
     The wire facts of the request that was just sent: (request lines, HTTP code, response length, seconds).
@@ -144,7 +155,7 @@ def _exchange():
     threadData = getCurrentThreadData()
     head, _, body = (threadData.lastRequestMsg or "").replace("\r\n", "\n").partition("\n\n")
     parts = head.split("\n")
-    lines = parts[1:2]
+    lines = [_decode(_) for _ in parts[1:2]]
 
     place = kb.injection.place
     if place == PLACE.CUSTOM_HEADER:
@@ -153,11 +164,12 @@ def _exchange():
         name = _PLACE_HEADERS.get(place)
 
     if name:
-        lines.extend(_ for _ in parts[2:] if _.lower().startswith("%s:" % name.lower()))
+        encoded = name.lower() == HTTP_HEADER.COOKIE.lower() and kb.choices.cookieEncode is not False
+        lines.extend(_decode(_) if encoded else _ for _ in parts[2:] if _.lower().startswith("%s:" % name.lower()))
     elif body.strip():
-        lines.append(body.strip())
+        lines.append(_decode(body) if kb.postUrlEncode and not kb.postHint else body)
 
-    lines = [urldecode(_.strip(), convall=True).replace("\n", " ") for _ in lines]
+    lines = [_.strip().replace("\n", " ") for _ in lines]
     lines = [_ if len(_) <= _MAX_QUOTED_LENGTH else "%s... (%d characters)" % (_[:_MAX_QUOTED_LENGTH], len(_)) for _ in lines]
 
     return lines, threadData.lastCode, len(threadData.lastPage or ""), threadData.lastQueryDuration
@@ -529,7 +541,7 @@ def proveExploitation():
     if Backend.getIdentifiedDbms():
         summary.append("- Back-end: %s" % Backend.getIdentifiedDbms())
     summary.append("- Verified: %s UTC (%s)" % (time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime()), VERSION_STRING))
-    summary.append("- Note: requests below are URL-decoded for readability")
+    summary.append("- Note: requests below are URL-decoded for readability (except for characters with a special meaning)")
 
     blocks = ["\n".join(summary)]
 

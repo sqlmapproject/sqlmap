@@ -71,6 +71,7 @@ from thirdparty.bottle.bottle import hook
 from thirdparty.bottle.bottle import post
 from thirdparty.bottle.bottle import request
 from thirdparty.bottle.bottle import response
+from thirdparty.bottle.bottle import route
 from thirdparty.bottle.bottle import run
 from thirdparty.bottle.bottle import server_names
 from thirdparty import six
@@ -617,7 +618,7 @@ def error500(error=None):
 # Auxiliary #
 #############
 
-@get('/error/401')
+@route('/error/401', method="ANY")
 def path_401():
     response.status = 401
     return response
@@ -1009,7 +1010,7 @@ def server(host=RESTAPI_DEFAULT_ADDRESS, port=RESTAPI_DEFAULT_PORT, adapter=REST
             errMsg += "(Note: you can try to install it with 'apt install python-%s' or 'pip%s install %s')" % (adapter, '3' if six.PY3 else "", adapter)
         logger.critical(errMsg)
 
-def _client(url, options=None):
+def _client(url, options=None, check=False):
     logger.debug("Calling '%s'" % url)
     try:
         headers = {"Content-Type": "application/json"}
@@ -1025,10 +1026,10 @@ def _client(url, options=None):
         req = _urllib.request.Request(url, data, headers)
         response = _urllib.request.urlopen(req)
         text = getText(response.read())
-    except:
-        if options:
-            logger.error("Failed to load and parse %s" % url)
-        raise
+    except Exception as ex:
+        if check:
+            raise
+        text = jsonize({"success": False, "message": "Failed to load and parse '%s' (%s)" % (url, getSafeExString(ex))})  # Note: (e.g.) stopped server must not end the whole client session
     return text
 
 def client(host=RESTAPI_DEFAULT_ADDRESS, port=RESTAPI_DEFAULT_PORT, username=None, password=None):
@@ -1051,7 +1052,7 @@ def client(host=RESTAPI_DEFAULT_ADDRESS, port=RESTAPI_DEFAULT_PORT, username=Non
     logger.info("Starting REST API client to '%s'..." % addr)
 
     try:
-        _client(addr)
+        _client(addr, check=True)
     except Exception as ex:
         if not isinstance(ex, _urllib.error.HTTPError) or ex.code == _http_client.UNAUTHORIZED:
             errMsg = "There has been a problem while connecting to the "

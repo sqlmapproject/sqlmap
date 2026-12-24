@@ -189,7 +189,8 @@ def _autoWafBypass(place, parameter, value):
 
     savedTamper = kb.tamperFunctions
     savedTechnique = conf.technique
-    conf.technique = [PAYLOAD.TECHNIQUE.BOOLEAN]    # bound each trial to a quick boolean re-check
+    if not savedTechnique or PAYLOAD.TECHNIQUE.BOOLEAN in savedTechnique:    # Note: otherwise, found injection couldn't be used afterwards
+        conf.technique = [PAYLOAD.TECHNIQUE.BOOLEAN]    # bound each trial to a quick boolean re-check
 
     candidates = candidateTampers(identifiedWafs=kb.identifiedWafs)
 

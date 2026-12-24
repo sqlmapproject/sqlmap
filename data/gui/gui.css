@@ -24,11 +24,13 @@ h1, h2, h3, p { margin: 0; }
 h1 { font-size: 24px; font-weight: 650; letter-spacing: -.01em; text-wrap: balance; }
 h2 { font-size: 15px; font-weight: 650; }
 code, pre, .mono { font-family: var(--mono); font-size: 12.5px; }
+h1, p { overflow-wrap: anywhere; }
 .muted { color: var(--muted); }
 .small { font-size: 12.5px; }
 .grow { flex: 1; min-width: 0; }
 .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .nowrap { flex-wrap: nowrap; }
+.stack, .page { grid-template-columns: minmax(0, 1fr); }                         /* Note: otherwise long (unbreakable) parameter values stretch the whole page */
 .stack { display: grid; gap: 12px; }
 .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 

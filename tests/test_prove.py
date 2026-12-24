@@ -79,6 +79,22 @@ class TestProve(unittest.TestCase):
             self.threadData.lastRequestMsg = "HTTP request [#1]:\r\n%s" % message
             self.assertEqual(prove._exchange()[0], expected)
 
+    def test_exchange_is_the_sent_request(self):
+        # quoted request has to be the one that was sent: e.g. '#' and newline are a part of the payload, while '+' is not a space outside of the URL encoded parts
+        saved = kb.postHint, kb.postUrlEncode
+        try:
+            for place, parameter, hint, message, expected in (
+                (PLACE.GET, "id", None, "GET /?id=1%23x%0AAND%201=CHAR(49)%2B0&z=a%26b HTTP/1.1\r\nHost: t", ["GET /?id=1%23x%0AAND 1=CHAR(49)%2B0&z=a%26b HTTP/1.1"]),
+                (PLACE.CUSTOM_POST, "JSON id", "JSON", "POST / HTTP/1.1\r\nHost: t\r\n\r\n{\"id\": \"1 AND CHAR(49)+0 LIKE '%31'\"}", ["POST / HTTP/1.1", "{\"id\": \"1 AND CHAR(49)+0 LIKE '%31'\"}"]),
+                (PLACE.USER_AGENT, "User-Agent", None, "GET / HTTP/1.1\r\nHost: t\r\nUser-Agent: x' AND CHAR(49)+'%31'='1", ["GET / HTTP/1.1", "User-Agent: x' AND CHAR(49)+'%31'='1"]),
+            ):
+                kb.injection.place, kb.injection.parameter = place, parameter
+                kb.postHint, kb.postUrlEncode = hint, True
+                self.threadData.lastRequestMsg = "HTTP request [#1]:\r\n%s" % message
+                self.assertEqual(prove._exchange()[0], expected)
+        finally:
+            kb.postHint, kb.postUrlEncode = saved
+
     def test_markdown_keeps_target_data_inert(self):
         self.assertEqual(prove._code("a``b|\n# c"), "```a``b| # c```")
         self.assertEqual(prove._fence(["```", "x"]), "````http\n```\nx\n````")

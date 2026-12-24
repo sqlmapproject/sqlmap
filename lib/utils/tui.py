@@ -9,6 +9,7 @@ import csv
 import locale
 import os
 import re
+import signal
 import sys
 import time
 
@@ -273,6 +274,8 @@ class Tui(object):
                     if kind is None:
                         break
                     text += key if kind == "char" else u""
+                if not hasattr(self.stdscr, "get_wch"):                    # Note: got as separate bytes
+                    text = text.encode("latin1").decode(UNICODE_ENCODING, "replace")
                 return "paste", re.sub(r"\r\n?", "\n", text[:-len(PASTE_END)] if text.endswith(PASTE_END) else text)
         finally:
             self.stdscr.timeout(250)
@@ -425,7 +428,7 @@ class Tui(object):
 
         if self.target.value.strip():
             try:
-                self.parsed = self.engine.parse(self.target.value)
+                self.parsed = self.engine.parse(self.target.value, self.manual)
             except UIException as ex:
                 self.error = getSafeExString(ex)
 
@@ -544,9 +547,9 @@ class Tui(object):
             elif key not in (curses.KEY_LEFT, curses.KEY_RIGHT):
                 item = self.history[self.row - len(rows)]
                 self.resetNew(item["url"])
-                self.parse()
                 if item["data"]:
                     self.manual["data"] = item["data"]
+                self.parse()
                 self.row = len(self.rowsNew()) - 1
 
     def start(self):
@@ -887,7 +890,7 @@ class Tui(object):
         result = self.workspace.rows(self.table[0], self.table[1], limit=0)
         columns = result["columns"] if result else sorted(info["columns"], key=lambda _: _.lower() != "id")
         rows = result["rows"] if result else []
-        status = ", ".join(_ for _ in ("%s rows" % info["count"] if info["count"] is not None else "", "%d retrieved" % len(rows) if result else "", "where %s" % result["where"] if result and result["where"] else "") if _)
+        status = ", ".join(_ for _ in ("%s rows" % info["count"] if info["count"] is not None else "", "%d retrieved" % len(rows) if result else "", "where %s" % result["where"] if result and result["where"] else "", info.get("message") or "") if _)
 
         self.put(top, left, self.table[1], "title")
         self.put(top, left + getConsoleLength(self.table[1]) + 2, status, "muted")
@@ -1063,7 +1066,7 @@ class Tui(object):
                 lines.extend([[("  %s" % _, "muted")] for _ in wrapText(text, width - 6)])
             else:
                 for value in output if isinstance(output, list) else [output]:
-                    value = ", ".join(getUnicode(_) for _ in value) if isinstance(value, list) else value
+                    value = ", ".join(getUnicode(_) for _ in value) if isinstance(value, list) else "NULL" if value == " " else value
                     lines.extend([[("  %s" % _, None)] for _ in wrapText(value, width - 6)])
             lines.append([])
 
@@ -1138,7 +1141,7 @@ class Tui(object):
             if key == curses.KEY_F10 or key == "\x11":                     # Ctrl+Q
                 self.quit = True
             elif key == curses.KEY_RESIZE:
-                pass
+                self.stdscr.clear()                                        # Note: terminals (e.g. tmux) move the content while being resized, hence everything has to be drawn again
             elif self.prompt:
                 self.keyPrompt(kind, key)
             else:
@@ -1166,6 +1169,12 @@ def runTui(parser):
     if curses is None:
         raise SqlmapMissingDependence("missing 'curses' module (e.g. on Windows run 'pip install windows-curses')")
 
+    # Note: ncurses follows the size of the terminal only without another signal handler and fixed size in the environment (both left by module readline)
+    if hasattr(signal, "SIGWINCH"):
+        signal.signal(signal.SIGWINCH, signal.SIG_DFL)
+        for name in ("LINES", "COLUMNS"):
+            os.unsetenv(name)
+
     # Note: ncurses by default waits for a whole second after the Esc
     os.environ.setdefault("ESCDELAY", "25")
 
@@ -1174,7 +1183,17 @@ def runTui(parser):
     except locale.Error:
         pass
 
-    UTF8 = "UTF" in (locale.getpreferredencoding() or "").upper()
+    # Note: ncurses follows the real locale, while Python 3 pretends that the plain 'C' one is UTF-8 (i.e. non-ASCII input and output would be lost)
+    encoding = locale.nl_langinfo(locale.CODESET) if hasattr(locale, "nl_langinfo") else locale.getpreferredencoding()
+
+    if encoding in ("ANSI_X3.4-1968", "US-ASCII", "646"):
+        try:
+            locale.setlocale(locale.LC_CTYPE, "C.UTF-8")
+            encoding = UNICODE_ENCODING
+        except locale.Error:
+            pass
+
+    UTF8 = "UTF" in (encoding or "").upper()
     engine = Engine(parser)
 
     def _bracketedPaste(enabled):

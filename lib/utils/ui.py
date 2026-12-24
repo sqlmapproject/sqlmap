@@ -565,10 +565,11 @@ def getParameters(url, data=None):
 
     return retVal
 
-def parseTarget(text, directory=None):
+def parseTarget(text, directory=None, extra=None):
     """
     Recognizes pasted content: URL(s), raw HTTP request, cURL command, sqlmap command, sqlmap configuration
-    file or a connection string for the direct connection
+    file or a connection string for the direct connection. Request can be additionally described by the
+    (already chosen) extra options
 
     >>> parseTarget("www.target.com/vuln.php?id=1")["options"] == {"url": "http://www.target.com/vuln.php?id=1"}
     True
@@ -618,13 +619,14 @@ def parseTarget(text, directory=None):
                 ignored.append(dest)
 
     url = url or options.get("url")
-    data = data or options.get("data")
+    extra = extra or {}
+    data = extra.get("data") or data or options.get("data")
 
     return {
         "kind": kind,
         "options": options,
         "url": url,
-        "method": options.get("method") or (HTTPMETHOD.POST if data else HTTPMETHOD.GET),
+        "method": extra.get("method") or options.get("method") or (HTTPMETHOD.POST if data else HTTPMETHOD.GET),
         "parameters": [{"place": place, "name": name} for place, name in getParameters(url, data)],
         "count": len(lines) if kind == "list" else 1,
         "ignored": ignored,
@@ -1111,6 +1113,12 @@ def buildModel(jobs):
         if critical and job.status in ("done", "failed"):
             model["warnings"].append({"id": job.jobid, "label": job.label, "message": critical[-1]})
 
+        if job.kind == "search":
+            model["found"]["message"] = critical[-1] if critical and job.status in ("done", "failed") else None
+        elif job.kind == "rows" and job.values.get("tbl"):                 # Note: otherwise rows of some previous run would look like the outcome of this one
+            failed = job.status in ("done", "failed") and not any(_["type_name"] == "DUMP_TABLE" for _ in job.data())
+            _table(job.values.get("db"), job.values["tbl"])["message"] = (critical[-1] if critical else "unable to retrieve the rows%s. See the log for details" % (" where %s" % job.values["dumpWhere"] if job.values.get("dumpWhere") else "")) if failed else None
+
     if len(model["targets"]) > 1:                                          # Note: otherwise details of different targets would be mixed up
         model["info"] = {}
     elif jobs and not any(jobs[0].values.get(_) for _ in MULTI_TARGET_DESTS):
@@ -1354,8 +1362,8 @@ class Engine(object):
                 except Exception as ex:
                     logger.debug("problem occurred while processing the workspace ('%s')" % getSafeExString(ex))
 
-    def parse(self, text):
-        return parseTarget(text, self.directory)
+    def parse(self, text, extra=None):
+        return parseTarget(text, self.directory, extra)
 
     def command(self, options):
         return buildCommand(self.groups, options)

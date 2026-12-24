@@ -91,6 +91,10 @@ def configFileParser(configFile):
         errMsg = "missing a mandatory section 'Target' in the configuration file"
         raise SqlmapMissingMandatoryOptionException(errMsg)
 
+    if config.has_section("API"):                                          # Note: has to be known prior to reporting of any problem with the other options
+        for option, datatype in optDict["API"].items():
+            configFileProxy("API", option, datatype)
+
     mandatory = False
 
     for option in ("direct", "url", "logFile", "bulkFile", "googleDork", "requestFile", "openApiFile", "wizard"):
