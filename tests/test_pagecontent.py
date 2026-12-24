@@ -18,6 +18,7 @@ import itertools
 import os
 import re
 import sys
+import time
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -29,6 +30,7 @@ from lib.core.common import (getFilteredPageContent, getPageWordSet,
                              removeDynamicContent)
 from lib.core.data import conf
 from lib.core.data import kb
+from lib.core.settings import REFLECTED_VALUE_MARKER
 
 
 class TestFilteredPageContent(unittest.TestCase):
@@ -82,6 +84,14 @@ class TestExtractTextTagContent(unittest.TestCase):
     def test_multiple_tags(self):
         self.assertEqual(extractTextTagContent(u"<title>Welcome</title><p>Body text</p>"),
                          [u"Welcome", u"Body text"])
+
+    def test_text_tag_content_linear_time(self):
+        # each of these took more than 10 seconds (i.e. quadratic time) at this size
+        start = time.time()
+        page = u'<img src="data:image/png;base64,%s"><p>a%sb</p><b>text</b>' % (u"QUJD" * 25000, REFLECTED_VALUE_MARKER)
+        self.assertEqual(extractTextTagContent(page), ["text"])
+        self.assertEqual(extractTextTagContent(u"<b>text</b>%s" % (u"<td></td>" * 20000)), ["text"])
+        self.assertLess(time.time() - start, 10)
 
 
 class TestParseSqliteTableSchema(unittest.TestCase):

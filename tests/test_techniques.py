@@ -828,6 +828,18 @@ class TestOneShotErrorUseChunking(_ErrorCase):
         # a field is required for the SUBSTRING windowing branch to engage
         self.assertEqual(eu._oneShotErrorUse("SELECT data FROM t", field="data"), secret)
 
+    def test_decoded_entity_is_not_the_last_chunk(self):
+        # unescaped entity (e.g. value itself containing &amp;) gets decoded, making a (full) chunk look like a short one
+        secret = "x&amp;yzabcdefghi"
+        kb.errorChunkLength = 8
+
+        def oracle(payload=None, content=False, raise404=False, **kwargs):
+            off, length = (int(_) for _ in re.search(r"MID\(.*?,(\d+),(\d+)\)", payload).groups())
+            return ("%s%s%s" % (kb.chars.start, secret[off - 1:off - 1 + length].replace("&amp;", "&"), kb.chars.stop), {}, 200) if content else None
+        eu.Request.queryPage = staticmethod(oracle)
+
+        self.assertEqual(eu._oneShotErrorUse("SELECT data FROM t", field="data"), "x&yzabcdefghi")
+
 
 class TestErrorFields(_ErrorCase):
     """_errorFields iterates the field list, recovering one value per column."""

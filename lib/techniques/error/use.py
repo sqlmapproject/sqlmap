@@ -227,7 +227,8 @@ def _oneShotErrorUse(expression, field=None, chunkTest=False):
                         retVal += output if output else ''
 
                     # Note: characters outside of BMP (e.g. emoji) are counted as two in UTF-16 (e.g. SUBSTRING() on Microsoft SQL Server)
-                    if output and chunkLength and sum(2 if ord(_) > 0xffff else 1 for _ in output) >= chunkLength and not chunkTest:
+                    # and ones being possibly decoded from a longer HTML entity (e.g. value itself containing &nbsp;) as (up to) ten
+                    if output and chunkLength and sum(10 if ord(_) > 127 or _ in "<>&\"'" else 1 for _ in output) >= chunkLength and not chunkTest:
                         offset += chunkLength
                     else:
                         break

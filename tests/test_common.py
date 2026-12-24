@@ -1826,6 +1826,18 @@ class TestCommonParseSqliteSchema(unittest.TestCase):
             self.assertTrue(parseSqliteTableSchema(schema))
             self.assertEqual(tuple(kb.data.cachedColumns[conf.db][conf.tbl].items()), (("a", "INTEGER"), ("b", "TEXT"), ("c", "TEXT")))
 
+    def test_parentheses_in_table_name(self):
+        from lib.core.common import parseSqliteTableSchema
+        for name in ('"users (old)"', "`users (old)`", "[users (old)]", "'users (old)'", '"a""b (c)"'):
+            kb.data.cachedColumns = {}
+            self.assertTrue(parseSqliteTableSchema("CREATE TABLE %s(a INTEGER, b TEXT)" % name))
+            self.assertEqual(tuple(kb.data.cachedColumns[conf.db][conf.tbl].items()), (("a", "INTEGER"), ("b", "TEXT")))
+
+    def test_virtual_table_options(self):
+        from lib.core.common import parseSqliteTableSchema
+        self.assertTrue(parseSqliteTableSchema("CREATE VIRTUAL TABLE t USING fts5(title, body UNINDEXED, tokenize = 'porter ascii', prefix='2,3', content=\"\", detail=none)"))
+        self.assertEqual(list(kb.data.cachedColumns[conf.db][conf.tbl]), ["title", "body"])
+
     def test_special_characters_in_names(self):
         from lib.core.common import parseSqliteTableSchema, unsafeSQLIdentificatorNaming
         set_dbms(DBMS.SQLITE)

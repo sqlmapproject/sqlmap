@@ -665,6 +665,10 @@ def checkSqlInjection(place, parameter, value):
                                     if numeric:
                                         originalSet, trueSet, falseSet, errorSet = (set(re.sub(r"\d+", "0", _) for _ in current) for current in (originalSet, trueSet, falseSet, errorSet))
 
+                                    # Note: difference can be found inside of HTML tags only (e.g. value of a form field)
+                                    if originalSet == trueSet == falseSet:
+                                        originalSet, trueSet, falseSet = (set(re.findall(r"[^\W\d_]{4,}", removeDynamicContent(_) or "")) for _ in (kb.pageTemplate, truePage, falsePage))
+
                                     if originalSet == trueSet != falseSet:
                                         candidates = trueSet - falseSet - errorSet
 
@@ -711,16 +715,29 @@ def checkSqlInjection(place, parameter, value):
                                 if not injectable:
                                     candidates = [_ for _ in candidates if _ in truePage and _ not in falsePage]
 
-                                for i in xrange(6):
+                                for positive in (True, False):
+                                    # Note: text specific for a False one (e.g. "no results") has to be a part of the page for an invalid statement too, as it would look like a True one otherwise
+                                    if not positive:
+                                        candidates = [_ for _ in set(getFilteredPageContent(falsePage, True, "\n").split("\n")) if re.search(r"[^\W\d]{4,}", _) and _ not in truePage and _ in (kb.heuristicPage or "")]
+
+                                    for i in xrange(6 if positive else 10):
+                                        if candidates:
+                                            page = Request.queryPage(genCmpPayload() if i % 2 else reqPayload, place, content=True, raise404=False)[0] or ""
+                                            candidates = [_ for _ in candidates if (_ in page) == ((i % 2 == 0) == positive)]
+
                                     if candidates:
-                                        page = Request.queryPage(genCmpPayload() if i % 2 else reqPayload, place, content=True, raise404=False)[0] or ""
-                                        candidates = [_ for _ in candidates if (_ in page) == (i % 2 == 0)]
+                                        break
 
                                 if candidates:
-                                    suggestion = conf.string = max(candidates, key=len)
+                                    suggestion = max(candidates, key=len)
                                     injectable = True
 
-                                    infoMsg = "%sparameter '%s' appears to be '%s' injectable (with --string=\"%s\")" % ("%s " % paramType if paramType != parameter else "", parameter, title, repr(conf.string).lstrip('u').strip("'"))
+                                    if positive:
+                                        conf.string = suggestion
+                                    else:
+                                        conf.notString = suggestion
+
+                                    infoMsg = "%sparameter '%s' appears to be '%s' injectable (with --%s=\"%s\")" % ("%s " % paramType if paramType != parameter else "", parameter, title, "string" if positive else "not-string", repr(suggestion).lstrip('u').strip("'"))
                                     logger.info(infoMsg)
                                 elif injectable and not all(bool(Request.queryPage(genCmpPayload() if i % 2 else reqPayload, place, raise404=False)) == (i % 2 == 0) for i in xrange(4)):
                                     injectable = False      # Note: accidental match, where other boundaries could be the right ones

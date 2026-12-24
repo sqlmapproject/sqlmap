@@ -128,6 +128,7 @@ class TestDetection(unittest.TestCase):
             (lambda rows, error: ("", 200 if rows else 404), "code"),
             (lambda rows, error: (PAGE % ("<b>%s</b>" % rows[0][1] if rows else ""), 200), "string"),
             (lambda rows, error: (PAGE % ("" if rows else "<b>missing</b>"), 200), "notString"),
+            (lambda rows, error: (PAGE % ("<input name='name' value='%s'>" % (rows[0][1] if rows else "")), 200), "string"),
         ):
             conf.string = conf.notString = conf.code = None
             injection = self._detect("1", "SELECT id, name FROM users WHERE id=%s", render)
@@ -144,6 +145,7 @@ class TestDetection(unittest.TestCase):
             lambda rows, error: (PAGE % "", 200 if casted() == 1 else 404),
             lambda rows, error: (PAGE % ("<b>luther</b>" if self.requests[-1] == "1" else "<b>missing</b>"), 200),
             lambda rows, error: (PAGE % ("<b>%s</b>" % self.requests[-1]), 200),
+            lambda rows, error: (PAGE % ("<input name='id' value='%s'>" % self.requests[-1]), 200),
             lambda rows, error: (PAGE % ("<b>abcd%d</b>" % len(self.requests[-1])), 200),
         ):
             conf.string = conf.notString = conf.code = None
@@ -233,6 +235,18 @@ class TestDetection(unittest.TestCase):
             found += bool(injection and PAYLOAD.TECHNIQUE.BOOLEAN in injection.data and not injection.notes)
         self.assertGreaterEqual(found, 7)
 
+    def test_random_text_with_false_message(self):
+        # same as above, with the only reliable difference being the message shown for a False one
+        conf.technique = [PAYLOAD.TECHNIQUE.BOOLEAN]
+        generator, words = random.Random(1), "lorem ipsum dolor sit amet consectetur elit sed do".split()
+        render = lambda rows, error: ("<html><body><h1>News</h1><p>%s</p><a href='/%d'>%s</a>%s%s</body></html>" % (FILLER[:300], generator.randint(1, 50), generator.choice(words), "<b>promo</b>" if generator.random() < .5 else "", "" if rows else "<p>no results for your query</p>"), 200)
+        found = 0
+        for _ in range(20):
+            conf.string = conf.notString = conf.code = None
+            injection = self._detect("1", "SELECT id, name FROM users WHERE id=%s", render)
+            found += bool(injection and PAYLOAD.TECHNIQUE.BOOLEAN in injection.data and not injection.notes)
+        self.assertGreaterEqual(found, 14)
+
     def test_random_token(self):
         # random token (e.g. CSRF) having more of an effect than the affected content used to hide the injection
         conf.technique = [PAYLOAD.TECHNIQUE.BOOLEAN]
@@ -243,6 +257,15 @@ class TestDetection(unittest.TestCase):
             injection = self._detect("1", "SELECT id, name FROM users WHERE id=%s", render)
             found += bool(injection and PAYLOAD.TECHNIQUE.BOOLEAN in injection.data and not injection.notes)
         self.assertGreaterEqual(found, 9)
+
+    def test_difference_inside_tag(self):
+        # removal of dynamic content makes the (only) difference inside of form field too small for the comparison engine
+        conf.technique = [PAYLOAD.TECHNIQUE.BOOLEAN]
+        injection = self._detect("1", "SELECT id, name FROM users WHERE id=%s", lambda rows, error: ("<html><body><h1>Profile of the user</h1><p>(0.%04d)</p><p>%s</p><input value='%s'></body></html>" % (len(self.requests) * 7919 % 10 ** 4, FILLER[:300], rows[0][1] if rows else ""), 200))
+        self.assertTrue(kb.dynamicMarkings)
+        self.assertIsNotNone(injection)
+        self.assertEqual(injection.conf.string, "luther")
+        self.assertFalse(injection.notes)
 
     def test_single_character_is_not_match_string(self):
         # single digit used to be found in the error message too, making the injection look like a false positive

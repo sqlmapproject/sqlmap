@@ -119,6 +119,7 @@ from lib.core.settings import BRUTE_DOC_ROOT_SUFFIXES
 from lib.core.settings import BRUTE_DOC_ROOT_TARGET_MARK
 from lib.core.settings import BURP_REQUEST_REGEX
 from lib.core.settings import BURP_XML_HISTORY_REGEX
+from lib.core.settings import CONFIG_LINE_MARKER
 from lib.core.settings import CRAWL_EXCLUDE_EXTENSIONS
 from lib.core.settings import CUSTOM_INJECTION_MARK_CHAR
 from lib.core.settings import DBMS_DIRECTORY_DICT
@@ -1063,9 +1064,9 @@ def dataToStdout(data, forceOutput=False, bold=False, contentType=None, status=C
                     sys.stdout.flush()
                 except IOError:
                     raise SystemExit
-
-            if multiThreadMode:
-                logging._releaseLock()
+                finally:
+                    if multiThreadMode:                                    # Note: otherwise a failed write would block all other threads
+                        logging._releaseLock()
 
             kb.prependFlag = isinstance(data, six.string_types) and (len(data) == 1 and data not in ('\n', '\r') or len(data) > 2 and data[0] == '\r' and data[-1] != '\n')
 
@@ -3412,9 +3413,11 @@ def extractTextTagContent(page):
 
     if REFLECTED_VALUE_MARKER in page:
         try:
-            page = re.sub(r"(?i)[^\s>]*%s[^\s<]*" % REFLECTED_VALUE_MARKER, "", page)
+            page = re.sub(r"(?i)(?:(?<![^\s>])|(?=<))[^\s>]*%s[^\s<]*" % REFLECTED_VALUE_MARKER, "", page)  # Note: anchored, as otherwise it takes quadratic time (e.g. in case of inlined Base64 images)
         except MemoryError:
             page = page.replace(REFLECTED_VALUE_MARKER, "")
+
+    page = extractRegexResult(r"(?s)\A(?P<result>.*>[^<]+)", page) or ""  # Note: tags without any text after them would (each) be searched up to the end of page
 
     return filterNone(_.group("result").strip() for _ in re.finditer(TEXT_TAG_REGEX, page))
 
@@ -3792,6 +3795,8 @@ def parseSqliteTableSchema(value, tbl=None):
 
     retVal = False
 
+    # Note: (quoted) table name can contain parentheses too (e.g. "users (old)")
+    value = re.sub(r"(?is)\A(\s*CREATE\s+TABLE\s+)(?:\"(?:[^\"]|\"\")*\"|`(?:[^`]|``)*`|\[[^\]]*\]|'(?:[^']|'')*')", r"\g<1>", value or "")
     value = extractRegexResult(r"(?s)\((?P<result>.+)\)", value)
 
     if value:
@@ -3811,6 +3816,9 @@ def parseSqliteTableSchema(value, tbl=None):
         while value != previous:
             previous = value
             value = re.sub(r"\((?:'[^']*'|[^()'])*\)", "", value)
+
+        # Note: options of a virtual table (e.g. FTS5's tokenize='porter') are not columns
+        value = re.sub(r"(?s),\s*\w+\s*=\s*('(?:[^']|'')*'|\"[^\"]*\"|\w*)", "", value)
 
         value = value.strip()
 
@@ -3969,6 +3977,7 @@ def saveConfig(conf, filename):
             if isinstance(value, six.string_types):
                 # Note: value must not be able to introduce new options/sections (all of these are treated as line boundaries while reading)
                 value = re.sub(u"\r\n|[\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029]", "\n ", getUnicode(value))
+                value = re.sub(r"\n (?=[\s#;]|\Z)", "\n %s" % CONFIG_LINE_MARKER, value)
 
                 # Note: surrounding whitespace (e.g. --suffix=" -- ") would be stripped while reading
                 if value != value.strip() or re.search(QUOTED_CONFIG_VALUE_REGEX, value):
