@@ -327,6 +327,14 @@ class TestGetPage(unittest.TestCase):
         self.assertEqual(code, 403)
         self.assertEqual(len(self.server.requests), 1)
 
+    def test_browser_not_starting(self):
+        self.server.mode = "js"
+        conf.browser = True
+        kb.browserPath = sys.executable     # Note: ends immediately because of unknown arguments
+        page, _, code = Connect.getPage(raise404=False)
+        self.assertEqual(code, 403)
+        self.assertTrue(kb.browserFailed)
+
     @unittest.skipUnless(antibot.findBrowser(), "no Chrome/Chromium (based) browser available")
     def test_browser(self):
         self.server.mode = "js"

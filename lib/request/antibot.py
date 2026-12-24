@@ -252,12 +252,11 @@ def solveBrowser(page, headers, url):
 
         devnull = open(os.devnull, "w")
         process, ws = None, WebSocket()
-        cookies, ua = None, None
+        cookies, ua, target = None, None, None
 
         try:
             process = subprocess.Popen(args, stdout=devnull, stderr=devnull)
             opener = _urllib.request.build_opener(_urllib.request.ProxyHandler({}))
-            target = None
 
             while not target and time.time() - start < BROWSER_CHALLENGE_TIMEOUT and process.poll() is None:
                 try:
@@ -303,7 +302,7 @@ def solveBrowser(page, headers, url):
             logger.debug("problem occurred while using the browser ('%s')" % getUnicode(ex))
         finally:
             ws.close()
-            if process is not None:
+            if process is not None and process.poll() is None:
                 process.terminate()
                 for _ in range(50):
                     if process.poll() is not None:
@@ -316,7 +315,10 @@ def solveBrowser(page, headers, url):
 
         if cookies is None:
             kb.browserFailed = True
-            singleTimeWarnMessage("sqlmap was not able to pass the anti-bot challenge inside the browser (e.g. interactive CAPTCHA)")
+            if target:
+                singleTimeWarnMessage("sqlmap was not able to pass the anti-bot challenge inside the browser (e.g. interactive CAPTCHA)")
+            else:
+                singleTimeWarnMessage("sqlmap was not able to start the browser ('%s')" % kb.browserPath)
             return False
 
         for cookie in cookies:
