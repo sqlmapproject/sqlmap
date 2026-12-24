@@ -86,6 +86,17 @@ class Fingerprint(GenericFingerprint):
 
             self.getBanner()
 
+            if not conf.extensiveFp:
+                return True
+
+            infoMsg = "actively fingerprinting %s" % DBMS.HANA
+            logger.info(infoMsg)
+
+            for version in ("4", "2", "1"):
+                if inject.checkBooleanExpression("(SELECT VERSION FROM SYS.M_DATABASE) LIKE '%s.%%'" % version):
+                    Backend.setVersion(version)
+                    break
+
             return True
         else:
             warnMsg = "the back-end DBMS is not %s" % DBMS.HANA

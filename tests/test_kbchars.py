@@ -38,7 +38,7 @@ from lib.request.basic import decodePage
 
 ROUNDS = 3000
 
-MARKERS = ("start", "stop", "at", "space", "dollar", "hash_")
+MARKERS = ("start", "stop", "at", "space", "dollar", "hash_", "backslash")
 
 
 class KbCharsDistinctTest(unittest.TestCase):
@@ -78,7 +78,7 @@ class KbCharsDistinctTest(unittest.TestCase):
             _setKnowledgeBaseAttributes()
             self.assertEqual(len(kb.chars.start), 5)
             self.assertEqual(len(kb.chars.stop), 5)
-            for name in ("at", "space", "dollar", "hash_"):
+            for name in ("at", "space", "dollar", "hash_", "backslash"):
                 self.assertEqual(len(getattr(kb.chars, name)), 3, msg=name)
             self.assertEqual(len(kb.chars.delimiter), 6)
 

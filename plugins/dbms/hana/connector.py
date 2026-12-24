@@ -37,7 +37,7 @@ class Connector(GenericConnector):
 
     def fetchall(self):
         try:
-            return self.cursor.fetchall()
+            return [tuple(_) for _ in self.cursor.fetchall()]     # Note: rows are being returned as pyhdbcli.ResultRow objects
         except dbapi.Error as ex:
             logger.warning(getSafeExString(ex))
             return None

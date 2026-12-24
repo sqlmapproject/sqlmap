@@ -58,6 +58,7 @@ DERIVED_ORDER_SUFFIX = {
     DBMS.FIREBIRD: " ROWS %d" % MAX_TOP,
     DBMS.CACHE: "",     # Note: 'TOP ALL' is being used
     DBMS.INFORMIX: "",
+    DBMS.HANA: " LIMIT %d" % MAX_TOP,
 }
 
 def _splitAlias(field):

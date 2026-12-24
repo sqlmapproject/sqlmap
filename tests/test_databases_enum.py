@@ -386,6 +386,12 @@ class TestGetTables(_BaseEnumTest):
         dbmod.inject.getValue = lambda query, *a, **k: "1" if k.get("expected") == EXPECTED.INT else ["users"]
         self.assertEqual(d.getTables(), {"public": ["users"]})
 
+    def test_hana_system_dbs(self):
+        # Note: as found on SAP HANA 2.00.089
+        from lib.core.settings import HANA_SYSTEM_DBS
+        for schema in ("SYS", "SYSTEM", "_SYS_AFL", "_SYS_AUDIT", "_SYS_BI", "_SYS_BIC", "_SYS_EPM", "_SYS_PLAN_STABILITY", "_SYS_REPO", "_SYS_SECURITY", "_SYS_SQL_ANALYZER", "_SYS_STATISTICS", "_SYS_TASK", "_SYS_WORKLOAD_REPLAY"):
+            self.assertIn(schema, HANA_SYSTEM_DBS)
+
 
 class TestGetColumns(_BaseEnumTest):
     def _run_direct(self, dbms, db, tbl, rows):
@@ -419,6 +425,33 @@ class TestGetColumns(_BaseEnumTest):
             for cols in tables.values():
                 flat.update(cols)
         self.assertEqual(flat.get("ID"), "NUMBER")
+
+    def test_columns_hana(self):
+        # Note: SYS.COLUMNS is not accessible to regular users, while SYS.TABLE_COLUMNS doesn't contain columns of views
+        root = queries["SAP HANA"]
+        for query in (root.columns.inband.query, root.columns.blind.query, root.columns.blind.query2, root.columns.blind.count, root.search_column.inband.query, root.search_column.blind.query, root.column_comment.query):
+            self.assertNotIn("SYS.COLUMNS", query)
+            self.assertIn("SYS.TABLE_COLUMNS", query)
+            self.assertIn("SYS.VIEW_COLUMNS", query)
+
+    def test_blank_comments(self):
+        # Note: missing comments are being retrieved as ' ' (i.e. value used for NULLs)
+        saved, savedInfo = conf.getComments, dbmod.logger.info
+        messages = []
+        dbmod.logger.info = lambda message, *args: messages.append(message)
+        try:
+            conf.getComments = True
+            for dbms in ("SAP HANA", "Oracle"):
+                for comment in (" ", "foobar"):
+                    del messages[:]
+                    set_dbms(dbms)
+                    conf.direct, conf.db, conf.tbl = True, "APP", "USERS"
+                    d = self._fresh()
+                    dbmod.inject.getValue = lambda query, *a, **k: comment if "COMMENT" in query.upper() else [["ID", "INTEGER"]]
+                    d.getColumns()
+                    self.assertEqual([_ for _ in messages if "retrieved comment" in _], ["retrieved comment 'foobar' for column 'ID'"] if comment.strip() else [])
+        finally:
+            conf.getComments, dbmod.logger.info = saved, savedInfo
 
     def test_columns_direct_mssql(self):
         result = self._run_direct("Microsoft SQL Server", "master", "users", [["id", "int"]])
@@ -647,6 +680,21 @@ class TestPreprocessField(_BaseEnumTest):
         finally:
             uu.initTechnique, uu._oneShotUnionUse = savedUse
             kb.dbms, kb.data.cachedColumns, conf.direct = saved, savedColumns, savedDirect
+
+    def test_hana_lob_and_array_columns(self):
+        # Note: NVARCHAR is limited to 5000 characters, while arrays can't be converted to text
+        from lib.core.agent import agent
+
+        set_dbms("SAP HANA")
+        saved, savedColumns = kb.dbms, kb.data.get("cachedColumns")
+        try:
+            kb.dbms = "SAP HANA"
+            conf.db = "APP"
+            kb.data.cachedColumns = {"APP": {"USERS": {"BIO": "NCLOB", "TAGS": "ARRAY", "NAME": "NVARCHAR"}}}
+            for column, expected in (("BIO", "IFNULL(TO_NCLOB(BIO),' ')"), ("TAGS", "IFNULL(CAST('<'||CARDINALITY(TAGS)||' elements>' AS NVARCHAR(5000)),' ')"), ("NAME", "IFNULL(CAST(NAME AS NVARCHAR(5000)),' ')")):
+                self.assertEqual(agent.nullAndCastField(agent.preprocessField("USERS", column)), expected)
+        finally:
+            kb.dbms, kb.data.cachedColumns = saved, savedColumns
 class TestDirectBinaryFields(_BaseEnumTest):
     def test_table_named_as_binary_column(self):
         from lib.request.direct import direct
@@ -690,6 +738,48 @@ class TestDirectStatements(_BaseEnumTest):
             self.assertEqual(executed, statements)
         finally:
             conf.dbmsConnector = saved
+
+    def test_missing_dummy_table(self):
+        from lib.request.direct import direct
+
+        executed = []
+
+        class _Connector(object):
+            def select(self, query):
+                executed.append(query)
+                return [(1,)]
+
+        saved, conf.dbmsConnector = conf.get("dbmsConnector"), _Connector()
+        conf.direct = True
+        try:
+            for dbms, expected in (("Oracle", " FROM DUAL"), ("SAP HANA", " FROM DUMMY"), ("MySQL", "")):
+                set_dbms(dbms)
+                direct("SELECT 1+1")
+                self.assertEqual("".join(re.findall(r" FROM \w+$", executed.pop())), expected)
+        finally:
+            conf.dbmsConnector = saved
+
+    def test_hana_connector_rows(self):
+        # Note: rows are being returned as objects which are neither tuples nor lists
+        import importlib
+
+        class _Row(object):
+            def __getitem__(self, index):
+                return ("APP", "USERS")[index]
+
+        saved = dict((_, sys.modules.pop(_, None)) for _ in ("hdbcli", "plugins.dbms.hana.connector"))
+        try:
+            sys.modules["hdbcli"] = type(sys)("hdbcli")
+            sys.modules["hdbcli"].dbapi = type(sys)("dbapi")
+            sys.modules["hdbcli"].dbapi.Error = ValueError
+            connector = importlib.import_module("plugins.dbms.hana.connector").Connector()
+            connector.cursor = type("_Cursor", (object,), {"fetchall": lambda self: [_Row()]})()
+            self.assertEqual(connector.fetchall(), [("APP", "USERS")])
+        finally:
+            for name in saved:
+                sys.modules.pop(name, None)
+                if saved[name] is not None:
+                    sys.modules[name] = saved[name]
 class TestDirectStructuredValues(_BaseEnumTest):
     def test_array_and_json(self):
         from lib.request.direct import direct

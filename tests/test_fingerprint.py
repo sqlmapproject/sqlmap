@@ -202,6 +202,15 @@ class TestFingerprint(unittest.TestCase):
         finally:
             conf.extensiveFp = False
 
+    def test_hana_version(self):
+        set_dbms("SAP HANA")
+        conf.extensiveFp = True
+        kb.dbmsVersion = None
+        self._inject.checkBooleanExpression = lambda expression, *args, **kwargs: "LIKE" not in expression or "LIKE '2.%'" in expression
+        self._inject.getValue = lambda *args, **kwargs: None
+        self.assertTrue(_handler_cls("plugins.dbms.hana")().checkDbms())
+        self.assertEqual(kb.dbmsVersion, ["2"])
+
     def test_firebird_recent_versions(self):
         for version, unsupported in (("3.0", ("HEX_ENCODE", "QUARTER")), ("4.0", ("QUARTER",)), ("5.0", ())):
             set_dbms("Firebird")

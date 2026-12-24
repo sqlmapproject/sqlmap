@@ -371,7 +371,7 @@ class Databases(object):
                                 query = _.query % (unsafeSQLIdentificatorNaming(db).replace("'", "''"), unsafeSQLIdentificatorNaming(table))
 
                                 comment = unArrayizeValue(inject.getValue(query, blind=False, time=False))
-                                if not isNoneValue(comment):
+                                if not isNoneValue(comment) and comment.strip():
                                     infoMsg = "retrieved comment '%s' for table '%s'" % (comment, unsafeSQLIdentificatorNaming(table))
                                     if METADB_SUFFIX not in db:
                                         infoMsg += " in database '%s'" % unsafeSQLIdentificatorNaming(db)
@@ -472,7 +472,7 @@ class Databases(object):
                                     query = _.query % (unsafeSQLIdentificatorNaming(db).replace("'", "''"), unsafeSQLIdentificatorNaming(table))
 
                                     comment = unArrayizeValue(inject.getValue(query, union=False, error=False))
-                                    if not isNoneValue(comment):
+                                    if not isNoneValue(comment) and comment.strip():
                                         infoMsg = "retrieved comment '%s' for table '%s'" % (comment, unsafeSQLIdentificatorNaming(table))
                                         if METADB_SUFFIX not in db:
                                             infoMsg += " in database '%s'" % unsafeSQLIdentificatorNaming(db)
@@ -758,7 +758,7 @@ class Databases(object):
                                         query = _.query % (unsafeSQLIdentificatorNaming(conf.db).replace("'", "''"), unsafeSQLIdentificatorNaming(tbl).replace("'", "''"), unsafeSQLIdentificatorNaming(name).replace("'", "''"))
 
                                         comment = unArrayizeValue(inject.getValue(query, blind=False, time=False))
-                                        if not isNoneValue(comment):
+                                        if not isNoneValue(comment) and comment.strip():
                                             infoMsg = "retrieved comment '%s' for column '%s'" % (comment, unsafeSQLIdentificatorNaming(name))
                                             logger.info(infoMsg)
                                     else:
@@ -956,7 +956,7 @@ class Databases(object):
                                 query = _.query % (unsafeSQLIdentificatorNaming(conf.db).replace("'", "''"), unsafeSQLIdentificatorNaming(tbl).replace("'", "''"), unsafeSQLIdentificatorNaming(column).replace("'", "''"))
 
                                 comment = unArrayizeValue(inject.getValue(query, union=False, error=False))
-                                if not isNoneValue(comment):
+                                if not isNoneValue(comment) and comment.strip():
                                     infoMsg = "retrieved comment '%s' for column '%s'" % (comment, unsafeSQLIdentificatorNaming(column))
                                     logger.info(infoMsg)
                             else:

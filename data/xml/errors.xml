@@ -280,8 +280,9 @@
 
     <dbms value="SAP HANA">
         <error regexp="SAP DBTech JDBC"/>
-        <error regexp="invalid number: not a valid number string"/>
+        <error regexp="invalid number: (not a valid number string|Failed to parse constant|SQL Error)"/>
         <error regexp="sql syntax error:.*?\(at pos \d+\)"/>
+        <error regexp=": line \d+ col \d+ \(at pos \d+\)"/>
         <error regexp="inserted value too large for column"/>
     </dbms>
 

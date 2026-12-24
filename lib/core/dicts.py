@@ -482,6 +482,13 @@ DUMP_DATA_PREPROCESS = {
         "CLOB": "NVL2(%s,'<CLOB>',NULL)",
         "BLOB": "NVL2(%s,'<BLOB>',NULL)"
     },
+    DBMS.HANA: {
+        "NCLOB": "TO_NCLOB(%s)",    # Note: otherwise, values are being cut to 5000 characters by the usual cast
+        "CLOB": "TO_NCLOB(%s)",
+        "TEXT": "TO_NCLOB(%s)",
+        "BINTEXT": "TO_NCLOB(%s)",
+        "ARRAY": "'<'||CARDINALITY(%s)||' elements>'"   # Note: not convertible to text (i.e. loss of the whole row)
+    },
     DBMS.PGSQL: {
         "GEOMETRY": "ST_AsText(%s)",
         "GEOGRAPHY": "ST_AsText(%s)"

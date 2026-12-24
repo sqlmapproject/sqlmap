@@ -216,6 +216,36 @@ class TestEntries(_SearchEnumBase):
         finally:
             kb.injection.data, conf.threads, conf.technique = saved
 
+    def test_dump_table_order_by_lob(self):
+        # Note: LOB columns can't be used for ordering in their original form
+        saved = (kb.injection.data, conf.get("threads"), emod.inject.checkBooleanExpression)
+        try:
+            conf.direct, conf.threads = False, 1
+            set_dbms("SAP HANA")
+            for cols, technique, expected in ((("BIO",), PAYLOAD.TECHNIQUE.BOOLEAN, r"CAST\(BIO AS NVARCHAR\(5000\)\)"), (("BIO", "ID"), PAYLOAD.TECHNIQUE.BOOLEAN, r"ID,CAST\(BIO AS NVARCHAR\(5000\)\)"), (("ID", "NAME"), PAYLOAD.TECHNIQUE.ERROR, "ID,NAME")):
+                queries = []
+
+                def getValue(query, *args, **kwargs):
+                    if "COUNT(DISTINCT" in query:
+                        return False
+                    elif " x)=1" in query:
+                        return not re.search(r"ORDER BY (\w+,)*BIO\b", query)
+                    elif "COUNT(*)" in query:
+                        return "2"
+                    queries.append(query)
+                    return [["1"] * len(cols)] * 2 if technique == PAYLOAD.TECHNIQUE.ERROR else "1"
+
+                kb.injection.data = {technique: AttribDict({"title": "x", "where": 1, "vector": "x"})}
+                kb.data.dumpedTable = {}
+                conf.db, conf.tbl, conf.col = "APP", "USERS", None
+                emod.inject.getValue = emod.inject.checkBooleanExpression = getValue
+                self._entries_with_cols(db="APP", tbl="USERS", cols=cols).dumpTable()
+                self.assertTrue(queries)
+                for query in queries:
+                    self.assertTrue(re.search(" ORDER BY %s" % expected, query), query)
+        finally:
+            kb.injection.data, conf.threads, emod.inject.checkBooleanExpression = saved
+
     def test_dump_table_geometry_on_old_mysql(self):
         # ST_AsText() is not available before MySQL 5.6 (i.e. its usage would end up with an error for the whole table)
         saved, savedDbms = kb.injection.data, kb.dbms

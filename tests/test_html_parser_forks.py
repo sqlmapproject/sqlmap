@@ -53,6 +53,11 @@ class TestOptimizedErrorRegexes(unittest.TestCase):
             kb.cache.parsedDbms.clear()
             self.assertEqual(htmlParser(content), expected)
 
+    def test_hana(self):
+        for page in ("SAP DBTech JDBC: [257] (at 30): sql syntax error", "sql syntax error: unterminated quoted string literal: line 1 col 30 (at pos 30)", "invalid number: Failed to parse constant abc", "invalid column name: ABC: line 1 col 30 (at pos 29)", "invalid number: SQL Error"):
+            kb.cache.parsedDbms.clear()
+            self.assertEqual(htmlParser(page), DBMS.HANA, page)
+
     def test_sqlite_error_codes(self):
         for page in ("[SQLITE_ERROR] SQL error or missing database (near \"foo\": syntax error)", "<title>Error: SQLITE_ERROR: near &quot;&#39;%&#39;&quot;: syntax error</title>"):  # JDBC, node-sqlite3
             kb.cache.parsedDbms.clear()

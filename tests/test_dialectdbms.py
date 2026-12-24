@@ -20,6 +20,7 @@ bootstrap()
 import lib.utils.dialect as dialect
 from lib.core.data import kb
 from lib.core.enums import DBMS
+from lib.core.settings import SINGLE_QUOTE_MARKER
 from lib.utils.dialect import _classify
 from lib.utils.dialect import _reachCanary
 from lib.utils.dialect import dialectCheckDbms
@@ -124,7 +125,7 @@ class TestDialectCheckDbmsGuard(unittest.TestCase):
     None whenever the channel is unreliable (including the canary that turns a trashy false-positive
     channel into a true negative)."""
 
-    def _run(self, probeBits, gate=(True, False, False), blocked=()):
+    def _run(self, probeBits, gate=(True, False, False), blocked=(), extra=None):
         # probeBits: {probe_name: bool}; gate: (2=2, 2=3, canary); blocked: chars a WAF drops
         truth = {"2=2": gate[0], "2=3": gate[1], DIALECT_CANARY: gate[2]}
         for name, expr in DIALECT_PROBES:
@@ -133,6 +134,7 @@ class TestDialectCheckDbmsGuard(unittest.TestCase):
         truth[DIALECT_REACH_CANARY] = not blocked
         for char, _ in _DIALECT_REACH_CHARS:
             truth[_reachCanary(char)] = char not in blocked
+        truth.update(extra or {})
         orig = dialect.checkBooleanExpression
         dialect.checkBooleanExpression = lambda expr, **kwargs: bool(truth.get(expr, False))
         saved = kb.get("injection")
@@ -154,6 +156,10 @@ class TestDialectCheckDbmsGuard(unittest.TestCase):
 
     def test_identifies_oracle_on_good_channel(self):
         self.assertEqual(self._run(self._bits("oracle")), DBMS.ORACLE)
+
+    def test_hana_told_from_oracle(self):
+        # same signature, while an empty string is not NULL on SAP HANA
+        self.assertEqual(self._run(self._bits("oracle"), extra={"%s=%s" % ((SINGLE_QUOTE_MARKER * 2,) * 2): True}), DBMS.HANA)
 
     def test_none_on_blocked_channel(self):
         # everything blocked/false -> the tautology 2=2 reads False -> sanity fails -> None

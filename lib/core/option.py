@@ -2327,10 +2327,10 @@ def _setKnowledgeBaseAttributes(flushAll=True):
     kb.chars.start, kb.chars.stop = ("%s%s%s" % (KB_CHARS_BOUNDARY_CHAR, __, KB_CHARS_BOUNDARY_CHAR) for __ in _)
 
     _ = set()
-    while len(_) < 4:
+    while len(_) < 5:
         _.add(randomStr(length=1, lowercase=True))
         _.discard(KB_CHARS_BOUNDARY_CHAR)
-    kb.chars.at, kb.chars.space, kb.chars.dollar, kb.chars.hash_ = ("%s%s%s" % (KB_CHARS_BOUNDARY_CHAR, __, KB_CHARS_BOUNDARY_CHAR) for __ in _)
+    kb.chars.at, kb.chars.space, kb.chars.dollar, kb.chars.hash_, kb.chars.backslash = ("%s%s%s" % (KB_CHARS_BOUNDARY_CHAR, __, KB_CHARS_BOUNDARY_CHAR) for __ in _)
 
     kb.checkWafMode = False
     kb.checkedCookies = set()

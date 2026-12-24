@@ -353,6 +353,18 @@ class TestErrorCutMessage(TestOneShotErrorUse):
         self.assertEqual(eu._oneShotErrorUse("SELECT name FROM users", "name"), "ab\\xff")
 
 
+class TestErrorReplaceChars(unittest.TestCase):
+    def test_adjacent_markers(self):
+        # Note: e.g. "qaq" + "z" + "qaq" contains "qzq" too, which must not be taken as a marker
+        saved = dict(kb.chars)
+        kb.chars.space, kb.chars.dollar, kb.chars.at, kb.chars.hash_, kb.chars.backslash = "qaq", "qzq", "qbq", "qcq", "qdq"
+        try:
+            for value, expected in (("aqdqb", "a\\b"), ("qaqzqaq", " z "), ("qbqzqbq", "@z@"), ("qaqqzqqbqqcqqdq", " $@#\\"), ("", ""), (None, None)):
+                self.assertEqual(eu._errorReplaceChars(value), expected)
+        finally:
+            kb.chars.update(saved)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
 

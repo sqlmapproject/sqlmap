@@ -245,12 +245,22 @@ class Entries(object):
                         columns = prioritySortColumns(colList)
                         orderColumns.append(columns[0])
 
-                        if len(columns) > 1 and not inject.checkBooleanExpression("(SELECT COUNT(DISTINCT %s) FROM %s)=(SELECT COUNT(*) FROM %s)" % (columns[0], kb.dumpTable, kb.dumpTable)):
-                            while len(columns) > 1:     # Note: columns of some types can't be used for ordering, while there is also a limit on the sort key size
-                                if inject.checkBooleanExpression("(SELECT COUNT(*) FROM (%s) x)=1" % cellQuery(columns[0], index, ','.join(columns))):
-                                    orderColumns[0] = ','.join(columns)
-                                    break
-                                columns = columns[:len(columns) // 2]
+                        if len(columns) == 1 or not inject.checkBooleanExpression("(SELECT COUNT(DISTINCT %s) FROM %s)=(SELECT COUNT(*) FROM %s)" % (columns[0], kb.dumpTable, kb.dumpTable)):
+                            _usable = lambda order: inject.checkBooleanExpression("(SELECT COUNT(*) FROM (%s) x)=1" % cellQuery(colList[0], index, order))
+
+                            if _usable(','.join(columns)):
+                                orderColumns[0] = ','.join(columns)
+                            else:   # Note: columns of some types (e.g. LOB) can't be used for ordering, at least not in their original form, while there is also a limit on the sort key size
+                                columns = [_ for _ in (next((_ for _ in (column, queries[Backend.getIdentifiedDbms()].cast.query % column) if _usable(_)), None) for column in columns) if _]
+
+                                if columns:
+                                    orderColumns[0] = columns[0]
+
+                                while len(columns) > 1:
+                                    if _usable(','.join(columns)):
+                                        orderColumns[0] = ','.join(columns)
+                                        break
+                                    columns = columns[:len(columns) // 2]
 
                     return orderColumns[0]
 
@@ -382,6 +392,8 @@ class Entries(object):
                             query = rootQuery.inband.query % (colString, conf.db, tbl)
                     elif Backend.getIdentifiedDbms() in (DBMS.MYSQL, DBMS.PGSQL, DBMS.HSQLDB, DBMS.H2, DBMS.VERTICA, DBMS.PRESTO, DBMS.CRATEDB, DBMS.CACHE, DBMS.VIRTUOSO, DBMS.CLICKHOUSE, DBMS.SPANNER):
                         query = rootQuery.inband.query % (colString, conf.db, tbl, prioritySortColumns(colList)[0] if conf.direct or isTechniqueAvailable(PAYLOAD.TECHNIQUE.UNION) else _orderColumns(int(count) - 1 if isNumPosStrValue(count) else 0))
+                    elif Backend.isDbms(DBMS.HANA) and not conf.direct and not isTechniqueAvailable(PAYLOAD.TECHNIQUE.UNION):
+                        query = "%s ORDER BY %s" % (rootQuery.inband.query % (colString, conf.db, tbl), _orderColumns(int(count) - 1 if isNumPosStrValue(count) else 0))   # Note: columns are being retrieved separately
                     else:
                         query = rootQuery.inband.query % (colString, conf.db, tbl)
 

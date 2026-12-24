@@ -22,6 +22,7 @@ from lib.core.convert import getUnicode
 from lib.core.data import conf
 from lib.core.data import kb
 from lib.core.data import logger
+from lib.core.dicts import FROM_DUMMY_TABLE
 from lib.core.dicts import SQL_STATEMENTS
 from lib.core.enums import CUSTOM_LOGGING
 from lib.core.enums import DBMS
@@ -53,8 +54,8 @@ def direct(query, content=True, resume=True, dump=False):
     query = agent.adjustLateValues(query)
     threadData = getCurrentThreadData()
 
-    if Backend.isDbms(DBMS.ORACLE) and query.upper().startswith("SELECT ") and " FROM " not in query.upper():
-        query = "%s FROM DUAL" % query
+    if Backend.getIdentifiedDbms() in (DBMS.ORACLE, DBMS.HANA) and query.upper().startswith("SELECT ") and " FROM " not in query.upper():
+        query += FROM_DUMMY_TABLE[Backend.getIdentifiedDbms()]
 
     statement = re.sub(r"[\s;]+|\Z", " ", query.lower(), count=2)  # e.g. 'COMMIT', 'START TRANSACTION;...', 'INSERT\nINTO...'
 

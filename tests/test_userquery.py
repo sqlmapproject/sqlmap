@@ -324,6 +324,7 @@ class TestForgeUserQuery(unittest.TestCase):
             (DBMS.CRATEDB, "SELECT b,c FROM (SELECT a AS b,c FROM d ORDER BY b DESC,2 LIMIT 1000000) x"),
             (DBMS.DB2, "SELECT b,c FROM (SELECT a AS b,c FROM d ORDER BY b DESC,2 FETCH FIRST 2147483647 ROWS ONLY) x"),
             (DBMS.FIREBIRD, "SELECT b,c FROM (SELECT a AS b,c FROM d ORDER BY b DESC,2 ROWS 2147483647) x"),
+            (DBMS.HANA, "SELECT b,c FROM (SELECT a AS b,c FROM d ORDER BY b DESC,2 LIMIT 2147483647) x"),
             (DBMS.CACHE, "SELECT b,c FROM (SELECT TOP ALL a AS b,c FROM d ORDER BY b DESC,2) x"),
         ):
             set_dbms(dbms)

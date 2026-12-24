@@ -214,6 +214,13 @@ class TestXmlWellFormed(unittest.TestCase):
                 if "PG_SLEEP" in vector and "ORDER BY" not in test.findtext("title"):
                     self.assertIn("PG_SLEEP(CASE WHEN ([INFERENCE]) THEN [SLEEPTIME] ELSE 0 END)", vector)
 
+    def test_hana_error_vectors(self):
+        payloads = ET.parse(os.path.join(ROOT, "data", "xml", "payloads", "error_based.xml")).getroot()
+        vectors = [test.findtext("vector") for test in payloads.iter("test") if "SAP HANA" in test.findtext("title")]
+        self.assertEqual(len(vectors), 4)
+        for vector in vectors:
+            self.assertIn("REPLACE(([QUERY]),CHAR(92),'[BACKSLASH_REPLACE]')", vector)      # Note: backslashes are being dropped from messages
+
     def test_or_payloads_risk(self):
         # Note: OR payloads can affect all rows (e.g. inside of an UPDATE statement)
         for path in glob.glob(os.path.join(ROOT, "data", "xml", "payloads", "*.xml")):
@@ -230,6 +237,14 @@ class TestXmlWellFormed(unittest.TestCase):
                 match = re.search(r" >= ([\d.]+)", title)
                 if match and test.find("details/dbms_version") is not None:
                     self.assertTrue(match.group(1) in test.findtext("details/dbms_version"), title)
+
+    def test_hana_time_vectors(self):
+        # Note: subqueries are being evaluated in advance (i.e. regardless of the used condition), hence condition has to be inside
+        payloads = ET.parse(os.path.join(ROOT, "data", "xml", "payloads", "time_blind.xml")).getroot()
+        vectors = [test.findtext("vector") for test in payloads.iter("test") if "SAP HANA" in test.findtext("title")]
+        self.assertEqual(len(vectors), 4)
+        for vector in vectors:
+            self.assertTrue(re.search(r"\(SELECT COUNT\(\*\) FROM .+ AND T1\.ELEMENT_NUMBER<=\(CASE WHEN \(.+\) THEN 5000 ELSE 1 END\)\)", vector), vector)
 
 
 class TestSourceAsciiSafety(unittest.TestCase):

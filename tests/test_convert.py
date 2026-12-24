@@ -16,7 +16,7 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _testutils import bootstrap
+from _testutils import bootstrap, set_dbms, reset_dbms
 bootstrap()
 
 from lib.core.convert import (decodeHex, encodeHex, decodeBase64, encodeBase64,
@@ -73,6 +73,16 @@ class TestDecodeDbmsHexValue(unittest.TestCase):
         self.assertEqual(decodeDbmsHexValue("0x31003200330020003100"), u"123 1")
         self.assertEqual(decodeDbmsHexValue("313233203"), u"123 ?")             # odd length
         self.assertEqual(decodeDbmsHexValue(["0x31", "0x32"]), [u"1", u"2"])    # list input
+
+    def test_hana_surrogates(self):
+        # Note: characters outside of BMP are being stored as surrogate pairs (i.e. CESU-8)
+        set_dbms("SAP HANA")
+        try:
+            self.assertEqual(decodeDbmsHexValue("C3A161EDA0BDEDB880"), u"\xe1a\U0001f600")
+            self.assertEqual(decodeDbmsHexValue("616263"), u"abc")
+            self.assertEqual(decodeDbmsHexValue("61FF"), u"a\\xff")
+        finally:
+            reset_dbms()
 
     def test_ascii_roundtrip_property(self):
         for _ in range(1000):

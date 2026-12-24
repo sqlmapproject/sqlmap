@@ -327,7 +327,9 @@ def _errorReplaceChars(value):
     retVal = value
 
     if value:
-        retVal = retVal.replace(kb.chars.space, " ").replace(kb.chars.dollar, "$").replace(kb.chars.at, "@").replace(kb.chars.hash_, "#")
+        # Note: in a single pass, as otherwise a marker could be wrongly recognized between the two adjacent ones (e.g. 'qaqbqaq' with both 'qaq' and 'qbq' being markers)
+        _ = {kb.chars.space: " ", kb.chars.dollar: "$", kb.chars.at: "@", kb.chars.hash_: "#", kb.chars.backslash: "\\"}
+        retVal = re.sub('|'.join(_), lambda match: _[match.group(0)], retVal)
 
     return retVal
 

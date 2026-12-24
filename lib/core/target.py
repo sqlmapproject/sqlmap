@@ -62,6 +62,7 @@ from lib.core.settings import HOST_ALIASES
 from lib.core.settings import INJECT_HERE_REGEX
 from lib.core.settings import JSON_LIKE_RECOGNITION_REGEX
 from lib.core.settings import JSON_RECOGNITION_REGEX
+from lib.core.settings import KB_CHARS_BOUNDARY_CHAR
 from lib.core.settings import MULTIPART_RECOGNITION_REGEX
 from lib.core.settings import PROBLEMATIC_CUSTOM_INJECTION_PATTERNS
 from lib.core.settings import REFERER_ALIASES
@@ -527,7 +528,9 @@ def _resumeHashDBValues():
     kb.absFilePaths = hashDBRetrieve(HASHDB_KEYS.KB_ABS_FILE_PATHS, True) or kb.absFilePaths
     kb.brute.tables = hashDBRetrieve(HASHDB_KEYS.KB_BRUTE_TABLES, True) or kb.brute.tables
     kb.brute.columns = hashDBRetrieve(HASHDB_KEYS.KB_BRUTE_COLUMNS, True) or kb.brute.columns
-    kb.chars = hashDBRetrieve(HASHDB_KEYS.KB_CHARS, True) or kb.chars
+    chars, kb.chars = kb.chars, hashDBRetrieve(HASHDB_KEYS.KB_CHARS, True) or kb.chars
+    for key in set(chars or ()) - set(kb.chars or ()):  # Note: older sessions can lack some of the markers (while they have to be mutually distinct)
+        kb.chars[key] = next(_ for _ in [chars[key]] + ["%s%s%s" % (KB_CHARS_BOUNDARY_CHAR, _, KB_CHARS_BOUNDARY_CHAR) for _ in "abcdef"] if _ not in kb.chars.values())
     kb.dynamicMarkings = hashDBRetrieve(HASHDB_KEYS.KB_DYNAMIC_MARKINGS, True) or kb.dynamicMarkings
     kb.dynamicStructure, kb.pageStructurallyStable, kb.heavilyDynamic = hashDBRetrieve(HASHDB_KEYS.KB_DYNAMIC_STRUCTURE, True) or (kb.dynamicStructure, kb.pageStructurallyStable, kb.heavilyDynamic)
     # Note: the value is stored as text ("True"/"False"); coerce back to bool, otherwise a resumed

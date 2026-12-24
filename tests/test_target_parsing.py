@@ -41,6 +41,7 @@ from lib.core.data import mergedOptions
 from lib.core.data import paths
 from lib.core.common import Backend
 from lib.core.common import hashDBWrite
+from lib.core.datatype import AttribDict
 from lib.core.enums import HASHDB_KEYS
 from lib.core.enums import HTTP_HEADER
 from lib.core.enums import HTTPMETHOD
@@ -504,6 +505,21 @@ class TestResumeHashDBValues(_TargetTestBase):
         hashDBWrite(HASHDB_KEYS.KB_CHARS, {"a": 1}, serialize=True)
         _resumeHashDBValues()
         self.assertEqual(kb.chars, {"a": 1})
+
+    def test_missing_chars(self):
+        # sessions of older versions don't have all of the markers
+        self._base()
+        saved = kb.chars
+        try:
+            for backslash in ("qaq", "qxq"):
+                kb.chars = AttribDict({"space": "qyq", "backslash": backslash})
+                hashDBWrite(HASHDB_KEYS.KB_CHARS, AttribDict({"space": "qaq", "at": "qbq"}), serialize=True)
+                conf.hashDB.flush()
+                _resumeHashDBValues()
+                self.assertEqual((kb.chars.space, kb.chars.at), ("qaq", "qbq"))
+                self.assertEqual(kb.chars.backslash, "qcq" if backslash == "qaq" else backslash)
+        finally:
+            kb.chars = saved
 
     def test_resumes_numeric_error_chunk_length(self):
         self._base()

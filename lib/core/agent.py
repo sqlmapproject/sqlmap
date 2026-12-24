@@ -409,6 +409,7 @@ class Agent(object):
             "[SPACE_REPLACE]": kb.chars.space,
             "[DOLLAR_REPLACE]": kb.chars.dollar,
             "[HASH_REPLACE]": kb.chars.hash_,
+            "[BACKSLASH_REPLACE]": kb.chars.backslash,
             "[GENERIC_SQL_COMMENT]": GENERIC_SQL_COMMENT
         }
 
@@ -590,6 +591,8 @@ class Agent(object):
                 elif Backend.isDbms(DBMS.DERBY) and re.search(r"(?i)\bCOUNT\(|\ALENGTH\(", field):
                     # Derby rejects CAST(INTEGER AS VARCHAR); route the numeric COUNT/LENGTH through a CHAR intermediate
                     nulledCastedField = rootQuery.cast.query % ("CAST(%s AS CHAR(254))" % field)
+                elif Backend.isDbms(DBMS.HANA) and field.startswith("TO_NCLOB("):   # Note: NVARCHAR is limited to 5000 characters
+                    nulledCastedField = field
                 elif not (Backend.isDbms(DBMS.SQLITE) and not isDBMSVersionAtLeast('3')):
                     nulledCastedField = rootQuery.cast.query % field
 

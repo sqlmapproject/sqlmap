@@ -5611,6 +5611,12 @@ def decodeDbmsHexValue(value, raw=False):
                     except UnicodeDecodeError:
                         pass
 
+                elif Backend.isDbms(DBMS.HANA):
+                    try:
+                        retVal = joinSurrogates(retVal.decode(UNICODE_ENCODING, "surrogatepass" if six.PY3 else "strict"))     # Note: CESU-8 (i.e. surrogate pairs) is being used
+                    except UnicodeDecodeError:
+                        pass
+
                 if not isinstance(retVal, six.text_type):
                     retVal = getUnicode(retVal, conf.encoding or UNICODE_ENCODING)
 
