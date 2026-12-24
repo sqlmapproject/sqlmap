@@ -24,6 +24,7 @@ bootstrap()
 from lib.core.agent import agent
 from lib.core.common import Backend
 from lib.core.common import cleanStatement
+from lib.core.common import decodeIdentificator
 from lib.core.common import maskNested
 from lib.core.common import stripOrderBy
 from lib.core.enums import DBMS
@@ -69,6 +70,7 @@ QUERIES = (
     "SELECT 1,'b'",
     "SELECT name FROM emp WHERE id>100",
 )
+
 
 class TestForgeUserQuery(unittest.TestCase):
     def setUp(self):
@@ -153,12 +155,128 @@ class TestForgeUserQuery(unittest.TestCase):
                 Handler.columns = {name: None}
                 self.assertIn("from emp", forgeUserQuery("select * from emp"))
 
-            conf.db, conf.tbl, conf.sqlQuery = "testdb", None, "select * from emp"     # i.e. option '-D'
+            # names of tables can be quoted (MSSQL), come with a schema (e.g. dbo) or be folded to lowercase (PostgreSQL)
+            asked = []
             Handler.columns = {"id": None}
-            self.assertIn("from testdb.emp", forgeUserQuery(conf.sqlQuery))
+            Handler.getColumns = lambda self, onlyColNames=False: asked.append((conf.db, conf.tbl)) or {conf.db: {conf.tbl: self.columns}}
+            set_dbms(DBMS.MSSQL)
+            for query in ("select * from [emp]", "select * from dbo.emp", "select * from [dbo].[emp]"):
+                self.assertNotIn('*', forgeUserQuery(query), msg=query)
+                self.assertIn(asked.pop(), ((None, "emp"), (None, "dbo.emp")), msg=query)
+            forgeUserQuery("select * from testdb.dbo.emp")
+            self.assertEqual(asked.pop(), ("testdb", "dbo.emp"))
+            forgeUserQuery("select * from sales.staff")
+            self.assertEqual(asked.pop(), (None, "sales.staff"))
+            set_dbms(DBMS.PGSQL)
+            forgeUserQuery("Select * From Emp")
+            self.assertEqual(asked.pop(), (None, "emp"))
         finally:
             for _ in original:
                 conf[_] = original[_]
+
+    def test_use_database(self):
+        from lib.core.data import conf
+        original = conf.db
+        checkBooleanExpression = userquery.inject.checkBooleanExpression
+        userquery.inject.checkBooleanExpression = lambda expression: re.search(r"FROM shop\.(dbo\.)?(users|items)\)|DB_ID\('shop'\)", expression) is not None
+
+        try:
+            conf.db = "shop"
+            set_dbms(DBMS.MYSQL)
+            for query, expected in (
+                ("select * from users", "select * from shop.users"),
+                ("select id from users", "select id from shop.users"),
+                ("select a,users from users u, items i", "select a,users from shop.users u, shop.items i"),
+                ("select 'from users' from (select 1 from users) x join orders on 1=1", "select 'from users' from (select 1 from shop.users) x join orders on 1=1"),
+                ("select id from testdb.users", "select id from testdb.users"),
+                ("with users as (select 1 as id) select id from users", "with users as (select 1 as id) select id from users"),
+            ):
+                self.assertEqual(userquery.qualifyTables(query), expected)
+
+            set_dbms(DBMS.MSSQL)
+            self.assertEqual(userquery.qualifyTables("select id from users"), "select id from shop.dbo.users")
+
+            conf.db = None
+            self.assertEqual(userquery.qualifyTables("select id from shop.users join sales.staff on 1=1"), "select id from shop.dbo.users join sales.staff on 1=1")
+            set_dbms(DBMS.MYSQL)
+            self.assertEqual(userquery.qualifyTables("select id from users"), "select id from users")
+        finally:
+            userquery.inject.checkBooleanExpression = checkBooleanExpression
+            conf.db = original
+
+    def test_glued_keywords(self):
+        set_dbms(DBMS.SQLITE)
+        for query in ("select count(*)from emp", "select name from emp where(id=1)", "select name n from emp where name='ann'or name='bob'", "select id,'x'from emp", "select(select max(id) from emp)"):
+            self.assertEqual(sorted(self._retrieve(forgeUserQuery(query))), sorted(self._run(query)), msg=query)
+
+    def test_quoted_identifiers(self):
+        self.connection.execute("CREATE TABLE odd (id INTEGER, `it's` TEXT, `a, b` TEXT, `x(y` TEXT)")
+        self.connection.executemany("INSERT INTO odd VALUES (?,?,?,?)", ((1, "i1", "a1", "x1"), (2, "i2", "a2", "x2")))
+        set_dbms(DBMS.SQLITE)
+        for query in ("select `it's`,id from odd", "select id,[a, b] from odd", "select \"x(y\",`it's`,[a, b] from odd", "select id,`it's` from odd where `it's`='i1'"):
+            forged = forgeUserQuery(query)
+            run, self._run = self._run, lambda _: TestForgeUserQuery._run(self, decodeIdentificator(_))
+            try:
+                self.assertEqual(sorted(self._retrieve(forged)), sorted(self._run(query)), msg=query)
+            finally:
+                self._run = run
+
+        set_dbms(DBMS.PGSQL)
+        self.assertEqual(len(agent.getFields(forgeUserQuery("SELECT ARRAY[1,2],'a,b',id FROM emp"))[5]), 3)
+        self.assertIn("ARRAY[1,2] AS c1", decodeIdentificator(forgeUserQuery("SELECT ARRAY[1,2],id FROM emp")))
+
+    def test_exists(self):
+        set_dbms(DBMS.SQLITE)
+        for query in ("SELECT id FROM emp WHERE EXISTS(SELECT 1 FROM emp x WHERE x.id=emp.id+1)", "SELECT name,id FROM emp WHERE NOT EXISTS(SELECT 1 FROM emp x WHERE x.id=emp.id+1)"):
+            self.assertEqual(sorted(self._retrieve(forgeUserQuery(query))), sorted(self._run(query)), msg=query)
+            self.assertIn(" FROM emp ", agent.concatQuery(query))
+
+    def test_with_asterisk(self):
+        set_dbms(DBMS.SQLITE)
+        for query in ("WITH t AS (SELECT id,name FROM emp) SELECT * FROM t", "WITH t AS (SELECT id FROM emp) SELECT t.* FROM t WHERE id>3", "WITH a AS (SELECT 1 AS x), b AS (SELECT 2 AS y) SELECT * FROM a,b"):
+            self.assertEqual(sorted(self._retrieve(forgeUserQuery(query))), sorted(self._run(query)), msg=query)
+
+    def test_literals(self):
+        from plugins.dbms.mssqlserver.syntax import Syntax as MSSQLSyntax
+        from plugins.dbms.mysql.syntax import Syntax as MySQLSyntax
+        from plugins.dbms.postgresql.syntax import Syntax as PGSQLSyntax
+        from plugins.dbms.sqlite.syntax import Syntax as SQLiteSyntax
+        syntax = {DBMS.MSSQL: MSSQLSyntax, DBMS.MYSQL: MySQLSyntax, DBMS.PGSQL: PGSQLSyntax, DBMS.SQLITE: SQLiteSyntax}
+        for dbms, query, expected in (
+            (DBMS.MSSQL, "name=N'a'", "name=CHAR(97)"),
+            (DBMS.MYSQL, "a='b'or c", "a=0x62 or c"),
+            (DBMS.MYSQL, "a LIKE'%x%' OR b='c'", "a LIKE0x257825 OR b=0x63"),
+            (DBMS.MYSQL, "x'41'", "x'41'"),
+            (DBMS.SQLITE, "SELECT x'41'", "SELECT x'41'"),
+            (DBMS.PGSQL, "E'a\\tb'", "E'a\\tb'"),
+            (DBMS.PGSQL, "B'101'", "B'101'"),
+        ):
+            set_dbms(dbms)
+            self.assertEqual(syntax[dbms].escape(query), expected)
+
+    def test_pgsql_unstable_order(self):
+        set_dbms(DBMS.PGSQL)
+        for query in ("SELECT id FROM a WHERE id NOT IN (SELECT id FROM b)", "SELECT a.id FROM a JOIN b ON a.id=b.id", "SELECT a.id FROM a,b"):
+            self.assertIn("ORDER BY 1", forgeUserQuery(query), msg=query)
+        self.assertEqual(forgeUserQuery("SELECT id FROM a WHERE id=1"), "SELECT id FROM a WHERE id=1")
+
+    def test_mssql_for_xml(self):
+        set_dbms(DBMS.MSSQL)
+        self.assertEqual(forgeUserQuery("select name from users for xml path('')"), "(select name from users for xml path(''))")
+
+    def test_mssql_table_hints(self):
+        set_dbms(DBMS.MSSQL)
+        for query in ("select name from users(nolock)", "select name from users (nolock)", "select name from users with (nolock)", "select name from users with(nolock)"):
+            self.assertIn("from users WITH (nolock)", forgeUserQuery(query), msg=query)
+
+    def test_dollar_quoted(self):
+        set_dbms(DBMS.PGSQL)
+        self.assertEqual(forgeUserQuery("select $$a b$$"), "(select 'a b')")
+        self.assertEqual(forgeUserQuery("select $x$it's$x$"), "(select 'it''s')")
+
+    def test_mysql_double_quoted(self):
+        set_dbms(DBMS.MYSQL)
+        self.assertEqual(cleanStatement("select \"it's\", \"a\""), "select 'it''s', \"a\"")
 
     def test_informix(self):
         set_dbms(DBMS.INFORMIX)

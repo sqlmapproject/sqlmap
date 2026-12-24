@@ -1957,23 +1957,25 @@ def expandAsteriskForColumns(expression):
 
     # Note: the table-reference group consumes one char / quoted-chunk per repetition ([\w.] not
     # [\w.]+) to avoid catastrophic backtracking on a 'SELECT * FROM <long.dotted.name>(' input
-    match = re.search(r"(?i)\ASELECT(\s+TOP\s+[\d]+)?\s+\*\s+FROM\s+(([`'\"][^`'\"]+[`'\"]|[\w.])+)(\s|\Z)", expression)
+    match = re.search(r"(?i)\ASELECT(\s+TOP\s+[\d]+)?\s+\*\s+FROM\s+(([`'\"][^`'\"]+[`'\"]|\[[^\[\]]+\]|[\w.])+)(\s|\Z)", expression)
 
     if match:
         infoMsg = "you did not provide the fields in your query. "
         infoMsg += "sqlmap will retrieve the column names itself"
         logger.info(infoMsg)
 
-        _ = foldIdentificatorCase(match.group(2)).replace("..", '.').replace(".dbo.", '.')
-        db, conf.tbl = _.split('.', 1) if '.' in _ else (None, _)
+        _ = match.group(2)
+        if Backend.getIdentifiedDbms() in (DBMS.PGSQL, DBMS.MONETDB, DBMS.CRATEDB):     # Note: unquoted names are being folded to lowercase there
+            _ = re.sub(r"\"[^\"]*\"|\w+", lambda match: match.group(0) if match.group(0)[0] == '"' else match.group(0).lower(), _)
 
-        if db is None:
-            if expression.lower() != (conf.sqlQuery or "").lower():
-                conf.db = db
-            elif conf.db:
-                expression = re.sub(r"([^\w])%s" % re.escape(conf.tbl), r"\g<1>%s.%s" % (conf.db, conf.tbl), expression)
+        _ = foldIdentificatorCase(_).replace("..", '.').replace(".dbo.", '.')
+        if Backend.getIdentifiedDbms() in (DBMS.MSSQL, DBMS.SYBASE):
+            _ = re.sub(r"(?i)\A%s\." % DEFAULT_MSSQL_SCHEMA, "", _)
+            schema = re.search(r"\A[^.]+\.[^.]+\Z", match.group(2)) is not None      # Note: databases come with a schema (cf. qualifyTables())
         else:
-            conf.db = db
+            schema = False
+
+        conf.db, conf.tbl = _.split('.', 1) if '.' in _ and not schema else (None, _)
 
         conf.db = safeSQLIdentificatorNaming(conf.db)
         conf.tbl = safeSQLIdentificatorNaming(conf.tbl, True)
@@ -5932,6 +5934,8 @@ def cleanStatement(statement):
     if Backend.getIdentifiedDbms() == DBMS.MYSQL:
         comment = r"/\*(?!!).*?\*/|--(?=\s|\Z)[^\n]*|#[^\n]*"
         string = r"'(?:''|\\.|[^'\\])*'|\"(?:\"\"|\\.|[^\"\\])*\"|`[^`]*`"
+    elif Backend.getIdentifiedDbms() in (DBMS.MSSQL, DBMS.SYBASE, DBMS.SQLITE, DBMS.ACCESS):
+        string += r"|\[[^\]]*\]"
 
     def replace(match):
         retVal = match.group(1)
@@ -5939,6 +5943,8 @@ def cleanStatement(statement):
             return " "
         elif Backend.getIdentifiedDbms() == DBMS.MYSQL:     # Note: only doubled quotes are being recognized elsewhere
             retVal = re.sub(r"(?s)\\(.)", lambda _: retVal[0] * 2 if _.group(1) == retVal[0] else _.group(0), retVal)
+            if retVal[0] == '"' and "'" in retVal:    # e.g. "it's"
+                retVal = "'%s'" % retVal[1:-1].replace('""', '"').replace("\\'", "'").replace("'", "''")
         return retVal
 
     return re.sub(r"(?s)(%s)|(?:\s|%s)+" % (string, comment), replace, statement).strip("; ")

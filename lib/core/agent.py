@@ -694,6 +694,8 @@ class Agent(object):
         _ = zeroDepthSearch(query, " FROM ")
         if not _:
             fieldsSelectFrom = None
+        else:
+            fieldsExists = None     # Note: (e.g.) 'SELECT id FROM users WHERE EXISTS(SELECT ...)'
 
         if query.startswith('(') or re.search(r"\bWHERE\b.+(MIN|MAX)", query, re.I):
             fieldsMinMaxstr = None

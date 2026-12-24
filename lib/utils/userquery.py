@@ -9,15 +9,20 @@ import re
 
 from lib.core.common import Backend
 from lib.core.common import cleanStatement
+from lib.core.common import encodeIdentificator
 from lib.core.common import expandAsteriskForColumns
 from lib.core.common import isTechniqueAvailable
 from lib.core.common import maskNested
 from lib.core.common import splitFields
 from lib.core.compat import xrange
+from lib.core.data import conf
 from lib.core.dicts import FROM_DUMMY_TABLE
 from lib.core.enums import DBMS
 from lib.core.enums import FORK
 from lib.core.enums import PAYLOAD
+from lib.core.settings import BRUTE_TABLE_EXISTS_TEMPLATE
+from lib.core.settings import CURRENT_DB
+from lib.core.settings import DEFAULT_MSSQL_SCHEMA
 from lib.request import inject
 
 # Note: all regular expressions are meant for a maskNested() form of a query
@@ -102,7 +107,7 @@ def _expandAsterisk(field, tail):
     matches = list(re.finditer(regex, outer))
 
     if len(matches) == 1 and not prefix and re.search(r"\A\w", matches[0].group("table")) and not matches[0].group("call"):
-        query = expandAsteriskForColumns("SELECT *%s" % tail)       # Note: takes care of the option '-D' too
+        query = expandAsteriskForColumns("SELECT *%s" % tail)
         if query.startswith("SELECT *"):
             return None, tail
 
@@ -202,6 +207,109 @@ def _nameFields(query):
 
     return "%s%s%s" % (query[:start], ','.join(parts), tail), retVal
 
+def splitStatements(query):
+    """
+    Returns list of (semicolon separated) statements
+
+    >>> splitStatements("SELECT 'a;b'; SELECT 1 -- foo; bar")
+    ["SELECT 'a;b'", 'SELECT 1']
+    """
+
+    if ';' in query.strip("; "):    # Note: comments can contain ';' too
+        return [_.strip() for _ in splitFields(cleanStatement(query), delimiter=';') if _.strip()]
+    else:
+        return [_ for _ in (query.strip("; "),) if _]
+
+def qualifyTables(query):
+    """
+    Qualifies table names which come without a database, provided that those exist in the one chosen by the option '-D' (i.e. as after the
+    statement USE), along with adding of the missing schema in case of Microsoft SQL Server (e.g. testdb.users -> testdb.dbo.users)
+    """
+
+    found = {}
+    database = conf.db if conf.db and ',' not in conf.db and conf.db != CURRENT_DB else None
+    mssql = Backend.getIdentifiedDbms() in (DBMS.MSSQL, DBMS.SYBASE)
+    identifier = r"[A-Za-z_][\w$]*|\"(?:[^\"]|\"\")+\"|`(?:[^`]|``)+`|\[(?:[^\]]|\]\])+\]"
+
+    if not database and not mssql:
+        return query
+
+    def check(expression):
+        if expression not in found:
+            found[expression] = inject.checkBooleanExpression(expression)
+        return found[expression]
+
+    def qualify(match):
+        retVal = match.group(0)
+        prefix, table, child = match.group(1), match.group(2), match.group(3)
+
+        if not prefix or prefix.startswith(',') and not _isTableList(query[:match.start()]):
+            pass
+        elif child:
+            name = re.sub(r"\A\W|\W\Z", "", table)
+            if Backend.isDbms(DBMS.MSSQL) and name.lower() not in (DEFAULT_MSSQL_SCHEMA, "sys", "information_schema") and check("DB_ID('%s') IS NOT NULL" % name.replace("'", "''")):     # Note: otherwise, that's a schema (e.g. sales.staff)
+                retVal = "%s%s.%s.%s" % (prefix, table, DEFAULT_MSSQL_SCHEMA, child)
+        elif database and not re.search(r"(?i)(?:\A\s*WITH|\bRECURSIVE|,)\s*%s\s*(?:\([^()]*\)\s*)?AS\s*\(" % re.escape(table), query):      # Note: common table expression
+            name = "%s.%s%s" % (database, "%s." % DEFAULT_MSSQL_SCHEMA if mssql else "", table)
+            if check(BRUTE_TABLE_EXISTS_TEMPLATE % (1, name)):
+                retVal = "%s%s" % (prefix, name)
+
+        return retVal
+
+    # Note: function calls are not going to be found
+    return re.sub(r"(?i)'(?:[^']|'')*'|(\b(?:FROM|JOIN)\b\s*|,\s*)(%s)(?:\.(%s))?(?![\w$.])" % (identifier, identifier), qualify, query)
+
+def _isTableList(prefix):
+    """
+    Checks if a comma after the given part of a query separates the tables (e.g. ',a' inside of a 'SELECT b,a FROM a' is a column)
+
+    >>> _isTableList("SELECT b FROM a")
+    True
+    >>> _isTableList("SELECT b")
+    False
+    """
+
+    while re.search(r"\([^()]*\)", prefix):
+        prefix = re.sub(r"\([^()]*\)", "", prefix)
+
+    return [_.upper() for _ in re.findall(r"(?i)\b(?:SELECT|FROM|WHERE|BY|HAVING)\b", prefix)][-1:] == ["FROM"]
+
+def _separateKeywords(query):
+    """
+    Puts spaces between the clauses and everything glued to them, as (textual) processing of queries depends on it
+
+    >>> _separateKeywords("select*from users")
+    'select * from users'
+    >>> _separateKeywords("select count(*)from`users`where(id=1)")
+    'select count(*) from `users` where (id=1)'
+    """
+
+    keywords = r"FROM|WHERE|GROUP\s+BY|HAVING|ORDER\s+BY|LIMIT|OFFSET|FETCH|UNION|INTERSECT|EXCEPT|MINUS"
+    positions = [_.end() for _ in re.finditer(r"(?i)[*)\]\"'`](?=(?:%s)\b)|(?<![\w.@#$])(?:SELECT|%s)(?=[*(\"'`\[])" % (keywords, keywords), maskNested(query))]
+
+    for position in reversed(positions):
+        query = "%s %s" % (query[:position], query[position:])
+
+    return query
+
+def _encodeIdentificators(query):
+    """
+    Hides special characters of quoted identificators (e.g. `it's` or [a, b]), as they can't be distinguished from the SQL syntax otherwise
+    Note: they are being restored right before the sending of payload
+    """
+
+    quoted = r"`(?:[^`]|``)*`"
+
+    if not Backend.isDbms(DBMS.MYSQL):      # Note: string there
+        quoted += r"|\"(?:[^\"]|\"\")*\""
+
+    if Backend.getIdentifiedDbms() in (DBMS.MSSQL, DBMS.SYBASE, DBMS.SQLITE, DBMS.ACCESS):
+        quoted += r"|\[(?:[^\]]|\]\])*\]"
+    else:       # e.g. 'SELECT ARRAY[1,2]'
+        query = re.sub(r"'(?:[^']|'')*'|\[(?:'(?:[^']|'')*'|[^\[\]'])*\]", lambda match: match.group(0).replace(',', encodeIdentificator(',', None)) if match.group(0)[0] == '[' else match.group(0), query)
+
+    return re.sub(r"(?s)'(?:[^']|'')*'|(%s)" % quoted, lambda match: "%s%s%s" % (match.group(1)[0], encodeIdentificator(match.group(1)[1:-1], None), match.group(1)[-1]) if match.group(1) else match.group(0), query)
+
 def _inlineTables(query):
     """
     Replaces common table expressions with derived tables (e.g. Microsoft SQL Server doesn't allow WITH
@@ -217,15 +325,10 @@ def _inlineTables(query):
 
     tables = []
 
-    def isTable(prefix):    # e.g. ',a' inside of a 'SELECT b,a FROM a' is a column
-        while re.search(r"\([^()]*\)", prefix):
-            prefix = re.sub(r"\([^()]*\)", "", prefix)
-        return [_.upper() for _ in re.findall(r"(?i)\b(?:SELECT|FROM|WHERE|BY|HAVING)\b", prefix)][-1:] == ["FROM"]
-
     def inline(value):
         for name, columns, body in reversed(tables):
             regex = r"(?i)('(?:''|[^'])*')|(\b(?:FROM|JOIN)\s+|,\s*)%s(?![\w.(])(\s+(?:AS\s+)?(?!(?:FROM|ON|WHERE|JOIN|INNER|LEFT|RIGHT|FULL|CROSS|GROUP|ORDER|HAVING|UNION|EXCEPT|INTERSECT|OPTION)\b)\w+)?(?=\s|\)|,|\Z)" % re.escape(name)
-            value = re.sub(regex, lambda _: _.group(1) or (_.group(0) if _.group(2).startswith(',') and not isTable(value[:_.start()]) else "%s(%s)%s%s" % (_.group(2), body, _.group(3) or " %s" % name, columns)), value)
+            value = re.sub(regex, lambda _: _.group(1) or (_.group(0) if _.group(2).startswith(',') and not _isTableList(value[:_.start()]) else "%s(%s)%s%s" % (_.group(2), body, _.group(3) or " %s" % name, columns)), value)
         return value
 
     for definition in splitFields(query[len("WITH "):match.start()]):
@@ -283,6 +386,12 @@ def forgeUserQuery(query, stable=True):
     dbms = Backend.getIdentifiedDbms()
     query = cleanStatement(query)
 
+    if Backend.isDbms(DBMS.PGSQL):      # e.g. 'SELECT $$foo bar$$'
+        query = re.sub(r"(?s)'(?:[^']|'')*'|(\$(?:[A-Za-z_]\w*)?\$)(.*?)\1", lambda match: "'%s'" % match.group(2).replace("'", "''") if match.group(1) else match.group(0), query)
+
+    query = _separateKeywords(query)
+    query = _encodeIdentificators(query)
+
     while query.startswith('(') and maskNested(query).find(')') == len(query) - 1:
         query = query[1:-1].strip()
 
@@ -303,7 +412,14 @@ def forgeUserQuery(query, stable=True):
         query = re.sub(r"(?i)\bDATE\s*('[\d-]+')", r"TO_DATE(\g<1>,'YYYY-MM-DD')", query)
         query = re.sub(r"(?i)\bTIMESTAMP\s*('[\d:. -]+')", r"TO_TIMESTAMP(\g<1>,'YYYY-MM-DD HH24:MI:SS.FF')", query)
 
-    if Backend.isDbms(DBMS.MSSQL) and re.search(r"(?i)\AWITH\b", query):
+    if Backend.isDbms(DBMS.MSSQL):      # e.g. 'SELECT * FROM users(NOLOCK)'
+        query = re.sub(r"(?i)\s*(?:\bWITH\s*)?\(\s*(NOLOCK|READUNCOMMITTED|READPAST|UPDLOCK|HOLDLOCK|ROWLOCK|TABLOCK)\s*\)", r" WITH (\g<1>)", query)
+
+    # Note: result is a single value, while the clause itself is allowed only at the end of a whole (sub)query
+    if Backend.isDbms(DBMS.MSSQL) and re.search(r"(?i)\sFOR\s+(?:XML|JSON)\s", maskNested(query)):
+        return "(%s)" % query
+
+    if re.search(r"(?i)\AWITH\b", query) and (Backend.isDbms(DBMS.MSSQL) or re.search(r"(?i)\bSELECT\s+(?:[^()]+,\s*)?(?:\w+\.)?\*", maskNested(query))):     # Note: columns of (e.g.) 'WITH t AS (SELECT id FROM users) SELECT * FROM t' are known only that way
         query = _inlineTables(query)
 
     if dbms in FROM_DUMMY_TABLE and re.search(r"(?i)\ASELECT\b", query) and not re.search(r"(?i)\bFROM\b|%s" % COMBINE_REGEX[4:], maskNested(query)):
@@ -334,8 +450,11 @@ def forgeUserQuery(query, stable=True):
             return "(SELECT c1 FROM (%s) x)" % _castNumeric(forged, ["c1"])
         return "(%s%s%s)" % (forged[:start], fields[0][0], forged[end:ordered.start() if ordered else len(forged)])
 
+    # Note: PostgreSQL uses different plans (i.e. orders of rows) for such queries depending on the value of OFFSET (e.g. 'SELECT id FROM a WHERE id NOT IN (SELECT id FROM b)')
+    unstable = Backend.isDbms(DBMS.PGSQL) and re.search(r"(?i)\(\s*SELECT\b|\bJOIN\b|\bFROM\s+[^()']+,", re.sub(r"'(?:[^']|'')*'", "''", query)) is not None
+
     # Note: plain column(s) of a plain table (i.e. nothing to be forged)
-    if not separated and not any((combined, top, limit, ordered, Backend.isDbms(DBMS.DERBY))) and re.search(r"(?i)\ASELECT (?!ALL\b|DISTINCT\b)", outer) and not re.search(r"(?i)\b(?:GROUP\s+BY|HAVING|CONNECT\s+BY)\b", outer):
+    if not separated and not (stable and unstable) and not any((combined, top, limit, ordered, Backend.isDbms(DBMS.DERBY))) and re.search(r"(?i)\ASELECT (?!ALL\b|DISTINCT\b)", outer) and not re.search(r"(?i)\b(?:GROUP\s+BY|HAVING|CONNECT\s+BY)\b", outer):
         if all(re.search(r"\A\w+\Z" if Backend.isDbms(DBMS.ORACLE) else r"\A[\w.]+\Z", expression) and name == expression.split('.')[-1] for expression, name in fields) and forged == query.replace(", ", ','):
             return query
 
@@ -368,7 +487,7 @@ def forgeUserQuery(query, stable=True):
     # Note: MySQL materializes such derived table, hence only the ambiguous ORDER BY has to be dealt with
     # Note: TiDB returns results of DISTINCT, GROUP BY and UNION in a random order, hence, even a single field (retrieved character by character) has to be ordered
     # Note: PostgreSQL can switch to a different plan (e.g. hashing instead of sorting) for the bigger OFFSET
-    parallel = (Backend.isFork(FORK.TIDB) or Backend.isDbms(DBMS.PGSQL) or dbms in DERIVED_ORDER_SUFFIX) and not isTechniqueAvailable(PAYLOAD.TECHNIQUE.UNION) and (separated or combined or re.search(r"(?i)\A\(*SELECT\s+DISTINCT\b|\bGROUP\s+BY\b", outer) is not None)
+    parallel = (Backend.isFork(FORK.TIDB) or Backend.isDbms(DBMS.PGSQL) or dbms in DERIVED_ORDER_SUFFIX) and not isTechniqueAvailable(PAYLOAD.TECHNIQUE.UNION) and (separated or combined or unstable or re.search(r"(?i)\A\(*SELECT\s+DISTINCT\b|\bGROUP\s+BY\b", outer) is not None)
     if stable and (separated or parallel) and (ordered or parallel or dbms != DBMS.MYSQL) and not re.search(r"(?i)\bWITH\s+TIES\b", outer):
         end = limit.start() if limit else len(forged)
         used = [re.sub(r"(?i)\s+(ASC|DESC)\b.*", "", _).strip().lower() for _ in splitFields(forged[ordered.end():end])] if ordered else []

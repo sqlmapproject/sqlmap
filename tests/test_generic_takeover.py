@@ -164,6 +164,7 @@ class _GenericBase(unittest.TestCase):
 # custom.py
 # --------------------------------------------------------------------------- #
 
+
 class TestCustomSqlQuery(_GenericBase):
     def test_select_joins_listlike_rows(self):
         set_dbms("MySQL")
@@ -253,8 +254,74 @@ class TestCustomSqlQuery(_GenericBase):
         # exception is swallowed and logged; output stays None
         self.assertIsNone(c.sqlQuery("SELECT 1"))
 
+    def test_unescaped_retry(self):
+        set_dbms("PostgreSQL")
+        conf.direct = False
+        cmod.inject.getValue = lambda query, **k: ["1"] if conf.noEscape else None      # e.g. operator does not exist: timestamp > text
+        self.assertEqual(Custom().sqlQuery("SELECT id FROM t WHERE created>'2026-01-01'"), ["1"])
+        self.assertFalse(conf.noEscape)
+        self.assertIsNone(Custom().sqlQuery("SELECT id FROM t"))
+
+    def test_failed_rows(self):
+        set_dbms("MySQL")
+        conf.direct = False
+        cmod.inject.getValue = lambda query, **k: [None, None]      # e.g. unknown column in case of error-based technique
+        self.assertIsNone(Custom().sqlQuery("SELECT nosuch FROM users"))
+        messages = []
+        original, cmod.logger.warning = cmod.logger.warning, messages.append
+        try:
+            for output, expected in ((["", ""], 1), ([["", ""], ["", ""]], 1), (["", " "], 0), (["", "a"], 0)):
+                del messages[:]
+                cmod.inject.getValue = lambda query, **k: list(output)
+                Custom().sqlQuery("SELECT nosuch FROM users")
+                self.assertEqual(len([_ for _ in messages if "blank" in _]), expected, output)
+        finally:
+            cmod.logger.warning = original
+        cmod.inject.getValue = lambda query, **k: [None, "a"]
+        self.assertEqual(Custom().sqlQuery("SELECT name FROM users"), [None, "a"])
+
+
+class TestCustomSqlShell(_GenericBase):
+    def _runSqlShell(self, lines, getValue):
+        def _input(prompt):
+            if not lines:
+                raise EOFError
+            return lines.pop(0)
+
+        original = cmod._input, cmod.autoCompletion
+        cmod._input, cmod.autoCompletion = _input, lambda *a: None
+        cmod.inject.getValue = getValue
+
+        try:
+            set_dbms("MySQL")
+            Custom().sqlShell()
+        finally:
+            cmod._input, cmod.autoCompletion = original
+        return [query for query, output in conf.dumper.sqlQueries]
+
+    def test_statements(self):
+        self.assertEqual(self._runSqlShell(["select 1; select 'a;b'", "", "q", "select 2"], lambda query, **k: "x"), ["select 1", "select 'a;b'"])
+
+    def test_interruption(self):
+        from lib.core.exception import SqlmapConnectionException
+
+        def getValue(query, **k):
+            if "sleep" in query:
+                raise KeyboardInterrupt
+            elif "down" in query:
+                raise SqlmapConnectionException("connection refused")
+            return "x"
+
+        self.assertEqual(self._runSqlShell(["select sleep(9)", "select down", "select 1"], getValue), ["select 1"])
+
 
 class TestCustomSqlFile(_GenericBase):
+    def test_sqlfile_glued_select(self):
+        self.assertEqual(self._runSqlFile(u"select*from a\nselect(2)\n"), ["select*from a", "select(2)"])
+
+    def test_sqlfile_quote_inside_comment(self):
+        self.assertEqual(self._runSqlFile(u"SELECT 1 -- don't\n;\nSELECT 2;\n"), ["SELECT 1", "SELECT 2"])
+
     def _runSqlFile(self, content, suffix=".sql", dbms="MySQL"):
         handle, filename = tempfile.mkstemp(suffix=suffix)
         os.close(handle)
@@ -341,6 +408,7 @@ class TestCustomSqlFile(_GenericBase):
 # --------------------------------------------------------------------------- #
 # misc.py
 # --------------------------------------------------------------------------- #
+
 
 class _TestMisc(Miscellaneous):
     """Miscellaneous with the OS/exec collaborators stubbed."""
@@ -486,6 +554,7 @@ class TestMisc(_GenericBase):
 # --------------------------------------------------------------------------- #
 # takeover.py (pure helpers only)
 # --------------------------------------------------------------------------- #
+
 
 class _TestTakeover(tmod.Takeover):
     """Takeover with all process/network collaborators stubbed.
