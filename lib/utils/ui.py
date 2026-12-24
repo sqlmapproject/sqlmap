@@ -509,8 +509,9 @@ def _parseCommand(text):
 
     arguments = _split(re.sub(r"\\\r?\n", " ", text.strip()))
 
-    while arguments and not arguments[0].startswith('-'):                  # Note: e.g. 'python sqlmap.py -u ...'
-        arguments.pop(0)
+    if arguments and not arguments[0].startswith('-'):                     # Note: e.g. 'python -B sqlmap.py -u ...'
+        while arguments and not re.search(r"sqlmap(\.py)?\Z", arguments.pop(0)):
+            pass
 
     if any(_ in ("-h", "-hh", "--help", "--version", "--gui", "--tui", "--shell") for _ in arguments):
         raise UIException("nothing to run in the given command")
@@ -651,7 +652,9 @@ def getHistory(limit=30):
 
     retVal = []
 
-    for filename in glob.glob(os.path.join(glob.escape(paths.SQLMAP_OUTPUT_PATH) if hasattr(glob, "escape") else paths.SQLMAP_OUTPUT_PATH, "*", "target.txt")):
+    escape = getattr(glob, "escape", lambda _: _)                          # Note: missing in Python 2
+
+    for filename in glob.glob(os.path.join(escape(paths.SQLMAP_OUTPUT_PATH), "*", "target.txt")):
         try:
             with openFile(filename, "r") as f:
                 content = getUnicode(f.read(64 * 1024))
@@ -662,9 +665,9 @@ def getHistory(limit=30):
                     "url": match.group(1),
                     "data": content.split("\n\n", 1)[1] if match.group(2) == HTTPMETHOD.POST and "\n\n" in content else None,
                     "time": int(os.path.getmtime(filename)),
-                    "dumps": len(glob.glob(os.path.join(directory, "dump", "*", "*"))),
+                    "dumps": len(glob.glob(os.path.join(escape(directory), "dump", "*", "*"))),
                 })
-        except (IOError, OSError):
+        except (IOError, OSError, SqlmapBaseException):                    # Note: openFile() raises its own exception
             pass
 
     return sorted(retVal, key=lambda _: _["time"], reverse=True)[:limit]
@@ -815,7 +818,7 @@ class Workspace(object):
                 with openFile(self.options["requestFile"], "r") as f:
                     match = re.search(r"(?im)^Host:\s*(?:https?://)?([^\s:/]+)", getUnicode(f.read()))
                     return match.group(1).lower() if match else None
-            except (IOError, OSError):
+            except (IOError, OSError, SqlmapBaseException):                # Note: openFile() raises its own exception
                 return None
         else:
             match = re.search(r"(?:@|://)([\w.-]+):\d+/", self.options.get("direct") or "")
