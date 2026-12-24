@@ -825,7 +825,7 @@ class Connect(object):
                         post = urldecode(post, convall=True)
                         post = encodeBase64(post, safe=conf.base64Safe)
 
-                if target and cmdLineOptions.method or method and method not in (HTTPMETHOD.GET, HTTPMETHOD.POST):
+                if target and cmdLineOptions.method or method and (method not in (HTTPMETHOD.GET, HTTPMETHOD.POST) or method == HTTPMETHOD.GET and post is not None):  # Note: e.g. GET with a body (would be turned into POST)
                     req = MethodRequest(url, post, headers)
                     req.set_method(cmdLineOptions.method or method)
                 elif url is not None:

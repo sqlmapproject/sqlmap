@@ -320,6 +320,52 @@ class TestInvalidRefresh(unittest.TestCase):
         self.assertIn(b"target URL content is stable", output)
 
 
+class TestGetWithBody(unittest.TestCase):
+    def test_method_is_kept(self):
+        import shutil
+        import subprocess
+        import tempfile
+        import threading
+
+        from thirdparty.six.moves import BaseHTTPServer
+
+        requests = []
+
+        class Handler(BaseHTTPServer.BaseHTTPRequestHandler):
+            def do_GET(self):
+                requests.append((self.command, self.rfile.read(int(self.headers.get("Content-Length") or 0))))
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html")
+                self.end_headers()
+                self.wfile.write(b"<html>static</html>")
+
+            do_POST = do_GET
+
+            def log_message(self, *args):
+                pass
+
+        server = BaseHTTPServer.HTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever)
+        thread.daemon = True
+        thread.start()
+
+        directory = tempfile.mkdtemp()
+        try:
+            path = os.path.join(directory, "request.txt")
+            with open(path, "w") as f:
+                f.write('GET /search HTTP/1.1\nHost: 127.0.0.1:%d\nContent-Type: application/json\nContent-Length: 8\n\n{"id":1}\n' % server.server_address[1])
+            for args, expected in (([], ("GET", b'{"id":1}')), (["--data=id=1"], ("POST", b"id=1"))):
+                del requests[:]
+                process = subprocess.Popen([sys.executable, "-B", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "sqlmap.py"), "-r", path, "--batch", "--technique=B", "--smart", "--disable-precon", "--flush-session", "--output-dir=%s" % directory] + args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                process.communicate(b"")
+                self.assertEqual(requests[0], expected)
+                self.assertEqual(set(_[0] for _ in requests), set((expected[0],)))
+        finally:
+            server.shutdown()
+            server.server_close()
+            shutil.rmtree(directory, ignore_errors=True)
+
+
 class TestEvalCode(unittest.TestCase):
     """Request rebuilding after the (arbitrary) user provided '--eval' code."""
 

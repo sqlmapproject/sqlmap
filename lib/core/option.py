@@ -330,7 +330,7 @@ def _setRequestFromFile():
                 url = target[0]
 
                 if conf.data is not None or conf.cookie:  # Note: explicit command line values override the ones from file
-                    target = (url, target[1], target[2] if conf.data is None else conf.data, conf.cookie or target[3], target[4])
+                    target = (url, target[1] if conf.data is None or conf.method or target[1] != HTTPMETHOD.GET else HTTPMETHOD.POST, target[2] if conf.data is None else conf.data, conf.cookie or target[3], target[4])
 
                 if url not in seen:
                     kb.targets.add(target)
