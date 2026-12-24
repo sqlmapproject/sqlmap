@@ -151,6 +151,9 @@
 * Corrected the detection on pages with a random text (e.g. advertisements), and on pages where the only difference is a single digit.
 * Corrected the detection of ORDER BY and GROUP BY injections on Apache Derby, CrateDB, HSQLDB, MonetDB, and Trino.
 * Corrected the switch `--nosql` for MongoDB (`$where`), Solr, Cassandra, and newer Lucene versions.
+* Made the retrieval work on unreliable servers. sqlmap repeats a request that comes back with a temporary server error, or with an empty or cut response, and waits longer between the attempts to reconnect. Such responses gave wrong data before.
+* sqlmap now notices when the target stops giving the right answers during the retrieval (e.g. an expired session or blocked access). It waits for the target to recover, or stops with a message. Before, it continued with wrong data. Run it again to continue from the same place.
+* Corrected the error-based retrieval of long values with non-ASCII characters. Parts of them were missing.
 * Corrected the time-based technique on Firebird 3, and the queries with non-ASCII characters on Firebird 3 and 4.
 * Corrected a hang on Ctrl-C with Python 3.14.
 * sqlmap now turns off an attached debugger, profiler, or coverage tool (`sys.monitoring`) at the start, because with one attached, CPython can corrupt the local variables. When sqlmap crashes with the experimental Python JIT compiler on, it asks to run again without it.
