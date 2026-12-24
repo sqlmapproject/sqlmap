@@ -156,6 +156,8 @@
 * Corrected the error-based retrieval of long values with non-ASCII characters. Parts of them were missing.
 * Corrected IBM DB2. The time-based technique took it for Oracle, the blind technique mixed up the rows of a table, and the values of binary, XML and long columns were wrong or missing. sqlmap now also has its own time-based payloads for it.
 * sqlmap no longer takes 16-digit numbers (e.g. payment cards) for Oracle password hashes.
+* Corrected Sybase. Custom queries and `--where` failed on it, times came without seconds, and money values were rounded to 2 decimals.
+* Corrected Informix. A column with a name such as `name` was dumped as that same word in every row, the blind technique skipped rows of larger tables, long values were cut at 2048 characters, and `--count`, `--start`, `--stop`, `--where` and custom queries failed. Views are now listed too. The content of TEXT, BYTE, CLOB and BLOB columns can't be read with a query there, so sqlmap shows only that there is a value.
 * Corrected the time-based technique on Firebird 3, and the queries with non-ASCII characters on Firebird 3 and 4.
 * Corrected a hang on Ctrl-C with Python 3.14.
 * sqlmap now turns off an attached debugger, profiler, or coverage tool (`sys.monitoring`) at the start, because with one attached, CPython can corrupt the local variables. When sqlmap crashes with the experimental Python JIT compiler on, it asks to run again without it.
