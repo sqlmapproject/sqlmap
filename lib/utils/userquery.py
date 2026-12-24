@@ -34,6 +34,7 @@ from thirdparty.six.moves import zip as _zip
 IDENTIFIER = r"(?:[A-Za-z_][\w$#]*|\"_*\"|`_*`|\[_*\])"
 SELECT_REGEX = r"(?i)\bSELECT\b(?P<quantifier>\s+(?:ALL\b|DISTINCT\s+ON\s*\(_*\)|DISTINCT\b))?(?P<top>\s*\bTOP\s*(?:\(_*\)|\d+)(?:\s+PERCENT\b)?(?:\s+WITH\s+TIES\b)?|(?:\s+(?:SKIP|FIRST|LIMIT)\s+\d+)+(?=\s+[^\s\d,]))?\s*"
 COMBINE_REGEX = r"(?i)\b(?:UNION|INTERSECT|EXCEPT|MINUS)\b"
+ASTERISK_REGEX = r"(?:\A|\.)\s*\*\Z"
 LIMIT_REGEX = r"(?i)\s(?:LIMIT|OFFSET|FETCH|ROWS(?=\s+\d))\s"
 CLAUSE_REGEX = r"(?i)\s*(?:\b(?:FROM|WHERE|GROUP\s+BY|HAVING|ORDER\s+BY|LIMIT|OFFSET|FETCH|ROWS(?=\s+\d)|UNION|INTERSECT|EXCEPT|MINUS)\b|\Z)"
 AFTER_FROM_REGEX = CLAUSE_REGEX.replace("FROM|", "").replace(r"\s*(?:", r"\s*(?:\bSTART\s+WITH\b|\bCONNECT\s+BY\b|", 1)
@@ -93,7 +94,7 @@ def _splitAlias(field):
 
     return field, None
 
-def _expandAsterisk(field, tail):
+def _expandAsterisk(field, tail, positional=False):
     """
     Returns columns represented by an asterisk (e.g. '*' or 'u.*'), based on the rest of the query (e.g.
     ' FROM users u JOIN (SELECT ...) r ON ...'), along with the (adjusted) rest of the query
@@ -105,12 +106,13 @@ def _expandAsterisk(field, tail):
     prefix = field[:-1].strip().rstrip('.').lower()
     shift = 0
 
-    if re.search(r"(?i)\b(?:NATURAL|USING|LATERAL|APPLY)\b", outer):
+    if re.search(r"(?i)\b(?:LATERAL|APPLY)\b", outer):
         return None, tail
 
-    regex = r"(?i)(?:\bFROM|\bJOIN|,)\s*(?P<table>\(_*\)|%s(?:\.+%s)*(?P<call>\s*\()?)(?:\s*(?:\bAS\s+)?(?<!\w)(?P<alias>(?!(?:ON|JOIN|INNER|LEFT|RIGHT|FULL|CROSS)\b)%s))?" % ((IDENTIFIER,) * 3)
+    regex = r"(?i)(?:\bFROM|\bJOIN|,)\s*(?P<table>\(_*\)|%s(?:\.+%s)*(?P<call>\s*\()?)(?:\s*(?:\bAS\s+)?(?<!\w)(?P<alias>(?!(?:ON|USING|JOIN|NATURAL|INNER|LEFT|RIGHT|FULL|CROSS)\b)%s))?" % ((IDENTIFIER,) * 3)
 
     matches = list(re.finditer(regex, outer))
+    tables = []
 
     if len(matches) == 1 and not prefix and re.search(r"\A\w", matches[0].group("table")) and not matches[0].group("call"):
         query = expandAsteriskForColumns("SELECT *%s" % tail)
@@ -135,7 +137,7 @@ def _expandAsterisk(field, tail):
         if match.group("call"):
             return None, tail
         elif table.startswith('('):
-            query, fields = _nameFields(table[1:-1].strip())
+            query, fields = _nameFields(table[1:-1].strip(), positional=positional)
             names = [_[1] for _ in fields or ()]
             tail = "%s(%s)%s" % (tail[:start], query, tail[end:])
             shift += len(query) + 2 - len(table)
@@ -146,11 +148,40 @@ def _expandAsterisk(field, tail):
         if not names:
             return None, tail
 
-        columns.extend("%s.%s" % (name, _) if name else _ for _ in names)
+        tables.extend((name, _, re.sub(r"\W", "", _).lower()) for _ in names)
+
+    # Note: columns used for joining are common to both tables (i.e. those can't even be qualified on some DBMSes)
+    shared = set()
+    if not prefix:
+        for match in re.finditer(r"(?i)\bUSING\s*\((_*)\)", outer):
+            shared.update(re.sub(r"\W", "", _).lower() for _ in tail[match.start(1) + shift:match.end(1) + shift].split(','))
+        if re.search(r"(?i)\bNATURAL\b", outer):
+            keys = [_[2] for _ in tables]
+            shared.update(_ for _ in keys if keys.count(_) > 1)
+
+    for name, column, key in tables:
+        if key not in shared:
+            columns.append("%s.%s" % (name, column) if name else column)
+        elif column not in columns:
+            columns.append(column)
 
     return columns, tail
 
-def _nameFields(query):
+def _isPositional(tail):
+    """
+    Checks if columns are being referenced by their position in the given part of a query after the fields (i.e. combined queries and ORDER BY 1)
+
+    >>> _isPositional(" FROM a ORDER BY b,2 DESC LIMIT 1")
+    True
+    >>> _isPositional(" FROM a ORDER BY b LIMIT 1")
+    False
+    """
+
+    outer = maskNested(tail)
+    match = re.search(r"(?i)\sORDER\s+BY\s(.+)", outer)
+    return re.search(COMBINE_REGEX, outer) is not None or match is not None and any(re.search(r"\A\s*\d+(?:\s|\Z)", _) for _ in match.group(1).split(','))
+
+def _nameFields(query, combined=False, positional=False):
     """
     Returns query having all of its output columns uniquely named, along with the list of (expression, name)
     values (or None if that's not possible)
@@ -158,7 +189,7 @@ def _nameFields(query):
 
     if query.startswith('('):       # e.g. '(SELECT ...) UNION (SELECT ...)'
         end = maskNested(query).find(')')
-        inner, fields = _nameFields(query[1:end].strip())
+        inner, fields = _nameFields(query[1:end].strip(), combined=True)
         return "(%s%s" % (inner, query[end:]), fields
 
     outer = maskNested(query)
@@ -170,19 +201,46 @@ def _nameFields(query):
     end = start + re.search(CLAUSE_REGEX, outer[start:]).start()
     tail = query[end:]
     fields = []
+    asterisks = {}
+    positional = positional or combined or _isPositional(tail)
 
     for field in splitFields(query[start:end]):
-        if re.search(r"(?:\A|\.)\s*\*\Z", field.strip()):
-            columns, tail = _expandAsterisk(field.strip(), tail)
+        if re.search(ASTERISK_REGEX, field.strip()):
+            columns, tail = _expandAsterisk(field.strip(), tail, positional)
             if not columns:
                 return query, None
+            asterisks.update((len(fields) + i, field.strip() if i == 0 else None) for i in xrange(len(columns)))
             fields.extend(columns)
         else:
             fields.append(field.strip())
 
-    parts, retVal, names = [], [], []
+    # Note: names of columns are being retrieved in a different order than the one of an asterisk, hence it has to be left as is
+    if asterisks and positional:
+        columns = [fields[i].split('.')[-1] for i in asterisks]
+        rename = any(not re.search(r"\A[A-Za-z_]\w*\Z", _) or re.search(UNSAFE_NAME_REGEX, _) for _ in columns)
+        outer = maskNested(tail)
 
-    for field in fields:
+        if len(set(_.split('.')[-1].lower() for _ in fields)) != len(fields) or rename and (combined or Backend.isDbms(DBMS.ORACLE) and '*' in asterisks.values()):
+            singleTimeWarnMessage("order of columns represented by '*' is not known. You are advised to provide their names")
+            asterisks = {}
+        elif rename and re.search(COMBINE_REGEX, outer) and len(columns) == len(fields):
+            inner, order = "%s%s" % (query[:end], tail), ""
+            match, limit = re.search(r"(?i)\sORDER\s+BY\s", outer), re.search(LIMIT_REGEX, outer)
+            if match:
+                order = tail[match.start():limit.start() if limit else len(tail)]
+                if _isPositional(order):
+                    singleTimeWarnMessage("rows are not going to be ordered as requested. You are advised to provide the names of columns")
+                    order = ""
+                if not limit:
+                    inner = "%s%s" % (query[:end], tail[:match.start()])
+            return _nameFields("SELECT %s FROM (%s) y%s" % (','.join(columns), inner, order))
+    else:
+        asterisks = {}
+
+    parts, extra, retVal, names = [], [], [], []
+
+    for index, field in enumerate(fields):
+        unique = None
         expression, alias = _splitAlias(field)
         name = alias
 
@@ -208,10 +266,15 @@ def _nameFields(query):
             field = "%s AS %s" % (field, name)
 
         names.append(name.lower())
-        parts.append(field)
+        if index in asterisks:
+            parts.append(asterisks[index])
+            if name == unique:
+                extra.append(field)
+        else:
+            parts.append(field)
         retVal.append((expression, name))
 
-    return "%s%s%s" % (query[:start], ','.join(parts), tail), retVal
+    return "%s%s%s" % (query[:start], ','.join(_ for _ in parts + extra if _), tail), retVal
 
 def splitStatements(query):
     """
@@ -446,6 +509,8 @@ def forgeUserQuery(query, stable=True):
     top = re.search(SELECT_REGEX, outer).group("top") if not outer.startswith('(') else None
     limit = re.search(LIMIT_REGEX, outer) if not Backend.isDbms(DBMS.INFORMIX) else None
     ordered = re.search(r"(?i)\sORDER\s+BY\s", outer)
+    match = re.search(SELECT_REGEX, outer)
+    positional = match is not None and any(re.search(ASTERISK_REGEX, _.strip()) for _ in outer[match.end():match.end() + re.search(CLAUSE_REGEX, outer[match.end():]).start()].split(','))     # Note: asterisk left as is (cf. _nameFields())
     separated = len(fields) > 1 and not isTechniqueAvailable(PAYLOAD.TECHNIQUE.UNION)
 
     if _isSingleRow(fields[0][0], outer) and len(fields) == 1 and not Backend.isDbms(DBMS.INFORMIX):    # Note: only a whole query can be used as a derived table there
@@ -497,7 +562,10 @@ def forgeUserQuery(query, stable=True):
     if stable and (separated or parallel) and (ordered or parallel or dbms != DBMS.MYSQL) and not re.search(r"(?i)\bWITH\s+TIES\b", outer):
         end = limit.start() if limit else len(forged)
         used = [re.sub(r"(?i)\s+(ASC|DESC)\b.*", "", _).strip().lower() for _ in splitFields(forged[ordered.end():end])] if ordered else []
-        ties = [str(i + 1) for i in xrange(len(fields)) if not any(_ in used for _ in (str(i + 1), fields[i][0].lower(), fields[i][1].lower()))]
+        if positional and not all(_.isdigit() for _ in used):   # Note: position of the named one is not known
+            ties = [_ for _ in names if _.lower() not in used]
+        else:
+            ties = [str(i + 1) for i in xrange(len(fields)) if str(i + 1) not in used and (positional or not any(_.lower() in used for _ in fields[i]))]
         if ties:
             forged = "%s%s%s%s" % (forged[:end], ',' if ordered else " ORDER BY ", ','.join(ties), forged[end:])
             ordered = re.search(r"(?i)\sORDER\s+BY\s", maskNested(forged))
@@ -514,14 +582,14 @@ def forgeUserQuery(query, stable=True):
         if ordered and not top and not limit:
             if combined:
                 index = re.search(r"(?i)\sORDER\s+BY\s", maskNested(forged)).start()
-                forged = "SELECT TOP %d %s FROM (%s) x%s" % (MAX_TOP, ','.join(names), forged[:index], forged[index:])
+                forged = "SELECT TOP %d %s FROM (%s) x%s" % (MAX_TOP, '*' if positional else ','.join(names), forged[:index], forged[index:])
             else:
                 index = re.search(SELECT_REGEX, maskNested(forged)).end()
                 forged = "%s TOP %d %s" % (forged[:index].rstrip(), MAX_TOP, forged[index:])
     elif dbms in (DBMS.MYSQL, DBMS.SQLITE) and not limit and (ordered or separated or parallel):
         forged = "%s LIMIT %d" % (forged, MAX_LIMIT)
     elif Backend.isDbms(DBMS.CACHE) and ordered and not top:
-        forged = "SELECT TOP ALL %s FROM (%s) x%s" % (','.join(names), forged[:ordered.start()], forged[ordered.start():]) if combined else re.sub(r"(?i)\ASELECT((?:\s+DISTINCT\b)?)", r"SELECT\g<1> TOP ALL", forged)
+        forged = "SELECT TOP ALL %s FROM (%s) x%s" % ('*' if positional else ','.join(names), forged[:ordered.start()], forged[ordered.start():]) if combined else re.sub(r"(?i)\ASELECT((?:\s+DISTINCT\b)?)", r"SELECT\g<1> TOP ALL", forged)
     elif dbms in DERIVED_ORDER_SUFFIX and ordered and not limit and not top:
         forged += DERIVED_ORDER_SUFFIX[dbms]
     elif Backend.isFork(FORK.OPENGAUSS) and ordered and not limit:

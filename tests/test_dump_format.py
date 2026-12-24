@@ -20,6 +20,7 @@ without an end-to-end scan.
 import io
 import os
 import shutil
+import sqlite3
 import sys
 import tempfile
 import unittest
@@ -449,6 +450,26 @@ class TestSqliteDump(_FileDumpCase):
             self.assertEqual(sorted(conn.execute('SELECT * FROM "%s"' % _).fetchall() for _ in names), [[("bar", "BAR")], [("baz", "BAZ")], [("foo", "FOO")], [("seq", "SEQ")]])
         finally:
             conn.close()
+
+    def test_ranges_are_kept(self):
+        # e.g. --start=1 --stop=2 followed by --start=3 --stop=4
+        def _dump(values, column="id", start=1):
+            conf.dumpFormat = DUMP_FORMAT.SQLITE
+            conf.limitStart = start
+            Dump().dbTableValues({"__infos__": {"count": len(values), "db": "testdb", "table": "users"}, column: {"length": 9, "values": values}})
+            connection = sqlite3.connect(os.path.join(conf.dumpPath, "testdb.sqlite3"))
+            try:
+                self.assertEqual(connection.execute("SELECT COUNT(*) FROM sqlite_master").fetchone()[0], 1)
+                return [_[0] for _ in connection.execute("SELECT * FROM users")]
+            finally:
+                connection.close()
+
+        self.assertEqual(_dump(["1", "2"]), [1, 2])
+        self.assertEqual(_dump(["3"]), [1, 2, 3])
+        self.assertEqual(_dump(["007", "a\\\\b"]), ["1", "2", "3", "007", "a\\b"])
+        self.assertEqual(_dump([" "]), ["1", "2", "3", "007", "a\\b", None])
+        self.assertEqual(_dump(["x"], column="name"), ["x"])
+        self.assertEqual(_dump(["y"], column="name", start=None), ["y"])
 
     def test_non_roundtrip_numbers_stay_text(self):
         # Values that look numeric but would be silently rewritten by SQLite's INTEGER/REAL

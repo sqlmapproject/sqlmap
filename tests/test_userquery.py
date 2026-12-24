@@ -175,6 +175,52 @@ class TestForgeUserQuery(unittest.TestCase):
             for _ in original:
                 conf[_] = original[_]
 
+    def _asterisk(self, queries, tables):
+        """
+        Compares output (i.e. rows and the pairing of their cells, as the order of columns is different) of queries with an asterisk
+        """
+
+        from lib.core.data import conf
+        original = dict((_, conf.get(_)) for _ in ("db", "tbl", "sqlQuery", "dbmsHandler"))
+
+        class Handler(object):
+            def getColumns(self, onlyColNames=False):
+                return {conf.db: {conf.tbl: dict((_, None) for _ in tables[conf.tbl])}}
+
+        try:
+            conf.dbmsHandler = Handler()
+            conf.sqlQuery = None
+            set_dbms(DBMS.SQLITE)
+            for query in queries:
+                forged = forgeUserQuery(query)
+                expected, result = self._run(query), self._retrieve(forged)
+                self.assertEqual([sorted(_, key=repr) for _ in result], [sorted(_, key=repr) for _ in expected], msg="%s -> %s" % (query, forged))
+                self.assertEqual(sorted(zip(*result), key=repr), sorted(zip(*expected), key=repr), msg="%s -> %s" % (query, forged))
+        finally:
+            for _ in original:
+                conf[_] = original[_]
+
+    def test_asterisk_positions(self):
+        # columns are being expanded in the alphabetical order, while ORDER BY 1 and UNION depend on the original one
+        self._asterisk((
+            "SELECT * FROM emp ORDER BY 1 DESC LIMIT 2",
+            "SELECT * FROM emp ORDER BY 2 LIMIT 2",
+            "SELECT * FROM emp ORDER BY 4 DESC,1",
+            "SELECT e.* FROM emp e ORDER BY 1 LIMIT 3",
+            "SELECT * FROM (SELECT * FROM emp) x ORDER BY 1 DESC LIMIT 1",
+            "SELECT * FROM emp WHERE id=1 UNION ALL SELECT * FROM emp WHERE id=2 ORDER BY id",
+            "SELECT * FROM emp WHERE id=1 UNION ALL SELECT 0,'zed','it',5 ORDER BY name DESC LIMIT 1",
+        ), {"emp": ("id", "`name`", "dept", "salary")})
+
+    def test_asterisk_common_columns(self):
+        self.connection.execute("CREATE TABLE boss (dept TEXT, boss TEXT)")
+        self.connection.executemany("INSERT INTO boss VALUES (?,?)", (("it", "x"), ("hr", "y")))
+        self._asterisk((
+            "SELECT * FROM emp JOIN boss USING(dept) ORDER BY id",
+            "SELECT * FROM emp e LEFT JOIN boss b USING (dept) ORDER BY e.id",
+            "SELECT * FROM emp NATURAL JOIN boss ORDER BY id",
+        ), {"emp": ("id", "name", "dept", "salary"), "boss": ("dept", "boss")})
+
     def test_use_database(self):
         from lib.core.data import conf
         original = conf.db

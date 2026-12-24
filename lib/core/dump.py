@@ -27,6 +27,7 @@ from lib.core.common import normalizeUnicode
 from lib.core.common import openFile
 from lib.core.common import prioritySortColumns
 from lib.core.common import randomInt
+from lib.core.common import randomStr
 from lib.core.common import safeCSValue
 from lib.core.common import unArrayizeValue
 from lib.core.common import unsafeSQLIdentificatorNaming
@@ -648,7 +649,23 @@ class Dump(object):
                 name += UNSAFE_DUMP_FILEPATH_REPLACEMENT
 
             self._dumpFiles[(replication.dbpath, name.lower())] = (db, table)
+            previous = None
+
+            # Note: rows of the previously dumped ranges have to be kept (cf. appendToFile), provided that they have the same columns
+            if any((conf.limitStart, conf.limitStop)):
+                rtable = Replication.Table(replication, name, create=False)
+                rtable.execute('PRAGMA table_info("%s")' % rtable.name)
+                info = replication.cursor.fetchall()
+                if info and [_[1] for _ in info] == [_[0] for _ in cols]:
+                    cols = [(_[0], _[1] if str(_[1]) == __[2] else Replication.TEXT) for _, __ in zip(cols, info)]
+                    previous = "%s_%s" % (rtable.name, randomStr(lowercase=True))
+                    rtable.execute('ALTER TABLE "%s" RENAME TO "%s"' % (rtable.name, previous))
+
             rtable = replication.createTable(name, cols)
+
+            if previous:
+                rtable.execute('INSERT INTO "%s" SELECT * FROM "%s"' % (rtable.name, previous))
+                rtable.execute('DROP TABLE "%s"' % previous)
         elif conf.dumpFormat == DUMP_FORMAT.HTML and not appendToFile:
             dataToDumpFile(dumpFP, "<!DOCTYPE html>\n<html>\n<head>\n")
             dataToDumpFile(dumpFP, "<meta http-equiv=\"Content-type\" content=\"text/html;charset=%s\">\n" % UNICODE_ENCODING)
