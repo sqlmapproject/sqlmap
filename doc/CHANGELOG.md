@@ -45,6 +45,7 @@
 * Added the option `--auth-refresh`. It runs a script that refreshes the authentication when the target answers with HTTP 401.
 * The option `-l` now also reads HAR logs (e.g. from ZAP or a browser).
 * The option `-T` now also limits the `--graphql` dumps.
+* sqlmap now suggests the closest option for a mistyped one, and warns about each parameter from `-p` that is not in the request.
 * Added JSONL as a dump format.
 * Added the cracking of newer password hashes: bcrypt, SHA-256 and SHA-512 crypt, PBKDF2 (Django, Werkzeug, and ASP.NET Identity), scrypt (Werkzeug, only on Python 3), PostgreSQL SCRAM, MySQL `caching_sha2_password`, and Oracle 12c.
 * Added the use of sqlmap as a library.
@@ -55,13 +56,14 @@
 ## Back-end DBMS
 
 * Added support for SAP HANA.
+* The switches `--search`, `--comments`, and `--roles` now work on SAP MaxDB.
 * Added support for Snowflake.
 * Added support for Google Cloud Spanner.
 * Added support for DuckDB and Trino as forks.
 * Added the switch `--esperanto`. It enumerates a back-end DBMS that sqlmap cannot identify.
 * Added XQuery support to the switch `--xpath`. XQuery is a superset of XPath, so the same injection point gives more. On a back-end that supports it, sqlmap reads a file through `unparsed-text()`.
 * Added error-based payloads for CUBRID, InterSystems Cache, Virtuoso, H2, Firebird, Vertica, SAP HANA, and Microsoft Access.
-* Added time-based payloads for CUBRID.
+* Added time-based payloads for CUBRID and Microsoft Access.
 * Added a boolean-based blind payload for the MySQL ORDER BY clause.
 * The option `--suffix` now also applies to the DNS exfiltration queries.
 * Added out-of-band DNS channels for H2 and ClickHouse.
@@ -179,6 +181,9 @@
 * The crash report now shows the CPU and the JIT or free-threading mode of the interpreter. sqlmap also warns about the Vmin Shift instability of Intel 13th and 14th generation CPUs.
 * Corrected Microsoft Access, now tested on a real one: NULL and blank values were swapped, long and non-ASCII values were damaged, and the UNION technique needed a readable system table. sqlmap now looks for a usable table itself (`--union-from` still sets it).
 * Corrected the dumps on DBMSes without row numbers (e.g. Microsoft Access) and with `--force-pivoting`. Duplicate rows, and rows without a unique column, were lost.
+* Corrected the injection into the values of INSERT and UPDATE. Some of its boundaries were not valid SQL until sqlmap knew the back-end DBMS.
+* Corrected the option `--dbms`. An error message from the target could override it. Also, SAP HANA errors were reported as SAP MaxDB.
+* Corrected the connections made in advance. sqlmap could use one that the server had already closed, and then report that it cannot connect.
 * Corrected SAP MaxDB, now tested on a real one: `--tables` and the dumps cover all schemas, LONG and BYTE columns can be dumped (UNION), underscores and non-ASCII characters are kept, and `--hostname` works.
 * Corrected the dumps of columns with short uppercase names (e.g. `A`) on DBMSes without row numbers and with `--force-pivoting`. The values came back blank or wrong.
 * When the column names can't be read, the option `-C` now makes sqlmap check only the given columns.
