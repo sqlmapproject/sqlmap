@@ -35,6 +35,45 @@ from lib.utils.userquery import MAX_LIMIT
 from lib.utils.userquery import forgeUserQuery
 
 ROWS = ((1, "ann", "it", 500), (2, "bob", "it", 300), (3, "cid", "hr", 300), (4, "dee", "hr", 700), (5, "eve", "ops", 100), (6, "fay", None, 100), (7, "o'neil, jr", "ops", 900))
+QUERIES = (
+    "SELECT name FROM emp",
+    "SELECT dept,id FROM emp",                                              # index on dept vs table order
+    "SELECT name n, salary s FROM emp",
+    "SELECT name AS T, id AS S FROM emp",                                   # letters contained in SELECT
+    "SELECT name AS \"My Name\" FROM emp ORDER BY \"My Name\" DESC",
+    "SELECT name,name FROM emp",
+    "SELECT dept FROM emp",
+    "SELECT name FROM emp ORDER BY salary DESC, name",
+    "SELECT salary,name FROM emp ORDER BY 1 DESC,2",
+    "SELECT id, salary*2 AS s FROM emp ORDER BY s, id LIMIT 3",
+    "SELECT id FROM emp ORDER BY id LIMIT 2 OFFSET 3",
+    "SELECT dept,COUNT(*) FROM emp GROUP BY dept",
+    "SELECT dept d,COUNT(*) c FROM emp GROUP BY d HAVING c>1 ORDER BY c DESC,d",
+    "SELECT COUNT(*) FROM emp GROUP BY dept",
+    "SELECT MAX(salary),MIN(name) FROM emp",
+    "SELECT MAX(salary) FROM emp",                                          # numeric (not lexicographic)
+    "SELECT COUNT(DISTINCT dept) FROM emp",
+    "SELECT DISTINCT dept FROM emp",
+    "SELECT DISTINCT salary FROM emp ORDER BY salary DESC",
+    "SELECT name FROM emp WHERE id=1 UNION SELECT dept FROM emp",
+    "SELECT 'a' AS x,name FROM emp WHERE id<3 UNION ALL SELECT 'b',dept FROM emp ORDER BY 1,2",
+    "SELECT UPPER(name),salary+1 FROM emp",
+    "SELECT CASE WHEN salary>400 THEN 'x' ELSE 'y' END FROM emp",
+    "SELECT name,' LIMIT 1, FROM (' FROM emp",
+    "SELECT name FROM emp WHERE name IN ('o''neil, jr',' ORDER BY ')",
+    "SELECT x.d FROM (SELECT dept AS d,id FROM emp ORDER BY id DESC LIMIT 2) x",
+    "SELECT a.name,b.name FROM emp a JOIN emp b ON a.id=b.id+1 ORDER BY b.id DESC",
+    "SELECT e.name,(SELECT COUNT(*) FROM emp i WHERE i.dept=e.dept) FROM emp e",
+    "SELECT * FROM (SELECT dept,MAX(id) FROM emp GROUP BY dept) x",
+    "SELECT name /* a, b */,id -- c\nFROM\n\temp;",
+    "SELECT 1+1",
+    "SELECT 1,'b'",
+    "SELECT name FROM emp WHERE id>100",
+    "SELECT Name AS N,ID FROM emp ORDER BY n DESC",                         # letter case
+    "SELECT id,name FROM emp ORDER BY  NAME desc , ID",
+    "SELECT MAX(id,salary) FROM emp",                                       # not an aggregate
+    "SELECT COUNT(*) FROM emp LIMIT 0",
+)
 
 QUERIES = (
     "SELECT name FROM emp",
@@ -385,7 +424,8 @@ class TestForgeUserQuery(unittest.TestCase):
             self.assertEqual(userquery.pivotUserQuery("SELECT id,UPPER(name) FROM users ORDER BY id LIMIT 1,2"), [["x.id1", "x.c21"], ["x.id2", "x.c22"]])
             self.assertEqual(seen, ["(SELECT id,UPPER(name) AS c2 FROM users) AS x"])
             self.assertEqual(len(userquery.pivotUserQuery("SELECT DISTINCT name FROM users")), 3)
-            for query in ("SELECT COUNT(*) FROM users", "SELECT USER() FROM DUAL", "SELECT 1"):
+            self.assertEqual(userquery.pivotUserQuery("SELECT id FROM users LIMIT 2"), [["x.id0"], ["x.id1"]])
+            for query in ("SELECT COUNT(*) FROM users", "SELECT USER() FROM DUAL", "SELECT 1", "SELECT 1,2", "SELECT 1,2 FROM dual"):
                 self.assertEqual(userquery.pivotUserQuery(query), None)
         finally:
             userquery.pivotDumpTable, kb.aliasName = original, alias
@@ -483,6 +523,29 @@ class TestForgeUserQuery(unittest.TestCase):
         set_dbms(DBMS.MYSQL)
         query = "SELECT a FROM (SELECT a FROM b LIMIT 2,3) x"
         self.assertEqual(agent.limitCondition(query)[:2] + agent.limitCondition(query)[3:], (query, True, 0, None))
+
+    def test_row_limits_and_nesting(self):
+        # user's own limit must not be followed by another one, along with the queries inside of parentheses, common table expressions and derived tables
+        for dbms, query, expected in (
+            (DBMS.MSSQL, "SELECT a FROM b ORDER BY a OFFSET 1 ROWS FETCH NEXT 2 ROWS ONLY", "SELECT a FROM (SELECT a FROM b ORDER BY a OFFSET 1 ROWS FETCH NEXT 2 ROWS ONLY) x ORDER BY (SELECT NULL)"),
+            (DBMS.MSSQL, "SELECT a,c FROM b", "SELECT a,c FROM (SELECT TOP 2147483647 a,c FROM b ORDER BY 1,2) x ORDER BY (SELECT NULL)"),
+            (DBMS.H2, "SELECT DISTINCT a FROM b", "SELECT a FROM (SELECT DISTINCT a FROM b ORDER BY 1 LIMIT 9223372036854775807) x"),
+            (DBMS.H2, "SELECT a,c FROM b ORDER BY a LIMIT 2", "SELECT a,c FROM (SELECT a,c FROM b ORDER BY a,2 LIMIT 2) x"),
+            (DBMS.FIREBIRD, "SELECT FIRST 2 SKIP 1 a,b FROM c ORDER BY a", "SELECT a,b FROM (SELECT FIRST 2 SKIP 1 a,b FROM c ORDER BY a,2) x"),
+            (DBMS.CACHE, "SELECT TOP 5 a,c FROM b ORDER BY a", "SELECT a,c FROM (SELECT TOP 5 a,c FROM b ORDER BY a,2) x"),
+            (DBMS.CACHE, "SELECT a FROM b UNION SELECT c FROM d", "SELECT a FROM (SELECT TOP ALL a FROM (SELECT a FROM b UNION SELECT c FROM d) x ORDER BY 1) x"),
+            (DBMS.SYBASE, "SELECT TOP 2 a FROM b ORDER BY c DESC,d", "SELECT TOP 2 a FROM (SELECT a,c AS o1,d AS o2 FROM b) x ORDER BY o1 DESC,o2"),
+            (DBMS.MAXDB, "SELECT MAX(id) FROM emp", "(SELECT MAX(id) FROM emp)"),
+            (DBMS.MSSQL, "WITH t AS (SELECT id FROM emp) SELECT z.id FROM t z", "SELECT z.id FROM (SELECT id FROM emp) z"),
+            (DBMS.MSSQL, "WITH t AS (SELECT 1 AS n UNION ALL SELECT n+1 FROM t WHERE n<4) SELECT n FROM t", "SELECT n FROM (WITH t AS (SELECT 1 AS n UNION ALL SELECT n+1 FROM t WHERE n<4) SELECT n FROM t) x"),
+            (DBMS.PGSQL, "( SELECT a FROM b LIMIT 2 )", "SELECT a FROM (SELECT a FROM b LIMIT 2) x"),
+            (DBMS.PGSQL, "(SELECT a FROM b) UNION (SELECT c FROM d)", "SELECT a FROM ((SELECT a FROM b) UNION (SELECT c FROM d) ORDER BY 1) x"),
+            (DBMS.PGSQL, "SELECT * FROM func()", "SELECT c1 FROM (SELECT CAST(x AS TEXT) AS c1 FROM (SELECT * FROM func()) x) x"),
+            (DBMS.MYSQL, "SELECT * FROM a, LATERAL (SELECT 1) x", "SELECT * FROM a, LATERAL (SELECT 1) x"),
+            (DBMS.MYSQL, "SELECT * FROM (SELECT 1+1) a, (SELECT 2+2,3) b", "SELECT c1,c2,c3 FROM (SELECT a.c1,b.c1 AS c2,b.c2 AS c3 FROM (SELECT 1+1 AS c1) a, (SELECT 2+2 AS c1,3 AS c2) b LIMIT 9223372036854775807) x"),
+        ):
+            set_dbms(dbms)
+            self.assertEqual(forgeUserQuery(query), expected, msg="%s (%s)" % (query, dbms))
 
 if __name__ == "__main__":
     unittest.main()

@@ -1072,6 +1072,33 @@ class TestEntriesInference(_EntriesBase):
         self.assertEqual(list(dumped["id"]["values"]), ["1", "2"])
         self.assertEqual(list(dumped["name"]["values"]), ["alice", "bob"])
 
+    def test_dump_table_inference_parallel(self):
+        # cells of all rows are being retrieved at once, where in case of Ctrl+C only the complete rows are to be kept
+        set_dbms("MySQL")
+        original, threads = emod.inject._threadedInferenceValues, conf.threads
+        emod.inject.getValue = lambda query, *a, **k: "3" if k.get("expected") == EXPECTED.INT else True
+
+        try:
+            conf.threads = 4
+            for interrupted in (False, True):
+                def values(builder, tasks, *a, **k):
+                    retVal = ["%s%s" % re.search(r"SELECT (\w+) .+ LIMIT (\d+)", builder(_)).groups() for _ in tasks]
+                    if interrupted:
+                        kb.dumpKeyboardInterrupt = True
+                        retVal[3] = None
+                    return retVal
+
+                emod.inject._threadedInferenceValues = values
+                e = self._entries()
+                conf.db, conf.tbl, conf.col = "testdb", "users", None
+                kb.dumpKeyboardInterrupt = False
+                e.dumpTable()
+                dumped = conf.dumper.tableValues[-1]
+                for column in ("id", "name"):
+                    self.assertEqual(list(dumped[column]["values"]), ["%s%d" % (column, _) for _ in ((0, 2) if interrupted else (0, 1, 2))])
+        finally:
+            emod.inject._threadedInferenceValues, conf.threads = original, threads
+
     def test_dump_table_inference_keyset_giving_up_falls_back(self):
         # A keyset walk that gives up mid-table hands back None (issue #6097: a key value that did
         # not come back). The table must then be dumped by the standard OFFSET path IN FULL - a

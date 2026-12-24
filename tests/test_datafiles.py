@@ -15,6 +15,7 @@ import re
 import sys
 import glob
 import importlib
+import sqlite3
 import unittest
 import xml.etree.ElementTree as ET
 
@@ -337,6 +338,146 @@ class TestInbandListings(unittest.TestCase):
                 match = re.match(r"(?is)\s*SELECT\s+(.+?)\s+FROM\s+(.+)", blind.get("query2") or "")
                 if match:
                     self.assertEqual(match.group(1).count('('), match.group(1).count(')'), msg=dbms.get("value"))
+
+
+class TestListingQueries(unittest.TestCase):
+    # filters which are intentionally different for the count and the query itself or for the inband and the blind one
+    EXCEPTIONS = set((("Oracle", "statements"), ("SAP HANA", "statements"), ("Vertica", "privileges"), ("IBM DB2", "columns")))
+
+    @staticmethod
+    def _signature(query):
+        # Returns used tables along with comparisons of columns with constants (i.e. without the ones used for paging)
+        query = query.upper().replace("%%", "%").replace("!=", "<>")
+        tables = set(re.split(r"[.:]+", _)[-1] for _ in re.findall(r"\b(?:FROM|JOIN)\s+([\w.$%:]+)", query))
+        query = re.sub(r"(?:\b[\w%$]+\.+)+(?=\w)", "", query)
+        filters = re.findall(r"[\w$()]+\s*(?:<>|=|\b(?:NOT\s+)?LIKE\b|\b(?:NOT\s+)?IN\b)\s*(?:\('[^)]*\)|'[^']*'|\d+\b)", query)
+        return tables, set(re.sub(r"\s+", "", _) for _ in filters)
+
+    def _nodes(self):
+        for dbms in ET.parse(os.path.join(ROOT, "data", "xml", "queries.xml")).getroot():
+            for node in dbms:
+                if (dbms.get("value"), node.tag) not in self.EXCEPTIONS:
+                    yield dbms.get("value"), node
+
+    def test_count_filters(self):
+        # otherwise, either some of the rows are going to be missed or non-existing ones are going to be asked for
+        seen = 0
+        for dbms, node in self._nodes():
+            for item in node:
+                for name, count in item.items():
+                    query = item.get(name.replace("count", "query"))
+                    if name.startswith("count") and count and query and node.tag != "dump_table":
+                        seen += 1
+                        tables, filters = self._signature(query)
+                        self.assertEqual(self._signature(count)[1], filters, msg="%s <%s> %s" % (dbms, node.tag, name))
+                        self.assertTrue(self._signature(count)[0] <= tables, msg="%s <%s> %s" % (dbms, node.tag, name))
+        self.assertGreater(seen, 200)
+
+    def test_inband_filters(self):
+        # Note: value (e.g. of a chosen user) is being added to the inband query by using the attribute 'condition'
+        seen = 0
+        for dbms, node in self._nodes():
+            inband, blind = node.find("inband"), node.find("blind")
+            for name in ("query", "query2") if inband is not None and blind is not None else ():
+                if inband.get(name) and blind.get(name) and not (name == "query2" and node.tag == "columns"):
+                    seen += 1
+                    first, second = (set(_ for _ in self._signature(__.get(name))[1] if "'%S'" not in _) for __ in (inband, blind))
+                    self.assertEqual(first, second, msg="%s <%s> %s" % (dbms, node.tag, name))
+        self.assertGreater(seen, 150)
+
+    def test_shape(self):
+        # Note: names are unique there
+        unique = set((("PostgreSQL", "privileges"), ("IBM DB2", "search_table"), ("HSQLDB", "dbs"), ("MonetDB", "dbs"), ("MonetDB", "tables"), ("CrateDB", "search_db"), ("InterSystems Cache", "dbs"), ("Virtuoso", "users"), ("Spanner", "dbs")))
+        distinct = set()
+        for dbms in ET.parse(os.path.join(ROOT, "data", "xml", "queries.xml")).getroot():
+            for node in dbms:
+                for item in node.iter():
+                    for name, query in item.items():
+                        message = "%s <%s> %s: %s" % (dbms.get("value"), node.tag, name, query)
+                        self.assertFalse(re.search(r"(?:!=|<>)\s*(?:\(?'?%%?[sd]|[A-Za-z(])|>=%d|>>=|LIMIT 1,%d|,1,%d\)|LIMIT %d OFFSET 1\b", query), msg=message)
+                        count = item.get(name.replace("query", "count"))
+                        if item.tag == "blind" and name.startswith("query") and count and node.tag != "dump_table" and ("DISTINCT" in query) != ("DISTINCT" in count):
+                            distinct.add((dbms.get("value"), node.tag))     # otherwise, number of rows would be different
+                if node.tag == "inference":
+                    self.assertTrue(re.search(r">'?%[dc]|'%c'<", node.get("query")), msg=message)
+        self.assertEqual(distinct, unique)
+
+
+class TestSQLiteQueries(unittest.TestCase):
+    ROWS = (("b", "it's"), ("a", None), ("d", ""), ("c", "x"))
+
+    def setUp(self):
+        self.connection = sqlite3.connect(":memory:")
+        self.connection.executescript("CREATE TABLE users(name TEXT, \"a b\" INTEGER); CREATE INDEX idx ON users(name); CREATE VIEW v AS SELECT name FROM users; CREATE TABLE t(k TEXT PRIMARY KEY, v TEXT);")
+        self.connection.executemany("INSERT INTO t VALUES (?,?)", self.ROWS)
+        self.node = [_ for _ in ET.parse(os.path.join(ROOT, "data", "xml", "queries.xml")).getroot() if _.get("value") == "SQLite"][0]
+
+    def tearDown(self):
+        self.connection.close()
+
+    def _run(self, query, *args):
+        return [_[0] for _ in self.connection.execute(query % args if args else query).fetchall()]
+
+    def test_listings(self):
+        tables = ["t", "users", "v"]
+        blind = self.node.find("tables/blind")
+        self.assertEqual(sorted(self._run(self.node.find("tables/inband").get("query"))), tables)
+        self.assertEqual(self._run(blind.get("count")), [len(tables)])
+        self.assertEqual(sorted(self._run(blind.get("query"), _)[0] for _ in range(len(tables))), tables)
+
+        inband, blind = self.node.find("search_table/inband"), self.node.find("search_table/blind")
+        condition = "%s LIKE '%%s%%'" % inband.get("condition")
+        self.assertEqual(self._run(inband.get("query"), condition), ["users"])
+        condition = "%s LIKE '%%s%%'" % blind.get("condition")
+        self.assertEqual(self._run("%s AND %s" % (blind.get("query2"), condition)), ["users"])
+        self.assertEqual(self._run("%s AND %s" % (blind.get("count2"), condition)), [1])
+
+        for name in ("inband", "blind"):
+            columns = self.node.find("columns/%s" % name)
+            self.assertIn("CREATE TABLE users(", self._run(columns.get("query"), "users")[0])
+            self.assertEqual([_ for _ in self._run(columns.get("query"), "v") if _], [])
+            if sqlite3.sqlite_version_info >= (3, 16):      # Note: table-valued PRAGMA functions
+                self.assertEqual(self._run(columns.get("query2"), "users"), ['("name" TEXT,"a b" INTEGER)'])
+
+    def test_dump(self):
+        keys, values = [_[0] for _ in sorted(self.ROWS)], dict(self.ROWS)
+        blind = self.node.find("dump_table/blind")
+        self.assertEqual(sorted(self._run(self.node.find("dump_table/inband").get("query"), 'k', 't')), keys)
+        self.assertEqual(self._run(blind.get("count"), 't'), [len(keys)])
+        self.assertEqual([self._run(blind.get("query"), 'v', 't', 'k', _)[0] for _ in range(len(keys))], [values[_] for _ in keys])
+        self.assertEqual(self._run(blind.get("query"), blind.get("rowid"), 't', blind.get("rowid"), 1), [2])
+
+        self.assertEqual(self._run(blind.get("keyset_first"), 'k', 't'), keys[:1])
+        for i in range(len(keys)):
+            key = keys[i]
+            self.assertEqual(self._run(blind.get("keyset_next"), 'k', 't', 'k', key), [(keys + [None])[i + 1]])
+            self.assertEqual(self._run(blind.get("keyset_by"), 'v', 't', 'k', key), [values[key]])
+            self.assertEqual(self._run(blind.get("keyset_seed"), 'k', 't', 'k', i), [key])
+            self.assertEqual(self._run(blind.get("keyset_ordered"), 'k', 't', "k>'%s'" % key, 'k'), keys[i + 1:i + 2])
+            self.assertEqual(self._run(blind.get("keyset_where"), 'v', 't', "k='%s'" % key), [values[key]])
+
+    def test_functions(self):
+        value = "'aB1'"
+        get = lambda tag: self.node.find(tag).get("query")
+        for expected, query in (
+            ("12", get("cast") % "12"),
+            (3, get("length") % value),
+            (" ", get("isnull") % "NULL"),
+            ("", get("isnull") % "''"),
+            ("B1", get("substring") % (value, 2, 5)),
+            ("614231", get("hex") % value),
+            ("aB1x", get("concatenate") % (value, "'x'")),
+            (1, get("count") % "1"),
+            (1, "(%s)" % get("case") % "1=1"),
+            (0, "(%s)" % get("case") % "1=2"),
+            (0, get("inference") % (value, 2, 'B')),
+            (1, get("inference") % (value, 2, 'A')),
+        ):
+            self.assertEqual(self._run("SELECT " + query), [expected], msg=query)
+        self.assertEqual(self._run(get("banner")), [sqlite3.sqlite_version])
+        self.assertEqual(re.search(get("limitregexp"), "SELECT a FROM b LIMIT 3, 4").groups(), ('3', '4'))
+        self.assertEqual(re.search(self.node.find("limitregexp").get("query2"), "SELECT a FROM b LIMIT 3").groups(), ('3',))
+        self.assertEqual(self._run("SELECT k FROM t " + get("order") % 'k' + " " + get("limit") % (1, 2)), ['b', 'c'])
 
 
 class TestOracleSubstring(unittest.TestCase):

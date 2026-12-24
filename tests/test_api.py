@@ -769,6 +769,60 @@ class TestScanStart(_ApiServerCase):
         self.assertEqual(task.get_option("url"), "http://t/?id=1")
 
 
+class TestRunningScan(_ApiServerCase):
+    def test_running_scan(self):
+        class _Process(object):
+            pid, returncode = 1, None
+
+            def __init__(self):
+                self.signals = []
+
+            def poll(self):
+                return self.returncode
+
+            def wait(self):
+                self.returncode = -9
+                return self.returncode
+
+            def terminate(self):
+                self.signals.append("terminate")
+
+            def kill(self):
+                self.signals.append("kill")
+
+        for path, expected in (("/scan/%s/stop", ["terminate"]), ("/scan/%s/kill", ["kill"]), ("/task/%s/delete", ["kill"]), ("/admin/flush", ["kill"])):
+            taskid = self._new_task()
+            task = api.DataStore.tasks[taskid]
+            task.process = _Process()
+            self.assertEqual(_wsgi_call("GET", "/scan/%s/status" % taskid)[1]["status"], "running")
+            self.assertEqual(_wsgi_call("POST", "/scan/%s/start" % taskid, {})[1], {"success": False, "message": "Scan already running"})
+            self.assertEqual(_wsgi_call("GET", path.replace("%s", taskid))[1], {"success": True})
+            self.assertEqual(task.process.signals, expected)
+            if taskid in api.DataStore.tasks:
+                status = _wsgi_call("GET", "/scan/%s/status" % taskid)[1]
+                self.assertEqual((status["status"], status["returncode"]), ("terminated", -9))
+                self.assertFalse(_wsgi_call("GET", path % taskid)[1]["success"])
+
+
+class TestDownload(_ApiServerCase):
+    def test_only_files_from_the_output_directory(self):
+        saved, directory = api.paths.SQLMAP_OUTPUT_PATH, os.path.abspath(tempfile.mkdtemp())
+        try:
+            api.paths.SQLMAP_OUTPUT_PATH = os.path.join(directory, "output")
+            for name in ("output", "output2"):
+                os.makedirs(os.path.join(directory, name, "target", "dump"))
+                with open(os.path.join(directory, name, "target", "dump", "a.csv"), "wb") as f:
+                    f.write(b"\x00\xff")
+            taskid = self._new_task()
+            self.assertEqual(_wsgi_call("GET", "/download/%s/target/dump/a.csv" % taskid)[1], {"success": True, "file": "AP8="})
+            for path, message in (("target/dump/b.csv", "File does not exist"), ("target/dump", "File does not exist"), ("../output2/target/dump/a.csv", "Forbidden path"), ("target/../../output2/target/dump/a.csv", "Forbidden path"), ("x//etc/passwd", "Forbidden path")):
+                self.assertEqual(_wsgi_call("GET", "/download/%s/%s" % (taskid, path))[1], {"success": False, "message": message}, path)
+            self.assertEqual(_wsgi_call("GET", "/download/nope/target/dump/a.csv")[1]["message"], "Invalid task ID")
+        finally:
+            api.paths.SQLMAP_OUTPUT_PATH = saved
+            shutil.rmtree(directory)
+
+
 class TestInvalidOptions(unittest.TestCase):
     """Scan refused before it began must leave the reason in its log"""
 

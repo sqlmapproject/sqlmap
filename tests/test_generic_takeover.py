@@ -262,6 +262,34 @@ class TestCustomSqlQuery(_GenericBase):
         self.assertFalse(conf.noEscape)
         self.assertIsNone(Custom().sqlQuery("SELECT id FROM t"))
 
+    def test_unordered_retry(self):
+        # columns of some types can't be used for ordering, while the same query must not be run twice
+        set_dbms("Microsoft SQL Server")
+        conf.direct, conf.db, conf.tbl = False, "shop", "users"
+        queries = []
+
+        def getValue(query, output, **kwargs):
+            queries.append(query)
+            return output if " ORDER BY 1,2)" not in query else None
+
+        for output, count in ((["1"], 2), (None, 2)):
+            del queries[:]
+            cmod.inject.getValue = lambda query, **kwargs: getValue(query, output)
+            self.assertEqual(Custom().sqlQuery("SELECT a,b FROM shop.dbo.t"), output)
+            self.assertEqual(len(queries), count, queries)
+            self.assertEqual(len(set(queries)), len(queries))
+            self.assertEqual((conf.db, conf.tbl), ("shop", "users"))
+
+        del queries[:]
+        cmod.inject.getValue = lambda query, **kwargs: queries.append(query) or ["1"]
+        self.assertEqual(Custom().sqlQuery("SELECT a,b FROM shop.dbo.t"), ["1"])
+        self.assertEqual(len(queries), 1, queries)
+
+        del queries[:]
+        cmod.inject.getValue = lambda query, **kwargs: queries.append(query)
+        self.assertEqual(Custom().sqlQuery("SELECT a FROM shop.dbo.t"), None)
+        self.assertEqual(len(queries), 1, queries)
+
     def test_failed_rows(self):
         set_dbms("MySQL")
         conf.direct = False
