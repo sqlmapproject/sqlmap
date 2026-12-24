@@ -27,7 +27,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _testutils import bootstrap, set_dbms, reset_dbms
 bootstrap()
 
+from lib.core.agent import agent
 from lib.core.common import Backend
+from lib.core.common import safeSQLIdentificatorNaming
 from lib.core.data import conf, kb
 from lib.core.datatype import AttribDict
 from lib.core.enums import EXPECTED
@@ -795,6 +797,31 @@ class TestDB2Enum(_EnumBaseB):
 class TestInformixEnum(_EnumBaseB):
     display_name = "Informix"
     dirname = "informix"
+
+    def test_get_tables_and_count(self):
+        queries_ = []
+
+        def gv(query, *a, **k):
+            queries_.append(query)
+            return "7" if "COUNT(" in query else ["users", "vusers"]
+
+        inject.getValue = gv
+        conf.db, conf.tbl = "testdb", None
+        self.assertEqual(sorted(self.handler.getTables()["testdb"]), ["users", "vusers"])
+        self.assertIn(" FROM testdb:SYSTABLES ", queries_[0])
+        conf.tbl = "users"
+        self.assertEqual(self.handler.getCount(), {"testdb": {7: ["users"]}})
+        self.assertTrue(queries_[-1].endswith(" FROM testdb:users"))
+
+    def test_identifiers(self):
+        self.assertEqual(safeSQLIdentificatorNaming("name"), "name")    # Note: "name" is a string there
+        self.assertEqual(safeSQLIdentificatorNaming("first name"), '"first name"')
+
+    def test_limited_union(self):
+        query = agent.limitQuery(3, "SELECT name FROM testdb:users", None)
+        self.assertEqual(query, "SELECT SKIP 3 LIMIT 1 name FROM testdb:users")
+        query = agent.forgeUnionQuery(agent.concatQuery(query), 0, 1, None, "", "", "NULL", None, limited=True)
+        self.assertIn("(SELECT * FROM (SELECT SKIP 3 LIMIT 1 '", query)
 
     def test_search_db(self):
         self.assertEqual(self.handler.searchDb(), [])

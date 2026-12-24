@@ -61,7 +61,6 @@ DIALECTS = sorted(queries.keys())
 # concatQuery / simpleConcatenate join operator per dialect.
 CONCAT_OPERATOR = {
     "ClickHouse": "CONCAT(",
-    "Informix": "CONCAT(",
     "MySQL": "CONCAT(",
     "SAP MaxDB": "CONCAT(",
     "Microsoft SQL Server": "+",
@@ -134,7 +133,7 @@ HEX_NOOP = set(DIALECTS) - set(HEX_FUNCTION)
 LIMIT_RAISES = {"Mckoi", "Raima Database Manager"}
 # dialects with no special limitQuery branch: the query is returned unchanged
 # (no limit token is emitted).
-LIMIT_PASSTHROUGH = {"Informix", "Microsoft Access", "SAP MaxDB"}
+LIMIT_PASSTHROUGH = {"Microsoft Access", "SAP MaxDB"}
 # broad set of dialect limit tokens; every running, non-passthrough dialect
 # emits at least one of these.
 LIMIT_TOKENS = ("LIMIT", "TOP", "ROWNUM", "FETCH", "ROWS", "OFFSET", "ROW_NUMBER")
@@ -301,7 +300,7 @@ class TestConcatQueryDialects(unittest.TestCase):
             set_dbms(dbms)
             out = agent.concatQuery("SELECT user FROM users")
             self.assertIsInstance(out, str, msg=dbms)
-            # concatQuery output is dialect-specific: MySQL/ClickHouse/Informix/
+            # concatQuery output is dialect-specific: MySQL/ClickHouse/
             # SAP MaxDB use CONCAT(...), MSSQL/Sybase use +, Access uses &, and
             # the rest use the SQL-standard ||. Assert the right operator so the
             # test fails if the dialect collapses to the wrong concatenation.
@@ -632,6 +631,8 @@ class TestWhereQuery(DbmsStateMixin, unittest.TestCase):
             self.assertEqual(agent.whereQuery("SELECT a FROM t ORDER BY a%s" % paging), "SELECT a FROM t WHERE id>1 ORDER BY id%s" % paging)
         conf.dumpWhere = "id=1 OR name=' LIMIT ' LIMIT 5"
         self.assertEqual(agent.whereQuery("SELECT a FROM t"), "SELECT a FROM t WHERE (id=1 OR name=' LIMIT ') LIMIT 5")
+        conf.dumpWhere = "id>1"
+        self.assertEqual(agent.whereQuery("SELECT SKIP 1 LIMIT 1 a FROM t ORDER BY a"), "SELECT SKIP 1 LIMIT 1 a FROM t WHERE id>1 ORDER BY a")
         conf.dumpWhere = "id>10"
 
         out = agent.whereQuery("SELECT a FROM t ORDER BY a")

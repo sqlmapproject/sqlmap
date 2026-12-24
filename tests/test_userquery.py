@@ -127,6 +127,12 @@ class TestForgeUserQuery(unittest.TestCase):
                     expected, result = (sorted([str(_) for _ in row] for row in rows) for rows in (expected, result))
                 self.assertEqual(result, expected, msg="%s -> %s" % (query, forged))
 
+    def test_informix(self):
+        set_dbms(DBMS.INFORMIX)
+        self.assertEqual(forgeUserQuery("SELECT name FROM emp ORDER BY id LIMIT 3"), "SELECT name FROM (SELECT FIRST 3 name FROM emp ORDER BY id) x")
+        self.assertEqual(forgeUserQuery("SELECT SKIP 1 LIMIT 2 UPPER(name) FROM emp ORDER BY id"), "SELECT c1 FROM (SELECT SKIP 1 LIMIT 2 UPPER(name) AS c1 FROM emp ORDER BY id) x")
+        self.assertEqual(forgeUserQuery("SELECT COUNT(*) FROM emp"), "SELECT c1 FROM (SELECT COUNT(*) AS c1 FROM emp) x")
+
     def test_tidb_ordering(self):
         # results of DISTINCT, GROUP BY and UNION come in a random order on TiDB, while blind techniques retrieve the same row with multiple queries
         from lib.core.common import Backend

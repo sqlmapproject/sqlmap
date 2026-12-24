@@ -332,9 +332,16 @@ class Databases(object):
                     if len(dbs) < 2 and ("%s," % condition) in query:
                         query = query.replace("%s," % condition, "", 1)
 
+                elif Backend.isDbms(DBMS.INFORMIX):
+                    chunks = [unsafeSQLIdentificatorNaming(db) for db in dbs if not (conf.excludeSysDbs and unsafeSQLIdentificatorNaming(db) in self.excludeDbsList)]
+
                 values = []
 
                 for chunk in chunks:
+                    if Backend.isDbms(DBMS.INFORMIX):
+                        values.extend((chunk, unArrayizeValue(_)) for _ in arrayizeValue(inject.getValue(query % chunk, blind=False, time=False) or []))
+                        continue
+
                     chunkQuery = query if chunk is None else "%s IN (%s)" % (query, ','.join("'%s'" % _ for _ in chunk))
 
                     if Backend.isDbms(DBMS.SPANNER):
@@ -919,7 +926,7 @@ class Databases(object):
                         query += condQuery
                         field = None
                     elif Backend.isDbms(DBMS.INFORMIX):
-                        query = rootQuery.blind.query % (index, conf.db, conf.db, conf.db, conf.db, conf.db, unsafeSQLIdentificatorNaming(tbl).replace("'", "''"))
+                        query = rootQuery.blind.query % (conf.db, conf.db, conf.db, conf.db, conf.db, unsafeSQLIdentificatorNaming(tbl).replace("'", "''"))
                         query += condQuery
                         field = condition
 
@@ -961,11 +968,11 @@ class Databases(object):
                         # bytes get hex-extracted instead of mangled/truncated - issues #8/#582/#2827). Rather than
                         # extract the whole type string char-by-char, wrap the type query into a single-bit check and
                         # extract just that (~10x fewer requests). Skipped where query2 doesn't yield a type name:
-                        # Firebird/Informix (numeric type codes), and PostgreSQL
+                        # Firebird/Informix (numeric type codes, needed as such for the latter), and PostgreSQL
                         # (its bytea already renders fine, so it's excluded from auto-hexing anyway).
                         binaryProbe = onlyColNames and dumpMode and not Backend.getIdentifiedDbms() in (DBMS.PGSQL, DBMS.FIREBIRD, DBMS.INFORMIX, DBMS.ALTIBASE)
 
-                        if not onlyColNames or binaryProbe:
+                        if not onlyColNames or binaryProbe or (dumpMode and Backend.isDbms(DBMS.INFORMIX)):
                             query = None
                             if Backend.getIdentifiedDbms() in (DBMS.MYSQL, DBMS.PGSQL, DBMS.HSQLDB, DBMS.H2, DBMS.VERTICA, DBMS.PRESTO, DBMS.CRATEDB, DBMS.CUBRID, DBMS.CACHE, DBMS.FRONTBASE, DBMS.VIRTUOSO, DBMS.CLICKHOUSE):
                                 query = rootQuery.blind.query2 % (unsafeSQLIdentificatorNaming(tbl).replace("'", "''"), column.replace("'", "''"), unsafeSQLIdentificatorNaming(conf.db))
@@ -1080,6 +1087,8 @@ class Databases(object):
 
         if Backend.getIdentifiedDbms() in (DBMS.SQLITE, DBMS.ACCESS, DBMS.FIREBIRD, DBMS.MCKOI, DBMS.EXTREMEDB):
             query = "SELECT %s FROM %s" % (queries[Backend.getIdentifiedDbms()].count.query % '*', safeSQLIdentificatorNaming(table, True))
+        elif Backend.isDbms(DBMS.INFORMIX):
+            query = "SELECT %s FROM %s:%s" % (queries[Backend.getIdentifiedDbms()].count.query % '*', db, safeSQLIdentificatorNaming(table, True))
         else:
             query = "SELECT %s FROM %s.%s" % (queries[Backend.getIdentifiedDbms()].count.query % '*', safeSQLIdentificatorNaming(db), safeSQLIdentificatorNaming(table, True))
 

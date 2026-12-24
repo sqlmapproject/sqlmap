@@ -97,6 +97,8 @@ INFORMIX_TYPES = {
     45: "BOOLEAN",
     52: "BIGINT",
     53: "BIGSERIAL",
+    101: "CLOB",
+    102: "BLOB",
     2061: "IDSSECURITYLABEL",
     4118: "ROW (named)",
 }
@@ -470,6 +472,12 @@ DUMP_DATA_PREPROCESS = {
     DBMS.DB2: {
         "BLOB": "CAST(%s AS VARCHAR(16000) FOR BIT DATA)",    # Note: 16336 bytes is the limit for HEX()
         "XML": "XMLSERIALIZE(%s AS CLOB(1M))"
+    },
+    DBMS.INFORMIX: {    # Note: can't be used inside of expressions
+        "TEXT": "'<'||LENGTH(%s)||' bytes>'",
+        "BYTE": "'<'||LENGTH(%s)||' bytes>'",
+        "CLOB": "NVL2(%s,'<CLOB>',NULL)",
+        "BLOB": "NVL2(%s,'<BLOB>',NULL)"
     },
     DBMS.PGSQL: {
         "GEOMETRY": "ST_AsText(%s)",

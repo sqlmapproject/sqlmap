@@ -853,7 +853,7 @@ class Agent(object):
             elif fieldsNoSelect:
                 concatenatedQuery = "CONCAT('%s',%s,'%s')" % (kb.chars.start, concatenatedQuery, kb.chars.stop)
 
-        elif Backend.getIdentifiedDbms() in (DBMS.PGSQL, DBMS.ORACLE, DBMS.SQLITE, DBMS.DB2, DBMS.FIREBIRD, DBMS.HSQLDB, DBMS.H2, DBMS.MONETDB, DBMS.DERBY, DBMS.VERTICA, DBMS.MCKOI, DBMS.PRESTO, DBMS.ALTIBASE, DBMS.MIMERSQL, DBMS.CRATEDB, DBMS.CUBRID, DBMS.CACHE, DBMS.EXTREMEDB, DBMS.FRONTBASE, DBMS.RAIMA, DBMS.VIRTUOSO, DBMS.SNOWFLAKE, DBMS.SPANNER, DBMS.HANA):
+        elif Backend.getIdentifiedDbms() in (DBMS.PGSQL, DBMS.ORACLE, DBMS.SQLITE, DBMS.DB2, DBMS.FIREBIRD, DBMS.HSQLDB, DBMS.H2, DBMS.MONETDB, DBMS.DERBY, DBMS.VERTICA, DBMS.MCKOI, DBMS.PRESTO, DBMS.ALTIBASE, DBMS.MIMERSQL, DBMS.CRATEDB, DBMS.CUBRID, DBMS.CACHE, DBMS.EXTREMEDB, DBMS.FRONTBASE, DBMS.RAIMA, DBMS.VIRTUOSO, DBMS.SNOWFLAKE, DBMS.SPANNER, DBMS.HANA, DBMS.INFORMIX):
             if fieldsExists:
                 concatenatedQuery = concatenatedQuery.replace("SELECT ", "'%s'||" % kb.chars.start, 1)
                 concatenatedQuery += "||'%s'" % kb.chars.stop
@@ -1023,7 +1023,7 @@ class Agent(object):
         unionQuery = self.prefixQuery("UNION ALL SELECT ", prefix=prefix)
 
         if limited:
-            unionQuery += _columns(_collate('(SELECT %s)' % query))
+            unionQuery += _columns(_collate(('(SELECT * FROM (SELECT %s))' if Backend.isDbms(DBMS.INFORMIX) else '(SELECT %s)') % query))    # Note: SKIP and LIMIT are allowed only inside of a derived table there
             unionQuery += fromTable
             unionQuery = self.suffixQuery(unionQuery, comment, suffix)
 
@@ -1260,7 +1260,7 @@ class Agent(object):
             limitStr = queries[Backend.getIdentifiedDbms()].limit.query % (num + 1, 1)
             limitedQuery += " %s" % limitStr
 
-        elif Backend.getIdentifiedDbms() in (DBMS.FRONTBASE, DBMS.VIRTUOSO):
+        elif Backend.getIdentifiedDbms() in (DBMS.FRONTBASE, DBMS.VIRTUOSO, DBMS.INFORMIX):
             limitStr = queries[Backend.getIdentifiedDbms()].limit.query % (num, 1)
             if query.startswith("SELECT "):
                 limitedQuery = query.replace("SELECT ", "SELECT %s " % limitStr, 1)
@@ -1549,7 +1549,7 @@ class Agent(object):
                 # Note: require a genuine trailing clause (ORDER BY / LIMIT word-bounded), so a
                 # column/identifier merely starting with "order"/"limit" (e.g. order_id) is not
                 # mistaken for the suffix and the WHERE is not spliced into the wrong place
-                match = re.search(r" (ORDER\s+BY\b|LIMIT\b).+", query, re.I)
+                match = re.search(r" (ORDER\s+BY\b|LIMIT\b(?!.*\sFROM\s)).+", query, re.I)  # Note: LIMIT can also come before the fields (e.g. 'SELECT SKIP 1 LIMIT 1 name FROM users')
                 if match:
                     suffix = match.group(0)
                     prefix = query[:-len(suffix)]

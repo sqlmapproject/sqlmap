@@ -114,6 +114,7 @@
 
     <dbms value="Informix">
         <error regexp="Warning.*?\Wifx_"/>
+        <error regexp="CLI Driver\]\[IDS/"/>
         <error regexp="Exception.*?Informix"/>
         <error regexp="Informix ODBC Driver"/>
         <error regexp="ODBC Informix driver"/>

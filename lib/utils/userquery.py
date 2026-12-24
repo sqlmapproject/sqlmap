@@ -23,7 +23,7 @@ from lib.request import inject
 
 # Note: all regular expressions are meant for a maskNested() form of a query
 IDENTIFIER = r"(?:[A-Za-z_][\w$#]*|\"_*\"|`_*`|\[_*\])"
-SELECT_REGEX = r"(?i)\bSELECT\b(?P<quantifier>\s+(?:ALL\b|DISTINCT\s+ON\s*\(_*\)|DISTINCT\b))?(?P<top>\s*\bTOP\s*(?:\(_*\)|\d+)(?:\s+PERCENT\b)?(?:\s+WITH\s+TIES\b)?)?\s*"
+SELECT_REGEX = r"(?i)\bSELECT\b(?P<quantifier>\s+(?:ALL\b|DISTINCT\s+ON\s*\(_*\)|DISTINCT\b))?(?P<top>\s*\bTOP\s*(?:\(_*\)|\d+)(?:\s+PERCENT\b)?(?:\s+WITH\s+TIES\b)?|(?:\s+(?:SKIP|FIRST|LIMIT)\s+\d+)+(?=\s+[^\s\d,]))?\s*"
 COMBINE_REGEX = r"(?i)\b(?:UNION|INTERSECT|EXCEPT|MINUS)\b"
 LIMIT_REGEX = r"(?i)\s(?:LIMIT|OFFSET|FETCH|ROWS(?=\s+\d))\s"
 CLAUSE_REGEX = r"(?i)\s*(?:\b(?:FROM|WHERE|GROUP\s+BY|HAVING|ORDER\s+BY|LIMIT|OFFSET|FETCH|ROWS(?=\s+\d)|UNION|INTERSECT|EXCEPT|MINUS)\b|\Z)"
@@ -53,6 +53,7 @@ DERIVED_ORDER_SUFFIX = {
     DBMS.PRESTO: " LIMIT %d" % MAX_TOP,
     DBMS.FIREBIRD: " ROWS %d" % MAX_TOP,
     DBMS.CACHE: "",     # Note: 'TOP ALL' is being used
+    DBMS.INFORMIX: "",
 }
 
 def _splitAlias(field):
@@ -306,6 +307,9 @@ def forgeUserQuery(query, stable=True):
     if dbms in FROM_DUMMY_TABLE and re.search(r"(?i)\ASELECT\b", query) and not re.search(r"(?i)\bFROM\b|%s" % COMBINE_REGEX[4:], maskNested(query)):
         query += FROM_DUMMY_TABLE[dbms]
 
+    if Backend.isDbms(DBMS.INFORMIX):   # Note: allowed only at the beginning in case of a derived table (e.g. 'SELECT FIRST 5 ...')
+        query = re.sub(r"(?is)\A(SELECT)(\s.+)\s+LIMIT\s+(\d+)\Z", r"\g<1> FIRST \g<3>\g<2>", query)
+
     forged, fields = _nameFields(query)
     if not fields:
         if Backend.isDbms(DBMS.PGSQL):      # Note: usage of a whole-row reference (e.g. for 'SELECT * FROM func()')
@@ -316,11 +320,11 @@ def forgeUserQuery(query, stable=True):
     names = [name for _, name in fields]
     combined = re.search(COMBINE_REGEX, outer) is not None
     top = re.search(SELECT_REGEX, outer).group("top") if not outer.startswith('(') else None
-    limit = re.search(LIMIT_REGEX, outer)
+    limit = re.search(LIMIT_REGEX, outer) if not Backend.isDbms(DBMS.INFORMIX) else None
     ordered = re.search(r"(?i)\sORDER\s+BY\s", outer)
     separated = len(fields) > 1 and not isTechniqueAvailable(PAYLOAD.TECHNIQUE.UNION)
 
-    if _isSingleRow(fields[0][0], outer) and len(fields) == 1:
+    if _isSingleRow(fields[0][0], outer) and len(fields) == 1 and not Backend.isDbms(DBMS.INFORMIX):    # Note: only a whole query can be used as a derived table there
         start = re.search(SELECT_REGEX, outer).end()
         end = start + re.search(CLAUSE_REGEX, outer[start:]).start()
         if Backend.isDbms(DBMS.DERBY):
