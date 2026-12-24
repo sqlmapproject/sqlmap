@@ -590,14 +590,14 @@ class TestCsrfTokenParsing(unittest.TestCase):
         for key, value in self._saved.items():
             conf[key] = value
 
-    def _sent(self, page):
+    def _sent(self, page, headers=None):
         from lib.request.connect import Connect
 
         requests = []
 
         def getPage(**kwargs):
             requests.append(kwargs)
-            return page, {}, 200
+            return page, headers or {}, 200
 
         original = Connect.__dict__["getPage"]
         Connect.getPage = staticmethod(getPage)
@@ -612,6 +612,11 @@ class TestCsrfTokenParsing(unittest.TestCase):
         self.assertEqual(self._sent(u'<input name="csrf" value="String.fromCharCode(65, 66)">'), "csrf=AB")
         self.assertEqual(self._sent(u'<input name="csrf" value="String.fromCharCode(65,66,)">'), "csrf=AB")
         self.assertEqual(self._sent(u'<input name="csrf" value="String.fromCharCode(%d)">' % ((1 << 32) + 65)), "csrf=A")
+
+    def test_plain_text(self):
+        conf.csrfUrl = "http://127.0.0.1/token"
+        for page in (u"ab+cd", u"ab+cd\r\n"):
+            self.assertEqual(self._sent(page, {"Content-Type": "text/plain; charset=utf-8"}), "csrf=ab%2Bcd")
 
     def test_valueless_cookie(self):
         from lib.core.datatype import AttribDict

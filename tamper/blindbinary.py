@@ -147,7 +147,7 @@ def _rewritePgLike(payload):
 
 def _rewritePgCase(payload):
     """CASE WHEN ... THEN ... END -> CASE/*x*/WHEN ... (inline comment breaks CRS 942230's CASE-WHEN regex)."""
-    return re.sub(r"(?i)\bCASE(?!\s*/\*)\s*", "CASE/*x*/", payload)
+    return re.sub(r"(?i)\bCASE\b(?!\s*/\*)\s*", "CASE/*x*/", payload)
 
 def _rewritePgInference(payload):
     """
@@ -231,14 +231,17 @@ def _pgTamper(payload):
         literals.append(value)
         return "sqlmapliteral%dx" % (len(literals) - 1)
 
-    retVal = re.sub(r"(?i)(?:\bU&|\bE)?'(?:''|[^'])*'|\"(?:\"\"|[^\"])*\"", lambda match: _mask(match.group(0)), payload)
+    # Note: first quote can be the one closing the string in the original statement (e.g. 1' AND 'a'='a)
+    prefix = (re.search(r"\A[^'\"]*['\"](?=[\s);|+])", payload) or re.search(r"\A", payload)).group(0)
+
+    retVal = re.sub(r"(?i)(?:\bU&|\bE)?'(?:''|[^'])*'|\"(?:\"\"|[^\"])*\"", lambda match: _mask(match.group(0)), payload[len(prefix):])
     retVal = re.sub(r"(?i)\bCHR\s*\(\s*(\d+)\s*\)", lambda match: _mask(_pgUnicodeLiteral(int(match.group(1)))) if _pgUnicodeLiteral(int(match.group(1))) else match.group(0), retVal)
     retVal = _rewritePgCasts(retVal)
     retVal = _rewritePgCoalesce(retVal)
     retVal = _rewritePgCase(retVal)
     retVal = _rewritePgLike(retVal)
     retVal = _rewritePgInference(retVal)
-    return re.sub(r"sqlmapliteral(\d+)x", lambda match: literals[int(match.group(1))], retVal)
+    return prefix + re.sub(r"sqlmapliteral(\d+)x", lambda match: literals[int(match.group(1))], retVal)
 
 def _mysqlOrdinal(operator, ordinal):
     """

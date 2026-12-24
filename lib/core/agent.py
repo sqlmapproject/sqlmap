@@ -1356,7 +1356,12 @@ class Agent(object):
             for i in xrange(len(keys)):
                 match = re.search(r"(?is)\A(.+?)(?:\s+(ASC|DESC))?\Z", keys[i].strip())
                 key, name = match.group(1), "sqlmap_k%d" % i
-                inner += ",%s AS %s" % (fields[int(key) - 1] if key.isdigit() and 0 < int(key) <= len(fields) else key, name)
+                if key.isdigit() and 0 < int(key) <= len(names):
+                    name = names[int(key) - 1]
+                elif key in names:      # Note: also an alias, which can't be referenced inside of the very same SELECT list
+                    name = key
+                else:
+                    inner += ",%s AS %s" % (key, name)
                 first, second = "ab" if (match.group(2) or "").upper() == "DESC" else "ba"
                 before.append("(%s(%s.%s<%s.%s OR (%s.%s IS NULL AND %s.%s IS NOT NULL)))" % ((same,) + (first, name, second, name) * 2))
                 same += "(b.%s=a.%s OR (b.%s IS NULL AND a.%s IS NULL)) AND " % ((name,) * 4)
@@ -1558,8 +1563,9 @@ class Agent(object):
                 else:
                     prefix, suffix = query, ""
 
-            if conf.tbl and "%s)" % conf.tbl.upper() in prefix.upper():
-                prefix = re.sub(r"(?i)%s\)" % re.escape(conf.tbl), lambda match: "%s WHERE %s)" % (conf.tbl, condition), prefix)
+            nestedRegex = r"(?i)(\bFROM\s[^()]*(?<![\w$])%s)\)" % re.escape(conf.tbl or "")     # Note: column can have the same name (e.g. 'SELECT MIN(email) FROM email')
+            if conf.tbl and re.search(nestedRegex, prefix):
+                prefix = re.sub(nestedRegex, lambda match: "%s WHERE %s)" % (match.group(1), condition), prefix)
             elif re.search(r"(?i)\bWHERE\b", prefix):
                 prefix += " AND %s" % condition
             else:

@@ -645,6 +645,20 @@ class TestSearchInference(_SearchBase):
             for _tbls in _dbmap.values():
                 self.assertEqual(len(_tbls), len(set(_tbls)))
 
+    def test_search_column_db2(self):
+        # Note: ROW_NUMBER() is unique per row, hence DISTINCT has to be applied before the numbering of rows
+        set_dbms("IBM DB2")
+        conf.col, conf.db, conf.tbl = "mail", "SHOP", None
+        seen = []
+
+        def gv(query, *a, **k):
+            seen.append(query)
+            return "2" if k.get("expected") == EXPECTED.INT else "T%d" % len(seen)
+
+        smod.inject.getValue = gv
+        _TestSearchInf().searchColumn()
+        self.assertEqual(seen[-1], "SELECT tabname FROM (SELECT tabname,ROW_NUMBER() OVER () AS CAP FROM (SELECT DISTINCT(tabname) FROM syscat.columns WHERE tabschema='SHOP' AND colname='mail') AS q) AS qq WHERE CAP=2")
+
     def test_search_column_mysql_lt5_bruteforce_decline(self):
         s = _TestSearchInf()
         conf.col = "password"

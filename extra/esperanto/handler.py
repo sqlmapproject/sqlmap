@@ -233,6 +233,14 @@ def buildHandler():
         def search(self):
             return self._unsupported("search the back-end (switch '--search')")
 
+        def sqlQuery(self, query):
+            return self._unsupported("run custom SQL queries")
+
+        def sqlShell(self):
+            return self._unsupported("run custom SQL queries")
+
+        sqlFile = sqlShell
+
         def _count(self, table, db):
             # COUNT(*) is DBMS-agnostic; None when the table can't be read (missing / not accessible)
             try:

@@ -574,8 +574,8 @@ class Search(object):
 
                             if re.search(r"(?i)%s\Z" % METADB_SUFFIX, db or ""):
                                 query = query % (colQuery + whereTblsQuery)
-                            elif query.endswith("'%s')"):
-                                query = query[:-1] + " AND %s)" % (colQuery + whereTblsQuery)
+                            elif "'%s')" in query:
+                                query = query.replace("'%s')", "'%s' AND " + colQuery + whereTblsQuery + ")")
                             elif " ORDER BY " in query:
                                 query = query.replace(" ORDER BY ", " AND %s ORDER BY " % (colQuery + whereTblsQuery))
                             else:

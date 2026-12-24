@@ -50,7 +50,7 @@ class TestOrderByColumnCount(unittest.TestCase):
         self._sc = {k: conf.get(k) for k in _CONF}
         self._sk = {k: kb.get(k) for k in _KB}
         self._sp = (conf.get("parameters"), conf.get("paramDict"))
-        self._sqp = Connect.queryPage
+        self._sqp = Connect.__dict__["queryPage"]
         self._stmpl = kb.get("pageTemplate")
         self._sinj = (kb.injection.place, kb.injection.parameter)
 
@@ -211,6 +211,28 @@ class TestChunkedJsonAgg(unittest.TestCase):
             db.close()
         self.assertEqual([list(_) for _ in rows], [["alice", "5"], ["bob", "3"], ["carol", "5"]])
 
+    def test_truncated_aggregate_of_small_table(self):
+        # Note: flag is being reset by each request (i.e. also by the counting one)
+        def fakeOneShot(query, unpack=True, limited=False):
+            kb.respTruncated = "JSON_GROUP_ARRAY" in query and "LIMIT" not in query
+            if kb.respTruncated:
+                return None
+            entries = ["180"] if "COUNT(*)" in query else ["a", "b"]
+            return "".join("%s%s%s" % (kb.chars.start, _, kb.chars.stop) for _ in entries)
+
+        def chunked(expression, expressionFields, expressionFieldsList, count):
+            self.assertEqual(count, 180)
+            return ["a"] * count
+
+        set_dbms("SQLite")
+        saved = (uu.initTechnique, uu._chunkedJsonAggUse, kb.get("partRun"))
+        kb.counters.setdefault(PAYLOAD.TECHNIQUE.UNION, 0)
+        uu.initTechnique, uu._oneShotUnionUse, uu._chunkedJsonAggUse = lambda technique: None, fakeOneShot, chunked
+        try:
+            self.assertEqual(len(uu.unionUse("SELECT name FROM users")), 180)
+        finally:
+            uu.initTechnique, uu._chunkedJsonAggUse, kb.partRun = saved
+
     def test_postgres_query_aggregates_aliases_not_original_expressions(self):
         set_dbms("PostgreSQL")
         expression = "SELECT users.name, LENGTH(users.name) FROM users"
@@ -272,7 +294,7 @@ class TestMssqlJsonAggFalsyValues(unittest.TestCase):
             "inj": (kb.injection.place, kb.injection.parameter, kb.injection.data),
             "jsonAggMode": kb.get("jsonAggMode"), "unionDuplicates": kb.get("unionDuplicates"),
             "forcePartialUnion": kb.get("forcePartialUnion"), "tableFrom": kb.get("tableFrom"),
-            "unionTemplate": kb.get("unionTemplate"), "qp": Connect.queryPage,
+            "unionTemplate": kb.get("unionTemplate"), "qp": Connect.__dict__["queryPage"],
         }
         conf.hexConvert = False
         conf.parameters = {PLACE.GET: "id=1"}
@@ -348,7 +370,7 @@ class TestUnionPosition(unittest.TestCase):
         savedKb = dict((_, kb.get(_)) for _ in ("uChar", "forceWhere", "dbms", "forcedDbms", "stickyDBMS", "htmlFp", "tableFrom", "unionTemplate", "unionDuplicates", "errorIsNone", "resolutionDbms"))
         savedConf = dict((_, conf.get(_)) for _ in ("parameters", "paramDict", "dbms", "dbmsHandler", "base64Parameter", "hashDB"))
         savedInjection = (kb.injection.place, kb.injection.parameter, kb.injection.dbms)
-        savedQueryPage = Connect.queryPage
+        savedQueryPage = Connect.__dict__["queryPage"]
         try:
             reset_dbms()
             kb.uChar, kb.forceWhere, kb.dbms, kb.htmlFp, kb.tableFrom, kb.unionTemplate = "NULL", None, None, [], None, None

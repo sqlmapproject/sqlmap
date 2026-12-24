@@ -1265,6 +1265,21 @@ class EsperantoHandlerTest(unittest.TestCase):
             for _ in old:
                 conf[_] = old[_]
 
+    def test_custom_queries_unsupported(self):
+        # --sql-query, --sql-shell and --sql-file used to reach the generic (DBMS-aware) code
+        from _testutils import bootstrap
+        bootstrap()
+
+        from extra.esperanto import buildHandler
+
+        handler = buildHandler()
+        messages = []
+        handler._unsupported = lambda what, retVal=None: messages.append(what)
+        self.assertIsNone(handler.sqlQuery("SELECT COUNT(*) FROM users"))
+        self.assertIsNone(handler.sqlShell())
+        self.assertIsNone(handler.sqlFile())
+        self.assertEqual(messages, ["run custom SQL queries"] * 3)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

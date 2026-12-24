@@ -468,6 +468,7 @@ def unionUse(expression, unpack=True, dump=False):
             value = parseUnionPage(output)
             _resumeInfo(value)
             kb.jsonAggMode = False
+            truncated = kb.respTruncated    # Note: being reset by the following request(s)
 
             # If the single-shot aggregate failed (typically too large for the DBMS packet limit /
             # response cap) and the table is large, retrieve the rows in bounded windows (chunked
@@ -476,7 +477,7 @@ def unionUse(expression, unpack=True, dump=False):
             if value is None and " FROM " in expression.upper() and not re.search(DUMP_SCALAR_REGEX if dump else SQL_SCALAR_REGEX, expression, re.I) and not any((conf.disableJson, conf.binaryFields, conf.limitStart, conf.limitStop)):
                 chunkCountExpr = stripOrderBy(expression.replace(expressionFields, queries[Backend.getIdentifiedDbms()].count.query % '*', 1))
                 chunkCount = unArrayizeValue(parseUnionPage(_oneShotUnionUse(chunkCountExpr, unpack)))
-                if isNumPosStrValue(chunkCount) and (int(chunkCount) >= JSON_AGG_CHUNK_ROWS or kb.respTruncated):
+                if isNumPosStrValue(chunkCount) and (int(chunkCount) >= JSON_AGG_CHUNK_ROWS or truncated):
                     value = _chunkedJsonAggUse(expression, expressionFields, expressionFieldsList, int(chunkCount))
 
     # We have to check if the SQL query might return multiple entries

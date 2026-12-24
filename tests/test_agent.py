@@ -364,6 +364,22 @@ class TestLimitQueryDialects(unittest.TestCase):
                                 msg="%s missing limit token: %s" % (dbms, out))
 
 
+class TestLimitQuerySybase(unittest.TestCase):
+    def test_order(self):
+        # Note: run by SQLite to check that all of the rows are being returned in the requested order
+        set_dbms(DBMS.SYBASE)
+        connection = sqlite3.connect(":memory:")
+        connection.executescript("CREATE TABLE users(id INT,name TEXT);INSERT INTO users VALUES(3,'c'),(1,'a'),(2,'b'),(4,'a'),(5,NULL)")
+        for query in ("SELECT id,name FROM users ORDER BY id", "SELECT name,id FROM users ORDER BY name DESC,id", "SELECT id,name FROM users ORDER BY 2,1 DESC", "SELECT id AS n FROM users ORDER BY n DESC", "SELECT id,name AS x FROM users ORDER BY x,id", "SELECT MAX(id) AS m,name FROM users GROUP BY name ORDER BY m", "SELECT id FROM users ORDER BY LOWER(name),id"):
+            expected = [tuple(None if _ is None else str(_) for _ in row) for row in connection.execute(query).fetchall()]
+            result = []
+            for num in range(len(expected)):
+                limited = agent.limitQuery(num, query).replace("+CHAR(1)+", "||CHAR(1)||").replace("ISNULL(", "IFNULL(")
+                result.extend(connection.execute(re.sub(r"CONVERT\(VARCHAR\(\d+\),([\w.]+)\)", r"CAST(\1 AS TEXT)", limited)).fetchall())
+            self.assertEqual(result, expected, msg=query)
+        connection.close()
+
+
 class TestForgeCaseStatement(unittest.TestCase):
     def test_all_dialects(self):
         for dbms in DIALECTS:
@@ -621,6 +637,16 @@ class TestWhereQuery(DbmsStateMixin, unittest.TestCase):
         self.assertIn("FROM t qq WHERE %s ORDER BY ROWNUM)" % conf.dumpWhere, agent.whereQuery("SELECT a FROM (SELECT qq.*,ROWNUM AS CAP FROM t qq ORDER BY ROWNUM) WHERE CAP=1"))
         set_dbms(DBMS.MONETDB)
         self.assertIn("SELECT a||'\\d' AS z", agent.limitQuery(0, "SELECT a||'\\d' FROM t", "a"))
+
+    def test_column_named_as_table(self):
+        conf.dumpWhere = "id>1"
+        for tbl, query, expected in (
+            ("email", "SELECT MIN(email) FROM email WHERE email>' '", "SELECT MIN(email) FROM email WHERE email>' ' AND id>1"),
+            ("name", "SELECT COUNT(DISTINCT(username)) FROM db.name", "SELECT COUNT(DISTINCT(username)) FROM db.name WHERE id>1"),
+            ("\"a\"", "SELECT \"a\" FROM (SELECT ROW_NUMBER() OVER (ORDER BY \"a\") AS CAP,\"x y\".\"a\".* FROM \"x y\".\"a\") AS qq WHERE CAP=1", "SELECT \"a\" FROM (SELECT ROW_NUMBER() OVER (ORDER BY \"a\") AS CAP,\"x y\".\"a\".* FROM \"x y\".\"a\" WHERE id>1) AS qq WHERE CAP=1"),
+        ):
+            conf.tbl = tbl
+            self.assertEqual(agent.whereQuery(query), expected)
 
     def test_order_by_suffix_preserved(self):
         set_dbms(DBMS.MYSQL)
