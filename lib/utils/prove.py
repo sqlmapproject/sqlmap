@@ -354,7 +354,7 @@ def _timeControl(injection, stype):
     """
 
     from lib.core.agent import agent
-    from lib.core.common import popValue, pushValue
+    from lib.core.common import popValue, pushValue, setTechnique
     from lib.request.connect import Connect as Request
     from lib.request.inject import getValue
 
@@ -386,6 +386,7 @@ def _timeControl(injection, stype):
 
     base = conf.timeSec or 5
     measurements = []
+    setTechnique(stype)     # Note: payload is made as defined (e.g. comment) for the current technique, which is the last one used otherwise
 
     for k in (0, base, 2 * base):
         pushValue(conf.timeSec)
