@@ -906,9 +906,11 @@ class TestErrorPageSize(unittest.TestCase):
         import test_authrefresh
         self.env = test_authrefresh.TestAuthRefresh("setUp")
         self.env.setUp()
-        conf.authRefresh = None
+        self.saved = kb.originalPage, kb.originalCode
+        conf.authRefresh, kb.originalPage, kb.originalCode = None, "error", 500
 
     def tearDown(self):
+        kb.originalPage, kb.originalCode = self.saved
         self.env.tearDown()
 
     def test_read_is_capped(self):
