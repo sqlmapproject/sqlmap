@@ -490,7 +490,8 @@ def valueMatchCondition(expressionUnescaped, value):
     whether a whole-value shortcut hits or falls back to per-character extraction.
 
     MySQL and Microsoft SQL Server compare strings case-insensitively by default (the latter also ignores
-    trailing spaces, i.e. '' = ' '), so there the comparison is forced to be a binary one.
+    trailing spaces, i.e. '' = ' '), so there the comparison is forced to be a binary one. Some others ignore
+    only the trailing spaces, so there both sides are being terminated with a non-space character.
 
     >>> valueMatchCondition("q", "abc").count("OR")
     0
@@ -513,6 +514,9 @@ def valueMatchCondition(expressionUnescaped, value):
         if len(value) >= 255:
             return None
         condition = "STRCOMP((%s),%s,0)=0" % (expressionUnescaped, quoted)
+    elif dbms in (DBMS.DB2, DBMS.FIREBIRD, DBMS.INFORMIX, DBMS.SYBASE):  # Note: otherwise trailing spaces are being ignored (e.g. 'foo ' = 'foo')
+        mark = unescaper.escape("'x'")
+        condition = "%s%s%s" % (queries[dbms].concatenate.query % ("(%s)" % expressionUnescaped, mark), INFERENCE_EQUALS_CHAR, queries[dbms].concatenate.query % (quoted, mark))
     else:
         condition = "(%s)%s%s" % (expressionUnescaped, INFERENCE_EQUALS_CHAR, quoted)
 
@@ -1049,7 +1053,10 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
             of (boolean) models (e.g. login page of a single node behind the load balancer) has to be repeated
             """
 
-            for _ in xrange(MAX_REVALIDATION_STEPS):
+            for i in xrange(2 * MAX_REVALIDATION_STEPS):
+                if i == MAX_REVALIDATION_STEPS:
+                    _checkOracle(timeBasedCompare)  # Note: waiting for the target to recover, if required
+
                 result = Request.queryPage(forgedPayload, timeBasedCompare=timeBasedCompare, raise404=False)
                 incrementCounter(getTechnique())
 
@@ -1281,6 +1288,9 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
                 kb.huffmanEscapes = (kb.huffmanEscapes or 0) + 1
                 if kb.huffmanProbes >= HUFFMAN_PROBE_LIMIT and kb.huffmanEscapes * 2 >= kb.huffmanProbes:
                     kb.disableHuffman = True
+
+                if conf.charset:
+                    continuousOrder = False
 
             if charTbl is None:
                 charTbl = type(asciiTbl)(asciiTbl)
@@ -1542,7 +1552,7 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
                         # (or is end-of-string) - re-extract over the full charset, which validates the value
                         # and detects end-of-string correctly
                         return getChar(idx, asciiTbl, True, retried=retried)
-                    elif charsetType is None and conf.charset:
+                    elif charsetType is None and conf.charset and originalTbl == asciiTbl:    # Note: could be a part of it (cf. predictValue())
                         # Note: character outside of the used charset is not the end of the value (which would be stored as a complete one)
                         forgedPayload = safeStringFormat(payload, (expressionUnescaped, idx, 0))
                         result = Request.queryPage(forgedPayload, timeBasedCompare=timeBasedCompare, raise404=False)
@@ -1735,7 +1745,7 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
                                 val = getChar(index, commonCharset, False)
 
                             if not val:
-                                val = getChar(index, otherCharset, otherCharset == asciiTbl)
+                                val = getChar(index, otherCharset, otherCharset == asciiTbl and not (charsetType is None and conf.charset))
                 else:
                     # Time-based dump: once a column's character set has proven closed (unchanged for
                     # DUMP_CHARSET_STABLE_ROWS consecutive rows), search only those

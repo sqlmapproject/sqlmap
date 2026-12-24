@@ -233,7 +233,7 @@ def _dumpSingle(tbl, colList, count, cursor, tableRef, entries, lengths):
                 query = agent.whereQuery(query)
                 colValue = unArrayizeValue(inject.getValue(query, dump=True))
 
-            colValue = "" if isNoneValue(colValue) else colValue
+            colValue = "" if colValue is None else colValue    # Note: 'None' is a perfectly valid value
             lengths[column] = max(lengths[column], getConsoleLength(DUMP_REPLACEMENTS.get(getUnicode(colValue), getUnicode(colValue))))
             entries[column].append(colValue)
 
@@ -313,7 +313,7 @@ def _dumpComposite(tbl, colList, count, cursorCols, tableRef, entries, lengths):
                 query = agent.whereQuery(blind.keyset_where % (agent.preprocessField(tbl, column), tableRef, equals))
                 colValue = unArrayizeValue(inject.getValue(query, dump=True))
 
-            colValue = "" if isNoneValue(colValue) else colValue
+            colValue = "" if colValue is None else colValue    # Note: 'None' is a perfectly valid value
             lengths[column] = max(lengths[column], getConsoleLength(DUMP_REPLACEMENTS.get(getUnicode(colValue), getUnicode(colValue))))
             entries[column].append(colValue)
 

@@ -449,8 +449,8 @@ DUMP_DATA_PREPROCESS = {
     DBMS.ORACLE: {
         "XMLTYPE": "(%s).getStringVal()",
         "BLOB": "DBMS_LOB.SUBSTR(%s,1900,1)",   # Note: longer values result with an error (i.e. loss of the whole row), where 4000 bytes is the limit for the (hexed) value together with delimiters and other columns
-        "CLOB": "DBMS_LOB.SUBSTR(%s,3800,1)",
-        "NCLOB": "DBMS_LOB.SUBSTR(%s,1900,1)",
+        "CLOB": "DBMS_LOB.SUBSTR(%s,FLOOR(3800*LENGTH(DBMS_LOB.SUBSTR(%s,1266,1))/LENGTHB(DBMS_LOB.SUBSTR(%s,1266,1))),1)",    # Note: limit is in bytes, while the amount is in characters (i.e. up to 3 bytes each)
+        "NCLOB": "DBMS_LOB.SUBSTR(%s,LEAST(1900,FLOOR(3800*LENGTH(DBMS_LOB.SUBSTR(%s,1266,1))/LENGTHB(TO_CHAR(DBMS_LOB.SUBSTR(%s,1266,1))))),1)",
         "DATE": "TO_CHAR(%s,'YYYY-MM-DD HH24:MI:SS')"   # Note: default format usually comes without time
     },
     DBMS.MAXDB: {

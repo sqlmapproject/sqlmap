@@ -67,6 +67,7 @@ from lib.core.settings import GET_VALUE_UPPERCASE_KEYWORDS
 from lib.core.settings import IS_TTY
 from lib.core.settings import INFERENCE_MARKER
 from lib.core.settings import INVALID_UNICODE_PRIVATE_AREA
+from lib.core.settings import MAX_REVALIDATION_STEPS
 from lib.core.settings import MAX_TECHNIQUES_PER_VALUE
 from lib.core.settings import SQL_SCALAR_REGEX
 from lib.core.settings import UNICODE_ENCODING
@@ -76,6 +77,7 @@ from lib.core.threads import setDaemon
 from lib.core.unescaper import unescaper
 from lib.request.connect import Connect as Request
 from lib.request.direct import direct
+from lib.techniques.blind.inference import _resemblesNeitherModel
 from lib.techniques.blind.inference import bisection
 from lib.techniques.blind.inference import queryOutputLength
 from lib.techniques.blind.inference import valueMatchCondition
@@ -366,7 +368,12 @@ def _goBooleanProxy(expression):
     output = hashDBRetrieve(expression, checkConf=True)
 
     if output is None:
-        output = Request.queryPage(payload, timeBasedCompare=timeBasedCompare, raise404=False)
+        # Note: transient response resembling neither of (boolean) models (e.g. login page) must not be stored as an answer
+        for _ in xrange(MAX_REVALIDATION_STEPS if kb.fingerprinted else 1):
+            output = Request.queryPage(payload, timeBasedCompare=timeBasedCompare, raise404=False)
+
+            if output or timeBasedCompare or kb.nullConnection or not _resemblesNeitherModel(getCurrentThreadData().lastPage):
+                break
 
         if output is not None:
             hashDBWrite(expression, output)

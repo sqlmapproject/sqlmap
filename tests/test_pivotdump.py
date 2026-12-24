@@ -55,6 +55,12 @@ class TestPivotDumpTable(unittest.TestCase):
         conf.pivotColumn = "key"
         entries, _ = P.pivotDumpTable("t", ["key", "key_id"])
         self.assertEqual(list(entries["key"]), ["1", "2", "3"])
+
+    def test_none_text(self):
+        self.ROWS = [{"key_id": "a", "key": "None"}, {"key_id": "b", "key": ""}, {"key_id": "c", "key": [None]}]
+        conf.pivotColumn = "key_id"
+        self.assertEqual(list(P.pivotDumpTable("t", ["key", "key_id"])[0]["key"]), ["None", "", ""])
+
     def test_no_more_pivot_values(self):
         # MIN() of no rows is (casted) NULL (i.e. ' ') in error-based, which must not restart the retrieval
         getValue = P.inject.getValue

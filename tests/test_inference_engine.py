@@ -414,7 +414,10 @@ class TestCharComparisonHuffman(unittest.TestCase):
 
     def test_transient_junk_in_resumed_session(self):
         # e.g. login page of a single node behind the load balancer (Note: models are not calibrated in resumed session)
-        saved = save_attrs(inf.agent, "prefixQuery", "suffixQuery", "payload")
+        from lib.request import connect
+
+        saved = save_attrs(inf.agent, "prefixQuery", "suffixQuery", "payload") + save_attrs(connect, "TARGET_RECOVERY_DELAYS")
+        connect.TARGET_RECOVERY_DELAYS = (0,) * 5
         savedGetTechniqueData, savedKb = inf.getTechniqueData, dict((_, kb.get(_)) for _ in ("knownAnswers", "trueTemplate", "falseTemplate", "nullConnection", "jitterSeen"))
         inf.getTechniqueData = lambda: AttribDict({"vector": inf.INFERENCE_MARKER, "trueCode": None, "falseCode": None})
         inf.agent.prefixQuery = inf.agent.suffixQuery = lambda query: query
@@ -425,6 +428,12 @@ class TestCharComparisonHuffman(unittest.TestCase):
                 state = []
                 kb.knownAnswers, kb.trueTemplate, kb.falseTemplate, kb.nullConnection = {}, None, None, None
                 self.assertEqual(self._extract("luther blisset", length=None, outage=lambda: state.append(None) or len(state) % step == 0)[0], "luther blisset")
+
+            # burst of them ending before the end of the value
+            for start in range(10, 40):
+                state = []
+                kb.knownAnswers, kb.trueTemplate, kb.falseTemplate, kb.nullConnection = {}, None, None, None
+                self.assertEqual(self._extract("luther blisset", length=None, outage=lambda: state.append(None) or start <= len(state) < start + 7)[0], "luther blisset")
         finally:
             restore_attrs(saved)
             inf.getTechniqueData = savedGetTechniqueData
@@ -572,6 +581,13 @@ class TestValueMatchCondition(_EngineCase):
         set_dbms(DBMS.PGSQL)
         self.assertNotIn("BINARY", inf.valueMatchCondition("SELECT 1", "A"))
 
+    def test_trailing_spaces(self):
+        # e.g. 'foo ' = 'foo' on Firebird and Sybase
+        for dbms, concatenation in ((DBMS.FIREBIRD, "||"), (DBMS.DB2, "||"), (DBMS.INFORMIX, "||"), (DBMS.SYBASE, "+")):
+            set_dbms(dbms)
+            mark = inf.unescaper.escape("'x'")
+            self.assertEqual(inf.valueMatchCondition("SELECT 1", "foo"), "(SELECT 1)%s%s=%s%s%s" % (concatenation, mark, inf.unescaper.escape("'foo'"), concatenation, mark))
+
 
 class TestCustomCharset(_EngineCase):
     def test_no_bitwise_operator(self):
@@ -586,6 +602,22 @@ class TestCustomCharset(_EngineCase):
         conf.charset = "0123456789abcdef"
         for value, expected in (("12-ab", "12?ab"), ("abcx", "abc?"), ("xabc", "?abc"), (" ", " "), ("ab", "ab")):
             self.assertEqual(self._extract(value)[0], expected)
+
+
+    def test_predicted_names(self):
+        # must not be marked as being outside of the charset just because of not being the predicted one
+        conf.charset = "abcdefghijklmnopqrstuvwxyz_"
+        saved = kb.get("commonOutputs"), conf.get("noHuffman")
+        try:
+            conf.noHuffman = True
+            kb.cache.charsetAsciiTbl = None
+            kb.partRun = "Tables"
+            for value in ("ub_c", "u_id", "usx", "u"):
+                kb.commonOutputs = {"Tables": set(("usa", "usb", "uaa", "uab"))}
+                self.assertEqual(self._extract(value)[0], value)
+        finally:
+            kb.commonOutputs, conf.noHuffman = saved
+            kb.cache.charsetAsciiTbl = None
 
 
 class TestNameEnumerationNullEnd(_EngineCase):
@@ -620,6 +652,35 @@ class TestNameEnumerationNullEnd(_EngineCase):
         finally:
             kb.update(saved)
             setTechnique(savedTechnique)
+
+
+class TestBooleanExpression(_EngineCase):
+    def test_transient_junk(self):
+        # e.g. login page of a single node behind the load balancer (Note: false negative could drop the whole column from the dump)
+        from lib.request import inject
+
+        def oracle(payload=None, *args, **kwargs):
+            page = pages.pop(0)
+            getCurrentThreadData().lastPage = page
+            return page == kb.trueTemplate
+
+        saved = dict((_, kb.get(_)) for _ in ("trueTemplate", "falseTemplate", "nullConnection", "fingerprinted"))
+        savedInject = save_attrs(inject, "initTechnique", "getTechniqueData", "getTechnique") + save_attrs(inject.agent, "prefixQuery", "suffixQuery", "payload")
+        inject.initTechnique = lambda technique: None
+        inject.getTechnique = lambda: PAYLOAD.TECHNIQUE.BOOLEAN
+        inject.getTechniqueData = lambda: AttribDict({"vector": inf.INFERENCE_MARKER})
+        inject.agent.prefixQuery = inject.agent.suffixQuery = lambda query: query
+        inject.agent.payload = lambda newValue: newValue
+        kb.trueTemplate, kb.falseTemplate, kb.nullConnection, kb.fingerprinted = "<html>product found</html>", "<html>nothing here</html>", None, True
+        Connect.queryPage = staticmethod(oracle)
+        try:
+            for answer, expected in ((kb.trueTemplate, True), (kb.falseTemplate, False)):
+                pages = ["Please log in to continue", answer]
+                self.assertEqual(inject._goBooleanProxy("(SELECT COUNT(id) FROM users)>0"), expected)
+                self.assertFalse(pages)
+        finally:
+            restore_attrs(savedInject)
+            kb.update(saved)
 
 
 class TestMssqlHexNumbers(_EngineCase):

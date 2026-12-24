@@ -33,7 +33,7 @@ from lib.request import inject
 import lib.utils.keysetdump as ks
 
 # table with a COMPOSITE key (a, b), kept in (a, b) order; third column is plain data
-_ROWS = [(1, 1, "alpha"), (1, 2, "beta"), (2, 5, "gamma"), (3, 1, "delta"), (3, 2, "epsilon")]
+_ROWS = [(1, 1, "alpha"), (1, 2, "beta"), (2, 5, "gamma"), (3, 1, "None"), (3, 2, "epsilon")]
 _COL_INDEX = {"a": 0, "b": 1, "d": 2}
 
 
@@ -120,7 +120,7 @@ class TestKeysetCompositeCursor(unittest.TestCase):
         self.assertIsNone(self._walk(rowValueSupported=True, dropped={("b", (2, 5, "gamma"))}))
 
 
-_SINGLE_ROWS = [(1, "alpha"), (2, "beta"), (3, "gamma"), (4, "delta")]
+_SINGLE_ROWS = [(1, "alpha"), (2, "beta"), (3, "gamma"), (4, "None")]
 _SINGLE_COLS = {"id": 0, "name": 1}
 
 
@@ -191,7 +191,7 @@ class TestKeysetSingleCursorTruncation(unittest.TestCase):
         self._install_oracle()
         entries, _ = ks.keysetDumpTable("users", ["id", "name"], len(_SINGLE_ROWS), ["id"])
         self.assertEqual(list(entries["id"]), ["2", "3", "4"])
-        self.assertEqual(list(entries["name"]), ["beta", "gamma", "delta"])
+        self.assertEqual(list(entries["name"]), ["beta", "gamma", "None"])
 
     def test_reverse_range_falls_back_instead_of_returning_empty(self):
         # --start > --stop is a supported reverse range in getLimitRange(); a forward keyset walk

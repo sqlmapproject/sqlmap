@@ -758,7 +758,7 @@ class TestEntriesDumpTable(_GenericBase):
         saved = kb.dbms, conf.get("binaryFields"), conf.get("direct"), emod.isTechniqueAvailable
         try:
             conf.direct, emod.isTechniqueAvailable = None, lambda technique: technique == emod.PAYLOAD.TECHNIQUE.ERROR
-            for dbms, type_, expected, binary in (("Oracle", "BLOB", "DBMS_LOB.SUBSTR(DOC,1900,1)", True), ("Oracle", "CLOB", "DBMS_LOB.SUBSTR(DOC,3800,1)", False), ("Oracle", "BINARY_DOUBLE", "DOC", False), ("Oracle", "DATE", "TO_CHAR(DOC,'YYYY-MM-DD HH24:MI:SS')", False), ("Presto", "array(integer)", "JSON_FORMAT(CAST(DOC AS JSON))", False), ("Presto", "json", "JSON_FORMAT(CAST(DOC AS JSON))", False), ("Microsoft SQL Server", "image", "CONVERT(VARBINARY(MAX),DOC)", True)):
+            for dbms, type_, expected, binary in (("Oracle", "BLOB", "DBMS_LOB.SUBSTR(DOC,1900,1)", True), ("Oracle", "CLOB", "DBMS_LOB.SUBSTR(DOC,FLOOR(3800*LENGTH(DBMS_LOB.SUBSTR(DOC,1266,1))/LENGTHB(DBMS_LOB.SUBSTR(DOC,1266,1))),1)", False), ("Oracle", "BINARY_DOUBLE", "DOC", False), ("Oracle", "DATE", "TO_CHAR(DOC,'YYYY-MM-DD HH24:MI:SS')", False), ("Presto", "array(integer)", "JSON_FORMAT(CAST(DOC AS JSON))", False), ("Presto", "json", "JSON_FORMAT(CAST(DOC AS JSON))", False), ("Microsoft SQL Server", "image", "CONVERT(VARBINARY(MAX),DOC)", True)):
                 set_dbms(dbms)
                 kb.dbms = dbms
                 conf.binaryFields = None

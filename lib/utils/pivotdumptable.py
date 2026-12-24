@@ -247,7 +247,8 @@ def pivotDumpTable(table, colList, count=None, blind=True, alias=None):
                         breakRetrieval = True
                         break
 
-                value = "" if isNoneValue(value) else unArrayizeValue(value)
+                value = unArrayizeValue(value)
+                value = "" if value is None else value  # Note: 'None' is a perfectly valid value
 
                 lengths[column] = max(lengths[column], getConsoleLength(DUMP_REPLACEMENTS.get(getUnicode(value), getUnicode(value))))
                 entries[column].append(value)
