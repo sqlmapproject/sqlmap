@@ -170,7 +170,11 @@ class Tui(object):
         self.optionsFilter = Field()
         self.optionsIndex = 0
 
-        curses.curs_set(0)
+        try:
+            curses.curs_set(0)
+        except curses.error:                                               # Note: terminal can't hide the cursor (e.g. TERM=vt100)
+            pass
+
         stdscr.keypad(True)
         stdscr.timeout(250)
         self.initColors()

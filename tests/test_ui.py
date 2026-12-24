@@ -312,6 +312,24 @@ class TestTerminalKeys(unittest.TestCase):
             instance.keyFindings("char", key)
         self.assertEqual(explored, [0, 9])
 
+    @unittest.skipIf(tui.curses is None, "missing 'curses'")
+    def test_terminal_without_cursor_hiding(self):
+        class _Screen(object):
+            keypad = timeout = lambda self, value: None
+
+        class _Tui(tui.Tui):
+            initColors = lambda self: None
+
+        def _failing(visibility):
+            raise tui.curses.error("curs_set() returned ERR")
+
+        saved = tui.curses.curs_set
+        try:
+            tui.curses.curs_set = _failing
+            self.assertEqual(_Tui(_Screen(), None).screen, "new")
+        finally:
+            tui.curses.curs_set = saved
+
 
 class _Engine(object):
     groups, workspaces = [], []
