@@ -71,6 +71,7 @@ class TestOneShotErrorUse(unittest.TestCase):
         kb.technique = PAYLOAD.TECHNIQUE.ERROR
         setTechnique(PAYLOAD.TECHNIQUE.ERROR)   # getTechnique() prefers the thread-local; set it so a leaked one can't poison us
         kb.injection.data = {PAYLOAD.TECHNIQUE.ERROR: _make_vector()}
+        kb.knownAnswers = {}
         set_dbms("MySQL")
 
     def tearDown(self):
@@ -178,6 +179,7 @@ class TestErrorChunkLengthHex(unittest.TestCase):
         kb.technique = PAYLOAD.TECHNIQUE.ERROR
         setTechnique(PAYLOAD.TECHNIQUE.ERROR)   # getTechnique() prefers the thread-local; set it so a leaked one can't poison us
         kb.injection.data = {PAYLOAD.TECHNIQUE.ERROR: _make_vector()}
+        kb.knownAnswers = {}
         # With testMode=False, getIdentifiedDbms() prefers conf.dbmsHandler._dbms and conf.forceDbms
         # over the forced DBMS below; a leaked handler/option (e.g. MSSQL) would make the chunk-length
         # probe emit REPLICATE (not REPEAT) and the oracle mis-detect length 0. Clear both to isolate.
@@ -263,6 +265,7 @@ class TestErrorMultipleRows(unittest.TestCase):
         try:
             setTechnique(PAYLOAD.TECHNIQUE.ERROR)
             kb.injection.data = {PAYLOAD.TECHNIQUE.ERROR: _make_vector()}
+            kb.knownAnswers = {}
             conf.threads, kb.threadContinue = 1, True
             set_dbms("MySQL")
             self.assertEqual(list(eu.errorUse("SELECT name FROM (SELECT (CASE WHEN id>2 THEN 1 ELSE 2 END) AS name FROM users) x")), ["0", "1"])
@@ -282,6 +285,7 @@ class TestErrorMultipleRows(unittest.TestCase):
         try:
             setTechnique(PAYLOAD.TECHNIQUE.ERROR)
             kb.injection.data = {PAYLOAD.TECHNIQUE.ERROR: _make_vector()}
+            kb.knownAnswers = {}
             conf.threads, kb.threadContinue = 1, True
             set_dbms("MySQL")
             for query, expected in (("SELECT user,IF(a=1,b,c) AS d FROM mysql.user", "SELECT user,IF(a=1,b,c) AS d FROM mysql.user ORDER BY user,IF(a=1,b,c)"), ("SELECT user FROM mysql.user", None), ("SELECT user,unsortable FROM mysql.user", None), ("SELECT DISTINCT a,b FROM c", None), ("SELECT 5,a FROM c", None), ("SELECT a,b FROM c ORDER BY a", None), ("SELECT a,b FROM (SELECT a,b FROM c ORDER BY b DESC,1) x", None)):
@@ -301,6 +305,7 @@ class TestErrorMultipleRows(unittest.TestCase):
         try:
             setTechnique(PAYLOAD.TECHNIQUE.ERROR)
             kb.injection.data = {PAYLOAD.TECHNIQUE.ERROR: _make_vector()}
+            kb.knownAnswers = {}
             for dbms in ("Oracle", "Microsoft SQL Server"):
                 set_dbms(dbms)
                 eu.errorUse("SELECT NAME FROM APP.USERS ORDER BY ROWNUM", dump=True)

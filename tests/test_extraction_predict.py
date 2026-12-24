@@ -151,6 +151,7 @@ class _PredictBase(unittest.TestCase):
         vector.where = 1
         vector.payload = ""
         kb.injection.data = {PAYLOAD.TECHNIQUE.BOOLEAN: vector}
+        kb.knownAnswers = {PAYLOAD.TECHNIQUE.BOOLEAN: False}
         setTechnique(PAYLOAD.TECHNIQUE.BOOLEAN)
         inf.getTechniqueData = lambda: vector
 

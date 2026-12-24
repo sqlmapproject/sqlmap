@@ -933,6 +933,55 @@ class TestErrorPageSize(unittest.TestCase):
         self.assertEqual(sizes, [MAX_CONNECTION_READ_SIZE])  # Note: Python 3.0-3.9 allocates (and zeroes) the whole requested size
 
 
+class TestTemporaryProblem(unittest.TestCase):
+    def setUp(self):
+        import test_authrefresh
+        self.env = test_authrefresh.TestAuthRefresh("setUp")
+        self.env.setUp()
+        self.saved = [(_, kb.get(_)) for _ in ("originalPage", "originalCode", "reproducedFailures", "temporaryFailures", "threadException")]
+        conf.authRefresh, kb.originalPage, kb.originalCode, kb.threadException = None, "regular page", 200, False
+
+    def tearDown(self):
+        for key, value in self.saved:
+            kb[key] = value
+        self.env.tearDown()
+
+    def _get(self, responses):
+        import io
+        from test_ntlm import _headers
+        from lib.request.connect import Connect
+        from thirdparty.six.moves import urllib as _urllib
+
+        kb.reproducedFailures, kb.temporaryFailures = {}, set()
+        sent = []
+
+        def urlopen(req, *args, **kwargs):
+            code, body, length = responses[min(len(sent), len(responses) - 1)]
+            sent.append(code)
+            headers = _headers("Content-Type: text/html\r\nContent-Length: %d\r\n\r\n" % length)
+            if code >= 400:
+                raise _urllib.error.HTTPError(req.get_full_url(), code, "Error", headers, io.BytesIO(body))
+            retVal = io.BytesIO(body)
+            retVal.code, retVal.msg, retVal.info, retVal.geturl = code, "OK", lambda: headers, req.get_full_url
+            return retVal
+
+        _urllib.request.urlopen = urlopen
+        return [Connect.getPage(url=conf.url)[0::2] for _ in range(6)], len(sent)
+
+    def test_repeated(self):
+        regular = (200, b"regular page", 12)
+        for failed in ((500, b"Oops", 4), (502, b"Bad gateway", 11), (200, b"", 0), (200, b"regul", 12)):
+            results, count = self._get([regular, failed, regular])
+            self.assertEqual(results, [("regular page", 200)] * 6, repr(failed))
+            self.assertEqual(count, 7)
+
+    def test_regular_failure(self):
+        # e.g. HTTP 500 for each invalid SQL: known after a couple of requests
+        results, count = self._get([(500, b"SQL error", 9)])
+        self.assertEqual(results, [("SQL error", 500)] * 6)
+        self.assertEqual(count, 9)
+
+
 class TestLatinReferences(unittest.TestCase):
     def test_references(self):
         from lib.request.basic import decodePage

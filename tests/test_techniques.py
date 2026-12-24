@@ -109,6 +109,7 @@ class _UnionCase(unittest.TestCase):
         entry.vector = _UNION_VECTOR
         entry.where = PAYLOAD.WHERE.ORIGINAL
         kb.injection.data = {PAYLOAD.TECHNIQUE.UNION: entry}
+        kb.knownAnswers = {}
 
         # pass-through forge chain: the produced payload text is irrelevant - the mock
         # oracle answers from the EXPRESSION recorded out-of-band, not from the payload
@@ -395,6 +396,7 @@ class _UnionLimitCase(unittest.TestCase):
         entry.vector = _UNION_VECTOR_LIMIT
         entry.where = PAYLOAD.WHERE.NEGATIVE
         kb.injection.data = {PAYLOAD.TECHNIQUE.UNION: entry}
+        kb.knownAnswers = {}
 
         # record the expression seen by each _oneShotUnionUse so the oracle can branch on it
         def rec_concat(expression, unpack=True):
@@ -472,9 +474,11 @@ class TestUnionPartialDump(_UnionLimitCase):
     def test_missing_row_warning(self):
         self._install_row_oracle([("1", "a"), ("2", "b"), ("3", "c")])
         oracle = Request.queryPage
+        checkInband = uu.Request.checkInband
         _, uu.singleTimeWarnMessage = uu.singleTimeWarnMessage, lambda message: messages.append(message)
         try:
             messages = []
+            uu.Request.checkInband = staticmethod(lambda payload=None: True)
             uu.unionUse("SELECT id,name FROM users")
             self.assertEqual(messages, [])
 
@@ -483,6 +487,7 @@ class TestUnionPartialDump(_UnionLimitCase):
             self.assertEqual(len(messages), 1)
         finally:
             uu.singleTimeWarnMessage = _
+            uu.Request.checkInband = staticmethod(checkInband)
 
     def test_query_count_matches_rows(self):
         # one COUNT query + one query per row = 4 UNION requests for 3 rows
@@ -603,6 +608,7 @@ class _ErrorCase(unittest.TestCase):
         entry.vector = _ERR_VECTOR
         entry.where = PAYLOAD.WHERE.ORIGINAL
         kb.injection.data = {PAYLOAD.TECHNIQUE.ERROR: entry}
+        kb.knownAnswers = {}
 
         # pass-through forge chain: the produced payload text carries the injExpression so
         # the oracle can (optionally) branch on the requested field; agent.payload returns
@@ -1701,9 +1707,11 @@ class TestRangeLimiting(_InferenceCase):
             Connect.queryPage = staticmethod(oracle)
             inf.Request.queryPage = staticmethod(oracle)
             self._reset_thread()
+            kb.knownAnswers = {inf.getTechnique(): False}
             _, value = inf.bisection(TEMPLATE, "SELECT secret", length=5, dump=False)
             self.assertEqual(value, "ad")
         finally:
+            kb.knownAnswers = {}
             inf.getTechniqueData = savedGetTechData
             kb.partRun, kb.commonOutputs = savedPartRun, savedCommon
             restore_attrs(saved)

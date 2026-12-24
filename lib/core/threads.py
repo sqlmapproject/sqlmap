@@ -85,6 +85,7 @@ class _ThreadData(threading.local):
         self.lastPageTemplate = None
         self.lastErrorPage = tuple()
         self.lastHTTPError = None
+        self.lastIncomplete = False
         self.lastRedirectMsg = None
         self.lastQueryDuration = 0
         self.excludedTime = 0

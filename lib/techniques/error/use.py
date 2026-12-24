@@ -117,21 +117,26 @@ def _oneShotErrorUse(expression, field=None, chunkTest=False):
             kb.errorChunkLength = 0
 
     if retVal is None or partialValue:
+        repeated = False
+        chunkLength = kb.errorChunkLength
+
         try:
             while True:
                 check = r"(?si)%s(?P<result>.*?)%s" % (kb.chars.start, kb.chars.stop)
                 trimCheck = r"(?si)%s(?P<result>[^<\n]*)" % kb.chars.start
+                chunked = False
 
                 if field:
                     nulledCastedField = agent.nullAndCastField(field)
 
-                    if any(Backend.isDbms(dbms) for dbms in (DBMS.MYSQL, DBMS.MSSQL, DBMS.SYBASE, DBMS.ORACLE, DBMS.FIREBIRD)) and not re.search(r"\bCOUNT\(|\bCASE\b", field) and kb.errorChunkLength and not chunkTest:
+                    if any(Backend.isDbms(dbms) for dbms in (DBMS.MYSQL, DBMS.MSSQL, DBMS.SYBASE, DBMS.ORACLE, DBMS.FIREBIRD)) and not re.search(r"\bCOUNT\(|\bCASE\b", field) and chunkLength and not chunkTest:
                         extendedField = re.search(r"[^ ,]*%s[^ ,]*" % re.escape(field), expression).group(0)
                         if extendedField != field:  # e.g. MIN(surname)
                             nulledCastedField = extendedField.replace(field, nulledCastedField)
                             field = extendedField
                         nulledCastedField = re.sub(r"(?i) AS \w+\Z", "", nulledCastedField)  # Note: alias (e.g. TYPE_NAME(...) AS type_name) is not allowed inside of a function call
-                        nulledCastedField = queries[Backend.getIdentifiedDbms()].substring.query % (nulledCastedField, offset, kb.errorChunkLength)
+                        nulledCastedField = queries[Backend.getIdentifiedDbms()].substring.query % (nulledCastedField, offset, chunkLength)
+                        chunked = True
 
                 # Forge the error-based SQL injection request
                 vector = getTechniqueData().vector
@@ -169,6 +174,11 @@ def _oneShotErrorUse(expression, field=None, chunkTest=False):
                         extractRegexResult(trimCheck, threadData.lastRedirectMsg[1] if threadData.lastRedirectMsg and threadData.lastRedirectMsg[0] == threadData.lastRequestUID else None)
                     )
 
+                    # Note: multi-byte characters take more space than the ones used for the calculation of the chunk length (e.g. EXTRACTVALUE() on MySQL)
+                    if trimmed and chunked and chunkLength > 1:
+                        chunkLength //= 2
+                        continue
+
                     if trimmed:
                         if not chunkTest:
                             warnMsg = "possible server trimmed output detected "
@@ -186,6 +196,12 @@ def _oneShotErrorUse(expression, field=None, chunkTest=False):
                             else:
                                 output = output.rstrip()
 
+                if output is not None:
+                    Request.checkInband(payload)
+                elif not chunkTest and not kb.testMode and not kb.bruteMode and (not Request.checkInband() or not repeated):
+                    repeated = True     # Note: response could have been a temporary one (e.g. overloaded server), while otherwise value would be silently lost
+                    continue
+
                 # Note: Firebird represents all control and non-ASCII bytes inside of its error message in form of #xNN (e.g. #xc5#xa1)
                 if output and Backend.isDbms(DBMS.FIREBIRD):
                     output = re.sub(r"(?:#x[0189a-f][0-9a-f])+", lambda match: getUnicode(decodeHex(match.group(0).replace("#x", "")), conf.encoding or UNICODE_ENCODING), output)
@@ -200,8 +216,8 @@ def _oneShotErrorUse(expression, field=None, chunkTest=False):
                     else:
                         retVal += output if output else ''
 
-                    if output and kb.errorChunkLength and len(output) >= kb.errorChunkLength and not chunkTest:
-                        offset += kb.errorChunkLength
+                    if output and chunkLength and len(output) >= chunkLength and not chunkTest:
+                        offset += chunkLength
                     else:
                         break
 

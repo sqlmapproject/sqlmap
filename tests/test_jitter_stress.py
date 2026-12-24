@@ -97,6 +97,7 @@ class _JitterBase(unittest.TestCase):
         kb.fileReadMode = False; kb.disableShiftTable = False; kb.prependFlag = False
         kb.originalTimeDelay = _TIMESEC; kb.counters = {}
         kb.injection.data = {PAYLOAD.TECHNIQUE.TIME: _timeVector()}
+        kb.knownAnswers = {PAYLOAD.TECHNIQUE.TIME: False}
         setTechnique(PAYLOAD.TECHNIQUE.TIME)
         # jitter is always ADDITIVE (network delays only slow a response, never speed it below base),
         # so the baseline is right-skewed with a floor at base - like real kb.responseTimes, and with

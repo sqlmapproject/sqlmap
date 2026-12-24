@@ -33,6 +33,7 @@ from lib.core.common import incrementCounter
 from lib.core.common import isDigit
 from lib.core.common import isListLike
 from lib.core.common import joinSurrogates
+from lib.core.common import randomInt
 from lib.core.common import safeStringFormat
 from lib.core.common import singleTimeWarnMessage
 from lib.core.data import conf
@@ -549,6 +550,35 @@ def oracleReliabilityLitmus(expressionUnescaped, value, timeBasedCompare):
 
     return bool(mustBeTrue) and not bool(mustBeFalse)
 
+def _checkOracle(timeBasedCompare, value=None, initial=False):
+    """
+    Makes sure that the known-true condition is still being answered with TRUE, as otherwise (e.g. expired session) everything
+    is being read as FALSE (i.e. as an end of the value). Returns False if the retrieved value should be discarded
+    """
+
+    technique = getTechnique()
+    vector = getattr(getTechniqueData(), "vector", None)
+
+    if kb.bruteMode or not vector or kb.knownAnswers.get(technique) is False or initial and technique in kb.knownAnswers:
+        return True
+
+    def check(expected=True):
+        number = randomInt()
+        query = agent.suffixQuery(agent.prefixQuery(vector.replace(INFERENCE_MARKER, "%d=%d" % (number, number if expected else number + 1))))
+        incrementCounter(technique)
+        return bool(Request.queryPage(agent.payload(newValue=query), timeBasedCompare=timeBasedCompare, raise404=False)) is expected
+
+    if technique not in kb.knownAnswers and (initial or value):
+        if check():
+            if initial and not check(False):    # e.g. already expired session (i.e. all pages are the same as the original one)
+                Request.checkTarget(lambda: check() and check(False))
+            kb.knownAnswers[technique] = True
+        elif value:
+            kb.knownAnswers[technique] = False      # Note: check itself is not usable for the target (e.g. WAF)
+        return True
+
+    return Request.checkTarget(check)
+
 def _resemblesNeitherModel(page):
     """
     Returns True when a boolean extraction response resembles NEITHER the calibrated TRUE nor FALSE
@@ -625,6 +655,7 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
     """
 
     abortedFlag = False
+    trusted = True
     showEta = False
     partialValue = u""
     finalValue = None
@@ -634,6 +665,8 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
 
     if payload is None:
         return 0, None
+
+    arguments = (payload, expression, length, charsetType, firstChar, lastChar, dump)
 
     if charsetType is None and conf.charset:
         # conf.charset is fixed for the whole run; compute the table once, not per bisection() call
@@ -700,6 +733,8 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
         derivedPartRun = getPartRun(alias=not (conf.api or conf.reportJson))
         if derivedPartRun is not None:
             kb.partRun = derivedPartRun
+
+        _checkOracle(timeBasedCompare, initial=True)
 
         # Note: in case of (--file-read) file content and switch '--hex' hexadecimal digits are being retrieved
         digits, prefix = 1, ""
@@ -1696,6 +1731,14 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
                     partialValue = None
                     break
 
+        if not abortedFlag and not kb.threadException:
+            trusted = False
+            try:
+                trusted = _checkOracle(timeBasedCompare, finalValue or partialValue)
+            finally:
+                if not trusted:
+                    finalValue, partialValue = None, ""     # Note: not to be stored
+
     except _LowCardHit:
         pass
     except KeyboardInterrupt:
@@ -1721,6 +1764,9 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
                 kb.commonOutputs.setdefault(kb.partRun, set()).add(finalValue)
         elif partialValue and not rangeLimited:  # Note: same as above (otherwise resumed as the start of the complete value)
             hashDBWrite(expression, "%s%s" % (PARTIAL_VALUE_MARKER if not conf.hexConvert else PARTIAL_HEX_VALUE_MARKER, partialValue))
+
+    if not trusted:
+        return bisection(*arguments, resume=False)
 
     if conf.hexConvert and not any((abortedFlag, conf.api, kb.bruteMode)):
         infoMsg = "\r[%s] [INFO] retrieved: %s  %s\n" % (time.strftime("%X"), filterControlChars(finalValue), " " * retrievedLength)

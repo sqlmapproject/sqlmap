@@ -23,13 +23,15 @@ import re
 import sqlite3
 import struct
 import sys
+import time
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _testutils import bootstrap, set_dbms, reset_dbms
+from _testutils import bootstrap, set_dbms, reset_dbms, restore_attrs, save_attrs
 bootstrap()
 
 from lib.core.data import conf, kb, queries
+from lib.core.datatype import AttribDict
 from lib.core.common import getCurrentThreadData, getTechnique, setTechnique
 from lib.core.enums import DBMS, PAYLOAD
 from lib.core.enums import ADJUST_TIME_DELAY
@@ -270,12 +272,14 @@ class TestCharComparisonHuffman(unittest.TestCase):
         Connect.queryPage = self._saved_qp
         inf.Request.queryPage = self._saved_qp
 
-    def _extract(self, secret, no_huffman=False, length="auto", charsetType=None):
+    def _extract(self, secret, no_huffman=False, length="auto", charsetType=None, outage=None):
         db = sqlite3.connect(":memory:")
         db.execute("CREATE TABLE v (s TEXT)")
         db.execute("INSERT INTO v VALUES (?)", (secret,))
 
         def oracle(payload=None, *args, **kwargs):
+            if outage and outage():
+                return False
             sql = "SELECT CASE WHEN (%s) THEN 1 ELSE 0 END" % payload
             try:
                 row = db.execute(sql).fetchone()
@@ -331,6 +335,51 @@ class TestCharComparisonHuffman(unittest.TestCase):
         self.assertFalse(value)
         self.assertLess(count, 10)
         self.assertEqual(self._extract("105", length=None, charsetType=CHARSET_TYPE.DIGITS)[0], "105")
+
+    def test_lost_target(self):
+        # e.g. expired session: everything is FALSE from some point on (i.e. looking like the end of the value)
+        from lib.core.exception import SqlmapConnectionException
+        from lib.request import connect
+
+        class _Time(object):
+            def __getattr__(self, name):
+                return getattr(time, name)
+
+            def sleep(self, _):
+                state["slept"] += 1
+
+        def outage():
+            state["count"] += 1
+            return state["count"] > limit and (not recovers or state["slept"] < 2)
+
+        vector = AttribDict({"vector": inf.INFERENCE_MARKER})
+        saved = save_attrs(inf.agent, "prefixQuery", "suffixQuery", "payload")
+        savedGetTechniqueData, savedTime, savedThreadContinue = inf.getTechniqueData, connect.time, kb.threadContinue
+        connect.time = _Time()
+        inf.getTechniqueData = lambda: vector
+        inf.agent.prefixQuery = inf.agent.suffixQuery = lambda query: query
+        payload = inf.agent.payload
+        inf.agent.payload = lambda *args, **kwargs: kwargs["newValue"] if list(kwargs) == ["newValue"] else payload(*args, **kwargs)
+        try:
+            for recovers in (False, True):
+                for limit in (0, 9, 31):
+                    state = {"count": 0, "slept": 0}
+                    kb.knownAnswers, kb.targetLost = {}, False
+                    if recovers:
+                        self.assertEqual(self._extract("luther", length=None, outage=outage)[0], "luther")
+                        self.assertEqual(state["slept"], 2)
+                    else:
+                        self.assertRaises(SqlmapConnectionException, self._extract, "luther", length=None, outage=outage)
+                        self.assertTrue(kb.targetLost)
+
+            # check itself is not usable
+            kb.knownAnswers, kb.targetLost = {}, False
+            vector.vector = "0 AND %s" % inf.INFERENCE_MARKER
+            self.assertEqual(self._extract("luther", length=None)[0], "luther")
+        finally:
+            restore_attrs(saved)
+            inf.getTechniqueData, connect.time, kb.threadContinue = savedGetTechniqueData, savedTime, savedThreadContinue
+            kb.knownAnswers, kb.targetLost = {}, False
 
     def test_newlines(self):
         for no_huffman in (False, True):

@@ -499,6 +499,7 @@ def _threadedInferenceValues(exprBuilder, indices, context=None, charsetType=Non
     # below), so '--eta' is honoured under '--threads' too. Skipped for trivial single-value sets.
     etaProgress = ProgressBar(maxValue=len(indices)) if (conf.eta and len(indices) > 1) else None
     completed = [0]
+    failures = []
 
     def inferenceThread():
         threadData = getCurrentThreadData()
@@ -541,6 +542,10 @@ def _threadedInferenceValues(exprBuilder, indices, context=None, charsetType=Non
             except Exception as ex:
                 logger.debug("parallel retrieval worker failed at slot %d ('%s')" % (slot, ex))
                 value = None
+
+                if kb.targetLost:   # Note: everything else would be (silently) missing too
+                    failures.append(ex)
+                    break
 
             with kb.locks.value:
                 results[slot] = safecharencode(value)   # Note: as done by getValue() (cf. kb.safeCharEncode)
@@ -600,6 +605,9 @@ def _threadedInferenceValues(exprBuilder, indices, context=None, charsetType=Non
         mainThreadData.disableStdOut = savedStdOut
         mainThreadData.shared = savedShared
         setTechnique(savedTechnique)
+
+    if failures:
+        raise failures[0]
 
     # Robustness: any slot a worker could not retrieve (None, i.e. a transient per-cell failure) is
     # re-extracted serially via the classic getValue() path - full error handling, and a persistent error

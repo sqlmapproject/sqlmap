@@ -73,6 +73,12 @@ RATE_LIMIT_MAX_DELAY = 60.0
 # Maximum number of (exponentially backed off) retries of a single rate-limited request (if higher than '--retries')
 RATE_LIMIT_MAX_RETRIES = 8
 
+# Number of consecutive repeats giving the same failed response (e.g. HTTP 500) after which it is considered to be a regular one (i.e. not worth of repeating)
+MAX_REPRODUCED_FAILURES = 3
+
+# Delays (in seconds) between the checks of a target that stopped giving the known answers (e.g. outage or expired session)
+TARGET_RECOVERY_DELAYS = (1, 2, 4, 8, 16)
+
 # Regular expression used for recognition of (soft) rate-limiting "cool off" pages (e.g. served with HTTP code 200, 403 or 503)
 RATE_LIMIT_PAGE_REGEX = r"(?i)\b(?:too many requests|rate[ -]?limit(?:ed|ing)?\b|(?:please )?slow down\b|unusual traffic\b|requests? (?:limit|quota) (?:exceeded|reached)|(?:requests|traffic) too (?:fast|quickly|frequently))"
 

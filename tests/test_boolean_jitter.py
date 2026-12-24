@@ -138,6 +138,7 @@ class _BooleanJitterBase(unittest.TestCase):
         # calibrated reference bodies for the same-code anomaly guard (Fix B); no learned dynamic markings
         kb.trueTemplate = _TRUE_BODY; kb.falseTemplate = _FALSE_BODY; kb.dynamicMarkings = []
         kb.injection.data = {PAYLOAD.TECHNIQUE.BOOLEAN: _vector()}
+        kb.knownAnswers = {PAYLOAD.TECHNIQUE.BOOLEAN: False}
         setTechnique(PAYLOAD.TECHNIQUE.BOOLEAN)
         kb.data.processChar = None
         getCurrentThreadData().validationRun = 0

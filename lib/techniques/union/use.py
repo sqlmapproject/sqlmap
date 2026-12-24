@@ -228,6 +228,7 @@ def _oneShotUnionUse(expression, unpack=True, limited=False):
                 retVal = htmlUnescape(retVal).replace("<br>", "\n")
 
             hashDBWrite("%s%s" % (conf.hexConvert or False, expression), retVal)
+            Request.checkInband(payload)
 
         elif not kb.jsonAggMode:
             trimmed = _("%s(?P<result>.*?)<" % (kb.chars.start))
@@ -254,6 +255,9 @@ def _oneShotUnionUse(expression, unpack=True, limited=False):
 
                 if retVal is None:  # Note: not the culprit (e.g. empty table), while otherwise all non-ASCII characters would be lost from here on
                     kb.nchar = True
+
+            if retVal is None and not Request.checkInband():
+                retVal = _oneShotUnionUse(expression, unpack, limited)
     else:
         vector = kb.injection.data[PAYLOAD.TECHNIQUE.UNION].vector
         kb.unionDuplicates = vector[7]

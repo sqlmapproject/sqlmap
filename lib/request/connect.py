@@ -44,6 +44,10 @@ from lib.core.common import getHeader
 from lib.core.common import getHostHeader
 from lib.core.common import getRequestHeader
 from lib.core.common import getSafeExString
+from lib.core.common import getTechnique
+from lib.core.common import incrementCounter
+from lib.core.common import isDigit
+from lib.core.common import listToStrValue
 from lib.core.common import logHTTPTraffic
 from lib.core.common import openFile
 from lib.core.common import popValue
@@ -117,6 +121,7 @@ from lib.core.settings import MAX_CONNECTION_TOTAL_SIZE
 from lib.core.settings import MAX_CONSECUTIVE_CONNECTION_ERRORS
 from lib.core.settings import MAX_JITTER_SPIKE_TIME
 from lib.core.settings import MAX_REFRESH_DELAY
+from lib.core.settings import MAX_REPRODUCED_FAILURES
 from lib.core.settings import JITTER_SIGMAS
 from lib.core.settings import JITTER_SPIKE_CHANCE
 from lib.core.settings import JITTER_JUNK_RESPONSES
@@ -134,6 +139,7 @@ from lib.core.settings import RATE_LIMIT_INITIAL_DELAY
 from lib.core.settings import RATE_LIMIT_MAX_DELAY
 from lib.core.settings import RATE_LIMIT_MAX_RETRIES
 from lib.core.settings import RATE_LIMIT_PAGE_REGEX
+from lib.core.settings import TARGET_RECOVERY_DELAYS
 from lib.core.settings import TEXT_CONTENT_TYPE_REGEX
 from lib.core.settings import TOO_MANY_REQUESTS_HTTP_CODE
 from lib.core.settings import UNENCODED_ORIGINAL_VALUE
@@ -331,6 +337,77 @@ class Connect(object):
         return Connect._retryProxy(**kwargs)
 
     @staticmethod
+    def _failureType(page, code, incomplete=False):
+        """
+        Returns the kind of a response that could be a result of a temporary problem (e.g. overloaded server)
+        """
+
+        retVal = None
+
+        if (kb.originalPage is None or code != kb.originalCode) and ((code or 0) >= _http_client.INTERNAL_SERVER_ERROR or code == _http_client.REQUEST_TIMEOUT):
+            retVal = code
+        elif incomplete:
+            retVal = "incomplete"
+        elif not page and (code == kb.originalCode if kb.originalPage else kb.originalPage is None and code == _http_client.OK):
+            retVal = "empty"
+
+        return retVal
+
+    @staticmethod
+    def checkInband(payload=None):
+        """
+        Makes sure (after a failed retrieval) that the first successful in-band (i.e. error-based or UNION query) payload,
+        being remembered by the previous calls, still works. Returns False if the retrieval should be repeated
+        """
+
+        technique = getTechnique()
+
+        if kb.testMode or kb.bruteMode:
+            return True
+        elif payload is not None:
+            kb.knownAnswers.setdefault(technique, payload)
+            return True
+        elif technique not in kb.knownAnswers:
+            return True
+
+        def check():
+            threadData = getCurrentThreadData()
+            page, headers, _ = Connect.queryPage(kb.knownAnswers[technique], content=True, raise404=False)
+            incrementCounter(technique)
+
+            candidates = [page, listToStrValue(headers.values()) if headers else None]
+            candidates.extend(_[-1] for _ in (threadData.lastHTTPError, threadData.lastRedirectMsg) if _ and _[0] == threadData.lastRequestUID)
+
+            return any(kb.chars.start.lower() in getUnicode(_ or "").lower() for _ in candidates)
+
+        return Connect.checkTarget(check)
+
+    @staticmethod
+    def checkTarget(check):
+        """
+        Makes sure that the target still gives a known answer. Returns False if it had to be waited for (i.e. results
+        obtained in the meantime can't be trusted), while an exception is being raised if it didn't recover at all
+        """
+
+        if check():
+            kb.targetLost = False
+            return True
+
+        if not kb.targetLost:
+            singleTimeWarnMessage("target stopped giving the expected answers (e.g. outage or expired session). sqlmap is going to wait for it to recover")
+
+            for delay in TARGET_RECOVERY_DELAYS:
+                time.sleep(delay)
+                if not kb.threadContinue:
+                    break
+                elif check():
+                    kb.reproducedFailures.clear()
+                    return False
+
+        kb.targetLost = True
+        raise SqlmapConnectionException("target does not give the expected answers any more (e.g. expired session or blocked access). Please check it and rerun to continue")
+
+    @staticmethod
     def _connReadProxy(conn):
         parts = []
         kb.respTruncated = False
@@ -526,6 +603,7 @@ class Connect(object):
             url = "http://%s" % url
 
         conn = None
+        threadData.lastIncomplete = False
         page = None
         code = None
         status = None
@@ -891,6 +969,9 @@ class Connect(object):
                     code = None
                     responseHeaders = {}
 
+                length = getUnicode(responseHeaders.get(HTTP_HEADER.CONTENT_LENGTH) or "")
+                threadData.lastIncomplete = bool(page) and not hasattr(conn, "redurl") and method != HTTPMETHOD.HEAD and isDigit(length) and len(page) < min(int(length), MAX_CONNECTION_READ_SIZE)
+
                 page = decodePage(page, responseHeaders.get(HTTP_HEADER.CONTENT_ENCODING), responseHeaders.get(HTTP_HEADER.CONTENT_TYPE), percentDecode=not crawling)
                 status = getUnicode(conn.msg) if conn and getattr(conn, "msg", None) else None
 
@@ -1196,6 +1277,13 @@ class Connect(object):
                     logger.critical(warnMsg)
                 else:
                     logger.debug(warnMsg)
+
+                # Note: giving some time to the target to recover (e.g. restart of a web server), except where payloads themselves could be the reason (e.g. WAF)
+                if threadData.retriesCount and kb.originalPage and not any((kb.testMode, kb.bruteMode, "timed out" in tbMsg)):
+                    _ = time.time()
+                    time.sleep(2 ** threadData.retriesCount)
+                    threadData.excludedTime += calculateDeltaSeconds(_)
+
                 return Connect._retryProxy(**kwargs)
             elif kb.testMode or kb.multiThreadMode:
                 logger.critical(warnMsg)
@@ -1254,6 +1342,26 @@ class Connect(object):
                     warnMsg = "forced retry of the request because of undesired page content"
                     logger.warning(warnMsg)
                     return Connect._retryProxy(**kwargs)
+
+        # Note: failed response is being repeated to distinguish a temporary problem from the regular behavior (e.g. HTTP 500 for each invalid SQL)
+        failure = Connect._failureType(page, code, threadData.lastIncomplete) if not any((skipRead, checking, crawling, refreshing, method == HTTPMETHOD.HEAD, kwargs.get("repeating"))) and target else None
+        if failure and kb.reproducedFailures.get(failure, 0) < MAX_REPRODUCED_FAILURES and not kb.threadException:
+            kwargs["repeating"] = kwargs["retrying"] = True
+            for _ in xrange(conf.retries if failure in kb.temporaryFailures or kb.originalPage is None else 1):
+                if kb.originalPage is None:
+                    kb.originalCode = None
+
+                threadData.excludedTime += calculateDeltaSeconds(start)     # Note: only the last response is the relevant one (e.g. for time-based SQLi)
+                start = time.time()
+                page, responseHeaders, code = Connect._getPageProxy(**kwargs)
+                if Connect._failureType(page, code, threadData.lastIncomplete) != failure:
+                    logger.debug("temporary problem detected (%s)" % ("HTTP code %d" % failure if isinstance(failure, int) else "%s response" % failure))
+                    kb.temporaryFailures.add(failure)
+                    kb.reproducedFailures[failure] = 0
+                    break
+            else:
+                kb.reproducedFailures[failure] = kb.reproducedFailures.get(failure, 0) + 1
+            return page, responseHeaders, code
 
         if not kwargs.get("challenged"):
             agent = conf.parameters.get(PLACE.USER_AGENT)
