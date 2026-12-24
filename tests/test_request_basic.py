@@ -669,13 +669,36 @@ class TestCsrfTokenEncoding(unittest.TestCase):
         conf.csrfRetries = 0
         kb.postSpaceToPlus = False
 
-        for hint, body, expected in ((None, "token=x&id=1", "token=ab%2Bcd%2Fef%3D%3D&id=1"), (POST_HINT.JSON, '{"token": "x", "id": 1}', '{"token": "ab+cd/ef==", "id": 1}')):
+        multipart = '--a\r\nContent-Disposition: form-data; name="x_token"\r\n\r\n1\r\n--a\r\nContent-Disposition: form-data; name="token"\r\n\r\n%s\r\n--a--\r\n'
+        for hint, body, expected in ((None, "token=x&id=1", "token=ab%2Bcd%2Fef%3D%3D&id=1"), (POST_HINT.JSON, '{"token": "x", "id": 1}', '{"token": "ab+cd/ef==", "id": 1}'), (POST_HINT.MULTIPART, multipart % "x", multipart % "ab+cd/ef==")):
             kb.postHint = hint
             kb.postUrlEncode = hint is None
             conf.parameters = {PLACE.CUSTOM_POST: body}
             conf.paramDict = {}
             Connect.queryPage(value=body, place=PLACE.CUSTOM_POST, content=True)
             self.assertEqual(self.sent[-1]["post"], expected)
+
+    def test_param_del(self):
+        # (custom) parameter delimiter must not be URL encoded in payload-free requests having the (adjusted) POST data
+        from lib.core.enums import PLACE
+        from lib.request.connect import Connect
+
+        self.page = '<input type="hidden" name="token" value="ab+cd/ef==">'
+        conf.csrfToken = type("_", (str,), {"_original": "token"})("token")
+        conf.csrfUrl = conf.url
+        conf.csrfRetries = 0
+        kb.postHint, kb.postUrlEncode, kb.postSpaceToPlus = None, True, False
+
+        saved = conf.paramDel
+        conf.paramDel = ';'
+        try:
+            conf.parameters = {PLACE.POST: "token=x;id=1"}
+            conf.paramDict = {PLACE.POST: {"token": "x", "id": "1"}}
+            Connect.queryPage(content=True)
+        finally:
+            conf.paramDel = saved
+
+        self.assertEqual(self.sent[-1]["post"], "token=ab%2Bcd%2Fef%3D%3D;id=1")
 
     def test_percent_inside_of_identificator(self):
         # '%Ad' of a column name is not an (already) URL encoded character, while the one from boundaries is
@@ -1106,6 +1129,33 @@ class TestCoolOffPage(unittest.TestCase):
             self.assertLess(time.time() - start, 1)
         finally:
             kb.originalPage = old
+
+    def test_regular_page_without_original(self):
+        # regular page just having such heading (e.g. documentation) stalled the first request (and each crawled page) for 3 minutes
+        import io
+        import test_authrefresh
+        from lib.request.connect import Connect
+        from thirdparty.six.moves import urllib as _urllib
+
+        slept, proxyList = [], conf.get("proxyList")
+        body = b"<html><h1>API rate limiting</h1><p>foobar</p></html>"
+
+        env = test_authrefresh.TestAuthRefresh("setUp")
+        env.setUp()
+        sleep, original = Connect.getPage.__globals__["time"].sleep, kb.get("originalPage")
+        try:
+            conf.authRefresh = kb.originalPage = None
+            conf.retries = 3
+            _urllib.request.urlopen = lambda req, *args, **kwargs: _urllib.response.addinfourl(io.BytesIO(body), {}, req.get_full_url(), 200)
+            Connect.getPage.__globals__["time"].sleep = slept.append
+            for conf.proxyList in (None, ["http://127.0.0.1:1"]):
+                del slept[:]
+                conf.delay = kb.rateLimitUntil = kb.rateLimitFloor = None
+                self.assertIn("foobar", Connect.getPage(url=conf.url)[0])
+                self.assertLess(sum(slept), 20)
+        finally:
+            Connect.getPage.__globals__["time"].sleep, kb.originalPage, conf.proxyList = sleep, original, proxyList
+            env.tearDown()
 
 
 class TestChunkedBody(unittest.TestCase):

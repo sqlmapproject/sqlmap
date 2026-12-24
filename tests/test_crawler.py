@@ -102,6 +102,14 @@ class TestCrawlLinks(unittest.TestCase):
         found = set(_[0].rsplit("/", 1)[-1] for _ in kb.targets)
         self.assertEqual(found, set(("quoted.php?id=1", "unquoted.php?id=2", "spaced.php?id=3", "multiline.php?id=4", "image.php?id=5", "entity.php?a=1&id=6")))
 
+    def test_other_quote_in_link(self):
+        # such links were cut at the (other) quote, hence, everything after it (e.g. injectable parameter) was lost
+        page = u"""<a href="/a.php?name=O'Reilly&id=1">a</a><a href='/b.php?q="x"&amp;id=1'>b</a><a href="/c.php?id=1' class='d'>c</a>"""
+        Connect.getPage = staticmethod(lambda **kwargs: (page if kwargs.get("url", "").endswith("com/") else "", None, 200))
+        conf.crawlDepth, conf.batch = 1, True
+        crawl("http://www.target.com/")
+        self.assertTrue(set(("a.php?name=O'Reilly&id=1", 'b.php?q="x"&id=1')) <= set(_[0].rsplit("/", 1)[-1] for _ in kb.targets))
+
     def test_repeated_links(self):
         menu = u"".join('<a href="/menu%d.php?id=1">menu</a><img src="/logo.png">' % i for i in range(5))
         requested, checked = [], []

@@ -66,6 +66,7 @@ from lib.core.compat import cmp
 from lib.core.compat import round
 from lib.core.compat import xrange
 from lib.core.convert import getBytes
+from lib.core.convert import getText
 from lib.core.convert import getUnicode
 from lib.core.data import conf
 from lib.core.data import kb
@@ -1413,6 +1414,7 @@ def _setHTTPHandlers():
                     proxyString = ""
 
                 proxyString += "%s:%d" % (hostname, port)
+                proxyString = getText(proxyString)  # Note: urllib on Python 2 fails with (non-ASCII) credentials inside of an Unicode string
                 proxyHandler.proxies = kb.proxies = {"http": proxyString, "https": proxyString}
 
             proxyHandler.__init__(proxyHandler.proxies)
@@ -3138,12 +3140,8 @@ def _basicOptionValidation():
         errMsg = "option '--cookie-del' should contain a single character (e.g. ';')"
         raise SqlmapSyntaxException(errMsg)
 
-    if conf.paramDel and len(conf.paramDel) != 1:
-        errMsg = "option '--param-del' should contain a single character (e.g. ';')"
-        raise SqlmapSyntaxException(errMsg)
-
-    if conf.csvDel is not None and len(conf.csvDel) != 1:
-        errMsg = "option '--csv-del' should contain a single character (e.g. ';')"
+    if conf.csvDel == "":
+        errMsg = "option '--csv-del' should not be empty (e.g. ';')"
         raise SqlmapSyntaxException(errMsg)
 
     if conf.crawlExclude:

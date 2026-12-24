@@ -32,11 +32,11 @@ DUCKDUCKGO_PAGE = '<a class="result__url" href="https://www.example.com/b.php?id
 class TestDorkSearch(unittest.TestCase):
     def setUp(self):
         conf.googlePage = 1
-        conf.proxyList = None
+        self.proxyList, conf.proxyList = conf.get("proxyList"), None
         self._fetch = smod._fetch
 
     def tearDown(self):
-        smod._fetch = self._fetch
+        smod._fetch, conf.proxyList = self._fetch, self.proxyList
 
     def _pages(self, *pages):
         """Patches _fetch to serve `pages` in engine order (None meaning no reply)"""

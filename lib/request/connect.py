@@ -759,7 +759,7 @@ class Connect(object):
                     ws.settimeout(WEBSOCKET_INITIAL_TIMEOUT if kb.webSocketRecvCount is None else timeout)
                     wsHeaders = tuple("%s: %s" % (getUnicode(key), getUnicode(value)) for key, value in headers.items() if getUnicode(key).upper() != HTTP_HEADER.HOST.upper())
                     ws.connect(url, header=wsHeaders, cookie=cookie, hostHeader=getHeader(headers, HTTP_HEADER.HOST) if customWsHost else None, proxy=proxy_tuple(conf.proxy, conf.proxyCred) if not (conf.proxy or "").lower().startswith("socks") else None)  # Note: SOCKS proxy is being used through the (patched) socket module
-                    ws.send(urldecode(post or ""))
+                    ws.send((post or "") if kb.postHint else urldecode(post or ""))    # Note: (e.g.) JSON message is not URL encoded (i.e. '+' and '%41' have to be sent as is)
 
                     _page = []
 
@@ -1376,7 +1376,8 @@ class Connect(object):
             kb.browserFailed = True
             singleTimeWarnMessage("target did not accept the clearance obtained by the browser (e.g. bound to its TLS fingerprint)")
 
-        if Connect._isCoolOffPage(page):
+        # Note: without the original page (e.g. first request or crawling) it could be the regular content too (e.g. '<h1>Rate limiting</h1>'), hence, not insisting for minutes (nor changing proxies, as that resets the counter)
+        if Connect._isCoolOffPage(page) and (kb.originalPage is not None or threadData.retriesCount < conf.retries - bool(conf.proxyList)):
             retried = Connect._rateLimitRetry(responseHeaders, code, **kwargs)
             if retried is not None:
                 return retried
@@ -1671,7 +1672,7 @@ class Connect(object):
                 if match:
                     retVal = "%s%s=%s%s" % (paramString[:match.start()], parameter, newValue, paramString[match.end():])
                 else:
-                    match = re.search(r"(?i)[\"']%s[\"']\s*:\s*[\"'](?P<value>[^\"']*)" % re.escape(parameter), paramString)
+                    match = re.search(r"(?i)[\"']%s[\"']\s*:\s*[\"'](?P<value>[^\"']*)" % re.escape(parameter), paramString) or kb.postHint == POST_HINT.MULTIPART and re.search(r"(?is)\bname=\"?%s\"?[ \t]*(?=[\r\n;])[^\n]*\n(?:[^\r\n]+\r?\n)*\r?\n(?P<value>.*?)(?=\r?\n--)" % re.escape(parameter), paramString)
                     if match:
                         retVal = "%s%s%s" % (paramString[:match.start("value")], newValue, paramString[match.end("value"):])
 
@@ -1972,7 +1973,7 @@ class Connect(object):
             if place not in (PLACE.POST, PLACE.CUSTOM_POST) and hasattr(post, UNENCODED_ORIGINAL_VALUE):
                 post = getattr(post, UNENCODED_ORIGINAL_VALUE)
             elif postUrlEncode:
-                post = urlencode(post, spaceplus=kb.postSpaceToPlus)
+                post = urlencode(post, safe="%%&=-_%s" % (conf.paramDel or ""), spaceplus=kb.postSpaceToPlus)
 
         # The timeless path returns before the ordinary send, so run the '--safe-url'/'--safe-req' keep-alive
         # for it too - a long extraction otherwise loses the session it depends on. Not under buildOnly:

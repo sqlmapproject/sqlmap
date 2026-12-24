@@ -263,7 +263,7 @@ def crawl(target, post=None, cookie=None):
                     if threadData.lastRedirectURL and threadData.lastRedirectURL[0] == threadData.lastRequestUID:
                         linkBase = threadData.lastRedirectURL[1]
                     try:
-                        tags = list(re.finditer(r'(?i)\s(?:href|src)\s*=\s*["\'](?P<href>[^>"\']+)', content))
+                        tags = list(re.finditer(r'(?i)\s(?:href|src)\s*=\s*(["\'])(?P<href>(?:(?!\1)[^<>])+)', content))     # Note: the other quote can be a regular part of the value (e.g. "?name=O'Reilly&id=1")
                         tags += re.finditer(r'(?i)\s(?:href|src)\s*=\s*(?P<href>[^\s>"\']+)', content)     # Note: unquoted attribute values
                         tags += re.finditer(r'(?i)window\.open\(["\'](?P<href>[^)"\']+)["\']', content)
                         # URL-bearing data-* attributes and navigational sinks that mature crawlers also follow.

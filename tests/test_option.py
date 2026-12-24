@@ -1324,6 +1324,15 @@ class TestBasicOptionValidationExtra(unittest.TestCase):
             self._base()
             yield
 
+    def test_multi_character_delimiters(self):
+        # e.g. '--param-del="\\r\\n"' or '--csv-del="||"'
+        with self._ctx(), _preserve(conf, "paramDel", "csvDel"):
+            conf.paramDel, conf.csvDel = "\r\n", "||"
+            option._basicOptionValidation()
+
+            conf.csvDel = ""
+            self.assertRaises(SqlmapSyntaxException, option._basicOptionValidation)
+
     def test_bad_limit_start_raises(self):
         with self._ctx():
             conf.limitStart = -1
@@ -1881,7 +1890,11 @@ class TestSetHTTPHandlersProxyCredentials(unittest.TestCase):
                 self._run("http://127.0.0.1:%s" % port)
 
     def test_non_ascii_proxy_cred(self):
-        self.assertEqual(self._run("http://127.0.0.1:8080", u"k\xf6r:p\u20ac"), "k%C3%B6r:p%E2%82%AC@127.0.0.1:8080")
+        self.assertEqual(self._run(u"http://127.0.0.1:8080", u"k\xf6r:p\u20ac"), "k%C3%B6r:p%E2%82%AC@127.0.0.1:8080")
+
+        request = option._urllib.request.Request("http://www.target.com/")
+        option.proxyHandler.proxy_open(request, option.proxyHandler.proxies["http"], "http")     # Note: ended with UnicodeEncodeError on Python 2
+        self.assertEqual(request.get_header("Proxy-authorization"), "Basic a8O2cjpw4oKs")
 
     def test_socks_default_timeout(self):
         # option '--timeout' (i.e. global default timeout) was ignored, hence silent proxy (or target behind it) resulted in a hang

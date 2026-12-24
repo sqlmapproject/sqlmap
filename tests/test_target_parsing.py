@@ -354,6 +354,15 @@ class TestSetRequestParams(_TargetTestBase):
             self.assertEqual(list(conf.paramDict[PLACE.CUSTOM_POST]), ["MULTIPART %s" % name.strip('"')])
             self.assertIn("\r\n\r\n1*\r\n", conf.parameters[PLACE.CUSTOM_POST])
 
+    def test_multipart_line_endings(self):
+        # Note: CRs are lost in configuration files and user interfaces, while a body without them is refused by e.g. Tomcat
+        self._fresh()
+        conf.method = HTTPMETHOD.POST
+        conf.batch = True
+        conf.data = "--X\nContent-Disposition: form-data; name=\"id\"\n\n1\n--X--\n"
+        _setRequestParams()
+        self.assertEqual(conf.parameters[PLACE.CUSTOM_POST], "--X\r\nContent-Disposition: form-data; name=\"id\"\r\n\r\n1*\r\n--X--\r\n")
+
     def test_cookie_parameters_split(self):
         self._fresh()
         conf.parameters = {PLACE.GET: "id=1"}

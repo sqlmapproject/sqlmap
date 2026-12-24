@@ -171,6 +171,7 @@ class TestWebSocket(unittest.TestCase):
         import tempfile
         import lib.request.websocket as W
         from lib.core.data import conf, kb
+        from lib.core.enums import POST_HINT
         from lib.core.option import _setKnowledgeBaseAttributes
         from lib.core.threads import getCurrentThreadData
 
@@ -178,6 +179,7 @@ class TestWebSocket(unittest.TestCase):
             def __init__(self):
                 _FakeSock.__init__(self)
                 self.handshake = None
+                self.sent = []
                 self.response = b""
 
             def settimeout(self, value):
@@ -189,6 +191,8 @@ class TestWebSocket(unittest.TestCase):
                     key = next(line.split(b":", 1)[1].strip() for line in data.split(b"\r\n") if line.lower().startswith(b"sec-websocket-key:"))
                     accept = base64.b64encode(hashlib.sha1(key + _GUID.encode("ascii")).digest())
                     self.response = b"HTTP/1.1 101 Switching Protocols\r\nSec-WebSocket-Accept: " + accept + b"\r\n\r\n" + _serverFrame("ok")
+                else:
+                    self.sent.append(data)
 
             def recv(self, size):
                 result, self.response = self.response[:size], self.response[size:]
@@ -247,6 +251,14 @@ class TestWebSocket(unittest.TestCase):
             self.assertEqual(Connect.getPage(url=conf.url)[0], "ok")
             cookieLines = [line for line in sockets[-1].handshake.split(b"\r\n") if line.lower().startswith(b"cookie:")]
             self.assertEqual(cookieLines, [b"Cookie: sid=abc"])
+
+            # JSON message is not URL encoded, hence, must not be decoded (e.g. '+' used for concatenation in MSSQL payloads became ' ')
+            for hint, message, expected in ((POST_HINT.JSON, '{"id": "CHAR(1)+CHAR(2)", "x": "%41"}', b'{"id": "CHAR(1)+CHAR(2)", "x": "%41"}'), (None, "id=1%20AND&x=a+b", b"id=1 AND&x=a b")):
+                kb.postHint = hint
+                self.assertEqual(Connect.getPage(url=conf.url, post=message)[0], "ok")
+                frame = bytearray(sockets[-1].sent[0])
+                mask, payload = frame[2:6], frame[6:]
+                self.assertEqual(bytes(bytearray(_ ^ mask[i % 4] for i, _ in enumerate(payload))), expected)
         finally:
             Connect.getPage = oldGetPage
             W.socket.create_connection = original

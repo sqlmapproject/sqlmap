@@ -265,6 +265,8 @@ def _setRequestParams():
             elif choice == 'Y':
                 kb.postHint = POST_HINT.MULTIPART
                 conf.data = getattr(conf.data, UNENCODED_ORIGINAL_VALUE, conf.data)
+                if "\r\n" not in conf.data:                                # Note: mandatory for such body (e.g. Tomcat and Node.js refuse it otherwise), while being lost in configuration files and user interfaces
+                    conf.data = conf.data.replace('\n', "\r\n")
                 if not (kb.processUserMarks and kb.customInjectionMark in conf.data):
                     conf.data = conf.data.replace(kb.customInjectionMark, ASTERISK_MARKER)
                     conf.data = re.sub(r"(?si)(Content-Disposition:[^\n]+\s+name=\"?(?P<name>(?<=\")[^\"]+|(?<==)[^\"\s;]+)\"?(?:[^fb]|f(?!ilename=)|b(?!oundary=))*?)((%s)--)" % ("\r\n" if "\r\n" in conf.data else '\n'),
