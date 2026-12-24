@@ -85,6 +85,7 @@ from lib.techniques.dns.test import dnsTest
 from lib.techniques.dns.use import dnsUse
 from lib.techniques.error.use import errorUse
 from lib.techniques.union.use import unionUse
+from lib.utils.hashdb import HashDB
 from thirdparty import six
 
 def _goDns(payload, expression):
@@ -130,12 +131,12 @@ def _goInference(payload, expression, charsetType=None, firstChar=None, lastChar
             if field and re.search(r"\ASELECT\s+DISTINCT\((.+?)\)\s+FROM", expression, re.I):
                 # Note: a derived table names an expression's column after its text, so the outer SELECT could not re-evaluate it (e.g. MySQL's password hash IF(...))
                 if not re.search(r"\A[\w.$`\"\[\]]+\Z", field) and "DISTINCT(%s)" % field in expression:
-                    column = randomStr(lowercase=True, seed=hash(field))
+                    column = randomStr(lowercase=True, seed=HashDB.hashKey(field))  # Note: hash() of a string differs between the (Python 3) runs (i.e. nothing would be resumed)
                     expression = expression.replace("DISTINCT(%s)" % field, "DISTINCT(%s) AS %s" % (field, column), 1)
                     field = column
 
                 if Backend.getIdentifiedDbms() in (DBMS.MYSQL, DBMS.PGSQL, DBMS.MONETDB, DBMS.VERTICA, DBMS.CRATEDB, DBMS.CUBRID, DBMS.DERBY):
-                    alias = randomStr(lowercase=True, seed=hash(expression))
+                    alias = randomStr(lowercase=True, seed=HashDB.hashKey(expression))
                     expression = "SELECT %s FROM (%s)" % (field if '.' not in field else re.sub(r".+\.", "%s." % alias, field), expression)  # Note: MonetDB as a prime example
                     expression += " AS %s" % alias
                 else:

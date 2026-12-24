@@ -503,6 +503,9 @@ def valueMatchCondition(expressionUnescaped, value):
         return None
 
     quoted = unescaper.escape("'%s'" % value) if "'" not in value else unescaper.escape("%s" % value, quote=False)
+    if "'" in value and "'" in quoted:  # Note: not escaped (e.g. there is no CHR() on SAP HANA)
+        quoted = "'%s'" % value.replace("'", "''")
+
     dbms = Backend.getIdentifiedDbms()
 
     if dbms == DBMS.MYSQL:

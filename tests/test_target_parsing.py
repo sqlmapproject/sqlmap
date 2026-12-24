@@ -41,6 +41,7 @@ from lib.core.data import mergedOptions
 from lib.core.data import paths
 from lib.core.common import Backend
 from lib.core.common import hashDBWrite
+from lib.core.common import randomStr
 from lib.core.datatype import AttribDict
 from lib.core.enums import HASHDB_KEYS
 from lib.core.enums import HTTP_HEADER
@@ -197,10 +198,11 @@ class TestSetAuxOptions(_TargetTestBase):
         first = kb.aliasName
         _setAuxOptions()
         self.assertEqual(kb.aliasName, first)
+        self.assertEqual(kb.aliasName, randomStr(seed=HashDB.hashKey(conf.hostname)))   # Note: the same in each run (i.e. it is a part of the session keys)
 
     def test_alias_handles_none_host(self):
         conf.hostname = None
-        _setAuxOptions()                       # seed=hash("") must not raise
+        _setAuxOptions()                       # empty seed must not raise
         self.assertIsInstance(kb.aliasName, str)
 
 

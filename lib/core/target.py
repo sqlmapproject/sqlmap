@@ -801,7 +801,7 @@ def _setAuxOptions():
     Setup auxiliary (host-dependent) options
     """
 
-    kb.aliasName = randomStr(seed=hash(conf.hostname or ""))
+    kb.aliasName = randomStr(seed=HashDB.hashKey(conf.hostname or ""))  # Note: hash() of a string differs between the (Python 3) runs, while it is a part of the session keys
 
 def _restoreMergedOptions():
     """

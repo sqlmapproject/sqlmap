@@ -37,12 +37,15 @@ from lib.core.data import conf, kb
 from lib.core.datatype import AttribDict
 from lib.core.common import decodeDbmsHexValue
 from lib.core.common import getCurrentThreadData
+from lib.core.common import hashDBRetrieve
 from lib.core.common import hashDBWrite
 from lib.core.common import setTechnique
 from lib.core.enums import CHARSET_TYPE
 from lib.core.enums import PAYLOAD
 from lib.core.enums import PLACE
+from lib.core.exception import SqlmapConnectionException
 from lib.core.exception import SqlmapSyntaxException
+from lib.core.settings import PARTIAL_HEX_VALUE_MARKER
 from lib.core.settings import PARTIAL_VALUE_MARKER
 from lib.core.agent import agent
 from lib.core.unescaper import unescaper
@@ -50,6 +53,7 @@ from lib.request.connect import Connect
 from lib.request.connect import Connect as Request
 from lib.request import inject
 from lib.utils.hashdb import HashDB
+from plugins.dbms.mysql.syntax import Syntax
 
 import lib.techniques.union.use as uu
 import lib.techniques.error.use as eu
@@ -2009,6 +2013,7 @@ class TestResumeFromHashDB(_InferenceCase):
             conf.hashDB.closeAll()
         except Exception:
             pass
+        getCurrentThreadData().hashDBCursor = None
         if os.path.exists(self.path):
             os.remove(self.path)
         _InferenceCase.tearDown(self)
@@ -2047,6 +2052,33 @@ class TestResumeFromHashDB(_InferenceCase):
             self.assertEqual(self._bisect("ignored", expression="SELECT cached", length=4)[1], "a\\nb\\x1b")
         finally:
             kb.safeCharEncode = False
+
+    def test_interrupted_value(self):
+        # already retrieved part has to be continued, except if it is not the start of the value (i.e. '--first')
+        def queryPage(payload=None, *args, **kwargs):
+            requests.append(payload)
+            if len(requests) == limit:
+                raise KeyboardInterrupt
+            return oracle(payload, *args, **kwargs)
+
+        kb.inferenceMode = True
+        for conf.hexConvert, conf.firstChar, marker in ((False, None, PARTIAL_VALUE_MARKER), (True, None, PARTIAL_HEX_VALUE_MARKER), (False, 3, None)):
+            expression = "SELECT data%s%s" % (conf.hexConvert, conf.firstChar)
+            self._install_oracle("4142434445464748")
+            oracle, requests, limit = inf.Request.queryPage, [], 70
+            Connect.queryPage = inf.Request.queryPage = staticmethod(queryPage)
+            self._reset_thread()
+            self.assertRaises(KeyboardInterrupt, inf.bisection, TEMPLATE, expression, length=16)
+            stored = hashDBRetrieve(expression) or ""
+            self.assertTrue(re.search(r"\A%s4142\d+\Z" % re.escape(marker), stored) if marker else not stored, stored)
+
+            # continued
+            count, limit = len(requests), None
+            self._reset_thread()
+            value = inf.bisection(TEMPLATE, expression, length=16)[1]
+            self.assertEqual(value, {None: "42434445464748", PARTIAL_VALUE_MARKER: "4142434445464748", PARTIAL_HEX_VALUE_MARKER: "ABCDEFGH"}[marker])
+            self.assertFalse(marker and any(re.search(r",[1-4],1\)", _) for _ in requests[count:]))
+            self.assertEqual(hashDBRetrieve(expression), value if marker else None)
 
 
 class TestQueryOutputLength(_InferenceCase):
@@ -2116,6 +2148,7 @@ class TestConfigUnion(unittest.TestCase):
 
     def test_inverted_range_raises(self):
         self.assertRaises(SqlmapSyntaxException, uu.configUnion, char="NULL", columns="9-2")
+        self.assertRaises(SqlmapSyntaxException, uu.configUnion, char="NULL", columns="0-2")
 
     def test_non_string_char_ignored(self):
         # a non-string char leaves kb.uChar untouched (early return)
@@ -2232,6 +2265,9 @@ class TestDistinctExpressionWrap(_InferenceCase):
         outer, inner = re.match(r"SELECT (\w+) FROM \((.+)\) AS \w+\Z", seen[-1]).groups()
         self.assertIn("DISTINCT(%s) AS %s FROM" % (field, outer), inner)
 
+        # Note: always the same (i.e. it is a part of the session key), regardless of the randomized hash() of Python 3
+        self.assertEqual(outer, inject.randomStr(lowercase=True, seed=HashDB.hashKey(field)))
+
     def test_derived_table_alias(self):
         # Derby (e.g. blind --search) refuses a derived table without an alias
         seen = []
@@ -2326,6 +2362,69 @@ class TestValueParallelVerification(unittest.TestCase):
         self.assertEqual(inject._threadedInferenceValues(lambda index: "q%d" % index, [0]), ["resumed"])
         self.assertEqual((self.requests, self.verified), ([], []))
 
+    def test_lost_target(self):
+        # rest of the values must not be silently missing, contrary to a failure related to a single one
+        saved, getValue = kb.targetLost, inject.getValue
+
+        def bisection(payload, expression, **kwargs):
+            self.requests.append(expression)
+            if expression == "q1":
+                raise SqlmapConnectionException("target lost")
+            return 0, expression
+
+        inject.bisection = bisection
+        inject.getValue = lambda expression, **kwargs: "serial"
+        try:
+            kb.targetLost = False
+            self.assertEqual(inject._threadedInferenceValues(lambda index: "q%d" % index, [0, 1, 2]), ["q0", "serial", "q2"])
+            kb.targetLost = True
+            del self.requests[:]
+            self.assertRaises(SqlmapConnectionException, inject._threadedInferenceValues, lambda index: "q%d" % index, [0, 1, 2])
+            self.assertEqual(self.requests, ["q0", "q1"])
+        finally:
+            kb.targetLost, inject.getValue = saved, getValue
+
+    def test_unstable_value(self):
+        # value being different each time must not end up in an endless loop
+        def bisection(payload, expression, **kwargs):
+            self.requests.append(expression)
+            self.assertLess(len(self.requests), 10)
+            getCurrentThreadData().rawValue = "value%d" % len(self.requests)
+            return 7, getCurrentThreadData().rawValue
+
+        inject.bisection = bisection
+        self.assertEqual(inject._threadedInferenceValues(lambda index: "q%d" % index, [0]), ["value4"])
+
+    def test_verification(self):
+        payloads, saved = [], (kb.dbms, Connect.__dict__["queryPage"], getCurrentThreadData().lastCode, kb.counters)
+        escape = dict(unescaper)
+
+        def queryPage(payload, **kwargs):
+            payloads.append(payload)
+            getCurrentThreadData().lastCode = code
+            return result
+
+        restore_attrs(self._saved)
+        inject.getTechniqueData = lambda *args: AttribDict({"vector": inf.INFERENCE_MARKER, "trueCode": 200, "falseCode": 404})
+        agent.payload = lambda *args, **kwargs: kwargs["newValue"]
+        Connect.queryPage = staticmethod(queryPage)
+        try:
+            set_dbms("MySQL")
+            kb.dbms, kb.counters = "MySQL", {}
+            unescaper["MySQL"] = Syntax.escape
+            # Note: rejected request (e.g. 414 because of a long literal) says nothing about the value
+            for result, code, expected in ((True, 200, True), (False, 200, False), (False, 404, False), (False, 414, True), (False, None, False)):
+                self.assertIs(inject._verifyInferredValue("SELECT name FROM users LIMIT 0,1", "o'b"), expected, msg=(result, code))
+            self.assertEqual(payloads[-1], "(SELECT IFNULL(CAST(name AS NCHAR),0x20) FROM users LIMIT 0,1)=BINARY 0x6f2762")
+            del payloads[:]
+            self.assertIsNone(inject._verifyInferredValue("SELECT name FROM users LIMIT 0,1", u"\u0161"))
+            self.assertFalse(payloads)
+        finally:
+            kb.dbms, Connect.queryPage, getCurrentThreadData().lastCode, kb.counters = saved
+            unescaper.clear()
+            unescaper.update(escape)
+            reset_dbms()
+
 
 class TestInferenceProxy(unittest.TestCase):
     def test_none_string_is_a_value(self):
@@ -2379,6 +2478,25 @@ class TestInferenceProxy(unittest.TestCase):
             restore_attrs(savedAgent)
         self.assertEqual(queries_, ["SELECT name FROM users LIMIT 1 OFFSET 0", "SELECT surname FROM users LIMIT 1 OFFSET 0"])
 
+    def test_dummy_table(self):
+        saved = save_attrs(inject, "_goInference", "initTechnique", "getTechniqueData")
+        savedAgent = save_attrs(agent, "prefixQuery", "suffixQuery", "payload")
+        queries_ = []
+        try:
+            inject.initTechnique = lambda *args: None
+            inject.getTechniqueData = lambda *args: AttribDict({"vector": "x"})
+            agent.prefixQuery = agent.suffixQuery = lambda value, *args, **kwargs: value
+            agent.payload = lambda *args, **kwargs: "x"
+            inject._goInference = lambda payload, expression, *args, **kwargs: queries_.append(expression)
+            for dbms, query, expected in (("Oracle", "SELECT 1", "SELECT 1 FROM DUAL"), ("Oracle", "SELECT 1 FROM DUAL", "SELECT 1 FROM DUAL"), ("Oracle", "USER", "USER"), ("Oracle", "select a from b", "select a from b"), ("MySQL", "SELECT 1", "SELECT 1"), ("Microsoft Access", "SELECT 1", "SELECT 1")):
+                set_dbms(dbms)
+                inject._goInferenceProxy(query)
+                self.assertEqual(queries_.pop(), expected)
+        finally:
+            restore_attrs(saved)
+            restore_attrs(savedAgent)
+            reset_dbms()
+
 
 class TestValueParallelEncoding(unittest.TestCase):
     def test_values_are_encoded(self):
@@ -2402,6 +2520,71 @@ class TestValueParallelEncoding(unittest.TestCase):
             restore_attrs(savedAgent)
             for key in savedConf:
                 conf[key] = savedConf[key]
+
+
+class TestGetValue(unittest.TestCase):
+    def setUp(self):
+        self._saved = save_attrs(inject, "isTechniqueAvailable", "errorUse", "_goUnion", "_goInferenceProxy", "direct")
+        self._conf = dict((_, conf.get(_)) for _ in ("hexConvert", "noCast", "binaryFields", "direct", "dnsDomain", "forceDns"))
+        self._technique, self._safeCharEncode = getCurrentThreadData().technique, kb.safeCharEncode
+        for _ in self._conf:
+            conf[_] = None
+        inject.isTechniqueAvailable = lambda _: _ == PAYLOAD.TECHNIQUE.ERROR
+        self.queries = []
+
+    def tearDown(self):
+        restore_attrs(self._saved)
+        for _ in self._conf:
+            conf[_] = self._conf[_]
+        setTechnique(self._technique)
+        kb.safeCharEncode = self._safeCharEncode
+        reset_dbms()
+
+    def _errorUse(self, value):
+        inject.errorUse = lambda query, dump=False: self.queries.append(query) or (value() if callable(value) else value)
+
+    def test_distinct(self):
+        self._errorUse("x")
+        for dbms, fromUser, query, expected in (
+            ("MySQL", False, "SELECT DISTINCT name FROM users", "SELECT name FROM users"),
+            ("MySQL", False, "SELECT DISTINCT(name) FROM users", "SELECT DISTINCT(name) FROM users"),
+            ("MySQL", True, "SELECT DISTINCT name FROM users", "SELECT name FROM users"),
+            ("MySQL", True, "SELECT name FROM (SELECT DISTINCT name FROM users) x", "SELECT name FROM (SELECT DISTINCT name FROM users) x"),
+            ("MySQL", True, "SELECT DISTINCT(name) FROM users", "SELECT DISTINCT(name) FROM users"),
+            ("Microsoft Access", True, "SELECT DISTINCT(name) FROM users", "SELECT name FROM users"),
+            ("Microsoft Access", True, "SELECT COUNT(*) FROM (SELECT DISTINCT(name) FROM users)", "SELECT COUNT(*) FROM (SELECT DISTINCT(name) FROM users)"),
+        ):
+            set_dbms(dbms)
+            inject.getValue(query, fromUser=fromUser)
+            self.assertEqual(self.queries.pop(), expected)
+
+    def test_keywords(self):
+        self._errorUse("x")
+        set_dbms("MySQL")
+        inject.getValue("select name from users where note='select from' and (id in (1,2)) order by id")
+        self.assertEqual(self.queries.pop(), "SELECT name FROM users WHERE note='select from' and (id in (1,2)) ORDER BY id")
+
+    def test_worse_hexadecimal_refetch(self):
+        # re-fetched value has to be adopted only if being better than the original one
+        set_dbms("MySQL")
+        for refetched, expected in ((None, u"\\xc5"), (u"\\xc5\\xa1", u"\\xc5"), ([u"\\xc5", u"\\xa1"], u"\\xc5"), (u"\u0161", u"\u0161")):
+            self._errorUse(lambda: refetched if conf.hexConvert else u"\\xc5")
+            self.assertEqual(inject.getValue("SELECT name FROM users"), expected)
+            self.assertFalse(conf.hexConvert)
+
+    def test_mssql_binary_fields(self):
+        # Note: NULL inside of a binary column
+        set_dbms("Microsoft SQL Server")
+        conf.binaryFields = ["photo"]
+        self._errorUse([[u"1", None], [u"2", u"0x4100"]])
+        self.assertEqual(inject.getValue("SELECT id,photo FROM users"), [[u"1", None], [u"2", u"4100"]])
+
+    def test_direct_boolean(self):
+        set_dbms("MySQL")
+        conf.direct = "mysql://root@localhost/db"
+        inject.direct = lambda query, dump=False: self.queries.append(query) or "1"
+        self.assertIs(inject.checkBooleanExpression("1=1"), True)
+        self.assertEqual(self.queries, ["SELECT (CASE WHEN (1=1) THEN 1 ELSE 0 END)"])
 
 
 if __name__ == "__main__":

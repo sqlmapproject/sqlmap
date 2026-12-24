@@ -17,7 +17,7 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _testutils import bootstrap, set_dbms, reset_dbms
+from _testutils import bootstrap, set_dbms, reset_dbms, restore_attrs, save_attrs
 bootstrap()
 
 from lib.core.data import conf, kb
@@ -27,6 +27,7 @@ from lib.core.enums import PAYLOAD
 from lib.core.settings import INFERENCE_MARKER
 from lib.request.connect import Connect
 import lib.techniques.blind.inference as inf
+from plugins.dbms.sqlite.syntax import Syntax
 
 _TEMPLATE = "SUBSTR((%s),%d,1)>'%c'"
 
@@ -57,6 +58,7 @@ class _PredictBase(unittest.TestCase):
         self._savedKb = {key: kb.get(key) for key in self._KB}
         self._savedInjectionData = kb.injection.data
         self._savedTechnique = getCurrentThreadData().technique
+        self._savedCode = getCurrentThreadData().lastCode
         self._savedRequest = Connect.__dict__["queryPage"]
         self._savedProcessChar = kb.data.get("processChar")
         self._savedProbe = inf._probeLzCondition
@@ -78,6 +80,7 @@ class _PredictBase(unittest.TestCase):
         inf.DUMP_CONTEXT_MIX_ALPHA = self._savedContextAlpha
         inf._lzPrefixCandidate = self._savedLzPrefix
         setTechnique(self._savedTechnique)
+        getCurrentThreadData().lastCode = self._savedCode
         kb.injection.data = self._savedInjectionData
         kb.data.processChar = self._savedProcessChar
         for key, value in self._savedConf.items():
@@ -86,7 +89,7 @@ class _PredictBase(unittest.TestCase):
             kb[key] = value
         reset_dbms()
 
-    def _extractSequence(self, values, contextOrder=0, contextAlpha=12.0, lz=False):
+    def _extractSequence(self, values, contextOrder=0, contextAlpha=12.0, lz=False, litmus=False):
         conf.threads = 1
         conf.api = False
         conf.verbose = 0
@@ -127,22 +130,29 @@ class _PredictBase(unittest.TestCase):
         kb.dumpLengths = {}
         kb.dumpMatch = {"history": [], "table": {}, "accuracy": {}}
         kb.litmusCounter = 0
-        kb.reliabilityAlarm = True      # skip litmus probes so request counts measure extraction only
+        kb.reliabilityAlarm = not litmus    # skip litmus probes so request counts measure extraction only
         kb.threadContinue = True
         kb.multiThreadMode = False
         kb.commonOutputs = None
         kb.data.processChar = None
 
         db = sqlite3.connect(":memory:")
+        db.create_function("CHAR_LENGTH", 1, lambda value: None if value is None else len(value))
         db.execute("CREATE TABLE v (id INT, s TEXT)")
         for i, value in enumerate(values):
             db.execute("INSERT INTO v VALUES (?,?)", (i, value))
 
         def oracle(payload=None, *args, **kwargs):
+            getCurrentThreadData().lastCode = 200
             sql = "SELECT CASE WHEN (%s) THEN 1 ELSE 0 END" % payload
-            row = db.execute(sql).fetchone()
+            try:
+                row = db.execute(sql).fetchone()
+            except sqlite3.Error:
+                self.errors.append(payload)
+                row = None
             return bool(row and row[0])
 
+        self.errors = []
         Connect.queryPage = staticmethod(oracle)
         inf.Request.queryPage = staticmethod(oracle)
         vector = AttribDict()
@@ -150,6 +160,7 @@ class _PredictBase(unittest.TestCase):
         vector.title = "SQLite boolean blind test"
         vector.where = 1
         vector.payload = ""
+        vector.trueCode = vector.falseCode = 200
         kb.injection.data = {PAYLOAD.TECHNIQUE.BOOLEAN: vector}
         kb.knownAnswers = {PAYLOAD.TECHNIQUE.BOOLEAN: False}
         setTechnique(PAYLOAD.TECHNIQUE.BOOLEAN)
@@ -157,7 +168,9 @@ class _PredictBase(unittest.TestCase):
 
         self.probes = 0
 
-        if lz == "miss":
+        if lz == "real":
+            inf._probeLzCondition = self._savedProbe
+        elif lz == "miss":
             def missProbe(condition, timeBasedCompare):
                 self.probes += 1
                 incrementCounter(getTechnique())
@@ -277,6 +290,51 @@ class TestLzReuse(_PredictBase):
         count, values = self._extractSequence(_DATES, contextOrder=2, contextAlpha=12.0, lz=True)
         self.assertEqual(values, _DATES)
         self.assertGreater(count, 0)
+
+
+class TestDumpColumns(_PredictBase):
+    """All of the optimizations together (i.e. none of them being replaced), where only the number of requests is allowed to be affected"""
+
+    COLUMNS = (     # Note: highest allowed number of requests is around 5% higher than the currently needed one
+        (["https://example.com/?id=%d" % (_ * 7) for _ in range(8)], 326),
+        (["active", "active", "blocked", "active", "it's", "active", "it's", "blocked", "active", "active"], 165),
+        (["O'Brien-%d" % (_ % 4) for _ in range(8)], 139),
+        ([u"\u0161\u0111", "Foo", "foo", "foo ", "  foo", "f\noo", "foo", "FOO", "%d %s"], 273),
+        (["2026-12-%02d 1%d:00" % (_, _) for _ in range(1, 9)], 394),
+    )
+
+    def setUp(self):
+        super(TestDumpColumns, self).setUp()
+        self._savedAgent = save_attrs(inf.agent, "prefixQuery", "suffixQuery", "payload")
+        inf.agent.prefixQuery = inf.agent.suffixQuery = lambda query, *args, **kwargs: query
+        inf.agent.payload = lambda *args, **kwargs: kwargs["newValue"]
+        self._savedUnescaper = dict(inf.unescaper)
+        inf.unescaper["SQLite"] = Syntax.escape
+        for dbms in ("SAP HANA", "Firebird", "Informix"):
+            inf.unescaper[dbms] = lambda expression, quote=True: expression
+
+    def tearDown(self):
+        restore_attrs(self._savedAgent)
+        inf.unescaper.clear()
+        inf.unescaper.update(self._savedUnescaper)
+        super(TestDumpColumns, self).tearDown()
+
+    def test_values(self):
+        # Note: lower number of requests is a perfectly fine reason for lowering the limits
+        for values, limit in self.COLUMNS:
+            count, extracted = self._extractSequence(values, contextOrder=2, lz="real")
+            self.assertEqual(extracted, values)
+            self.assertLessEqual(count, limit, msg=values[0])
+            self.assertEqual(self.errors, [])
+
+    def test_apostrophe(self):
+        # some of DBMSes have no escaping (e.g. CHR()), thus such values have to be used in their quoted form
+        values = ["it's", "it's", "o'", "it's", "'", "o'", "a'''b", "it's"]
+        for dbms in ("SQLite", "SAP HANA", "Firebird", "Informix"):
+            set_dbms(dbms)
+            self.assertEqual(self._extractSequence(values, contextOrder=2, lz="real", litmus=True)[1], values, msg=dbms)
+            self.assertFalse(kb.reliabilityAlarm, msg=dbms)     # i.e. "extracted data might be unreliable"
+            self.assertEqual(self.errors, [], msg=dbms)
 
 
 def tearDownModule():
