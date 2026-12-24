@@ -60,7 +60,7 @@
 * Added support for DuckDB and Trino as forks.
 * Added the switch `--esperanto`. It enumerates a back-end DBMS that sqlmap cannot identify.
 * Added XQuery support to the switch `--xpath`. XQuery is a superset of XPath, so the same injection point gives more. On a back-end that supports it, sqlmap reads a file through `unparsed-text()`.
-* Added error-based payloads for CUBRID, InterSystems Cache, Virtuoso, H2, Firebird, and Vertica.
+* Added error-based payloads for CUBRID, InterSystems Cache, Virtuoso, H2, Firebird, Vertica, SAP HANA, and Microsoft Access.
 * Added time-based payloads for CUBRID.
 * Added a boolean-based blind payload for the MySQL ORDER BY clause.
 * The option `--suffix` now also applies to the DNS exfiltration queries.
@@ -177,6 +177,9 @@
 * Corrected a hang on Ctrl-C with Python 3.14.
 * sqlmap now turns off an attached debugger, profiler, or coverage tool (`sys.monitoring`) at the start, because with one attached, CPython can corrupt the local variables. When sqlmap crashes with the experimental Python JIT compiler on, it asks to run again without it.
 * The crash report now shows the CPU and the JIT or free-threading mode of the interpreter. sqlmap also warns about the Vmin Shift instability of Intel 13th and 14th generation CPUs.
+* Corrected Microsoft Access, now tested on a real one: NULL and blank values were swapped, long and non-ASCII values were damaged, and the UNION technique needed a readable system table. sqlmap now looks for a usable table itself (`--union-from` still sets it).
+* Corrected the dumps on DBMSes without row numbers (e.g. Microsoft Access) and with `--force-pivoting`. Duplicate rows, and rows without a unique column, were lost.
+* When the column names can't be read, the option `-C` now makes sqlmap check only the given columns.
 
 ## Changed behavior
 
