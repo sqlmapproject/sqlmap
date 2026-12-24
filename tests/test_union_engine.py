@@ -34,6 +34,7 @@ from lib.core.datatype import AttribDict
 from lib.core.enums import HEURISTIC_TEST, PAYLOAD, PLACE
 from lib.core.threads import getCurrentThreadData
 from lib.request.connect import Connect
+import lib.request.connect as connect
 import lib.techniques.union.test as ut
 import lib.techniques.union.use as uu
 
@@ -505,6 +506,12 @@ class TestMysqlJsonAggNoCast(unittest.TestCase):
             uu.unionUse("SELECT id,name FROM users")
             self.assertTrue("IFNULL(id,' '),IFNULL(name,' ')))" in seen[0], seen[0])
 
+            # GROUP_CONCAT() and LIST() skip the whole row in case of a NULL value
+            for dbms in ("H2", "HSQLDB", "Firebird"):
+                set_dbms(dbms)
+                uu.unionUse("SELECT id,name FROM users")
+                self.assertTrue("||COALESCE(id||'',' ')||" in seen[-1] and "||COALESCE(name||'',' ')||" in seen[-1], seen[-1])
+
             # NULL has to be distinguishable from an empty value (i.e. '' || NULL || '')
             conf.noCast = False
             set_dbms("Oracle")
@@ -512,6 +519,118 @@ class TestMysqlJsonAggNoCast(unittest.TestCase):
             self.assertTrue("(NVL(id||'',' ')||" in seen[-1] and "||NVL(name||'',' ') NULL ON NULL)" in seen[-1], seen[-1])
         finally:
             uu.initTechnique, uu._oneShotUnionUse, conf.noCast, kb.jsonAggMode = saved
+
+
+class TestUnionRows(unittest.TestCase):
+    """Dumps an actual table through a page showing the results of UNION (MySQL queries are being run on SQLite)"""
+
+    ROWS = [(1, "luther", None, "blissett"), (2, "fluffy", "", "it's"), (3, None, None, "a \\ \"b\""), (4, "wu", " x ", u"\u0161\u0111\u4e2d")] + [(_, "user%d" % _, None, "x" * _) for _ in range(5, 12)]
+
+    class _JsonArrayAgg(object):
+        def __init__(self):
+            self.values = []
+
+        def step(self, value):
+            self.values.append(value)
+
+        def finalize(self):
+            return json.dumps(self.values)
+
+    def setUp(self):
+        self._conf = dict((_, conf.get(_)) for _ in ("api", "base64Parameter", "batch", "binaryFields", "code", "disableJson", "eta", "forcePartial", "hexConvert", "limitStart", "limitStop", "noCast", "parameters", "paramDict", "reportJson", "threads", "verbose"))
+        self._kb = dict((_, kb.get(_)) for _ in ("bruteMode", "counters", "forcePartialUnion", "jsonAggMode", "knownAnswers", "nchar", "partRun", "respTruncated", "safeCharEncode", "tableFrom", "targetLost", "testMode", "threadContinue", "unionDuplicates", "unionTemplate"))
+        self._data, self._technique = kb.injection.data, getCurrentThreadData().technique
+        self._attrs = save_attrs(uu, "initTechnique", "hashDBRetrieve", "hashDBWrite", "JSON_AGG_CHUNK_ROWS", "singleTimeWarnMessage") + save_attrs(agent, "payload") + save_attrs(Connect, "queryPage") + save_attrs(connect, "TARGET_RECOVERY_DELAYS")
+
+        for _ in self._conf:
+            conf[_] = None
+        conf.base64Parameter, conf.batch, conf.threads, conf.verbose = (), True, 1, 0
+        kb.update({"bruteMode": False, "counters": {PAYLOAD.TECHNIQUE.UNION: 0}, "jsonAggMode": False, "knownAnswers": {}, "nchar": False, "respTruncated": False, "safeCharEncode": False, "targetLost": False, "testMode": False, "threadContinue": True})
+        set_dbms("MySQL")
+        getCurrentThreadData().technique = PAYLOAD.TECHNIQUE.UNION
+        kb.injection.data = {PAYLOAD.TECHNIQUE.UNION: AttribDict({"where": PAYLOAD.WHERE.ORIGINAL, "vector": (1, 3, "-- -", "", "", "NULL", PAYLOAD.WHERE.ORIGINAL, False, False, None, None)})}
+
+        self.session, self.warnings, self.queries, self.limit, self.failing = {}, [], [], None, ()
+        uu.initTechnique, uu.JSON_AGG_CHUNK_ROWS, uu.singleTimeWarnMessage = lambda technique: None, 4, self.warnings.append
+        uu.hashDBRetrieve, uu.hashDBWrite = lambda key, *args, **kwargs: self.session.get(key), self.session.__setitem__
+        agent.payload = lambda **kwargs: kwargs["newValue"]
+        Connect.queryPage = staticmethod(self._queryPage)
+        connect.TARGET_RECOVERY_DELAYS = (0,) * 5
+
+        self.connection = sqlite3.connect(":memory:", check_same_thread=False)
+        self.connection.create_function("CONCAT", -1, lambda *args: None if None in args else "".join("%s" % _ for _ in args))
+        self.connection.create_function("CONCAT_WS", -1, lambda delimiter, *args: delimiter.join("%s" % _ for _ in args if _ is not None))
+        self.connection.create_aggregate("JSON_ARRAYAGG", 1, self._JsonArrayAgg)
+        self.connection.execute("CREATE TABLE users(id INTEGER,name TEXT,note TEXT,surname TEXT)")
+        self.connection.executemany("INSERT INTO users VALUES(?,?,?,?)", self.ROWS)
+
+    def tearDown(self):
+        self.connection.close()
+        restore_attrs(self._attrs)
+        conf.update(self._conf)
+        kb.update(self._kb)
+        kb.injection.data, getCurrentThreadData().technique = self._data, self._technique
+        reset_dbms()
+
+    def _queryPage(self, payload=None, content=False, raise404=True, **kwargs):
+        self.queries.append(payload)
+        kb.respTruncated = False    # Note: as by Connect.getPage()
+        if len(self.queries) in self.failing:
+            return "Please log in", None, 200
+        query = re.sub(r"\b0x([0-9a-f]+)", r"CAST(X'\1' AS TEXT)", payload).replace("-- -", "")
+        query = re.sub(r"CONVERT\((.+) USING utf8mb4\) COLLATE utf8mb4_bin", r"\1", query)
+        try:
+            rows = self.connection.execute("SELECT NULL,NULL,NULL WHERE 1=0%s" % query).fetchall()
+        except sqlite3.OperationalError:
+            return "You have an error in your SQL syntax", None, 500
+        return "".join("<li>%s</li>" % row[1] for row in rows)[:self.limit], None, 200
+
+    def _dump(self, columns="id,name,note,surname", dump=True):
+        return sorted(([int(_[0])] + list(_[1:]) for _ in uu.unionUse("SELECT %s FROM users ORDER BY id" % columns, dump=dump)), key=lambda _: _[0])
+
+    def _expected(self, start=1, stop=None):
+        return [[row[0]] + [' ' if _ is None else _ for _ in row[1:]] for row in self.ROWS[start - 1:stop]]
+
+    def test_rows(self):
+        for conf.noCast in (None, True):
+            # one request for everything, windows of 4 rows (being cut in half when needed), and one request per row
+            for self.limit, conf.disableJson, kb.injection.data[PAYLOAD.TECHNIQUE.UNION].where, expected in ((None, None, PAYLOAD.WHERE.ORIGINAL, (1, 0)), (300, None, PAYLOAD.WHERE.ORIGINAL, (5, 1)), (120, None, PAYLOAD.WHERE.ORIGINAL, (9, 2)), (None, True, PAYLOAD.WHERE.NEGATIVE, (12, 0)), (None, True, PAYLOAD.WHERE.ORIGINAL, (1, 0))):
+                if conf.noCast and conf.disableJson:
+                    continue    # Note: rows having NULL can't be retrieved
+                self.session.clear()
+                del self.queries[:]
+                self.assertEqual(self._dump(), self._expected(), (conf.noCast, self.limit, conf.disableJson))
+                count = len(self.queries)
+
+                # everything is being resumed (except of what couldn't be retrieved)
+                self.assertEqual(self._dump(), self._expected())
+                self.assertEqual((count, len(self.queries) - count), expected)
+
+    def test_expressions(self):
+        # output columns are being referenced by their (existing) aliases outside of the window
+        self.limit = 200
+        self.assertEqual(self._dump("id AS num, users.name AS `x`, IFNULL(CAST(id AS CHAR), '-'),LENGTH(surname)"), [[row[0], ' ' if row[1] is None else row[1], str(row[0]), str(len(row[3]))] for row in self.ROWS])
+        self.assertIn("JSON_ARRAYAGG", self.queries[-1])
+
+    def test_small_table(self):
+        # Note: windows would only waste requests in case of a small table and a problem other than the size
+        for uu.JSON_AGG_CHUNK_ROWS, expected in ((11, True), (12, False)):
+            self.session.clear()
+            del self.queries[:]
+            self.failing = (1,)
+            self.assertEqual(self._dump(), self._expected())
+            self.assertEqual(any("LIMIT 0," in _ for _ in self.queries), expected)
+
+    def test_outage(self):
+        # rows missing because of the target itself (e.g. expired session) must not look like missing ones
+        conf.disableJson = True
+        kb.injection.data[PAYLOAD.TECHNIQUE.UNION].where = PAYLOAD.WHERE.NEGATIVE
+        for start in range(2, 13):
+            for count in (2, 4):     # Note: request and following check(s)
+                self.session.clear()
+                del self.queries[:]
+                self.failing, kb.knownAnswers, kb.targetLost = range(start, start + count), {}, False
+                self.assertEqual(self._dump(), self._expected(), (start, count))
 
 
 if __name__ == "__main__":
