@@ -94,7 +94,7 @@ class TestIdentifierQuoting(unittest.TestCase):
         names = foldIdentificatorCase('users,"foo,bar"').split(',')
         self.assertEqual([unsafeSQLIdentificatorNaming(_) for _ in names], ["users", "foo,bar"])
         self.assertEqual(foldIdentificatorCase(names[1]), names[1])
-        for dbms, name, expected in ((DBMS.PGSQL, '"foo""bar"', 'foo"bar'), (DBMS.MSSQL, "[br[ack]]et]", "br[ack]et"), (DBMS.MSSQL, "br[ack]et", "br[ack]et"), (DBMS.MYSQL, "`foo``bar`", "foo`bar"), (DBMS.ORACLE, "foo bar", "FOO BAR"), (DBMS.ORACLE, '"foo bar"', "foo bar")):
+        for dbms, name, expected in ((DBMS.PGSQL, '"foo""bar"', 'foo"bar'), (DBMS.MSSQL, "[br[ack]]et]", "br[ack]et"), (DBMS.MSSQL, "br[ack]et", "br[ack]et"), (DBMS.MYSQL, "`foo``bar`", "foo`bar"), (DBMS.ORACLE, "Foo Bar", "Foo Bar"), (DBMS.ORACLE, "foo", "FOO"), (DBMS.ORACLE, '"foo bar"', "foo bar")):
             set_dbms(dbms)
             self.assertEqual(unsafeSQLIdentificatorNaming(safeSQLIdentificatorNaming(foldIdentificatorCase(name))), expected)
 
@@ -132,6 +132,7 @@ class TestIdentifierQuoting(unittest.TestCase):
         for dbms in UPPER_CASE_DBMSES:
             set_dbms(dbms)
             self.assertEqual(foldIdentificatorCase('users,"OrderItem",Logs'), 'USERS,"OrderItem",LOGS', msg=dbms)
+            self.assertEqual(foldIdentificatorCase('users, Order Items'), 'USERS, Order Items', msg=dbms)
             self.assertEqual(safeSQLIdentificatorNaming(foldIdentificatorCase("users"), True), "USERS", msg=dbms)
         for dbms in (DBMS.MYSQL, DBMS.PGSQL, DBMS.MSSQL, DBMS.SQLITE):
             set_dbms(dbms)

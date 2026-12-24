@@ -442,10 +442,12 @@ class Databases(object):
                                 tables.append(safeSQLIdentificatorNaming(table, True))
                     else:
                         for index in indexRange:
+                            pivotValue = unsafeSQLIdentificatorNaming(tables[-1]).replace("'", "''") if tables else " "
+
                             if Backend.isDbms(DBMS.SYBASE):
-                                query = _query % (db, (tables[-1] if tables else " "))
+                                query = _query % (db, pivotValue)
                             elif Backend.getIdentifiedDbms() in (DBMS.MAXDB, DBMS.ACCESS, DBMS.MCKOI, DBMS.EXTREMEDB):
-                                query = _query % (tables[-1] if tables else " ")
+                                query = _query % pivotValue
                             elif Backend.getIdentifiedDbms() in (DBMS.SQLITE, DBMS.FIREBIRD):
                                 query = _query % index
                             elif Backend.getIdentifiedDbms() in (DBMS.HSQLDB, DBMS.INFORMIX, DBMS.FRONTBASE, DBMS.VIRTUOSO):

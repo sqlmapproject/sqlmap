@@ -367,7 +367,9 @@ class Takeover(Abstraction, Metasploit, ICMPsh, Registry):
 
     def _regInit(self):
         if not isStackingAvailable() and not conf.direct:
-            return
+            errMsg = "it is only possible to access the Windows registry "
+            errMsg += "if stacked queries are supported"
+            raise SqlmapUnsupportedDBMSException(errMsg)
 
         self.checkDbmsOs()
 

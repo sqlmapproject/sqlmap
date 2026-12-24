@@ -46,7 +46,6 @@ from lib.core.settings import FUZZ_UNION_ERROR_REGEX
 from lib.core.settings import FUZZ_UNION_MAX_COLUMNS
 from lib.core.settings import FUZZ_UNION_MAX_REQUESTS
 from lib.core.settings import LIMITED_ROWS_TEST_NUMBER
-from lib.core.settings import MAX_RATIO
 from lib.core.settings import MIN_RATIO
 from lib.core.settings import MIN_STATISTICAL_RANGE
 from lib.core.settings import MIN_UNION_RESPONSES

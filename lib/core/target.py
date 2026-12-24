@@ -464,6 +464,16 @@ def _setRequestParams():
         errMsg += "within the given request data"
         raise SqlmapGenericException(errMsg)
 
+    elif conf.testParameter and not conf.multipleTargets:
+        known = set(USER_AGENT_ALIASES + REFERER_ALIASES + HOST_ALIASES)
+        known.update(_.lower() for place in conf.paramDict for name in conf.paramDict[place] for _ in (place, name, removePostHintPrefix(name)))
+        missing = [_ for _ in conf.testParameter if _.lower() not in known]
+
+        if missing:
+            warnMsg = "provided parameter(s) '%s' not found " % ','.join(missing)
+            warnMsg += "within the given request data"
+            logger.warning(warnMsg)
+
     if conf.csrfToken:
         if not any(re.search(conf.csrfToken, ' '.join(_), re.I) for _ in (conf.paramDict.get(PLACE.GET, {}), conf.paramDict.get(PLACE.POST, {}), conf.paramDict.get(PLACE.COOKIE, {}))) and not re.search(r"\b%s\b" % conf.csrfToken, "%s %s" % (conf.data or "", conf.parameters.get(PLACE.GET) or "")) and not any(re.search(r"\A%s\Z" % conf.csrfToken, _[0], re.I) for _ in conf.httpHeaders) and conf.csrfToken not in conf.paramDict.get(PLACE.COOKIE, {}) and not any(re.search(conf.csrfToken, _, re.I) for _ in conf.paramDict.get(PLACE.URI, {}).values()):
             errMsg = "anti-CSRF token parameter '%s' not " % conf.csrfToken._original

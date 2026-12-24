@@ -7,6 +7,7 @@ See the file 'LICENSE' for copying permission
 
 from __future__ import print_function
 
+import difflib
 import os
 import re
 import shlex
@@ -109,6 +110,15 @@ def cmdLineParser(argv=None):
 
     usage = "%s%s [options]" % ("%s " % os.path.basename(sys.executable) if not IS_WIN else "", "\"%s\"" % _ if " " in _ else _)
     parser = ArgumentParser(usage=usage)
+    parserError = parser.error
+
+    def _error(msg):
+        msg = "%s" % msg
+        match = re.search(r"(?:no such option|unrecognized arguments): (--[\w-]+)", msg)
+        closest = difflib.get_close_matches(match.group(1), get_all_options(parser), 1) if match else None
+        parserError("%s (did you mean '%s'?)" % (msg, closest[0]) if closest else msg)
+
+    parser.error = _error
 
     try:
         parser.add_argument("--hh", dest="advancedHelp", action="store_true",

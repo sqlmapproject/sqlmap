@@ -16,6 +16,7 @@ writes a conf/kb field saves and restores it via the _preserve() helper so the
 shared state stays pristine for the other test files in the suite.
 """
 
+import collections
 import contextlib
 import logging
 import os
@@ -24,6 +25,7 @@ import shutil
 import socket
 import sys
 import tempfile
+import time
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -48,6 +50,7 @@ from lib.core.exception import SqlmapSyntaxException
 from lib.core.exception import SqlmapSystemException
 from lib.core.exception import SqlmapUnsupportedDBMSException
 from lib.core.exception import SqlmapValueException
+from thirdparty import six
 from thirdparty.six.moves import urllib as _urllib
 
 import lib.core.option as option
@@ -1907,6 +1910,51 @@ class TestStandaloneModesIgnoreStdin(unittest.TestCase):
             args = cmdLineParser(argv)
             self.assertFalse(args.stdinPipe, argv)
 
+
+
+class TestMistypedOption(unittest.TestCase):
+    def test_closest_option_is_suggested(self):
+        from lib.parse import cmdline
+
+        for argv, expected in ((["-u", "http://a/?id=1", "--tabels"], "did you mean '--tables'?"), (["-u", "http://a/?id=1", "--qwxzy"], "--qwxzy\n")):
+            saved, sys.stderr = sys.stderr, six.StringIO()
+            try:
+                self.assertRaises(SystemExit, cmdline.cmdLineParser, ["sqlmap.py"] + argv)
+                self.assertIn(expected, sys.stderr.getvalue())
+            finally:
+                sys.stderr = saved
+
+
+class TestSocketPreConnect(unittest.TestCase):
+    def test_closed_connection_is_not_used(self):
+        # server can drop idle (i.e. made in advance) connections sooner than those get used
+        server = socket.socket()
+        accepted = []
+        create_connection = socket.create_connection
+        with _preserve(conf, "disablePrecon"), _preserve(kb, "threadContinue"):
+            try:
+                server.bind(("127.0.0.1", 0))
+                server.listen(5)
+                conf.disablePrecon, kb.threadContinue = False, False
+                option._setSocketPreConnect()
+                address = server.getsockname()
+                for closed in (True, False):
+                    ready = socket._create_connection(address)
+                    accepted.append(server.accept()[0])
+                    if closed:
+                        accepted[-1].close()
+                        time.sleep(0.1)
+                    socket._ready[((address,), frozenset())] = collections.deque([(ready, time.time())])
+                    used = socket.create_connection(address)
+                    self.assertEqual(used is ready, not closed)
+                    accepted.extend((ready, used))
+            finally:
+                for _ in accepted + [server]:
+                    _.close()
+                socket.create_connection = create_connection
+                for _ in ("_create_connection", "_ready"):
+                    if hasattr(socket, _):
+                        delattr(socket, _)
 
 
 class TestTemporaryDirectory(unittest.TestCase):

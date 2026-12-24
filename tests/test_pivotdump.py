@@ -28,7 +28,7 @@ class TestPivotDumpTable(unittest.TestCase):
     def setUp(self):
         self._getValue, self._unescaper = P.inject.getValue, P.unescaper
         P.unescaper = Unescaper()   # Note: DBMS specific escaping could be registered by other tests
-        self._saved = dict((_, conf.get(_)) for _ in ("pivotColumn", "limitStart", "limitStop", "dumpWhere", "tbl", "db"))
+        self._saved = dict((_, conf.get(_)) for _ in ("db", "pivotColumn", "limitStart", "limitStop", "dumpWhere", "tbl"))
         for _ in self._saved:
             conf[_] = None
         set_dbms("Sybase")

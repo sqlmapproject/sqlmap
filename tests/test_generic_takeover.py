@@ -633,6 +633,18 @@ class TestTakeover(_GenericBase):
         self.assertEqual(t.regCalls[-1], ("read", "HKLM\\Soft", "Name"))
         self.assertEqual(t._regInitCalled, 1)
 
+    def test_reg_without_stacking(self):
+        # used to end with (e.g.) "on Microsoft Access it is not possible to write files"
+        from lib.core.exception import SqlmapUnsupportedDBMSException
+
+        set_dbms("Microsoft Access")
+        original, tmod.isStackingAvailable = tmod.isStackingAvailable, lambda: False
+        try:
+            conf.direct = None
+            self.assertRaises(SqlmapUnsupportedDBMSException, tmod.Takeover._regInit, _TestTakeover())
+        finally:
+            tmod.isStackingAvailable = original
+
     def test_reg_read_defaults(self):
         set_dbms("Microsoft SQL Server")
         conf.regKey = None

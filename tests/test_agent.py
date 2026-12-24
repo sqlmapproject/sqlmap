@@ -632,6 +632,15 @@ class TestWhereQuery(DbmsStateMixin, unittest.TestCase):
         out = agent.whereQuery("SELECT a FROM t")
         self.assertIn("WHERE id>10", out, msg=out)
 
+    def test_leading_keyword_is_dropped(self):
+        from lib.core.option import _cleanupOptions
+
+        set_dbms(DBMS.MYSQL)
+        conf.dumpWhere = " where id>10"
+        conf.tbl = None
+        _cleanupOptions()
+        self.assertEqual(agent.whereQuery("SELECT a FROM t"), "SELECT a FROM t WHERE id>10")
+
     def test_existing_where_gets_anded(self):
         set_dbms(DBMS.MYSQL)
         conf.dumpWhere = "id>10"
@@ -1082,6 +1091,12 @@ class TestMaxDBQueries(unittest.TestCase):
         self.assertEqual(agent.forgeCaseStatement("1=1").count(" FROM "), 1)
         self.assertTrue(agent.forgeCaseStatement("1=1").endswith(" FROM DUAL"))
 
+    def test_output_length(self):
+        # LENGTH(id) of a number is a length of its internal representation, while (e.g.) CHR((SELECT ...)) is not allowed
+        set_dbms("SAP MaxDB")
+        self.assertIn("LENGTH(CHR(id))", agent.forgeQueryOutputLength("SELECT id FROM users"))
+        self.assertIn("LENGTH((SELECT MAX(id) FROM users))", agent.forgeQueryOutputLength("SELECT MAX(id) FROM users"))
+
     def test_no_cast(self):
         # there is no implicit casting (e.g. "SUBSTR((SELECT COUNT(*) FROM t),1,1)>'1'")
         set_dbms("SAP MaxDB")
@@ -1108,12 +1123,6 @@ class TestMaxDBQueries(unittest.TestCase):
             self.assertEqual(agent.nullAndCastField("name"), "VALUE(HEX(CONCAT('.',CHR(name))),'20')")
         finally:
             conf.hexConvert = saved
-
-    def test_output_length(self):
-        # LENGTH(id) of a number is a length of its internal representation, while (e.g.) CHR((SELECT ...)) is not allowed
-        set_dbms("SAP MaxDB")
-        self.assertIn("LENGTH(CHR(id))", agent.forgeQueryOutputLength("SELECT id FROM users"))
-        self.assertIn("LENGTH((SELECT MAX(id) FROM users))", agent.forgeQueryOutputLength("SELECT MAX(id) FROM users"))
 
 
 class TestMssqlOutputLength(unittest.TestCase):

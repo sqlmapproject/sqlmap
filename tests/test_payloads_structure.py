@@ -150,6 +150,13 @@ class TestHeavyQueries(unittest.TestCase):
             for value in (test.vector, test.request.payload):
                 self.assertNotIn(",RDB$FUNCTIONS", value, msg=test.title)
 
+    def test_access_condition(self):
+        # both branches of IIF() are being evaluated if condition has a subquery, hence only the size can depend on it
+        tests = [_ for _ in conf.tests if "Microsoft Access" in _.title and "heavy query" in _.title]
+        self.assertEqual(len(tests), 3)
+        for test in tests:
+            self.assertIn("STRING(IIF([INFERENCE],[SLEEPTIME]00000,1),'a')", test.vector, msg=test.title)
+
 
 class TestInlineQueries(unittest.TestCase):
     def test_usable_as_subquery(self):

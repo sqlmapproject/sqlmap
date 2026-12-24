@@ -383,6 +383,24 @@ class TestSetRequestParams(_TargetTestBase):
         _setRequestParams()
         self.assertIn(PLACE.USER_AGENT, conf.paramDict)
 
+    def test_missing_test_parameter_is_reported(self):
+        for testParameter, missing in ((["uid", "idd"], "idd"), (["uid", "sess"], None), (["uid", "user-agent"], None)):
+            self._fresh()
+            conf.batch = True
+            conf.cookie = "sess=abc; uid=5"
+            conf.httpHeaders = [(HTTP_HEADER.USER_AGENT, "Mozilla")]
+            conf.testParameter = testParameter
+            messages = []
+            original, target.logger.warning = target.logger.warning, messages.append
+            try:
+                _setRequestParams()
+            finally:
+                target.logger.warning = original
+            messages = [_ for _ in messages if "not found within" in _]
+            self.assertEqual(len(messages), 1 if missing else 0, msg=messages)
+            if missing:
+                self.assertIn("'%s'" % missing, messages[0])
+
     def test_no_uri_injections_with_test_parameter(self):
         # Note: URL itself used to be offered (and tested) although some other parameter was explicitly asked for
         for testParameter in (["uid"], None):

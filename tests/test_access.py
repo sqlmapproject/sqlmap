@@ -184,9 +184,37 @@ class TestQueries(_AccessCase):
         # Note: there is no paging support
         query = agent.limitQuery(3, "SELECT id,UCASE(name) FROM users WHERE id>1 ORDER BY id", "UCASE(name)", "id")
         self.assertIn("SELECT TOP 1 sqlmap_c1 FROM (SELECT id,UCASE(name) AS sqlmap_c1,'.'&(MID(id,1,", query)
-        self.assertIn("(SELECT TOP 4 qk FROM (", query)
-        self.assertTrue(query.endswith(" ORDER BY qk) HAVING COUNT(*)>3)"))
-        self.assertEqual(query.count(" FROM users WHERE id>1 ORDER BY id)"), 2)
+        self.assertIn("(SELECT TOP 4 * FROM (SELECT qk,qo0 FROM (SELECT id,", query)
+        self.assertIn(",id AS qo0 FROM users WHERE id>1)) ORDER BY qo0,qk) ORDER BY qo0 DESC,qk DESC)", query)
+        self.assertNotIn("ORDER BY id", query)
+
+        query = agent.limitQuery(3, "SELECT id,name AS x FROM users ORDER BY 2 DESC, LEN(name)")
+        self.assertIn(",name AS qo0,LEN(name) AS qo1 FROM users)", query)
+        self.assertIn(" ORDER BY qo0 DESC,qo1,qk) ORDER BY qo0,qo1 DESC,qk DESC)", query)
+
+        self.assertTrue(agent.limitQuery(3, "SELECT name FROM users", "name").endswith(" FROM users) ORDER BY qk) HAVING COUNT(*)>3)"))
+
+    def test_blind_tables(self):
+        # last found name is part of the next query
+        from plugins.generic.databases import Databases
+
+        names, seen = ["MSysACEs", "Order Items", "it's"], []
+
+        def getValue(query, *args, **kwargs):
+            if "COUNT(" in query:
+                return str(len(names))
+            seen.append(re.search(r"Name>'(.*)'\Z", query).group(1))
+            return names[len(seen) - 1]
+
+        self._patch(inject, getValue=getValue)
+        self._patch(kb.data, cachedTables={})
+        self._patch(kb.injection, data={inject.PAYLOAD.TECHNIQUE.BOOLEAN: {}})
+        names.append("users")
+        conf.db = "testdb"
+        handler = Databases()
+        handler.forceDbmsEnum = lambda: None
+        self.assertEqual(len(handler.getTables(bruteForce=False)["testdb"]), 4)
+        self.assertEqual(seen, [" ", "MSysACEs", "Order Items", "it''s"])
 
     def test_limit_query_top(self):
         self.assertIn("(SELECT TOP 5 name,", agent.limitQuery(3, "SELECT TOP 5 name FROM users ORDER BY id DESC", "name", "name"))

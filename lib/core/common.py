@@ -527,10 +527,10 @@ class Backend(object):
             dbms = Backend.getDbms()
         elif kb.get("injection") and kb.injection.dbms:
             dbms = unArrayizeValue(kb.injection.dbms)
-        elif Backend.getErrorParsedDBMSes():
-            dbms = unArrayizeValue(Backend.getErrorParsedDBMSes())
         elif conf.get("dbms"):
             dbms = conf.get("dbms")
+        elif Backend.getErrorParsedDBMSes():
+            dbms = unArrayizeValue(Backend.getErrorParsedDBMSes())
 
         return aliasToDbmsEnum(dbms)
 
@@ -4786,6 +4786,8 @@ def foldIdentificatorCase(names):
     >>> kb.forcedDbms = DBMS.ORACLE
     >>> getText(foldIdentificatorCase('users,"userLogs"'))
     'USERS,"userLogs"'
+    >>> getText(foldIdentificatorCase('users, Order Items'))
+    'USERS, Order Items'
     >>> kb.forcedDbms = DBMS.MYSQL
     >>> getText(foldIdentificatorCase('users'))
     'users'
@@ -4800,9 +4802,10 @@ def foldIdentificatorCase(names):
                 quote = ']' if match.group(1)[0] == '[' else match.group(1)[0]
                 return match.group(0) if any((conf.noEscape, conf.unsafeNaming, IDENTIFICATOR_CHAR_MARKER[:6] in match.group(1))) else safeSQLIdentificatorNaming(match.group(1)[1:-1].replace(quote * 2, quote))
             else:
-                return match.group(0).upper() if Backend.getIdentifiedDbms() in UPPER_CASE_DBMSES else match.group(0)
+                # Note: names with a space or a hyphen are always created as quoted ones (i.e. in their original letter case)
+                return match.group(0).upper() if Backend.getIdentifiedDbms() in UPPER_CASE_DBMSES and not re.search(r"[\s-]", match.group(0)) else match.group(0)
 
-        retVal = re.sub(r"(?s)(?<![^,.\s])(\"(?:[^\"]|\"\")+\"|`(?:[^`]|``)+`|\[(?:[^\]]|\]\])+\])(?![^,.\s])|[^,.\s]+|[,.\s]+", _, names)
+        retVal = re.sub(r"(?s)(?<![^,.\s])(\"(?:[^\"]|\"\")+\"|`(?:[^`]|``)+`|\[(?:[^\]]|\]\])+\])(?![^,.\s])|[^,.\s]+(?:[^\S\r\n]+[^,.\s\"`\[]+)*|[,.\s]+", _, names)
 
     return retVal
 

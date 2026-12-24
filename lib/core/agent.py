@@ -348,9 +348,7 @@ class Agent(object):
             query = kb.injection.prefix or prefix or ""
 
             if "SELECT '[RANDSTR]'" in query:  # escaping of pre-WHERE prefixes
-                value = randomStr()
-                escaped = unescaper.escape(value, quote=False)
-                query = query.replace("'[RANDSTR]'", escaped if escaped != value else "'%s'" % value)   # Note: there is no escaping in case of an unknown DBMS (and some of the known ones)
+                query = query.replace("'[RANDSTR]'", unescaper.escape("'%s'" % randomStr()))
 
             if not (expression and expression[0] == ';') and not (query and query[-1] in ('(', ')') and expression and expression[0] in ('(', ')')) and not (query and query[-1] == '('):
                 query += " "
@@ -1423,8 +1421,25 @@ class Agent(object):
             fields = splitFields(untilFrom[len("SELECT "):])
             outer, inner = self._exposeFields(untilFrom, untilFrom)
             names = splitFields(outer[len("SELECT "):])
-            derived = "(%s%s,%s AS qk %s)" % (prefix, inner[len("SELECT "):], self.rowKey(fields), fromFrom)
-            limitedQuery = "SELECT TOP 1 %s FROM %s WHERE qk=(SELECT MAX(qk) FROM (SELECT TOP %d qk FROM %s ORDER BY qk) HAVING COUNT(*)>%d)" % (names[fields.index(field)] if uniqueField and field in fields else ','.join(names), derived, num + 1, derived, num)
+
+            index = (zeroDepthSearch(fromFrom, " ORDER BY ") or [len(fromFrom)])[-1]
+            order, columns = [], []
+            for key in splitFields(fromFrom[index + len(" ORDER BY "):]):   # Note: rows have to be retrieved in the requested order
+                match = re.search(r"(?is)\A\s*(.+?)(?:\s+(ASC|DESC))?\s*\Z", key)
+                if match:
+                    key = match.group(1)
+                    if key.isdigit() and 0 < int(key) <= len(fields):
+                        key = re.sub(r"(?i)\s+AS\s+\w+\Z", "", fields[int(key) - 1])
+                    columns.append("%s AS qo%d" % (key, len(columns)))
+                    order.append(("qo%d" % len(order), (match.group(2) or "").upper() == "DESC"))
+
+            derived = "(%s%s,%s AS qk%s %s)" % (prefix, inner[len("SELECT "):], self.rowKey(fields), "".join(",%s" % _ for _ in columns), fromFrom if "TOP" in prefix.upper() else fromFrom[:index])
+            if order:
+                ordered, reverse = (','.join(["%s%s" % (name, " DESC" if desc != inverted else "") for name, desc in order] + ["qk%s" % (" DESC" if inverted else "")]) for inverted in (False, True))
+                last = "SELECT MAX(qk) FROM (SELECT TOP 1 qk FROM (SELECT TOP %d * FROM (SELECT qk,%s FROM %s) ORDER BY %s) ORDER BY %s) HAVING (SELECT COUNT(*) FROM %s)>%d" % (num + 1, ','.join(_[0] for _ in order), derived, ordered, reverse, derived, num)
+            else:
+                last = "SELECT MAX(qk) FROM (SELECT TOP %d qk FROM %s ORDER BY qk) HAVING COUNT(*)>%d" % (num + 1, derived, num)
+            limitedQuery = "SELECT TOP 1 %s FROM %s WHERE qk=(%s)" % (names[fields.index(field)] if uniqueField and field in fields else ','.join(names), derived, last)
 
         elif Backend.isDbms(DBMS.MSSQL):
             forgeNotIn = True

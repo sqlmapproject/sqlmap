@@ -1116,6 +1116,29 @@ class TestBackendSetters(unittest.TestCase):
         self.assertEqual(Backend.getVersionList(), ["8.0", "8.1"])
 
 
+class TestIdentifiedDbms(unittest.TestCase):
+    def test_provided_over_error_parsed(self):
+        # content of the error page used to have precedence over the explicitly provided option '--dbms'
+        from lib.core.data import kb
+        from lib.core.enums import HEURISTIC_TEST
+        saved = dict((_, (_ in store, store.get(_), store)) for store, names in ((kb, ("htmlFp", "heuristicTest", "forcedDbms", "dbms", "injection", "stickyDBMS")), (conf, ("dbms", "dbmsHandler"))) for _ in names if not (store is conf and _ == "dbms"))
+        dbms = conf.get("dbms")
+        try:
+            kb.htmlFp, kb.heuristicTest = ["SAP MaxDB"], HEURISTIC_TEST.POSITIVE
+            kb.forcedDbms = kb.dbms = kb.injection = conf.dbmsHandler = None
+            conf.dbms = "SAP HANA"
+            self.assertEqual(Backend.getIdentifiedDbms(), "SAP HANA")
+            conf.dbms = None
+            self.assertEqual(Backend.getIdentifiedDbms(), "SAP MaxDB")
+        finally:
+            conf.dbms = dbms
+            for name, (present, value, store) in saved.items():
+                if present:
+                    store[name] = value
+                else:
+                    store.pop(name, None)
+
+
 class TestUrlencodeExtraBranches(unittest.TestCase):
     def test_like_percent_encoded(self):
         # '%' inside a LIKE '...' literal is encoded to %25

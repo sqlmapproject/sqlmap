@@ -247,6 +247,17 @@ class TestXmlWellFormed(unittest.TestCase):
                 if match and test.find("details/dbms_version") is not None:
                     self.assertTrue(match.group(1) in test.findtext("details/dbms_version"), title)
 
+    def test_sap_errors(self):
+        # SAP HANA and SAP MaxDB have almost the same JDBC driver messages
+        def dbms(message):
+            for element in ET.parse(os.path.join(ROOT, "data", "xml", "errors.xml")).getroot().iter("dbms"):
+                if any(re.search(_.get("regexp"), message, re.I) for _ in element.iter("error")):
+                    return element.get("value")
+        self.assertEqual(dbms("com.sap.db.jdbc.exceptions.JDBCDriverException: SAP DBTech JDBC: [257]: sql syntax error: incorrect syntax near"), "SAP HANA")
+        self.assertEqual(dbms("SAP DBTech JDBC: [257] (at 30): sql syntax error"), "SAP HANA")
+        self.assertEqual(dbms("com.sap.dbtech.jdbc.exceptions.DatabaseException: [-3014] (at 30): Invalid end of SQL statement"), "SAP MaxDB")
+        self.assertEqual(dbms("SAP DBTech JDBC: [-4004] (at 15): Unknown table name:FOO"), "SAP MaxDB")
+
     def test_hana_time_vectors(self):
         # Note: subqueries are being evaluated in advance (i.e. regardless of the used condition), hence condition has to be inside
         payloads = ET.parse(os.path.join(ROOT, "data", "xml", "payloads", "time_blind.xml")).getroot()

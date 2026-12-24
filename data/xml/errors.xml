@@ -152,7 +152,8 @@
         <error regexp="Warning.*?\Wmaxdb_"/>
         <error regexp="DriverSapDB"/>
         <error regexp="-3014.*?Invalid end of SQL statement"/>
-        <error regexp="com\.sap\.db(tech)?\.jdbc"/>
+        <error regexp="com\.sap\.dbtech\.jdbc"/>
+        <error regexp="SAP DBTech JDBC: \[-"/>
         <error regexp="\[-3008\].*?: Invalid keyword or missing delimiter"/>
     </dbms>
 
@@ -279,6 +280,7 @@
     </dbms>
 
     <dbms value="SAP HANA">
+        <error regexp="com\.sap\.db\.jdbc"/>
         <error regexp="SAP DBTech JDBC"/>
         <error regexp="invalid number: (not a valid number string|Failed to parse constant|SQL Error)"/>
         <error regexp="sql syntax error:.*?\(at pos \d+\)"/>

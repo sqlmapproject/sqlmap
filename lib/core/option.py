@@ -9,6 +9,7 @@ from __future__ import division
 
 import codecs
 import collections
+import errno
 import functools
 import glob
 import importlib
@@ -1279,6 +1280,14 @@ def _setSocketPreConnect():
             finally:
                 time.sleep(0.01 if not done else 0.001)
 
+    def _closed(candidate):
+        # Note: idle connection could be already closed by the server (i.e. short timeout for the first request)
+        try:
+            candidate.setblocking(False)
+            return not candidate.recv(1, socket.MSG_PEEK)
+        except socket.error as ex:
+            return ex.args[0] not in (errno.EAGAIN, errno.EWOULDBLOCK)
+
     def create_connection(*args, **kwargs):
         retVal = None
         stale = []
@@ -1291,7 +1300,7 @@ def _setSocketPreConnect():
             q = socket._ready[key]
             while len(q) > 0:
                 candidate, created = q.popleft()
-                if (time.time() - created) < PRECONNECT_CANDIDATE_TIMEOUT:
+                if (time.time() - created) < PRECONNECT_CANDIDATE_TIMEOUT and not _closed(candidate):
                     retVal = candidate
                     break
                 else:
@@ -1952,6 +1961,9 @@ def _cleanupOptions():
         conf.testParameter = [_.strip() for _ in re.split(PARAMETER_SPLITTING_REGEX, conf.testParameter)]
     else:
         conf.testParameter = []
+
+    if conf.dumpWhere:
+        conf.dumpWhere = re.sub(r"(?i)\A\s*WHERE\s+", "", conf.dumpWhere)
 
     if conf.ignoreCode:
         if conf.ignoreCode == IGNORE_CODE_WILDCARD:
