@@ -1098,6 +1098,8 @@ def hashRecognition(value):
     True
     >>> hashRecognition("foobar") == None
     True
+    >>> hashRecognition("4111111111111111") == None
+    True
     """
 
     retVal = None
