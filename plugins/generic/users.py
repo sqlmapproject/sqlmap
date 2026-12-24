@@ -85,9 +85,9 @@ class Users(object):
             if Backend.isDbms(DBMS.MYSQL) and Backend.isFork(FORK.DRIZZLE):
                 kb.data.isDba = "root" in (kb.data.currentUser or "")
             elif kb.data.currentUser:
-                query = queries[Backend.getIdentifiedDbms()].is_dba.query % kb.data.currentUser.split("@")[0]
+                query = queries[Backend.getIdentifiedDbms()].is_dba.query % kb.data.currentUser.split("@")[0].replace("'", "''")
         elif Backend.getIdentifiedDbms() in (DBMS.MSSQL, DBMS.SYBASE) and user is not None:
-            query = queries[Backend.getIdentifiedDbms()].is_dba.query2 % user
+            query = queries[Backend.getIdentifiedDbms()].is_dba.query2 % user.replace("'", "''")
         else:
             query = queries[Backend.getIdentifiedDbms()].is_dba.query
 
@@ -149,7 +149,7 @@ class Users(object):
 
             for index in indexRange:
                 if Backend.getIdentifiedDbms() in (DBMS.SYBASE, DBMS.MAXDB):
-                    query = rootQuery.blind.query % (kb.data.cachedUsers[-1] if kb.data.cachedUsers else " ")
+                    query = rootQuery.blind.query % (kb.data.cachedUsers[-1].replace("'", "''") if kb.data.cachedUsers else " ")
                 elif Backend.isDbms(DBMS.MYSQL) and Backend.isFork(FORK.DRIZZLE):
                     query = rootQuery.blind.query3 % index
                 elif condition:
@@ -205,7 +205,7 @@ class Users(object):
             condition = rootQuery.inband.condition
 
             if conf.user:
-                userCondition = " OR ".join("%s = '%s'" % (condition, user) for user in sorted(users))
+                userCondition = " OR ".join("%s = '%s'" % (condition, user.replace("'", "''")) for user in sorted(users))
                 query += " %s (%s)" % ("AND" if re.search(r"(?i)\bWHERE\b", query) else "WHERE", userCondition)
 
             if Backend.isDbms(DBMS.SYBASE):
@@ -281,6 +281,8 @@ class Users(object):
                     if user in retrievedUsers:
                         continue
 
+                    escaped = user.replace("'", "''")
+
                     if Backend.getIdentifiedDbms() in (DBMS.INFORMIX, DBMS.VIRTUOSO):
                         count = 1
                     else:
@@ -289,9 +291,9 @@ class Users(object):
                         logger.info(infoMsg)
 
                         if Backend.isDbms(DBMS.MSSQL) and Backend.isVersionGreaterOrEqualThan("2005"):
-                            query = rootQuery.blind.count2 % user
+                            query = rootQuery.blind.count2 % escaped
                         else:
-                            query = rootQuery.blind.count % user
+                            query = rootQuery.blind.count % escaped
 
                         if Backend.isDbms(DBMS.MYSQL) and fallback:
                             query = query.replace("authentication_string", "password")
@@ -323,21 +325,21 @@ class Users(object):
                     for index in indexRange:
                         if Backend.isDbms(DBMS.MSSQL):
                             if Backend.isVersionGreaterOrEqualThan("2005"):
-                                query = rootQuery.blind.query2 % (user, index, user)
+                                query = rootQuery.blind.query2 % (escaped, index, escaped)
                             else:
-                                query = rootQuery.blind.query % (user, index, user)
+                                query = rootQuery.blind.query % (escaped, index, escaped)
 
                             if fallback:
                                 query = query.replace("master.dbo.fn_varbintohexstr", "sys.fn_sqlvarbasetostr")
 
                         elif Backend.getIdentifiedDbms() in (DBMS.INFORMIX, DBMS.VIRTUOSO):
-                            query = rootQuery.blind.query % (user,)
+                            query = rootQuery.blind.query % (escaped,)
 
                         elif Backend.getIdentifiedDbms() in (DBMS.HSQLDB, DBMS.FRONTBASE):
-                            query = rootQuery.blind.query % (index, user)
+                            query = rootQuery.blind.query % (index, escaped)
 
                         else:
-                            query = rootQuery.blind.query % (user, index)
+                            query = rootQuery.blind.query % (escaped, index)
 
                         if Backend.isDbms(DBMS.MYSQL):
                             if fallback:
@@ -424,9 +426,9 @@ class Users(object):
 
             if conf.user:
                 if Backend.isDbms(DBMS.MYSQL) and kb.data.has_information_schema:
-                    userCondition = " OR ".join("%s LIKE '%%%s%%'" % (condition, user) for user in sorted(users))
+                    userCondition = " OR ".join("%s LIKE '%%%s%%'" % (condition, user.replace("'", "''")) for user in sorted(users))
                 else:
-                    userCondition = " OR ".join("%s = '%s'" % (condition, user) for user in sorted(users))
+                    userCondition = " OR ".join("%s = '%s'" % (condition, user.replace("'", "''")) for user in sorted(users))
 
                 query += " %s (%s)" % ("AND" if re.search(r"(?i)\bWHERE\b", query) else "WHERE", userCondition)
 
@@ -536,6 +538,8 @@ class Users(object):
                 outuser = user
                 if user in retrievedUsers:
                     continue
+
+                user = user.replace("'", "''")
 
                 if Backend.isDbms(DBMS.MYSQL) and kb.data.has_information_schema:
                     user = "%%%s%%" % user
@@ -674,8 +678,8 @@ class Users(object):
                         break
 
                 if privileges:
-                    # Note: 'user' may be a LIKE-wrapped form (e.g. '%root%') built for the MySQL
-                    # query above; key/record under the real name so the output isn't mislabelled
+                    # Note: 'user' is an escaped and (e.g. '%root%') LIKE-wrapped form built for the
+                    # queries above; key/record under the real name so the output isn't mislabelled
                     # (and the retrievedUsers de-dup check, which compares the unwrapped name, works)
                     kb.data.cachedUsersPrivileges[outuser] = list(privileges)
                 else:
@@ -732,7 +736,7 @@ class Users(object):
 
             if conf.user:
                 users = conf.user.split(',')
-                query += " %s (%s)" % ("AND" if re.search(r"(?i)\bWHERE\b", query) else "WHERE", " OR ".join("%s = '%s'" % (condition, user) for user in sorted(users)))
+                query += " %s (%s)" % ("AND" if re.search(r"(?i)\bWHERE\b", query) else "WHERE", " OR ".join("%s = '%s'" % (condition, user.replace("'", "''")) for user in sorted(users)))
 
             values = inject.getValue(query, blind=False, time=False)
 
@@ -779,14 +783,16 @@ class Users(object):
                 if user in retrievedUsers:
                     continue
 
+                escaped = user.replace("'", "''")
+
                 infoMsg = "fetching number of roles "
                 infoMsg += "for user '%s'" % user
                 logger.info(infoMsg)
 
                 if query2:
-                    query = rootQuery.blind.count2 % user
+                    query = rootQuery.blind.count2 % escaped
                 else:
-                    query = rootQuery.blind.count % user
+                    query = rootQuery.blind.count % escaped
                 count = inject.getValue(query, union=False, error=False, expected=EXPECTED.INT, charsetType=CHARSET_TYPE.DIGITS)
 
                 if not isNumPosStrValue(count):
@@ -812,9 +818,9 @@ class Users(object):
                     query = rootQuery.blind.query2 if query2 else rootQuery.blind.query
 
                     if Backend.isDbms(DBMS.FIREBIRD):
-                        query = query % (index, user)
+                        query = query % (index, escaped)
                     else:
-                        query = query % (user, index)
+                        query = query % (escaped, index)
 
                     role = unArrayizeValue(inject.getValue(query, union=False, error=False))
 

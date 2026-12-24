@@ -20,6 +20,7 @@ stdlib unittest only (no pytest / no pip); works on Python 2.7 and 3.x.
 
 import importlib
 import os
+import re
 import sys
 import unittest
 
@@ -29,13 +30,16 @@ bootstrap()
 
 from lib.core.agent import agent
 from lib.core.common import Backend
+from lib.core.common import getCurrentThreadData
 from lib.core.common import safeSQLIdentificatorNaming
-from lib.core.data import conf, kb, queries
+from lib.core.common import splitFields
+from lib.core.data import conf, kb, logger, queries
 from lib.core.datatype import AttribDict
 from lib.core.dicts import DUMP_DATA_PREPROCESS
 from lib.core.enums import DBMS
 from lib.core.enums import EXPECTED
 from lib.core.enums import PAYLOAD
+from lib.core.exception import SqlmapBaseException
 from lib.core.exception import SqlmapUnsupportedFeatureException
 from lib.request import inject
 
@@ -1219,6 +1223,184 @@ class TestPrestoEnum(_EnumBaseB):
             self.assertEqual(self.handler.getStatements(), [])
         finally:
             kb.dbmsVersion = saved
+
+
+# ---------------------------------------------------------------------------
+# All DBMSes
+# ---------------------------------------------------------------------------
+
+class TestNamesInQueries(unittest.TestCase):
+    """
+    Every enumeration of every DBMS is being run (inband and blind) with names containing an apostrophe, where names
+    have to be escaped, without the quotes of identificators and compared with a proper column
+    """
+
+    HANDLERS = (
+        (DBMS.ACCESS, "access"), (DBMS.ALTIBASE, "altibase"), (DBMS.CACHE, "cache"), (DBMS.CLICKHOUSE, "clickhouse"), (DBMS.CRATEDB, "cratedb"),
+        (DBMS.CUBRID, "cubrid"), (DBMS.DB2, "db2"), (DBMS.DERBY, "derby"), (DBMS.EXTREMEDB, "extremedb"), (DBMS.FIREBIRD, "firebird"),
+        (DBMS.FRONTBASE, "frontbase"), (DBMS.H2, "h2"), (DBMS.HANA, "hana"), (DBMS.HSQLDB, "hsqldb"), (DBMS.INFORMIX, "informix"),
+        (DBMS.MAXDB, "maxdb"), (DBMS.MCKOI, "mckoi"), (DBMS.MIMERSQL, "mimersql"), (DBMS.MONETDB, "monetdb"), (DBMS.MSSQL, "mssqlserver"),
+        (DBMS.MYSQL, "mysql"), (DBMS.ORACLE, "oracle"), (DBMS.PGSQL, "postgresql"), (DBMS.PRESTO, "presto"), (DBMS.RAIMA, "raima"),
+        (DBMS.SNOWFLAKE, "snowflake"), (DBMS.SPANNER, "spanner"), (DBMS.SQLITE, "sqlite"), (DBMS.SYBASE, "sybase"), (DBMS.VERTICA, "vertica"),
+        (DBMS.VIRTUOSO, "virtuoso"),
+    )
+
+    DEFAULT_VERSION = "9"
+    VERSIONS = {DBMS.MSSQL: "2019", DBMS.MYSQL: "8.0", DBMS.H2: "2", DBMS.HSQLDB: "2.5", DBMS.FIREBIRD: "3.0", DBMS.PRESTO: "0.300", DBMS.ORACLE: "19", DBMS.MAXDB: "7.9"}
+
+    # (method, conf.db, conf.tbl, conf.col, conf.user)
+    CALLS = (
+        ("isDba", None, None, None, None),
+        ("getUsers", None, None, None, None),
+        ("getPasswordHashes", None, None, None, None),
+        ("getPasswordHashes", None, None, None, "o'usr"),
+        ("getPrivileges", None, None, None, None),
+        ("getPrivileges", None, None, None, "o'usr"),
+        ("getRoles", None, None, None, None),
+        ("getRoles", None, None, None, "o'usr"),
+        ("getTables", "o'db", None, None, None),
+        ("getColumns", "o'db", "o'tbl", None, None),
+        ("getColumns", "o'db", "o'tbl", "o'col", None),
+        ("getCount", "o'db", None, None, None),
+        ("searchDb", "o'db", None, None, None),
+        ("searchTable", "o'db", "o'tbl", None, None),
+        ("searchColumn", "o'db", "o'tbl", "o'col", None),
+    )
+
+    COLUMNS = {
+        "db": r"SCHEM|DATABASE|OWNER|NSPNAME|TBCREATOR|USER_NAME|\ANAME",
+        "tbl": r"\ATAB(LE)?_?NAME|\ATABLE\Z|\ATB(L_)?NAME|CLASS|REL|OBJECT_NAME|\ANAME",
+        "col": r"ATT|COL|FIELD|\ANAME",
+        "usr": r"USE|GRANTEE|A_NME|\AU\Z|\ANAME",
+    }
+
+    def setUp(self):
+        self._conf, self._kb = dict(conf), dict(kb)
+        self._gv, self._threaded = inject.getValue, inject._threadedInferenceValues
+        self._databases = importlib.import_module("plugins.generic.databases")
+        self._tableExists, self._databases.tableExists = self._databases.tableExists, lambda *args, **kwargs: None
+        self._injectionData = kb.injection.data
+        self._disableStdOut = getCurrentThreadData().disableStdOut
+        self._disabled = logger.disabled
+        logger.disabled = True
+
+    def tearDown(self):
+        for current, saved in ((conf, self._conf), (kb, self._kb)):
+            current.clear()
+            current.update(saved)
+        kb.injection.data = self._injectionData
+        inject.getValue, inject._threadedInferenceValues = self._gv, self._threaded
+        self._databases.tableExists = self._tableExists
+        getCurrentThreadData().disableStdOut = self._disableStdOut
+        logger.disabled = self._disabled
+        reset_dbms()
+
+    def _run(self, dbms, dirname, technique, call, threads=1):
+        """
+        Returns queries used by a given enumeration
+        """
+
+        retVal = []
+
+        def getValue(query, *args, **kwargs):
+            retVal.append(query)
+            if kwargs.get("expected") == EXPECTED.BOOL:
+                return True
+            elif kwargs.get("expected") == EXPECTED.INT or re.match(r"(?i)SELECT\s+(LTRIM\(STR\()?COUNT\(", query):
+                return 2
+            elif technique == PAYLOAD.TECHNIQUE.BOOLEAN:
+                return "o'v%d" % (len(retVal) % 5)
+            else:
+                count = len(splitFields(re.sub(r"(?i) FROM .*", "", query)))
+                return [["o'r%d%d" % (i, j) for j in range(count)] if count > 1 else "o'r%d" % i for i in range(2)]
+
+        inject.getValue = getValue
+        inject._threadedInferenceValues = lambda builder, indices, *args, **kwargs: [getValue(builder(_)) for _ in indices]
+        kb.data = AttribDict()
+        handler = _handler(dbms, dirname)
+        _fresh_cached()
+        kb.data.has_information_schema = True
+        kb.data.currentUser = ""
+        kb.dbmsVersion = [self.VERSIONS.get(dbms, self.DEFAULT_VERSION)]
+        kb.dumpTable = None
+        kb.injection.data = {technique: AttribDict({"where": PAYLOAD.WHERE.ORIGINAL, "vector": None, "title": ""})}
+        conf.batch, conf.direct, conf.technique, conf.getComments, conf.exclude, conf.threads = True, None, None, threads == 1, None, threads
+        method, conf.db, conf.tbl, conf.col, conf.user = call
+        conf.search = method.startswith("search")
+        conf.dumper = _NoOpDumper()
+
+        try:
+            getattr(handler, method)()
+        except SqlmapBaseException:
+            pass
+
+        return retVal
+
+    def test_names(self):
+        seen = set()
+        for dbms, dirname in self.HANDLERS:
+            for technique, threads in ((PAYLOAD.TECHNIQUE.UNION, 1), (PAYLOAD.TECHNIQUE.BOOLEAN, 1), (PAYLOAD.TECHNIQUE.BOOLEAN, 4)):
+                for call in self.CALLS:
+                    for query in self._run(dbms, dirname, technique, call, threads):
+                        if dbms == DBMS.INFORMIX and "o'db:" in query:      # Note: name of a database can't be quoted there
+                            continue
+
+                        message = "%s (%s): %s" % (dbms, call[0], query)
+                        self.assertFalse(re.search("['\"`]", re.sub(r"'(?:[^']|'')*'|\"(?:[^\"]|\"\")*\"|`(?:[^`]|``)*`|\[[^\]]*\]", "", query)), msg=message)
+                        self.assertFalse(re.search(r"%[sd]\b|'None'|\[DB\]", query), msg=message)
+                        self.assertFalse(re.search(r"(?<!OBJECT_ID\()'%?[\"`\[](o''|o__ORD_)", query), msg=message)
+
+                        for column, quote, kind in re.findall(r"([\w.$\":\[\]()]+)\s*(?:=|<>|!=|LIKE|IN)\s*\(?'%?(\W?)o''(db|tbl|col|usr)\b", query):
+                            seen.add((dbms, technique, kind))
+                            self.assertEqual(quote, "", msg=message)
+                            self.assertTrue(re.search(self.COLUMNS[kind], re.split(r"[.(]", column.upper().strip('()"'))[-1]), msg=message)
+
+        for technique in (PAYLOAD.TECHNIQUE.UNION, PAYLOAD.TECHNIQUE.BOOLEAN):
+            for kind, count in (("db", 20), ("tbl", 20), ("col", 15), ("usr", 10)):
+                self.assertGreaterEqual(len([_ for _ in seen if _[1:] == (technique, kind)]), count, msg="%s %s" % (technique, kind))
+
+    def test_dump(self):
+        # the second row (i.e. index 1 or 2) of a column in case of blind techniques
+        expected = {
+            DBMS.ALTIBASE: "SELECT %s FROM mydb.mytbl ORDER BY myid LIMIT 2,1",
+            DBMS.CACHE: "SELECT TOP 1 %s FROM (SELECT TOP ALL * FROM mydb.mytbl ORDER BY myid) WHERE %%VID=2",
+            DBMS.CLICKHOUSE: "SELECT %s FROM mydb.mytbl ORDER BY myid LIMIT 1,1",
+            DBMS.CRATEDB: "SELECT %s FROM mydb.mytbl ORDER BY myid LIMIT 1 OFFSET 1",
+            DBMS.CUBRID: "SELECT %s FROM mydb.mytbl ORDER BY myid LIMIT 1,1",
+            DBMS.DB2: "SELECT %s FROM (SELECT ROW_NUMBER() OVER (ORDER BY myid) AS CAP,mydb.mytbl.* FROM mydb.mytbl) AS qq WHERE CAP=2",
+            DBMS.DERBY: "SELECT %s FROM mydb.mytbl ORDER BY myid OFFSET 1 ROWS FETCH FIRST 1 ROW ONLY",
+            DBMS.FIREBIRD: "SELECT FIRST 1 SKIP 1 %s FROM mytbl ORDER BY myid",
+            DBMS.FRONTBASE: "SELECT TOP (1,1) %s FROM mydb.mytbl ORDER BY myid",
+            DBMS.H2: "SELECT %s FROM mydb.mytbl ORDER BY myid LIMIT 1 OFFSET 1",
+            DBMS.HANA: "SELECT %s FROM mydb.mytbl ORDER BY myid LIMIT 1 OFFSET 1",
+            DBMS.HSQLDB: "SELECT %s FROM mydb.mytbl ORDER BY myid LIMIT 1 OFFSET 1",
+            DBMS.INFORMIX: "SELECT SKIP 1 LIMIT 1 %s FROM mydb:mytbl ORDER BY myid",
+            DBMS.MIMERSQL: "SELECT %s FROM mydb.mytbl ORDER BY myid OFFSET 1 FETCH 1",
+            DBMS.MONETDB: "SELECT z FROM (SELECT %s AS z,row_number() over(ORDER BY myid) AS y FROM mydb.mytbl)x WHERE x.y-1=1",
+            DBMS.MSSQL: "SELECT %s FROM (SELECT *, %s AS SQLMAPCAPVAL, ROW_NUMBER() OVER (ORDER BY myid) AS CAP FROM mydb.dbo.mytbl)x WHERE CAP=2",
+            DBMS.MYSQL: "SELECT %s FROM mydb.mytbl ORDER BY myid LIMIT 1,1",
+            DBMS.ORACLE: "SELECT %s FROM (SELECT qq.*,ROWNUM AS CAP FROM mydb.mytbl qq ORDER BY ROWNUM) WHERE CAP=2",
+            DBMS.PGSQL: "SELECT %s FROM mydb.mytbl ORDER BY myid OFFSET 1 LIMIT 1",
+            DBMS.PRESTO: "SELECT %s FROM mydb.mytbl ORDER BY myid OFFSET 1 LIMIT 1",
+            DBMS.SNOWFLAKE: "SELECT %s FROM mydb.mytbl ORDER BY myid LIMIT 1 OFFSET 1",
+            DBMS.SPANNER: "SELECT %s FROM mydb.mytbl ORDER BY myid LIMIT 1 OFFSET 1",
+            DBMS.SQLITE: "SELECT %s FROM mytbl ORDER BY rowid LIMIT 1,1",
+            DBMS.VERTICA: "SELECT %s FROM mydb.mytbl ORDER BY myid OFFSET 1 LIMIT 1",
+            DBMS.VIRTUOSO: "SELECT TOP (1,1) %s FROM mydb.mytbl ORDER BY myid",
+        }
+
+        for dbms, dirname in self.HANDLERS:
+            if dbms in expected:
+                call = ("dumpTable", "mydb", "mytbl", "mycol,myid", None)
+                blind = [_.replace('"', "").strip() for _ in self._run(dbms, dirname, PAYLOAD.TECHNIQUE.BOOLEAN, call)]
+                self.assertEqual(blind[-2:], [_.replace('"', "").strip() for _ in self._run(dbms, dirname, PAYLOAD.TECHNIQUE.BOOLEAN, call, 4)][-2:], msg=dbms)
+                self.assertEqual(blind[-2:], [re.sub(r"%s", column, expected[dbms]).replace("%%", "%") for column in ("mycol", "myid")], msg=dbms)
+
+                table = re.search(r"\bmy(db\S+)?tbl\b", expected[dbms]).group(0)
+                self.assertIn("COUNT(*)", [_ for _ in blind if _.endswith(" FROM %s" % table)][0], msg=dbms)
+
+                inband = self._run(dbms, dirname, PAYLOAD.TECHNIQUE.UNION, call)[-1].replace('"', "")
+                self.assertTrue(re.search(r"\ASELECT mycol,myid FROM %s( ORDER BY (myid|ROWNUM))?\Z" % table, inband), msg="%s: %s" % (dbms, inband))
 
 
 if __name__ == "__main__":

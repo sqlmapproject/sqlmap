@@ -1607,6 +1607,7 @@ class TestDatabasesBruteForce(_DbBase):
         def boom(*a, **k):
             raise AssertionError("fully cached databases must resume without probing")
 
+        self.addCleanup(setattr, dbmod, "tableExists", dbmod.tableExists)
         dbmod.tableExists = boom
         result = d.getTables()
         self.assertEqual(result, {"db1": ["t1"], "db2": ["t2"]})
