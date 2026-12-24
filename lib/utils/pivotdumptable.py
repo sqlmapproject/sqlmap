@@ -191,6 +191,10 @@ def pivotDumpTable(table, colList, count=None, blind=True, alias=None):
         query = whereQuery(query)
         retVal = unArrayizeValue(inject.getValue(query, blind=blind, time=blind, union=not blind, error=not blind, dump=blind and bool(kb.dumpTable) and column != colList[0]))     # Note: pivot value has to be complete (e.g. regardless of --first)
 
+        # Note: hexadecimal form of the LONG columns can be too long (e.g. in case of UTF-16)
+        if not blind and conf.hexConvert and Backend.isDbms(DBMS.MAXDB) and isNoneValue(retVal) and "SUBSTR(" in query:
+            retVal = unArrayizeValue(inject.getValue(re.sub(r",1,(3800|1900)\)", ",1,450)", query), blind=False, time=False))
+
         # Note: in blind retrieval on SAP MaxDB NULL can't be distinguished from an empty string
         if blind and Backend.isDbms(DBMS.MAXDB) and column != colList[0] and isNoneValue(retVal) and inject.getValue("(%s) IS NULL" % query, union=False, error=False, expected=EXPECTED.BOOL, charsetType=CHARSET_TYPE.BINARY, suppressOutput=True):
             retVal = " "

@@ -52,7 +52,7 @@ class Fingerprint(GenericFingerprint):
             if result:
                 minor = version
 
-        if major and minor:
+        if major is not None and minor is not None:
             return "%s.%s" % (major, minor)
         else:
             return None

@@ -471,6 +471,16 @@ class TestCharComparisonHuffman(unittest.TestCase):
                 self.assertEqual(endPayload.count("("), endPayload.count(")"))
         self.assertGreaterEqual(tested, 9)
 
+    def test_repeated_inference(self):
+        # (heavy query based) vector can contain [INFERENCE] more than once (e.g. SAP MaxDB)
+        set_dbms(DBMS.MAXDB)
+        payload = " AND ".join(["(%s)" % queries[DBMS.MAXDB].inference.query] * 3)
+        found = inf._charInferenceOperand(payload)
+        for forged in (inf._charEndPayload(payload, found, "SELECT s FROM v", 2), inf._charMembershipPayload(payload, found, [0, 32, 65], "SELECT s FROM v", 2)):
+            self.assertNotIn("%", forged)
+            self.assertEqual(forged.count("SELECT s FROM v") % 3, 0, forged)
+            self.assertEqual(forged, " AND ".join([forged[:(len(forged) - 10) // 3]] * 3))
+
     def test_untrimmed_length_used_for_char_boundaries(self):
         # Derby/DB2/Firebird compare strings ignoring trailing spaces ('' = ' ' is TRUE), and their
         # standard <length> atom trims them; the position checks must use the untrimmed variant or a

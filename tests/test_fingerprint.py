@@ -18,7 +18,7 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _testutils import bootstrap, set_dbms, reset_dbms
+from _testutils import bootstrap, set_dbms, reset_dbms, restore_attrs, save_attrs
 bootstrap()
 
 from lib.core.data import conf, kb
@@ -106,6 +106,18 @@ class TestFingerprint(unittest.TestCase):
         for k, v in self._kb.items():
             kb[k] = v
         self._inject.getValue, self._inject.checkBooleanExpression = self._inject_saved
+
+    def test_maxdb_minor_version(self):
+        mod = importlib.import_module("plugins.dbms.maxdb.fingerprint")
+        saved = save_attrs(mod.Request, "queryPage") + save_attrs(mod.agent, "payload")
+        set_dbms("SAP MaxDB")
+        try:
+            mod.Request.queryPage = staticmethod(lambda *args, **kwargs: True)
+            mod.agent.payload = lambda *args, **kwargs: ""
+            mod.inject.checkBooleanExpression = lambda expression, *args, **kwargs: expression.startswith("7=") and "MAJOR" in expression or expression.startswith("0=") and "MINOR" in expression
+            self.assertEqual(_handler_cls("plugins.dbms.maxdb")()._versionCheck(), "7.0")
+        finally:
+            restore_attrs(saved)
 
     def _drive(self, name, modpath, pkg, oracle):
         set_dbms(name)

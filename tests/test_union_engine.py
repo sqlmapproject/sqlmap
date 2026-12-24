@@ -31,7 +31,8 @@ bootstrap()
 from lib.core.agent import agent
 from lib.core.data import conf, kb
 from lib.core.datatype import AttribDict
-from lib.core.enums import PAYLOAD, PLACE
+from lib.core.enums import HEURISTIC_TEST, PAYLOAD, PLACE
+from lib.core.threads import getCurrentThreadData
 from lib.request.connect import Connect
 import lib.techniques.union.test as ut
 import lib.techniques.union.use as uu
@@ -143,6 +144,41 @@ class TestOrderByColumnCount(unittest.TestCase):
                 self.assertEqual(self._usable(highPage, highCode), expected)
         finally:
             kb.pageStable, kb.originalCode, kb.matchRatio = saved
+
+    def _brute(self, valid, heuristic, single=False):
+        # ORDER BY position is not being checked (e.g. SAP MaxDB in case of a single row)
+        saved = (kb.get("pageStable"), kb.get("originalCode"), kb.get("matchRatio"), kb.get("heuristicTest"))
+        requests = []
+
+        def oracle(payload=None, place=None, content=False, raise404=True, **kwargs):
+            requests.append(payload)
+            if "ORDER BY" in payload:
+                return (kb.pageTemplate if valid else "<html>syntax error</html>", {}, 200)
+            elif payload.count("NULL") == 4:
+                return ("<html><table><tr><td></td><td></td></tr></table></html>" if single else kb.pageTemplate.replace("</html>", "<b></b></html>"), {}, 200)
+            else:
+                return ("<html>different number of columns</html>", {}, 500)
+
+        try:
+            Connect.queryPage = ut.Request.queryPage = staticmethod(oracle)
+            kb.orderByColumns, kb.futileUnion, kb.heuristicTest = None, True, heuristic
+            kb.pageStable, kb.matchRatio, kb.originalCode = True, None, 200
+            conf.uColsStop = 10
+            return ut._findUnionCharCount("-- -", PLACE.GET, "id", "1", "", "", PAYLOAD.WHERE.ORIGINAL), len(requests)
+        finally:
+            kb.pageStable, kb.originalCode, kb.matchRatio, kb.heuristicTest = saved
+
+    def test_detect_unchecked_position(self):
+        conf.string = None
+        self.assertEqual(self._brute(True, HEURISTIC_TEST.POSITIVE), (4, 12))
+        self.assertEqual(self._brute(True, HEURISTIC_TEST.NEGATIVE), (None, 2))
+        self.assertEqual(self._brute(False, HEURISTIC_TEST.POSITIVE)[0], None)
+        self.assertLessEqual(self._brute(False, HEURISTIC_TEST.POSITIVE)[1], 2)
+
+    def test_detect_missing_string(self):
+        # string found for other technique is not part of the (single) injected row
+        self.assertEqual(self._brute(True, HEURISTIC_TEST.POSITIVE, True), (4, 12))
+        self.assertEqual(conf.string, MARKER)
 
 
 class TestNestedOrderBy(unittest.TestCase):
@@ -327,7 +363,9 @@ class TestMssqlJsonAggFalsyValues(unittest.TestCase):
             "jsonAggMode": kb.get("jsonAggMode"), "unionDuplicates": kb.get("unionDuplicates"),
             "forcePartialUnion": kb.get("forcePartialUnion"), "tableFrom": kb.get("tableFrom"),
             "unionTemplate": kb.get("unionTemplate"), "qp": Connect.__dict__["queryPage"],
+            "lastErrorPage": getCurrentThreadData().lastErrorPage,
         }
+        getCurrentThreadData().lastErrorPage = tuple()
         conf.hexConvert = False
         conf.parameters = {PLACE.GET: "id=1"}
         conf.paramDict = {PLACE.GET: {"id": "1"}}
@@ -357,6 +395,7 @@ class TestMssqlJsonAggFalsyValues(unittest.TestCase):
         kb.forcePartialUnion = self._s["forcePartialUnion"]
         kb.tableFrom = self._s["tableFrom"]
         kb.unionTemplate = self._s["unionTemplate"]
+        getCurrentThreadData().lastErrorPage = self._s["lastErrorPage"]
         Connect.queryPage = self._s["qp"]
         uu.Request.queryPage = self._s["qp"]
 

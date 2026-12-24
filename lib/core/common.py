@@ -5605,11 +5605,19 @@ def decodeDbmsHexValue(value, raw=False):
                     except UnicodeDecodeError:
                         pass
 
-                elif Backend.getIdentifiedDbms() in (DBMS.HSQLDB, DBMS.H2) or Backend.isDbms(DBMS.MAXDB) and b"\x00" in retVal:
+                elif Backend.getIdentifiedDbms() in (DBMS.HSQLDB, DBMS.H2):
                     try:
                         retVal = retVal.decode("utf-16-be")
                     except UnicodeDecodeError:
                         pass
+
+                elif Backend.isDbms(DBMS.MAXDB):
+                    for encoding in ("utf-16-be",) if b"\x00" in retVal and not retVal.startswith(b".") else (conf.encoding or UNICODE_ENCODING, "iso-8859-1"):
+                        try:
+                            retVal = re.sub(r"\A\.", "", retVal.decode(encoding))     # Note: leading dot is being added in nullAndCastField()
+                            break
+                        except UnicodeDecodeError:
+                            pass
 
                 elif Backend.isDbms(DBMS.HANA):
                     try:

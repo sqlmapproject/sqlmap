@@ -27,6 +27,7 @@ from lib.core.common import cleanStatement
 from lib.core.common import decodeIdentificator
 from lib.core.common import maskNested
 from lib.core.common import stripOrderBy
+from lib.core.data import kb
 from lib.core.enums import DBMS
 from lib.core.settings import SQL_SCALAR_REGEX
 from lib.utils import userquery
@@ -316,6 +317,26 @@ class TestForgeUserQuery(unittest.TestCase):
 
         set_dbms(DBMS.MAXDB)
         self.assertEqual(forgeUserQuery("SELECT DISTINCT a AS b FROM c"), "SELECT DISTINCT a AS b FROM c")
+
+    def test_maxdb_pivot(self):
+        # LIMIT is not allowed inside of a subquery, hence, all rows ended blank in case of blind techniques
+        set_dbms(DBMS.MAXDB)
+        seen = []
+        original, alias = userquery.pivotDumpTable, kb.aliasName
+
+        def pivotDumpTable(table, columns, blind=True):
+            seen.append(table)
+            return dict((column, ["%s%d" % (column, _) for _ in range(3)]) for column in columns), {}
+
+        try:
+            userquery.pivotDumpTable, kb.aliasName = pivotDumpTable, "x"
+            self.assertEqual(userquery.pivotUserQuery("SELECT id,UPPER(name) FROM users ORDER BY id LIMIT 1,2"), [["x.id1", "x.c21"], ["x.id2", "x.c22"]])
+            self.assertEqual(seen, ["(SELECT id,UPPER(name) AS c2 FROM users) AS x"])
+            self.assertEqual(len(userquery.pivotUserQuery("SELECT DISTINCT name FROM users")), 3)
+            for query in ("SELECT COUNT(*) FROM users", "SELECT USER() FROM DUAL", "SELECT 1"):
+                self.assertEqual(userquery.pivotUserQuery(query), None)
+        finally:
+            userquery.pivotDumpTable, kb.aliasName = original, alias
 
     def test_other_dbmses(self):
         # Note: otherwise, ORDER BY inside of a derived table is either refused or ignored

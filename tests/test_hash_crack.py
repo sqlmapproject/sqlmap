@@ -108,6 +108,11 @@ class TestDictionaryAttack(_CrackBase):
         results = H.dictionaryAttack({"admin": [MD5_HASH]})
         self.assertEqual(results, [("admin", MD5_HASH, PW)])
 
+    def test_crack_mysql_old(self):
+        # same regular expression in HASH.ORACLE_OLD resulted with a usage of the wrong function
+        h = H.mysql_old_passwd(PW, uppercase=False)
+        self.assertEqual(H.dictionaryAttack({"admin": [h]}), [("admin", h, PW)])
+
     def test_crack_postgres_variant_b(self):
         # username-dependent algorithm goes through _bruteProcessVariantB
         h = H.postgres_passwd(PW, "testuser", uppercase=False)

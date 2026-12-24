@@ -71,6 +71,10 @@ class TestDecodeDbmsHexValue(unittest.TestCase):
             set_dbms("SAP MaxDB")
             self.assertEqual(decodeDbmsHexValue("010D0107017E002020AC"), u"\u010d\u0107\u017e \u20ac")
             self.assertEqual(decodeDbmsHexValue("3132"), u"12")
+            self.assertEqual(decodeDbmsHexValue("002E6F225B57"), u"\u6f22\u5b57")
+            self.assertEqual(decodeDbmsHexValue("2E2E636166E9"), u".caf\xe9")
+            self.assertEqual(decodeDbmsHexValue("2E636166C3A9"), u"caf\xe9")
+            self.assertEqual(decodeDbmsHexValue(["20", "2E"]), [u" ", u""])
         finally:
             reset_dbms()
 

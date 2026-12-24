@@ -8,9 +8,11 @@ See the file 'LICENSE' for copying permission
 import re
 
 from lib.core.common import isListLike
+from lib.core.common import isNoneValue
 from lib.core.common import isTechniqueAvailable
 from lib.core.common import readInput
 from lib.core.common import safeSQLIdentificatorNaming
+from lib.core.common import unArrayizeValue
 from lib.core.common import unsafeSQLIdentificatorNaming
 from lib.core.data import conf
 from lib.core.data import kb
@@ -23,6 +25,8 @@ from lib.core.exception import SqlmapMissingMandatoryOptionException
 from lib.core.exception import SqlmapNoneDataException
 from lib.core.exception import SqlmapUserQuitException
 from lib.core.settings import CURRENT_DB
+from lib.core.settings import CURRENT_USER
+from lib.request import inject
 from lib.utils.brute import columnExists
 from lib.utils.pivotdumptable import pivotDumpTable
 from plugins.generic.enumeration import Enumeration as GenericEnumeration
@@ -30,6 +34,21 @@ from thirdparty import six
 from thirdparty.six.moves import zip as _zip
 
 class Enumeration(GenericEnumeration):
+    def _getRows(self, query, *names):
+        blind = not isTechniqueAvailable(PAYLOAD.TECHNIQUE.UNION)
+        columns = ["%s.%s" % (kb.aliasName, name) for name in names]
+        retVal = pivotDumpTable("(%s) AS %s" % (query, kb.aliasName), columns, blind=blind)
+
+        return list(_zip(*(retVal[0][column] for column in columns))) if retVal else []
+
+    def _getComment(self, query, what):
+        # Note: comments are stored as LONG (i.e. not retrievable with blind techniques)
+        comment = unArrayizeValue(inject.getValue(query, blind=False, time=False)) if isTechniqueAvailable(PAYLOAD.TECHNIQUE.UNION) else None
+
+        if not isNoneValue(comment) and comment.strip():
+            infoMsg = "retrieved comment '%s' for %s" % (comment, what)
+            logger.info(infoMsg)
+
     def getPasswordHashes(self):
         warnMsg = "on SAP MaxDB it is not possible to enumerate the user password hashes"
         logger.warning(warnMsg)
@@ -91,6 +110,9 @@ class Enumeration(GenericEnumeration):
 
             if retVal:
                 for table in list(retVal[0].values())[0]:
+                    if conf.getComments:
+                        self._getComment(queries[DBMS.MAXDB].table_comment.query % tuple(unsafeSQLIdentificatorNaming(_).replace("'", "''") for _ in (db, table)), "table '%s' in database '%s'" % (table, unsafeSQLIdentificatorNaming(db)))
+
                     if db not in kb.data.cachedTables:
                         kb.data.cachedTables[db] = [safeSQLIdentificatorNaming(table, True)]
                     else:
@@ -218,6 +240,9 @@ class Enumeration(GenericEnumeration):
                 columns = dict((_, None) for _ in colList) if dumpMode else {}
 
                 for columnname, datatype, length in _zip(retVal[0]["%s.columnname" % kb.aliasName], retVal[0]["%s.datatype" % kb.aliasName], retVal[0]["%s.len" % kb.aliasName]):
+                    if conf.getComments:
+                        self._getComment(queries[DBMS.MAXDB].column_comment.query % tuple(unsafeSQLIdentificatorNaming(_).replace("'", "''") for _ in (conf.db, tbl, columnname)), "column '%s'" % columnname)
+
                     columns[safeSQLIdentificatorNaming(columnname)] = "%s(%s)" % (datatype.strip(), length) if (length or "").strip() else (datatype or "").strip()
 
                 if conf.db not in kb.data.cachedColumns:
@@ -232,9 +257,102 @@ class Enumeration(GenericEnumeration):
 
         return {}
 
-    def search(self):
-        warnMsg = "on SAP MaxDB search option is not available"
-        logger.warning(warnMsg)
+    def getRoles(self, *args, **kwargs):
+        infoMsg = "fetching database users roles"
+
+        rootQuery = queries[DBMS.MAXDB].roles
+        query = rootQuery.inband.query
+
+        if conf.user == CURRENT_USER:
+            infoMsg += " for current user"
+            conf.user = self.getCurrentUser()
+
+        logger.info(infoMsg)
+
+        if conf.user:
+            query += " AND %s IN (%s)" % (rootQuery.inband.condition, ','.join("'%s'" % _.strip().upper().replace("'", "''") for _ in conf.user.split(',')))
+
+        if not kb.data.cachedUsersRoles:
+            for user, role in self._getRows(query, "grantee", "role"):
+                kb.data.cachedUsersRoles.setdefault(user, set()).add(role)
+
+        if not kb.data.cachedUsersRoles:
+            errMsg = "unable to retrieve the roles "
+            errMsg += "for the database users"
+            raise SqlmapNoneDataException(errMsg)
+
+        return kb.data.cachedUsersRoles, set()
+
+    def _searchRows(self, what, value, node, param, *names):
+        infoMsg = "searching %s%s '%s'" % (what, "s LIKE" if "LIKE" in param else "", unsafeSQLIdentificatorNaming(value))
+        logger.info(infoMsg)
+
+        condition = "%s%s" % (node.condition, param % unsafeSQLIdentificatorNaming(value).replace("'", "''"))
+
+        if what != "database" and conf.db:
+            condition += " AND schemaname IN (%s)" % ','.join("'%s'" % unsafeSQLIdentificatorNaming(safeSQLIdentificatorNaming(_)).replace("'", "''") for _ in conf.db.split(','))
+        elif conf.excludeSysDbs:
+            condition += " AND NOT schemaname IN (%s)" % ','.join("'%s'" % _ for _ in self.excludeDbsList)
+
+        if what == "column" and conf.tbl:
+            condition += " AND tablename IN (%s)" % ','.join("'%s'" % unsafeSQLIdentificatorNaming(safeSQLIdentificatorNaming(_, True)).replace("'", "''") for _ in conf.tbl.split(','))
+
+        return self._getRows(node.query % condition, *names)
+
+    def searchDb(self):
+        foundDbs = []
+        _, param = self.likeOrExact("database")
+
+        for db in conf.db.split(','):
+            foundDbs.extend(safeSQLIdentificatorNaming(_[0]) for _ in self._searchRows("database", safeSQLIdentificatorNaming(db), queries[DBMS.MAXDB].search_db.inband, param, "schemaname"))
+
+        conf.dumper.lister("found databases", foundDbs)
+
+    def searchTable(self):
+        foundTbls = {}
+        _, param = self.likeOrExact("table")
+
+        if conf.db == CURRENT_DB:
+            conf.db = self.getCurrentDb()
+
+        for tbl in conf.tbl.split(','):
+            for db, table in self._searchRows("table", safeSQLIdentificatorNaming(tbl, True), queries[DBMS.MAXDB].search_table.inband, param, "schemaname", "tablename"):
+                foundTbls.setdefault(safeSQLIdentificatorNaming(db), []).append(safeSQLIdentificatorNaming(table, True))
+
+        if not foundTbls:
+            warnMsg = "no databases contain any of the provided tables"
+            logger.warning(warnMsg)
+            return
+
+        conf.dumper.dbTables(foundTbls)
+        self.dumpFoundTables(foundTbls)
+
+    def searchColumn(self):
+        dbs, foundCols = {}, {}
+        consider, param = self.likeOrExact("column")
+
+        if conf.db == CURRENT_DB:
+            conf.db = self.getCurrentDb()
+
+        for column in conf.col.split(','):
+            column = safeSQLIdentificatorNaming(column)
+            foundCols[column] = {}
+
+            for db, tbl, name, datatype in self._searchRows("column", column, queries[DBMS.MAXDB].search_column.inband, param, "schemaname", "tablename", "columnname", "datatype"):
+                db, tbl = safeSQLIdentificatorNaming(db), safeSQLIdentificatorNaming(tbl, True)
+                dbs.setdefault(db, {}).setdefault(tbl, {})[safeSQLIdentificatorNaming(name)] = datatype.strip()
+
+                if tbl not in foundCols[column].setdefault(db, []):
+                    foundCols[column][db].append(tbl)
+
+        if not dbs:
+            warnMsg = "no databases have tables containing any of the "
+            warnMsg += "provided columns"
+            logger.warning(warnMsg)
+            return
+
+        conf.dumper.dbColumns(foundCols, consider, dbs)
+        self.dumpFoundColumn(dbs, foundCols, consider)
 
     def getStatements(self):
         warnMsg = "on SAP MaxDB it is not possible to enumerate the SQL statements"

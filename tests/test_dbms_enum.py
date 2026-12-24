@@ -675,7 +675,7 @@ class TestMaxDBEnum(_EnumBaseB):
         conf.db = "SYSTEM"
         conf.tbl = "USERS"
         self._pivot({
-            "columnname": ["ID", "NAME"],
+            "columnname": ["ID", "LOGIN"],
             "datatype": ["INTEGER", "CHAR"],
             "len": ["4", "32"],
         })
@@ -752,6 +752,60 @@ class TestMaxDBEnum(_EnumBaseB):
         finally:
             entries.pivotDumpTable, entries.isTechniqueAvailable, conf.direct = saved
         return seen
+
+    def test_views(self):
+        self.assertIn("'VIEW'", queries["SAP MaxDB"].tables.inband.query)
+
+    def test_get_roles(self):
+        # e.g. role was being shown for its owner instead of the user that has it
+        conf.user = "app"
+        self._pivot({"grantee": ["APP", "APP"], "role": ["WEBROLE", "R2"]})
+        tables = self._pivotTables()
+        self.assertEqual(self.handler.getRoles(), ({"APP": set(["WEBROLE", "R2"])}, set()))
+        self.assertIn(" AND grantee IN ('APP')", tables[0])
+
+    def _searchFor(self, method, **mapping):
+        found = []
+        saved = conf.batch, conf.dumper
+        self._pivot(mapping)
+        tables = self._pivotTables()
+        conf.batch, conf.dumper = True, _NoOpDumper()
+        conf.dumper.lister = conf.dumper.dbTables = lambda *args: found.append(args[-1])
+        conf.dumper.dbColumns = lambda *args: found.append(args)
+        self.handler.dumpFoundTables = self.handler.dumpFoundColumn = lambda *args: None
+        try:
+            getattr(self.handler, method)()
+        finally:
+            conf.batch, conf.dumper = saved
+        return found[0], tables[0]
+
+    def test_search(self):
+        conf.db, conf.tbl, conf.col = "app", None, None
+        self.assertEqual(self._searchFor("searchDb", schemaname=["APP"])[0], ["APP"])
+
+        conf.db, conf.tbl, conf.excludeSysDbs = None, "it's", True
+        found, table = self._searchFor("searchTable", schemaname=["APP", "APP"], tablename=["USERS", "V_USERS"])
+        self.assertEqual(found, {"APP": ["USERS", "V_USERS"]})
+        self.assertIn("LIKE '%it''s%' AND NOT schemaname IN ('SYSINFO','DOMAIN')", table)
+
+        conf.db, conf.tbl, conf.col = "APP", "USERS", "LOGIN"
+        found, table = self._searchFor("searchColumn", schemaname=["APP"], tablename=["USERS"], columnname=["LOGIN"], datatype=["VARCHAR"])
+        self.assertEqual(found, ({"LOGIN": {"APP": ["USERS"]}}, "1", {"APP": {"USERS": {"LOGIN": "VARCHAR"}}}))
+        self.assertIn("columnname LIKE '%LOGIN%' AND schemaname IN ('APP') AND tablename IN ('USERS')", table)
+
+    def test_comments(self):
+        seen = []
+        saved = self.em.isTechniqueAvailable, conf.getComments
+        inject.getValue = lambda query, *a, **k: seen.append(query) or "comment"
+        conf.db, conf.tbl = "APP", "USERS"
+        try:
+            self.em.isTechniqueAvailable, conf.getComments = lambda technique: technique == PAYLOAD.TECHNIQUE.UNION, True
+            self._pivot({"tablename": ["USERS"]}, {"columnname": ["NAME"], "datatype": ["CHAR"], "len": ["32"]})
+            self.handler.getTables()
+            self.handler.getColumns()
+        finally:
+            self.em.isTechniqueAvailable, conf.getComments = saved
+        self.assertEqual([_.split(" WHERE ")[-1] for _ in seen], ["schemaname='APP' AND tablename='USERS'", "schemaname='APP' AND tablename='USERS' AND columnname='NAME'"])
 
     def test_dump_schema_qualified(self):
         self.assertTrue(any(" FROM APP.BIG" in _ for _ in self._dumpTable([["1", "x"]]) if not isinstance(_, tuple)))

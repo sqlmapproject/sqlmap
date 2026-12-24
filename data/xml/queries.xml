@@ -560,11 +560,11 @@
         <!-- NOTE: SUBSTR((SELECT ...)||'...',%d,1) crashes the whole DBMS (e.g. 7.6.03) -->
         <inference query="SUBSTR((%s),%d,1)>'%c'"/>
         <banner query="SELECT ID FROM SYSINFO.VERSION"/>
-        <current_user query="SELECT USER() FROM DUAL"/>
-        <current_db query="SELECT CURRENT_SCHEMA FROM DUAL"/>
+        <current_user query="SELECT RTRIM(USER()) FROM DUAL"/>
+        <current_db query="SELECT RTRIM(CURRENT_SCHEMA) FROM DUAL"/>
         <hostname query="SELECT NODE FROM SYSINFO.INSTANCE"/>
-        <table_comment/>
-        <column_comment/>
+        <table_comment query="SELECT RTRIM(SUBSTR(comment,1,3800)) FROM domain.tables WHERE schemaname='%s' AND tablename='%s'"/>
+        <column_comment query="SELECT RTRIM(SUBSTR(comment,1,3800)) FROM domain.columns WHERE schemaname='%s' AND tablename='%s' AND columnname='%s'"/>
         <is_dba query="USER() IN (SELECT username FROM domain.users WHERE usermode='SYSDBA')"/>
         <users>
             <inband query="SELECT username FROM domain.users"/>
@@ -575,7 +575,7 @@
             <blind/>
         </columns>
         <tables>
-            <inband query="SELECT tablename FROM domain.tables WHERE schemaname='%s' AND type='TABLE'"/>
+            <inband query="SELECT tablename FROM domain.tables WHERE schemaname='%s' AND type IN ('TABLE','VIEW')"/>
             <blind/>
         </tables> 
         <dbs>
@@ -583,7 +583,7 @@
             <blind/>
         </dbs>
         <roles>
-            <inband query="SELECT owner,role FROM domain.roles" condition="owner"/>
+            <inband query="SELECT grantee,role FROM domain.roleprivileges WHERE role IS NOT NULL" condition="grantee"/>
             <blind/>
         </roles>
         <statements/>
@@ -592,9 +592,17 @@
             <blind query="SELECT MIN(CHR(%s)) FROM %s WHERE CHR(%s)>'%s'" query2="SELECT MAX(%s) FROM %s WHERE CHR(%s)='%s'" count="SELECT COUNT(*) FROM %s" count2="SELECT COUNT(*) FROM (SELECT DISTINCT CHR(%s) AS z FROM %s) AS qq WHERE z>' '"/>
         </dump_table>
         <search_db>
-            <inband query="SELECT schemaname FROM domain.tables WHERE %s" condition="schemaname"/>
-            <blind query="SELECT DISTINCT(schemaname) FROM domain.tables WHERE %s" count="SELECT COUNT(DISTINCT(schemaname)) FROM domain.tables WHERE %s" condition="schemaname"/>
+            <inband query="SELECT schemaname FROM domain.schemas WHERE %s" condition="schemaname"/>
+            <blind/>
         </search_db>
+        <search_table>
+            <inband query="SELECT schemaname,tablename FROM domain.tables WHERE type IN ('TABLE','VIEW') AND %s" condition="tablename" condition2="schemaname"/>
+            <blind/>
+        </search_table>
+        <search_column>
+            <inband query="SELECT schemaname,tablename,columnname,datatype FROM domain.columns WHERE %s" condition="columnname" condition2="schemaname" condition3="tablename"/>
+            <blind/>
+        </search_column>
    </dbms>
 
     <dbms value="Sybase">

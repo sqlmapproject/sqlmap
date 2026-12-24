@@ -28,7 +28,7 @@ class TestPivotDumpTable(unittest.TestCase):
     def setUp(self):
         self._getValue, self._unescaper = P.inject.getValue, P.unescaper
         P.unescaper = Unescaper()   # Note: DBMS specific escaping could be registered by other tests
-        self._saved = dict((_, conf.get(_)) for _ in ("pivotColumn", "limitStart", "limitStop", "dumpWhere", "tbl"))
+        self._saved = dict((_, conf.get(_)) for _ in ("pivotColumn", "limitStart", "limitStop", "dumpWhere", "tbl", "db"))
         for _ in self._saved:
             conf[_] = None
         set_dbms("Sybase")
@@ -149,6 +149,19 @@ class TestPivotDumpTable(unittest.TestCase):
         # MAX() can't be used on LONG columns
         self.assertFalse(any("MAX(" in _ for _ in self._maxdb(False)[1]))
         self.assertTrue(any("MAX(" in _ for _ in self._maxdb(True)[1]))
+
+    def test_maxdb_hex(self):
+        # result of HEX() is limited, while the values can be in UTF-16
+        saved = conf.hexConvert, kb.dbms
+        try:
+            conf.hexConvert, kb.dbms = True, "SAP MaxDB"
+            kb.data.cachedColumns = {"APP": {'"t"': {"key": "LONG", "key_id": "INTEGER"}}}
+            conf.db = "APP"
+            seen = self._maxdb(False)[1]
+            self.assertTrue(any("SUBSTR(key,1,3800)" in _ for _ in seen), msg=seen)
+            self.assertTrue(any("SUBSTR(key,1,450)" in _ for _ in seen), msg=seen)
+        finally:
+            conf.hexConvert, kb.dbms = saved
 
     def test_maxdb_duplicate_rows(self):
         entries, seen = self._maxdb(True, duplicates=True)

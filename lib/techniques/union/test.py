@@ -39,6 +39,7 @@ from lib.core.decorators import stackedmethod
 from lib.core.dicts import FROM_DUMMY_TABLE
 from lib.core.enums import DBMS
 from lib.core.enums import FUZZ_UNION_COLUMN
+from lib.core.enums import HEURISTIC_TEST
 from lib.core.enums import PAYLOAD
 from lib.core.settings import ACCESS_UNION_TABLES_LIMIT
 from lib.core.settings import FUZZ_UNION_ERROR_REGEX
@@ -104,7 +105,11 @@ def _findUnionCharCount(comment, place, parameter, value, prefix, suffix, where=
         def _orderByTest(cols):
             return _orderByValid(*_orderByProbe(cols))
 
-        if _orderByValid(lowPage, lowHeaders, lowCode, lowErrored) and not _orderByValid(highPage, highHeaders, highCode, highErrored):
+        if not _orderByValid(lowPage, lowHeaders, lowCode, lowErrored):
+            return None
+        elif _orderByValid(highPage, highHeaders, highCode, highErrored):
+            return False    # Note: positions are not being checked (e.g. SAP MaxDB in case of a single row)
+        else:
             infoMsg = "'ORDER BY' technique appears to be usable. "
             infoMsg += "This should reduce the time needed "
             infoMsg += "to find the right number "
@@ -135,7 +140,6 @@ def _findUnionCharCount(comment, place, parameter, value, prefix, suffix, where=
 
     try:
         pushValue(kb.errorIsNone)
-        items, ratios = [], []
         kb.errorIsNone = False
         lowerCount, upperCount = conf.uColsStart, conf.uColsStop
 
@@ -147,14 +151,13 @@ def _findUnionCharCount(comment, place, parameter, value, prefix, suffix, where=
                 infoMsg = "target URL appears to have %d column%s in query" % (found, 's' if found > 1 else "")
                 singleTimeLogMessage(infoMsg)
                 return found
-            elif kb.futileUnion:
+            elif kb.futileUnion and not (found is False and kb.heuristicTest == HEURISTIC_TEST.POSITIVE):
                 return None
 
         if abs(upperCount - lowerCount) < MIN_UNION_RESPONSES:
             upperCount = lowerCount + MIN_UNION_RESPONSES
 
-        min_, max_ = MAX_RATIO, MIN_RATIO
-        pages = {}
+        pages, responses = {}, []
 
         for count in xrange(lowerCount, upperCount + 1):
             query = agent.forgeUnionQuery('', -1, count, comment, prefix, suffix, kb.uChar, where)
@@ -164,10 +167,21 @@ def _findUnionCharCount(comment, place, parameter, value, prefix, suffix, where=
             if not isNullValue(kb.uChar):
                 pages[count] = page
 
-            ratio = comparison(page, headers, code, getRatioValue=True) or MIN_RATIO
-            ratios.append(ratio)
-            min_, max_ = min(min_, ratio), max(max_, ratio)
-            items.append((count, ratio))
+            responses.append((count, page, headers, code))
+
+        items = [(_[0], comparison(*_[1:], getRatioValue=True) or MIN_RATIO) for _ in responses]
+
+        # Note: string found for other technique is missing in all responses if just the injected row is being shown
+        if conf.string and all(_[1] == MIN_RATIO for _ in items):
+            pushValue(conf.string)
+            conf.string = None
+            try:
+                items = [(_[0], comparison(*_[1:], getRatioValue=True) or MIN_RATIO) for _ in responses]
+            finally:
+                conf.string = popValue()
+
+        ratios = [_[1] for _ in items]
+        min_, max_ = min(ratios), max(ratios)
 
         if not isNullValue(kb.uChar):
             value = re.escape(kb.uChar.strip("'"))

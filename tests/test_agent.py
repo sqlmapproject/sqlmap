@@ -181,6 +181,17 @@ class TestPrefixSuffix(unittest.TestCase):
         # with no configured prefix, a single leading space is prepended
         self.assertEqual(agent.prefixQuery("1=1"), " 1=1")
 
+    def test_prefix_randstr_stays_quoted(self):
+        # e.g. unknown DBMS (i.e. detection phase) and those without the escaping
+        try:
+            for dbms in (None, DBMS.MAXDB, DBMS.MYSQL):
+                if dbms:
+                    set_dbms(dbms)
+                out = agent.prefixQuery("1=1", prefix="'||(SELECT '[RANDSTR]' FROM DUAL WHERE [RANDNUM]=[RANDNUM]")
+                self.assertTrue(re.search(r"SELECT ('\w+'|0x\w+) FROM", out), msg="%s: %s" % (dbms, out))
+        finally:
+            reset_dbms()
+
     def test_suffix_default_identity(self):
         self.assertEqual(agent.suffixQuery("1=1"), "1=1")
 
@@ -1058,6 +1069,33 @@ class TestMaxDBQueries(unittest.TestCase):
         set_dbms("SAP MaxDB")
         self.assertEqual(agent.forgeCaseStatement("1=1").count(" FROM "), 1)
         self.assertTrue(agent.forgeCaseStatement("1=1").endswith(" FROM DUAL"))
+
+    def test_no_cast(self):
+        # there is no implicit casting (e.g. "SUBSTR((SELECT COUNT(*) FROM t),1,1)>'1'")
+        set_dbms("SAP MaxDB")
+        saved = conf.noCast
+        try:
+            conf.noCast = True
+            self.assertEqual(agent.nullAndCastField("COUNT(*)"), "VALUE(CHR(COUNT(*)),' ')")
+            set_dbms("MySQL")
+            self.assertEqual(agent.nullAndCastField("COUNT(*)"), "COUNT(*)")
+        finally:
+            conf.noCast = saved
+
+    def test_current_schema(self):
+        # value inside of the concatenation is padded with spaces up to the width of the type
+        for query in (queries["SAP MaxDB"].current_db.query, queries["SAP MaxDB"].current_user.query):
+            self.assertIn("RTRIM(", query)
+
+    def test_hex(self):
+        # leading dot is used for recognizing the encoding, while NULL is different than an empty string
+        set_dbms("SAP MaxDB")
+        saved = conf.hexConvert
+        try:
+            conf.hexConvert = True
+            self.assertEqual(agent.nullAndCastField("name"), "VALUE(HEX(CONCAT('.',CHR(name))),'20')")
+        finally:
+            conf.hexConvert = saved
 
     def test_output_length(self):
         # LENGTH(id) of a number is a length of its internal representation, while (e.g.) CHR((SELECT ...)) is not allowed

@@ -17,6 +17,7 @@ from lib.core.common import getSafeExString
 from lib.core.common import isListLike
 from lib.core.common import isNoneValue
 from lib.core.common import isStackingAvailable
+from lib.core.common import isTechniqueAvailable
 from lib.core.common import joinValue
 from lib.core.common import maskNested
 from lib.core.common import popValue
@@ -31,6 +32,7 @@ from lib.core.data import logger
 from lib.core.dicts import SQL_STATEMENTS
 from lib.core.enums import AUTOCOMPLETE_TYPE
 from lib.core.enums import DBMS
+from lib.core.enums import PAYLOAD
 from lib.core.exception import SqlmapConnectionException
 from lib.core.exception import SqlmapNoneDataException
 from lib.core.settings import METADB_SUFFIX
@@ -39,6 +41,7 @@ from lib.core.settings import PARAMETER_SPLITTING_REGEX
 from lib.core.shell import autoCompletion
 from lib.request import inject
 from lib.utils.userquery import forgeUserQuery
+from lib.utils.userquery import pivotUserQuery
 from lib.utils.userquery import qualifyTables
 from lib.utils.userquery import splitStatements
 from thirdparty.six.moves import input as _input
@@ -98,7 +101,10 @@ class Custom(object):
                             conf.db = popValue()
 
                         if forged != previous:
-                            output = inject.getValue(forged, fromUser=True)
+                            output = pivotUserQuery(forged) if Backend.isDbms(DBMS.MAXDB) and not isTechniqueAvailable(PAYLOAD.TECHNIQUE.UNION) else None
+
+                            if output is None:
+                                output = inject.getValue(forged, fromUser=True)
 
                         if not isNoneValue(output):
                             break

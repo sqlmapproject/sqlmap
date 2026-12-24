@@ -348,7 +348,9 @@ class Agent(object):
             query = kb.injection.prefix or prefix or ""
 
             if "SELECT '[RANDSTR]'" in query:  # escaping of pre-WHERE prefixes
-                query = query.replace("'[RANDSTR]'", unescaper.escape(randomStr(), quote=False))
+                value = randomStr()
+                escaped = unescaper.escape(value, quote=False)
+                query = query.replace("'[RANDSTR]'", escaped if escaped != value else "'%s'" % value)   # Note: there is no escaping in case of an unknown DBMS (and some of the known ones)
 
             if not (expression and expression[0] == ';') and not (query and query[-1] in ('(', ')') and expression and expression[0] in ('(', ')')) and not (query and query[-1] == '('):
                 query += " "
@@ -582,7 +584,10 @@ class Agent(object):
             # EXCEPT PostgreSQL's CONVERT_TO() (needs text), so PostgreSQL stays on the cast-first path too.
             hexRaw = kb.binaryField and not Backend.isDbms(DBMS.PGSQL)
 
-            if field.startswith("(CASE") or field.startswith("(IIF") or conf.noCast and not (field.startswith("COUNT(") and Backend.getIdentifiedDbms() == DBMS.MSSQL):
+            # Note: there is no implicit casting on SAP MaxDB (i.e. nothing but the character data could be retrieved without it)
+            noCast = conf.noCast and not (field.startswith("COUNT(") and Backend.isDbms(DBMS.MSSQL) or Backend.isDbms(DBMS.MAXDB))
+
+            if field.startswith("(CASE") or field.startswith("(IIF") or noCast:
                 nulledCastedField = field
                 if hexConvert:
                     nulledCastedField = self.hexConvertField(nulledCastedField)
@@ -609,7 +614,12 @@ class Agent(object):
 
                 # Note: in case of '--hex' everything is being decoded afterwards (thus, raw bytes would be mangled and NULL turned into an empty string)
                 if hexConvert and (not hexRaw or conf.hexConvert):
-                    nulledCastedField = self.hexConvertField(nulledCastedField)
+                    if Backend.isDbms(DBMS.MAXDB) and conf.hexConvert:
+                        # Note: leading dot is used for recognizing the (UTF-16) encoding (cf. decodeDbmsHexValue())
+                        nulledCastedField = rootQuery.cast.query % (field if not hexRaw else self.hexConvertField(field))
+                        nulledCastedField = rootQuery.isnull.query.replace("' '", "'20'") % self.hexConvertField(rootQuery.concatenate.query % ("'.'", nulledCastedField))
+                    else:
+                        nulledCastedField = self.hexConvertField(nulledCastedField)
 
         if suffix:
             nulledCastedField += suffix

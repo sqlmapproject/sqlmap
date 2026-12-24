@@ -264,7 +264,7 @@ def _charMembershipPayload(payload, operandInfo, ordinals, expressionUnescaped, 
         params.extend((expressionUnescaped, idx))
 
     predicate = "(" + " OR ".join(parts) + ")"
-    template = payload[:start] + predicate + payload[end:]
+    template = payload.replace(payload[start:end], predicate)  # Note: (time-based) vector can contain more of them (e.g. SAP MaxDB)
 
     return safeStringFormat(template, tuple(params))
 
@@ -276,7 +276,7 @@ def _charEndPayload(payload, operandInfo, expressionUnescaped, idx):
 
     start, end, _ = operandInfo
     predicate = "(" + _charLengthExpression() + " >= %d)"
-    template = payload[:start] + predicate + payload[end:]
+    template = payload.replace(payload[start:end], predicate)  # Note: (time-based) vector can contain more of them (e.g. SAP MaxDB)
 
     return safeStringFormat(template, (expressionUnescaped, idx))
 
@@ -684,7 +684,7 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
             kb.cache.charsetAsciiTbl = sorted(set(ord(_) for _ in conf.charset + ' '))  # Note: space being used in place of NULL
         asciiTbl = kb.cache.charsetAsciiTbl
     else:
-        if charsetType is not None and conf.hexConvert and Backend.isDbms(DBMS.MSSQL):
+        if charsetType is not None and conf.hexConvert and Backend.getIdentifiedDbms() in (DBMS.MSSQL, DBMS.MAXDB):
             charsetType = CHARSET_TYPE.HEXADECIMAL  # Note: hexadecimal form has a prefix '0x'
 
         asciiTbl = getCharset(charsetType)
@@ -764,7 +764,7 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
             digits = 2
         elif conf.hexConvert:
             digits = 4 if Backend.getIdentifiedDbms() in (DBMS.MSSQL, DBMS.HSQLDB, DBMS.H2) else 2     # UTF-16 (cf. decodeDbmsHexValue())
-            prefix = "0x" if Backend.isDbms(DBMS.MSSQL) else ""
+            prefix = "0x" if Backend.isDbms(DBMS.MSSQL) else "2E" if Backend.isDbms(DBMS.MAXDB) else ""     # Note: leading dot in case of SAP MaxDB (cf. nullAndCastField())
 
         if partialValue:
             firstChar = len(partialValue)

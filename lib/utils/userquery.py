@@ -13,9 +13,12 @@ from lib.core.common import encodeIdentificator
 from lib.core.common import expandAsteriskForColumns
 from lib.core.common import isTechniqueAvailable
 from lib.core.common import maskNested
+from lib.core.common import singleTimeWarnMessage
 from lib.core.common import splitFields
+from lib.core.common import stripOrderBy
 from lib.core.compat import xrange
 from lib.core.data import conf
+from lib.core.data import kb
 from lib.core.dicts import FROM_DUMMY_TABLE
 from lib.core.enums import DBMS
 from lib.core.enums import FORK
@@ -24,6 +27,8 @@ from lib.core.settings import BRUTE_TABLE_EXISTS_TEMPLATE
 from lib.core.settings import CURRENT_DB
 from lib.core.settings import DEFAULT_MSSQL_SCHEMA
 from lib.request import inject
+from lib.utils.pivotdumptable import pivotDumpTable
+from thirdparty.six.moves import zip as _zip
 
 # Note: all regular expressions are meant for a maskNested() form of a query
 IDENTIFIER = r"(?:[A-Za-z_][\w$#]*|\"_*\"|`_*`|\[_*\])"
@@ -527,3 +532,32 @@ def forgeUserQuery(query, stable=True):
 
     # Note: otherwise, the engine would order rows by itself
     return "SELECT %s FROM (%s) x%s" % (','.join(names), forged, " ORDER BY (SELECT NULL)" if (ordered or separated) and Backend.isDbms(DBMS.MSSQL) else "")
+
+def pivotUserQuery(query):
+    """
+    Returns rows of a (user provided) query by using the pivoting (or None if not applicable). It's needed in case
+    of blind techniques on SAP MaxDB, where LIMIT is not allowed inside of a subquery
+    """
+
+    forged, fields = _nameFields(query)
+    outer = maskNested(forged)
+    dummy = FROM_DUMMY_TABLE.get(Backend.getIdentifiedDbms())
+
+    if not fields or len(fields) == 1 and _isSingleRow(fields[0][0], outer) or not re.search(r"(?i)\sFROM\s", outer) or outer.upper().endswith(dummy):
+        return None
+
+    start, stop = 0, None
+    limit = re.search(r"(?i)\sLIMIT\s+(?:(\d+)\s*,\s*)?(\d+)\s*\Z", outer)
+    if limit:
+        start = int(limit.group(1) or 0)
+        stop = start + int(limit.group(2))
+        forged = forged[:limit.start()]
+
+    if stripOrderBy(forged) != forged:
+        singleTimeWarnMessage("ORDER BY is not supported in provided SQL query (i.e. rows are going to be ordered by values of a pivot column)")
+        forged = stripOrderBy(forged)
+
+    columns = ["%s.%s" % (kb.aliasName, name) for _, name in fields]
+    result = pivotDumpTable("(%s) AS %s" % (forged, kb.aliasName), columns, blind=True)
+
+    return [list(_) for _ in _zip(*(result[0][column] for column in columns))][start:stop] if result else None

@@ -15,6 +15,7 @@ skew detection.
 """
 
 import os
+import re
 import sys
 import unittest
 
@@ -72,6 +73,12 @@ class TestTestEntries(unittest.TestCase):
         for t in conf.tests:
             self.assertIn(t.level, (1, 2, 3, 4, 5), msg="test %r bad level %r" % (t.title, t.level))
             self.assertIn(t.risk, (1, 2, 3), msg="test %r bad risk %r" % (t.title, t.risk))
+
+    def test_maxdb_unusable(self):
+        # Note: SAP MaxDB (parser) refuses ';', while a subquery inside the ORDER BY either fails or crashes the DBMS
+        for test in conf.tests:
+            if "MaxDB" in test.title:
+                self.assertFalse(re.search(r"stacked queries|ORDER BY|GROUP BY", test.title), msg=test.title)
 
     def test_request_has_payload(self):
         for t in conf.tests:
