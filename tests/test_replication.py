@@ -57,6 +57,18 @@ class TestCreateInsertSelect(_ReplCase):
         t.insert([2, "guest"])
         self.assertEqual(t.select(), [(1, "admin"), (2, "guest")])
 
+    def test_postgresql_bytea(self):
+        # e.g. '\\x4869' is a textual form of (whole) BYTEA value and not a safe encoded character 'H' followed by '69'
+        from _testutils import set_dbms, reset_dbms
+        try:
+            for dbms, expected in (("PostgreSQL", u"\\x4869"), ("MySQL", u"H69")):
+                set_dbms(dbms)
+                t = self.rep.createTable("t", [("id", self.rep.INTEGER), ("data", self.rep.TEXT), ("txt", self.rep.TEXT)])
+                t.insert([None, u"\\x4869", u"a\\nb"])
+                self.assertEqual(t.select(), [(None, expected, u"a\nb")])
+        finally:
+            reset_dbms()
+
     def test_persisted_to_disk(self):
         t = self.rep.createTable("t", [("id", self.rep.INTEGER), ("v", self.rep.TEXT)])
         t.insert([10, "x"])

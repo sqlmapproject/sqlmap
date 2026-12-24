@@ -457,8 +457,11 @@ def unionUse(expression, unpack=True, dump=False):
             elif Backend.isDbms(DBMS.PGSQL):
                 query = expression.replace(expressionFields, "STRING_AGG('%s'||%s||'%s','')" % (kb.chars.start, ("||'%s'||" % kb.chars.delimiter).join("COALESCE(%s::text,' ')" % field for field in expressionFieldsList), kb.chars.stop), 1)
             elif Backend.isDbms(DBMS.MSSQL):
+                # Note: FOR JSON returns floating point numbers in their full precision
+                fields = [re.sub(r"\ACONVERT\(NVARCHAR\(50\),(.+?),\(CASE WHEN .+\Z", r"\g<1>", _) for _ in expressionFieldsList]
+
                 # Note: FOR JSON refuses unnamed columns (e.g. schemas.name+'.'+sysobjects.name)
-                aliased = ','.join("%s AS sqlmap_c%d" % (field, index) if re.search(r"[^\w\s.*\[\]\"]", field) and not re.search(r"(?i)\sAS\s+\w+\Z", field) else field for index, field in enumerate(expressionFieldsList))
+                aliased = ','.join("%s AS sqlmap_c%d" % (field, index) if re.search(r"[^\w\s.*\[\]\"]", field) and not re.search(r"(?i)\sAS\s+\w+\Z", field) else field for index, field in enumerate(fields))
                 query = "'%s'+(%s FOR JSON AUTO, INCLUDE_NULL_VALUES)+'%s'" % (kb.chars.start, expression.replace(expressionFields, aliased, 1), kb.chars.stop)
             elif Backend.getIdentifiedDbms() in (DBMS.H2, DBMS.HSQLDB):
                 query = expression.replace(expressionFields, "GROUP_CONCAT('%s'||%s||'%s' SEPARATOR '')" % (kb.chars.start, ("||'%s'||" % kb.chars.delimiter).join(agent.nullAndCastField(field) for field in expressionFieldsList), kb.chars.stop), 1)

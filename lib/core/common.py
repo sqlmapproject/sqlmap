@@ -4830,7 +4830,7 @@ def safeSQLIdentificatorNaming(name, isTable=False):
         return retVal
 
     if isinstance(name, six.string_types):
-        retVal = getUnicode(name)
+        retVal = getUnicode(name).replace("\\\\", "\\")   # Note: retrieved names are safe encoded (e.g. 'CORP\\john' for Microsoft SQL Server's schema 'CORP\john')
         # Resolve the identified DBMS once; it is invariant within this call and
         # Backend.getIdentifiedDbms() (which scans DBMS_DICT) was otherwise
         # re-evaluated several times below.
@@ -4846,7 +4846,7 @@ def safeSQLIdentificatorNaming(name, isTable=False):
                 for i in xrange(len(parts)):
                     if parts[i]:
                         parts[i] = decodeIdentificator(re.sub(r"(?s)\A\[(.*)\]\Z", r"\1", parts[i]), ']')
-                        if re.search(r"\A\d|[^\w@$]", parts[i], re.U) or parts[i].upper() in kb.keywords:
+                        if re.search(r"\A[\d$]|[^\w@$]", parts[i], re.U) or parts[i].upper() in kb.keywords:
                             parts[i] = "[%s]" % encodeIdentificator(parts[i], ']')
                 retVal = '.'.join(filterNone(parts))
 
@@ -4856,7 +4856,7 @@ def safeSQLIdentificatorNaming(name, isTable=False):
 
         if _:
             pass
-        elif ambiguous or retVal.upper() in kb.keywords or (not isTable and (retVal or " ")[0] == '_') or (retVal or " ")[0].isdigit() or not re.match(r"\A[A-Za-z0-9_@\$]+\Z", retVal) or (dbms in (DBMS.PGSQL, DBMS.MONETDB, DBMS.CRATEDB) and retVal != retVal.lower()) or (dbms in UPPER_CASE_DBMSES and retVal != retVal.upper() and METADB_SUFFIX not in retVal):  # Note: some DBMSes fold unquoted names to lowercase or uppercase (e.g. "OrderItem")
+        elif ambiguous or retVal.upper() in kb.keywords or (not isTable and (retVal or " ")[0] == '_') or (retVal or " ")[0].isdigit() or not re.match(r"\A[A-Za-z0-9_@][A-Za-z0-9_@\$]*\Z", retVal) or ('@' in retVal and dbms not in (DBMS.MSSQL, DBMS.SYBASE, DBMS.ORACLE, DBMS.DB2)) or (dbms in (DBMS.PGSQL, DBMS.MONETDB, DBMS.CRATEDB) and retVal != retVal.lower()) or (dbms in UPPER_CASE_DBMSES and retVal != retVal.upper() and METADB_SUFFIX not in retVal):  # Note: some DBMSes fold unquoted names to lowercase or uppercase (e.g. "OrderItem")
             if not conf.noEscape:
                 retVal = unsafeSQLIdentificatorNaming(retVal)
 
@@ -5598,18 +5598,18 @@ def decodeDbmsHexValue(value, raw=False):
                 retVal = decodeHex(value)
 
             if not raw:
-                if not kb.binaryField:
-                    if Backend.isDbms(DBMS.MSSQL) and value.startswith("0x"):
-                        try:
-                            retVal = retVal.decode("utf-16-le")
-                        except UnicodeDecodeError:
-                            pass
+                # Note: values of binary columns are (hexed) texts too (cf. nullAndCastField())
+                if Backend.isDbms(DBMS.MSSQL) and value.startswith("0x"):
+                    try:
+                        retVal = retVal.decode("utf-16-le")
+                    except UnicodeDecodeError:
+                        pass
 
-                    elif Backend.getIdentifiedDbms() in (DBMS.HSQLDB, DBMS.H2):
-                        try:
-                            retVal = retVal.decode("utf-16-be")
-                        except UnicodeDecodeError:
-                            pass
+                elif Backend.getIdentifiedDbms() in (DBMS.HSQLDB, DBMS.H2):
+                    try:
+                        retVal = retVal.decode("utf-16-be")
+                    except UnicodeDecodeError:
+                        pass
 
                 if not isinstance(retVal, six.text_type):
                     retVal = getUnicode(retVal, conf.encoding or UNICODE_ENCODING)

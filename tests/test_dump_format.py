@@ -349,6 +349,18 @@ class TestCsvDump(_FileDumpCase):
             with io.open("%s.1" % self._path(other, ext), encoding="utf-8") as f:   # previous content is kept
                 self.assertEqual(f.read().count("luther"), 2)
 
+    def test_append_only_to_the_same_table(self):
+        # e.g. database 'a b' and 'a-b' are sharing the directory
+        conf.limitStart = conf.limitStop = 1
+        for db, column, value in (("a b", "x", "1"), ("a-b", "y", "2"), ("a-b", "y", "3")):
+            conf.dumpFormat = DUMP_FORMAT.CSV
+            self.d.dbTableValues(_PlainOrderedDict([("__infos__", {"count": 1, "db": db, "table": "t"}), (column, {"length": 1, "values": [value]})]))
+        contents = []
+        for name in ("t.csv", "t.csv.1"):
+            with io.open(os.path.join(self.tmp, "a_b", name), encoding="utf-8") as f:
+                contents.append(f.read())
+        self.assertEqual(contents, ["y\n2\n3\n", "x\n1\n"])
+
 
 class TestHtmlDump(_FileDumpCase):
     def _sample(self):

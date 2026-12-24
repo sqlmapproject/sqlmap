@@ -657,6 +657,10 @@ class Agent(object):
                 field = re.sub(r"(?i) AS \w+\Z", "", field)         # NOTE: fields such as "... AS type_name" have to be stripped from the alias part for this functionality to work
                 nulledCastedFields.append(self.nullAndCastField(field))
 
+            # Note: columns of the same table can have different collations (i.e. "Cannot resolve collation conflict..."), while Unicode values are not affected by it
+            if Backend.isDbms(DBMS.MSSQL) and kb.dumpTable and len(fieldsSplitted) > 1:
+                nulledCastedFields = [re.sub(r"\A(ISNULL\(CAST\(.+ AS NVARCHAR\(\w+\)\))(,' '\))\Z", r"\g<1> COLLATE DATABASE_DEFAULT\g<2>", _) for _ in nulledCastedFields]
+
             delimiterStr = "%s'%s'%s" % (dbmsDelimiter, kb.chars.delimiter, dbmsDelimiter)
             nulledCastedConcatFields = delimiterStr.join(field for field in nulledCastedFields)
 
@@ -754,8 +758,8 @@ class Agent(object):
             columns = kb.data.cachedColumns[safeSQLIdentificatorNaming(conf.db)][safeSQLIdentificatorNaming(table, True)]
             for name, type_ in columns.items():
                 type_ = re.sub(r"\(.*| NOT NULL\Z", "", type_.upper()) if type_ else type_  # e.g. array(integer)
-                if type_ and type_ in DUMP_DATA_PREPROCESS.get(Backend.getDbms(), {}) and name == field:
-                    retVal = DUMP_DATA_PREPROCESS[Backend.getDbms()][type_] % name
+                if type_ and type_ in DUMP_DATA_PREPROCESS.get(Backend.getDbms(), {}) and name == field and not (conf.direct and type_ in ("FLOAT", "REAL")):
+                    retVal = DUMP_DATA_PREPROCESS[Backend.getDbms()][type_].replace("%s", name)
                     break
         except KeyError:
             pass

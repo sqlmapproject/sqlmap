@@ -208,7 +208,7 @@ class Enumeration(GenericEnumeration):
             logger.info(infoMsg)
 
             tblQuery = "%s%s" % (tblCond, tblCondParam)
-            tblQuery = tblQuery % unsafeSQLIdentificatorNaming(tbl)
+            tblQuery = tblQuery % unsafeSQLIdentificatorNaming(tbl).replace("'", "''")
 
             for db in foundTbls.keys():
                 db = safeSQLIdentificatorNaming(db)
@@ -330,7 +330,7 @@ class Enumeration(GenericEnumeration):
 
             if conf.tbl:
                 _ = conf.tbl.split(',')
-                whereTblsQuery = " AND (" + " OR ".join("%s = '%s'" % (tblCond, unsafeSQLIdentificatorNaming(tbl)) for tbl in _) + ")"
+                whereTblsQuery = " AND (" + " OR ".join("%s = '%s'" % (tblCond, unsafeSQLIdentificatorNaming(tbl).replace("'", "''")) for tbl in _) + ")"
                 infoMsgTbl = " for table%s '%s'" % ("s" if len(_) > 1 else "", ", ".join(tbl for tbl in _))
 
             if conf.db == CURRENT_DB:
@@ -347,7 +347,7 @@ class Enumeration(GenericEnumeration):
             logger.info("%s%s%s" % (infoMsg, infoMsgTbl, infoMsgDb))
 
             colQuery = "%s%s" % (colCond, colCondParam)
-            colQuery = colQuery % unsafeSQLIdentificatorNaming(column)
+            colQuery = colQuery % unsafeSQLIdentificatorNaming(column).replace("'", "''")
 
             for db in (_ for _ in dbs if _):
                 db = safeSQLIdentificatorNaming(db)

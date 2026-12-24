@@ -55,6 +55,14 @@ class TestPivotDumpTable(unittest.TestCase):
         conf.pivotColumn = "key"
         entries, _ = P.pivotDumpTable("t", ["key", "key_id"])
         self.assertEqual(list(entries["key"]), ["1", "2", "3"])
+    def test_no_more_pivot_values(self):
+        # MIN() of no rows is (casted) NULL (i.e. ' ') in error-based, which must not restart the retrieval
+        getValue = P.inject.getValue
+        P.inject.getValue = lambda *args, **kwargs: getValue(*args, **kwargs) or " "
+        conf.pivotColumn = "key_id"
+        entries, _ = P.pivotDumpTable("t", ["key", "key_id"], blind=False)
+        self.assertEqual(list(entries["key_id"]), ["a", "b"])
+
     def test_start_stop_only_in_dump(self):
         # '--start' / '--stop' are related only to dumping of table entries (e.g. not to the enumeration of its columns)
         conf.limitStart, conf.limitStop = 2, 2
@@ -86,6 +94,27 @@ class TestPivotDumpTable(unittest.TestCase):
                 self.assertEqual(seen, {"pivot": False, "value": bool(table and blind)})
         finally:
             kb.dumpTable = saved
+
+    def test_composite_pivot(self):
+        # (inner) markers would trim the value of a pivot itself in error-based
+        seen = []
+
+        def getValue(query, *args, **kwargs):
+            seen.append(query)
+            return (3 if len(seen) in (1, 4) else 2) if kwargs.get("expected") == EXPECTED.INT else None
+
+        P.inject.getValue = getValue
+        P.pivotDumpTable("t", ["key", "key_id"], blind=False)
+        self.assertTrue(len(seen) > 4 and kb.chars.delimiter in seen[-1], msg=seen)
+        self.assertFalse(any(_ in query for query in seen for _ in (kb.chars.start, kb.chars.stop)))
+
+
+class TestPivotValueMatching(unittest.TestCase):
+    def test_no_wildcards(self):
+        # e.g. pivot value '50%' matching the row with '50 pages', while '[DRAFT]' not matching even its own
+        for dbms in ("Microsoft SQL Server", "Sybase"):
+            query = P.queries[dbms].dump_table.blind.query2 % ("pages", "docs", "title", "50%")
+            self.assertTrue(query.endswith("='50%'"), msg=query)
 
 
 if __name__ == "__main__":

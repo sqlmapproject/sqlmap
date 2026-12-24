@@ -179,6 +179,11 @@ def _oneShotErrorUse(expression, field=None, chunkTest=False):
                         chunkLength //= 2
                         continue
 
+                    # Note: message is being cut at the character it can't represent (e.g. emoji or NUL on MariaDB), hence value has to be re-fetched in its hexadecimal form
+                    if trimmed is not None and chunked and not any((conf.hexConvert, conf.noCast)):
+                        retVal = "%s\\xff" % (retVal or "")
+                        break
+
                     if trimmed:
                         if not chunkTest:
                             warnMsg = "possible server trimmed output detected "
@@ -216,7 +221,8 @@ def _oneShotErrorUse(expression, field=None, chunkTest=False):
                     else:
                         retVal += output if output else ''
 
-                    if output and chunkLength and len(output) >= chunkLength and not chunkTest:
+                    # Note: characters outside of BMP (e.g. emoji) are counted as two in UTF-16 (e.g. SUBSTRING() on Microsoft SQL Server)
+                    if output and chunkLength and sum(2 if ord(_) > 0xffff else 1 for _ in output) >= chunkLength and not chunkTest:
                         offset += chunkLength
                     else:
                         break
@@ -241,11 +247,15 @@ def _oneShotErrorUse(expression, field=None, chunkTest=False):
 
         retVal = decodeDbmsHexValue(retVal) if conf.hexConvert and not chunkTest else retVal
 
-        if isinstance(retVal, six.string_types):
-            retVal = htmlUnescape(retVal).replace("<br>", "\n")
+        if isinstance(retVal, six.string_types) and not conf.hexConvert:
+            # Note: textual pages are already HTML decoded at this point (i.e. '&lt;' is a part of the value itself)
+            if kb.disableHtmlDecoding or "text/" not in ((headers or {}).get(HTTP_HEADER.CONTENT_TYPE) or ""):
+                retVal = htmlUnescape(retVal)
+
+            retVal = retVal.replace("<br>", "\n")
 
             # Note: SQLite's error message of JSON_EXTRACT (e.g. "bad JSON path: '...'") quotes the (path) value by doubling its single quotes
-            if Backend.isDbms(DBMS.SQLITE) and not conf.hexConvert and "JSON_EXTRACT" in (getTechniqueData().vector or ""):
+            if Backend.isDbms(DBMS.SQLITE) and "JSON_EXTRACT" in (getTechniqueData().vector or ""):
                 retVal = retVal.replace("''", "'")
 
         retVal = _errorReplaceChars(retVal)
@@ -414,6 +424,10 @@ def errorUse(expression, dump=False):
                     # Note: values of some types can't be ordered (e.g. JSON on PostgreSQL)
                     if _oneShotErrorUse("SELECT %s FROM (%s LIMIT 1) x" % (countField, ordered), countField) == '1':
                         expression = ordered
+
+                # Note: sorting (by the order of retrieval itself) prevents Oracle from using a different access path for each of the columns
+                elif len(expressionFieldsList) > 1 and Backend.isDbms(DBMS.ORACLE) and not re.search(r"(?i)\bORDER BY\b|\bDISTINCT\b", expression):
+                    expression = "%s ORDER BY ROWNUM" % expression
 
                 numThreads = min(conf.threads, (stopLimit - startLimit))
 

@@ -5,11 +5,15 @@ Copyright (c) 2006-2026 sqlmap developers (https://sqlmap.org)
 See the file 'LICENSE' for copying permission
 """
 
+import re
 import sqlite3
 
+from lib.core.common import Backend
 from lib.core.common import cleanReplaceUnicode
 from lib.core.common import getSafeExString
 from lib.core.common import unsafeSQLIdentificatorNaming
+from lib.core.convert import getUnicode
+from lib.core.enums import DBMS
 from lib.core.exception import SqlmapConnectionException
 from lib.core.exception import SqlmapGenericException
 from lib.core.exception import SqlmapValueException
@@ -78,7 +82,9 @@ class Replication(object):
             """
 
             if len(values) == len(self.columns):
-                self.execute('INSERT INTO "%s" VALUES (%s)' % (self.name, ','.join(['?'] * len(values))), safechardecode(values))
+                # Note: PostgreSQL's (textual) form of BYTEA (e.g. \x89504e47) must not be mistaken for a safe encoded character
+                values = [_ if Backend.isDbms(DBMS.PGSQL) and re.search(r"\A\\x(?:[0-9a-f]{2}){2,}\Z", getUnicode(_)) else safechardecode(_) for _ in values]
+                self.execute('INSERT INTO "%s" VALUES (%s)' % (self.name, ','.join(['?'] * len(values))), values)
             else:
                 errMsg = "wrong number of columns used in replicating insert"
                 raise SqlmapValueException(errMsg)

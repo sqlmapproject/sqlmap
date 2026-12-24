@@ -1014,6 +1014,27 @@ class TestAgentWhereQuery(unittest.TestCase):
         self.assertIn("FROM t qq WHERE path='C:\\temp\\dir' ORDER BY ROWNUM) WHERE CAP=1", self.agent.whereQuery("SELECT a FROM (SELECT qq.*,ROWNUM CAP FROM t qq ORDER BY ROWNUM) WHERE CAP=1"))
 
 
+class TestMixedCollations(unittest.TestCase):
+    def test_mssql_dump(self):
+        # "Cannot resolve collation conflict between ... in add operator"
+        saved = kb.dumpTable, kb.nchar
+        try:
+            set_dbms("Microsoft SQL Server")
+            kb.nchar = True
+            for table, count in (("app.dbo.users", 2), (None, 0)):
+                kb.dumpTable = table
+                self.assertEqual(agent.nullCastConcatFields("name,[a b]").count("AS NVARCHAR(MAX)) COLLATE DATABASE_DEFAULT,"), count)
+        finally:
+            kb.dumpTable, kb.nchar = saved
+
+
+class TestMssqlOutputLength(unittest.TestCase):
+    def test_non_character_types(self):
+        # "Conversion failed when converting the varchar value '.' to data type int"
+        set_dbms("Microsoft SQL Server")
+        self.assertIn("LEN(CAST(id AS NVARCHAR(MAX))+", agent.forgeQueryOutputLength("SELECT id FROM users"))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
 

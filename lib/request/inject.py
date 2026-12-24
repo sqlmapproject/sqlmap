@@ -620,17 +620,17 @@ def _threadedInferenceValues(exprBuilder, indices, context=None, charsetType=Non
 
 def _pageCharsetCorrupted(value):
     """
-    True if a retrieved value carries reversibly-decoded (undecodable) bytes - a sign that the
+    Number of (sub)values carrying reversibly-decoded (undecodable) bytes - a sign that the
     web page charset could not represent the DBMS data (cf. the 'reversible' codec). Such a
     UNION/error value is silently corrupt and should be re-fetched via DBMS-side hexadecimal.
     """
 
-    retVal = [False]
+    retVal = [0]
 
     def _(item):
-        if not retVal[0] and isinstance(item, six.string_types):
+        if isinstance(item, six.string_types):
             if re.search(r"\\x[89a-f][0-9a-f]", item) or (INVALID_UNICODE_PRIVATE_AREA and any(0xF0000 <= ord(_) <= 0xF00FF for _ in item)):
-                retVal[0] = True
+                retVal[0] += 1
         return item
 
     applyFunctionRecursively(value, _)
@@ -638,7 +638,7 @@ def _pageCharsetCorrupted(value):
 
 def _looksLikeMisdecodedUtf8(value):
     """
-    True if a retrieved value looks like UTF-8 data shown through a single-byte (ISO-8859-1) charset -
+    Number of (sub)values looking like UTF-8 data shown through a single-byte (ISO-8859-1) charset -
     the '<page charset too WIDE>' mismatch that leaves NO undecodable bytes (latin-1 accepts every byte),
     so _pageCharsetCorrupted() cannot see it, yet the data is silently mojibake (a UTF-8 accent shows as
     two spurious latin-1 chars).
@@ -649,16 +649,16 @@ def _looksLikeMisdecodedUtf8(value):
     the corruption, not on clean data. Complements _pageCharsetCorrupted() (the too-NARROW direction).
     """
 
-    retVal = [False]
+    retVal = [0]
 
     def _(item):
-        if not retVal[0] and isinstance(item, six.string_types) and any(0x80 <= ord(_) <= 0xFF for _ in item):
+        if isinstance(item, six.string_types) and any(0x80 <= ord(_) <= 0xFF for _ in item):
             try:
                 decoded = item.encode("latin-1").decode("utf-8")
             except (UnicodeEncodeError, UnicodeDecodeError):
                 return item
             if decoded != item and any(ord(_) > 0x7F for _ in decoded):
-                retVal[0] = True
+                retVal[0] += 1
         return item
 
     applyFunctionRecursively(value, _)
@@ -771,7 +771,7 @@ def getValue(expression, blind=True, union=True, error=True, time=True, fromUser
                 # page charset - no user '--hex'/'--encoding' knowledge required. Gated, so clean
                 # or ASCII data pays nothing. Note: without casting (i.e. '--no-cast') numbers would be mangled
                 # (e.g. MySQL's HEX(37) is '25'), hence everything would be lost because of an invalid count.
-                if (found and not conf.hexConvert and not conf.noCast and not conf.binaryFields and expected not in (EXPECTED.BOOL, EXPECTED.INT)
+                if (found and not conf.hexConvert and not conf.noCast and expected not in (EXPECTED.BOOL, EXPECTED.INT)
                         and getTechnique() in (PAYLOAD.TECHNIQUE.UNION, PAYLOAD.TECHNIQUE.ERROR, PAYLOAD.TECHNIQUE.QUERY)
                         and Backend.getIdentifiedDbms() and hasattr(queries[Backend.getIdentifiedDbms()], "hex")
                         and (_pageCharsetCorrupted(value) or _looksLikeMisdecodedUtf8(value))):
@@ -785,10 +785,11 @@ def getValue(expression, blind=True, union=True, error=True, time=True, fromUser
                     finally:
                         conf.hexConvert = False
 
-                    # only adopt the hex re-fetch if it is actually cleaner: a rare mis-trigger (or a
+                    # only adopt the hex re-fetch if it is actually cleaner (Note: some of the values can legitimately
+                    # look like corrupted ones - e.g. U+0085): a rare mis-trigger (or a
                     # column whose real charset the hex decode still cannot resolve) must never replace
                     # the original with equal-or-worse data
-                    if _value is not None and not _pageCharsetCorrupted(_value) and not _looksLikeMisdecodedUtf8(_value):
+                    if _value is not None and _pageCharsetCorrupted(_value) + _looksLikeMisdecodedUtf8(_value) < _pageCharsetCorrupted(value) + _looksLikeMisdecodedUtf8(value):
                         value = _value
 
                 if found and conf.dnsDomain:

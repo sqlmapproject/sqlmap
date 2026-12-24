@@ -111,6 +111,7 @@ from lib.core.settings import EVALCODE_ENCODED_PREFIX
 from lib.core.settings import HTTP_ACCEPT_ENCODING_HEADER_VALUE
 from lib.core.settings import HTTP_ZSTD_AVAILABLE
 from lib.core.settings import HTTP_ACCEPT_HEADER_VALUE
+from lib.core.settings import IDENTIFICATOR_CHAR_MARKER
 from lib.core.settings import IS_WIN
 from lib.core.settings import JAVASCRIPT_HREF_REGEX
 from lib.core.settings import LARGE_READ_TRIM_MARKER
@@ -1473,6 +1474,9 @@ class Connect(object):
 
         postUrlEncode = kb.postUrlEncode
 
+        # Note: e.g. '%Ad' inside of a SQL identificator (e.g. `%Admin`) must not be mistaken for an (already) URL encoded character
+        percents = set(re.findall(r"%s([0-9a-fA-F]{2})" % (IDENTIFICATOR_CHAR_MARKER % ord('%')), value or ""))
+
         value = agent.adjustLateValues(value)
         payload = agent.extractPayload(value)
         threadData = getCurrentThreadData()
@@ -1570,6 +1574,10 @@ class Connect(object):
                     if not skip:
                         if place in (PLACE.POST, PLACE.CUSTOM_POST):  # potential problems in other cases (e.g. URL encoding of whole URI - including path)
                             value = urlencode(value, safe="%%&=-_%s" % (conf.paramDel or ""), spaceplus=kb.postSpaceToPlus)
+                        if not kb.tamperFunctions:
+                            for _ in percents:
+                                payload = payload.replace("%%%s" % _, "%%25%s" % _)
+
                         payload = urlencode(payload, safe='%', spaceplus=kb.postSpaceToPlus)
                         value = agent.replacePayload(value, payload)
                         postUrlEncode = False

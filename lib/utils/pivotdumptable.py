@@ -125,7 +125,7 @@ def pivotDumpTable(table, colList, count=None, blind=True, alias=None):
             # No single column holds all-distinct values. Fall back to a COMPOSITE pivot (a
             # concatenation of every column) whose combined value is unique per row, so rows sharing
             # a value in every individual column are no longer silently dropped (ref: #1545).
-            _composite = agent.concatQuery(','.join(colList))
+            _composite = agent.concatQuery(','.join(colList)).replace(kb.chars.start, "").replace(kb.chars.stop, "")     # Note: otherwise, value of the pivot itself would be trimmed on extraction
             query = dumpNode.count2 % (_composite, table)
             query = whereQuery(query)
             value = inject.getValue(query, blind=blind, union=not blind, error=not blind, expected=EXPECTED.INT, charsetType=CHARSET_TYPE.DIGITS)
@@ -156,7 +156,8 @@ def pivotDumpTable(table, colList, count=None, blind=True, alias=None):
             query = dumpNode.query2.replace("'%s'" if unescaper.escape(pivotValue, False) != pivotValue else "%s", "%s") % (agent.preprocessField(table, column), table, agent.preprocessField(table, colList[0]), unescaper.escape(pivotValue, False) if SINGLE_QUOTE_MARKER not in dumpNode.query2 else pivotValue)
 
         query = whereQuery(query)
-        return unArrayizeValue(inject.getValue(query, blind=blind, time=blind, union=not blind, error=not blind, dump=blind and bool(kb.dumpTable) and column != colList[0]))     # Note: pivot value has to be complete (e.g. regardless of --first)
+        retVal = unArrayizeValue(inject.getValue(query, blind=blind, time=blind, union=not blind, error=not blind, dump=blind and bool(kb.dumpTable) and column != colList[0]))     # Note: pivot value has to be complete (e.g. regardless of --first)
+        return None if column == colList[0] and retVal == " " else retVal     # Note: MIN() of no (more) rows is (casted) NULL
 
     limitStart, limitStop = conf.limitStart, conf.limitStop
     if limitStart and limitStop and limitStart > limitStop:  # Note: reversed range (cf. getLimitRange())

@@ -154,6 +154,10 @@
 * Corrected the targets from the standard input. A URL without `http://` and with a page name (e.g. `www.site.com/index.php?id=1`) was sent to a wrong host.
 * Corrected the blind dumps when the target sometimes answers with a wrong page (e.g. a login or an error page from one server behind a load balancer). Such an answer gave wrong characters without a warning.
 * With `--charset`, a character outside of that charset is now shown as `?`. Before, the value was cut there and stored as complete.
+* Corrected rows with mixed data on Oracle (error-based). For example, `--passwords` could show a user with the password hash of another user.
+* Corrected dumping on Microsoft SQL Server: `timestamp` columns, exact `float` values, columns with different collations, long texts with emoji, and wrong or invented rows in tables without a unique column.
+* Tables and columns with `%`, `@`, `$`, a backslash or an apostrophe in their names can now be dumped.
+* Corrected PostgreSQL's `bytea` values in SQLite dumps (`--dump-format=SQLITE`).
 * Corrected the UNION dumps of smaller tables when the server cuts long responses. Rows were lost without a warning.
 * Corrected `--os-cmd` on H2. Command was run again with each request of the blind technique.
 * Corrected the data retrieved with the error-based technique on H2 (doubled backslashes and quotes).

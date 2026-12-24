@@ -342,7 +342,7 @@ class Databases(object):
                         values.extend((chunk, unArrayizeValue(_)) for _ in arrayizeValue(inject.getValue(query % chunk, blind=False, time=False) or []))
                         continue
 
-                    chunkQuery = query if chunk is None else "%s IN (%s)" % (query, ','.join("'%s'" % _ for _ in chunk))
+                    chunkQuery = query if chunk is None else "%s IN (%s)" % (query, ','.join("'%s'" % _.replace("'", "''") for _ in chunk))
 
                     if Backend.isDbms(DBMS.SPANNER):
                         chunkQuery = chunkQuery.replace("IN ('default')", "IN ('')")
@@ -368,7 +368,7 @@ class Databases(object):
                         if conf.getComments:
                             _ = queries[Backend.getIdentifiedDbms()].table_comment
                             if hasattr(_, "query"):
-                                query = _.query % (unsafeSQLIdentificatorNaming(db), unsafeSQLIdentificatorNaming(table))
+                                query = _.query % (unsafeSQLIdentificatorNaming(db).replace("'", "''"), unsafeSQLIdentificatorNaming(table))
 
                                 comment = unArrayizeValue(inject.getValue(query, blind=False, time=False))
                                 if not isNoneValue(comment):
@@ -402,9 +402,9 @@ class Databases(object):
                     logger.info(infoMsg)
 
                     if Backend.getIdentifiedDbms() in (DBMS.SPANNER,):
-                        query = _count % (unsafeSQLIdentificatorNaming(db), unsafeSQLIdentificatorNaming(db))
+                        query = _count % (unsafeSQLIdentificatorNaming(db).replace("'", "''"), unsafeSQLIdentificatorNaming(db).replace("'", "''"))
                     elif Backend.getIdentifiedDbms() not in (DBMS.SQLITE, DBMS.FIREBIRD, DBMS.MAXDB, DBMS.ACCESS, DBMS.MCKOI, DBMS.EXTREMEDB):
-                        query = _count % unsafeSQLIdentificatorNaming(db)
+                        query = _count % unsafeSQLIdentificatorNaming(db).replace("'", "''")
                     else:
                         query = _count
 
@@ -436,7 +436,7 @@ class Databases(object):
                     genericTemplate = Backend.getIdentifiedDbms() not in (DBMS.SYBASE, DBMS.MAXDB, DBMS.ACCESS, DBMS.MCKOI, DBMS.EXTREMEDB, DBMS.SQLITE, DBMS.FIREBIRD, DBMS.HSQLDB, DBMS.INFORMIX, DBMS.FRONTBASE, DBMS.VIRTUOSO, DBMS.SPANNER)
 
                     if genericTemplate and inject.valueParallelEligible():
-                        for table in (inject._threadedInferenceValues(lambda index: _query % (unsafeSQLIdentificatorNaming(db), index), indexRange, context="Tables") or []):
+                        for table in (inject._threadedInferenceValues(lambda index: _query % (unsafeSQLIdentificatorNaming(db).replace("'", "''"), index), indexRange, context="Tables") or []):
                             if not isNoneValue(table):
                                 kb.hintValue = table
                                 tables.append(safeSQLIdentificatorNaming(table, True))
@@ -449,11 +449,11 @@ class Databases(object):
                             elif Backend.getIdentifiedDbms() in (DBMS.SQLITE, DBMS.FIREBIRD):
                                 query = _query % index
                             elif Backend.getIdentifiedDbms() in (DBMS.HSQLDB, DBMS.INFORMIX, DBMS.FRONTBASE, DBMS.VIRTUOSO):
-                                query = _query % (index, unsafeSQLIdentificatorNaming(db))
+                                query = _query % (index, unsafeSQLIdentificatorNaming(db).replace("'", "''"))
                             elif Backend.getIdentifiedDbms() in (DBMS.SPANNER,):
-                                query = _query % (unsafeSQLIdentificatorNaming(db), unsafeSQLIdentificatorNaming(db), index)
+                                query = _query % (unsafeSQLIdentificatorNaming(db).replace("'", "''"), unsafeSQLIdentificatorNaming(db).replace("'", "''"), index)
                             else:
-                                query = _query % (unsafeSQLIdentificatorNaming(db), index)
+                                query = _query % (unsafeSQLIdentificatorNaming(db).replace("'", "''"), index)
 
                             table = unArrayizeValue(inject.getValue(query, union=False, error=False))
 
@@ -469,7 +469,7 @@ class Databases(object):
                             for table in tables:
                                 _ = queries[Backend.getIdentifiedDbms()].table_comment
                                 if hasattr(_, "query"):
-                                    query = _.query % (unsafeSQLIdentificatorNaming(db), unsafeSQLIdentificatorNaming(table))
+                                    query = _.query % (unsafeSQLIdentificatorNaming(db).replace("'", "''"), unsafeSQLIdentificatorNaming(table))
 
                                     comment = unArrayizeValue(inject.getValue(query, union=False, error=False))
                                     if not isNoneValue(comment):
@@ -658,21 +658,21 @@ class Databases(object):
                         infoMsg += "'%s' " % ", ".join(unsafeSQLIdentificatorNaming(col) for col in sorted(colList))
 
                     condQueryStr = "%%s%s" % colCondParam
-                    condQuery = " AND (%s)" % " OR ".join(condQueryStr % (condition, unsafeSQLIdentificatorNaming(col)) for col in sorted(colList))
+                    condQuery = " AND (%s)" % " OR ".join(condQueryStr % (condition, unsafeSQLIdentificatorNaming(col).replace("'", "''")) for col in sorted(colList))
 
                 if Backend.getIdentifiedDbms() in (DBMS.MYSQL, DBMS.PGSQL, DBMS.HSQLDB, DBMS.H2, DBMS.MONETDB, DBMS.VERTICA, DBMS.PRESTO, DBMS.CRATEDB, DBMS.CUBRID, DBMS.CACHE, DBMS.FRONTBASE, DBMS.VIRTUOSO, DBMS.CLICKHOUSE, DBMS.SNOWFLAKE):
-                    query = rootQuery.inband.query % (unsafeSQLIdentificatorNaming(tbl).replace("'", "''"), unsafeSQLIdentificatorNaming(conf.db))
+                    query = rootQuery.inband.query % (unsafeSQLIdentificatorNaming(tbl).replace("'", "''"), unsafeSQLIdentificatorNaming(conf.db).replace("'", "''"))
                     query = query.replace(" ORDER BY ", "%s ORDER BY " % condQuery) if " ORDER BY " in query else query + condQuery  # e.g. PostgreSQL
 
                     if Backend.isDbms(DBMS.MYSQL) and Backend.isFork(FORK.DRIZZLE):
                         query = re.sub("column_type", "data_type", query, flags=re.I)
 
                 elif Backend.isDbms(DBMS.SPANNER):
-                    query = rootQuery.inband.query % (unsafeSQLIdentificatorNaming(tbl).replace("'", "''"), unsafeSQLIdentificatorNaming(conf.db), unsafeSQLIdentificatorNaming(conf.db))
+                    query = rootQuery.inband.query % (unsafeSQLIdentificatorNaming(tbl).replace("'", "''"), unsafeSQLIdentificatorNaming(conf.db).replace("'", "''"), unsafeSQLIdentificatorNaming(conf.db).replace("'", "''"))
                     query += condQuery
 
                 elif Backend.getIdentifiedDbms() in (DBMS.ORACLE, DBMS.DB2, DBMS.DERBY, DBMS.ALTIBASE, DBMS.MIMERSQL, DBMS.SNOWFLAKE, DBMS.HANA):
-                    query = rootQuery.inband.query % (unsafeSQLIdentificatorNaming(tbl).replace("'", "''"), unsafeSQLIdentificatorNaming(conf.db))
+                    query = rootQuery.inband.query % (unsafeSQLIdentificatorNaming(tbl).replace("'", "''"), unsafeSQLIdentificatorNaming(conf.db).replace("'", "''"))
                     query = query.replace(" ORDER BY ", "%s ORDER BY " % condQuery) if " ORDER BY " in query else query + condQuery  # e.g. SAP HANA
 
                 elif Backend.isDbms(DBMS.MSSQL):
@@ -755,7 +755,7 @@ class Databases(object):
                                 if conf.getComments:
                                     _ = queries[Backend.getIdentifiedDbms()].column_comment
                                     if hasattr(_, "query"):
-                                        query = _.query % (unsafeSQLIdentificatorNaming(conf.db), unsafeSQLIdentificatorNaming(tbl).replace("'", "''"), unsafeSQLIdentificatorNaming(name).replace("'", "''"))
+                                        query = _.query % (unsafeSQLIdentificatorNaming(conf.db).replace("'", "''"), unsafeSQLIdentificatorNaming(tbl).replace("'", "''"), unsafeSQLIdentificatorNaming(name).replace("'", "''"))
 
                                         comment = unArrayizeValue(inject.getValue(query, blind=False, time=False))
                                         if not isNoneValue(comment):
@@ -814,14 +814,14 @@ class Databases(object):
                         infoMsg += "'%s' " % ", ".join(unsafeSQLIdentificatorNaming(col) for col in sorted(colList))
 
                     condQueryStr = "%%s%s" % colCondParam
-                    condQuery = " AND (%s)" % " OR ".join(condQueryStr % (condition, unsafeSQLIdentificatorNaming(col)) for col in sorted(colList))
+                    condQuery = " AND (%s)" % " OR ".join(condQueryStr % (condition, unsafeSQLIdentificatorNaming(col).replace("'", "''")) for col in sorted(colList))
 
                 if Backend.getIdentifiedDbms() in (DBMS.MYSQL, DBMS.PGSQL, DBMS.HSQLDB, DBMS.H2, DBMS.MONETDB, DBMS.VERTICA, DBMS.PRESTO, DBMS.CRATEDB, DBMS.CUBRID, DBMS.CACHE, DBMS.FRONTBASE, DBMS.VIRTUOSO, DBMS.CLICKHOUSE, DBMS.SNOWFLAKE):
-                    query = rootQuery.blind.count % (unsafeSQLIdentificatorNaming(tbl).replace("'", "''"), unsafeSQLIdentificatorNaming(conf.db))
+                    query = rootQuery.blind.count % (unsafeSQLIdentificatorNaming(tbl).replace("'", "''"), unsafeSQLIdentificatorNaming(conf.db).replace("'", "''"))
                     query += condQuery
 
                 elif Backend.getIdentifiedDbms() in (DBMS.ORACLE, DBMS.DB2, DBMS.DERBY, DBMS.ALTIBASE, DBMS.MIMERSQL, DBMS.HANA):
-                    query = rootQuery.blind.count % (unsafeSQLIdentificatorNaming(tbl).replace("'", "''"), unsafeSQLIdentificatorNaming(conf.db))
+                    query = rootQuery.blind.count % (unsafeSQLIdentificatorNaming(tbl).replace("'", "''"), unsafeSQLIdentificatorNaming(conf.db).replace("'", "''"))
                     query += condQuery
 
                 elif Backend.isDbms(DBMS.MSSQL):
@@ -833,7 +833,7 @@ class Databases(object):
                     query += condQuery
 
                 elif Backend.isDbms(DBMS.SPANNER):
-                    query = rootQuery.blind.count % (unsafeSQLIdentificatorNaming(tbl).replace("'", "''"), unsafeSQLIdentificatorNaming(conf.db), unsafeSQLIdentificatorNaming(conf.db))
+                    query = rootQuery.blind.count % (unsafeSQLIdentificatorNaming(tbl).replace("'", "''"), unsafeSQLIdentificatorNaming(conf.db).replace("'", "''"), unsafeSQLIdentificatorNaming(conf.db).replace("'", "''"))
                     query += condQuery
 
                 elif Backend.isDbms(DBMS.INFORMIX):
@@ -892,29 +892,29 @@ class Databases(object):
 
                 def columnNameQuery(index):
                     if Backend.getIdentifiedDbms() in (DBMS.MYSQL, DBMS.PGSQL, DBMS.HSQLDB, DBMS.VERTICA, DBMS.PRESTO, DBMS.CRATEDB, DBMS.CUBRID, DBMS.CACHE, DBMS.FRONTBASE, DBMS.VIRTUOSO):
-                        query = rootQuery.blind.query % (unsafeSQLIdentificatorNaming(tbl).replace("'", "''"), unsafeSQLIdentificatorNaming(conf.db))
+                        query = rootQuery.blind.query % (unsafeSQLIdentificatorNaming(tbl).replace("'", "''"), unsafeSQLIdentificatorNaming(conf.db).replace("'", "''"))
                         query = query.replace(" ORDER BY ", "%s ORDER BY " % condQuery) if " ORDER BY " in query else query + condQuery  # e.g. PostgreSQL
                         field = None
                     elif Backend.isDbms(DBMS.H2):
-                        query = rootQuery.blind.query % (unsafeSQLIdentificatorNaming(tbl).replace("'", "''"), unsafeSQLIdentificatorNaming(conf.db))
+                        query = rootQuery.blind.query % (unsafeSQLIdentificatorNaming(tbl).replace("'", "''"), unsafeSQLIdentificatorNaming(conf.db).replace("'", "''"))
                         query = query.replace(" ORDER BY ", "%s ORDER BY " % condQuery)
                         field = None
                     elif Backend.getIdentifiedDbms() in (DBMS.MIMERSQL, DBMS.HANA, DBMS.SNOWFLAKE):
-                        query = rootQuery.blind.query % (unsafeSQLIdentificatorNaming(tbl).replace("'", "''"), unsafeSQLIdentificatorNaming(conf.db))
+                        query = rootQuery.blind.query % (unsafeSQLIdentificatorNaming(tbl).replace("'", "''"), unsafeSQLIdentificatorNaming(conf.db).replace("'", "''"))
                         query = query.replace(" ORDER BY ", "%s ORDER BY " % condQuery)
                         field = None
                     elif Backend.isDbms(DBMS.SPANNER):
-                        query = rootQuery.blind.query % (unsafeSQLIdentificatorNaming(tbl).replace("'", "''"), unsafeSQLIdentificatorNaming(conf.db), unsafeSQLIdentificatorNaming(conf.db))
+                        query = rootQuery.blind.query % (unsafeSQLIdentificatorNaming(tbl).replace("'", "''"), unsafeSQLIdentificatorNaming(conf.db).replace("'", "''"), unsafeSQLIdentificatorNaming(conf.db).replace("'", "''"))
                         query = query.replace(" ORDER BY ", "%s ORDER BY " % condQuery)
                         field = None
                     elif Backend.getIdentifiedDbms() in (DBMS.MONETDB, DBMS.CLICKHOUSE):
-                        query = safeStringFormat(rootQuery.blind.query, (unsafeSQLIdentificatorNaming(tbl).replace("'", "''"), unsafeSQLIdentificatorNaming(conf.db), index))
+                        query = safeStringFormat(rootQuery.blind.query, (unsafeSQLIdentificatorNaming(tbl).replace("'", "''"), unsafeSQLIdentificatorNaming(conf.db).replace("'", "''"), index))
                         query = query.replace(")x WHERE ", "%s)x WHERE " % condQuery) if ")x WHERE " in query else query + condQuery  # e.g. MonetDB
                         field = None
                         if Backend.isDbms(DBMS.MONETDB):
                             return query  # Note: already limited to a single row
                     elif Backend.getIdentifiedDbms() in (DBMS.ORACLE, DBMS.DB2, DBMS.DERBY, DBMS.ALTIBASE):
-                        query = rootQuery.blind.query % (unsafeSQLIdentificatorNaming(tbl).replace("'", "''"), unsafeSQLIdentificatorNaming(conf.db))
+                        query = rootQuery.blind.query % (unsafeSQLIdentificatorNaming(tbl).replace("'", "''"), unsafeSQLIdentificatorNaming(conf.db).replace("'", "''"))
                         query += condQuery
                         field = None
                     elif Backend.isDbms(DBMS.MSSQL):
@@ -953,7 +953,7 @@ class Databases(object):
                         if conf.getComments:
                             _ = queries[Backend.getIdentifiedDbms()].column_comment
                             if hasattr(_, "query"):
-                                query = _.query % (unsafeSQLIdentificatorNaming(conf.db), unsafeSQLIdentificatorNaming(tbl).replace("'", "''"), unsafeSQLIdentificatorNaming(column).replace("'", "''"))
+                                query = _.query % (unsafeSQLIdentificatorNaming(conf.db).replace("'", "''"), unsafeSQLIdentificatorNaming(tbl).replace("'", "''"), unsafeSQLIdentificatorNaming(column).replace("'", "''"))
 
                                 comment = unArrayizeValue(inject.getValue(query, union=False, error=False))
                                 if not isNoneValue(comment):
@@ -975,9 +975,9 @@ class Databases(object):
                         if not onlyColNames or binaryProbe or (dumpMode and Backend.isDbms(DBMS.INFORMIX)):
                             query = None
                             if Backend.getIdentifiedDbms() in (DBMS.MYSQL, DBMS.PGSQL, DBMS.HSQLDB, DBMS.H2, DBMS.VERTICA, DBMS.PRESTO, DBMS.CRATEDB, DBMS.CUBRID, DBMS.CACHE, DBMS.FRONTBASE, DBMS.VIRTUOSO, DBMS.CLICKHOUSE):
-                                query = rootQuery.blind.query2 % (unsafeSQLIdentificatorNaming(tbl).replace("'", "''"), column.replace("'", "''"), unsafeSQLIdentificatorNaming(conf.db))
+                                query = rootQuery.blind.query2 % (unsafeSQLIdentificatorNaming(tbl).replace("'", "''"), column.replace("'", "''"), unsafeSQLIdentificatorNaming(conf.db).replace("'", "''"))
                             elif Backend.getIdentifiedDbms() in (DBMS.ORACLE, DBMS.DB2, DBMS.DERBY, DBMS.ALTIBASE, DBMS.MIMERSQL, DBMS.SNOWFLAKE, DBMS.HANA):
-                                query = rootQuery.blind.query2 % (unsafeSQLIdentificatorNaming(tbl).replace("'", "''"), column.replace("'", "''"), unsafeSQLIdentificatorNaming(conf.db))
+                                query = rootQuery.blind.query2 % (unsafeSQLIdentificatorNaming(tbl).replace("'", "''"), column.replace("'", "''"), unsafeSQLIdentificatorNaming(conf.db).replace("'", "''"))
                             elif Backend.isDbms(DBMS.MSSQL):
                                 query = rootQuery.blind.query2 % (conf.db, conf.db, conf.db, column.replace("'", "''"), conf.db, conf.db, safeSQLIdentificatorNaming(tbl, True))
                             elif Backend.isDbms(DBMS.FIREBIRD):
@@ -985,9 +985,9 @@ class Databases(object):
                             elif Backend.isDbms(DBMS.INFORMIX):
                                 query = rootQuery.blind.query2 % (conf.db, conf.db, conf.db, conf.db, conf.db, unsafeSQLIdentificatorNaming(tbl).replace("'", "''"), column.replace("'", "''"))
                             elif Backend.isDbms(DBMS.MONETDB):
-                                query = rootQuery.blind.query2 % (column.replace("'", "''"), unsafeSQLIdentificatorNaming(tbl).replace("'", "''"), unsafeSQLIdentificatorNaming(conf.db))
+                                query = rootQuery.blind.query2 % (column.replace("'", "''"), unsafeSQLIdentificatorNaming(tbl).replace("'", "''"), unsafeSQLIdentificatorNaming(conf.db).replace("'", "''"))
                             elif Backend.isDbms(DBMS.SPANNER):
-                                query = rootQuery.blind.query2 % (unsafeSQLIdentificatorNaming(tbl).replace("'", "''"), column.replace("'", "''"), unsafeSQLIdentificatorNaming(conf.db), unsafeSQLIdentificatorNaming(conf.db))
+                                query = rootQuery.blind.query2 % (unsafeSQLIdentificatorNaming(tbl).replace("'", "''"), column.replace("'", "''"), unsafeSQLIdentificatorNaming(conf.db).replace("'", "''"), unsafeSQLIdentificatorNaming(conf.db).replace("'", "''"))
 
                             preprocessed = sorted(DUMP_DATA_PREPROCESS.get(Backend.getIdentifiedDbms(), {}))
                             if binaryProbe and query:

@@ -532,7 +532,7 @@ class Dump(object):
                     dumpFileName = os.path.join(dumpDbPath, "%s.%s" % (safeTable, conf.dumpFormat.lower()))
             else:
                 # Note: appending (e.g. of --start/--stop ranges) only to the same table's file (i.e. not to a --dump-file shared among multiple tables)
-                appendToFile = any((conf.limitStart, conf.limitStop)) and self._dumpFiles.get(dumpFileName, table) == table
+                appendToFile = any((conf.limitStart, conf.limitStop)) and self._dumpFiles.get(dumpFileName, (db, table)) == (db, table)
 
                 # Note: rows of other columns (e.g. different -C) must not end up under the existing header
                 if appendToFile and conf.dumpFormat in (DUMP_FORMAT.CSV, DUMP_FORMAT.HTML):
@@ -568,7 +568,7 @@ class Dump(object):
                 else:
                     appendToFile = False
 
-            self._dumpFiles[dumpFileName] = table
+            self._dumpFiles[dumpFileName] = (db, table)
             dumpFP = openFile(dumpFileName, 'w' if not appendToFile else 'a', buffering=DUMP_FILE_BUFFER_SIZE)
 
         count = int(tableValues["__infos__"]["count"])

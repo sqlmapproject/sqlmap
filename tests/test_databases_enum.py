@@ -546,6 +546,11 @@ class TestGetColumns(_BaseEnumTest):
             self._run_direct(dbms, "T1", "o'brien", [["ID", "INT"]])
             self.assertIn("'o''brien'", self.query, msg=dbms)
 
+    def test_columns_apostrophe_in_database_name(self):
+        for dbms in ("MySQL", "PostgreSQL", "Oracle"):
+            self._run_direct(dbms, "o'neil", "T1", [["ID", "INT"]])
+            self.assertIn("'o''neil'", self.query, msg=dbms)
+
 
 class TestFirebirdTypes(_BaseEnumTest):
     def test_recent_types(self):
@@ -568,6 +573,20 @@ class TestPreprocessField(_BaseEnumTest):
             kb.data.cachedColumns = {"app": {"dbo.app_users": {"img": "image"}, "dbo.users": {"img": "image"}}}
             for table in ("app.dbo.users", "app..users", "dbo.users", "app.dbo.app_users", "dbo.app_users", "app_users"):
                 self.assertEqual(agent.preprocessField(table, "img"), "CONVERT(VARBINARY(MAX),img)", table)
+        finally:
+            kb.dbms, kb.data.cachedColumns = saved, savedColumns
+
+    def test_mssql_timestamp_column(self):
+        # "Explicit conversion from data type timestamp to nvarchar(max) is not allowed"
+        from lib.core.agent import agent
+
+        set_dbms("Microsoft SQL Server")
+        saved, savedColumns = kb.dbms, kb.data.get("cachedColumns")
+        try:
+            kb.dbms = "Microsoft SQL Server"
+            conf.db = "app"
+            kb.data.cachedColumns = {"app": {"dbo.users": {"ts": "timestamp"}}}
+            self.assertEqual(agent.preprocessField("dbo.users", "ts"), "master.dbo.fn_varbintohexstr(ts)")
         finally:
             kb.dbms, kb.data.cachedColumns = saved, savedColumns
 
@@ -600,6 +619,34 @@ class TestPreprocessField(_BaseEnumTest):
         columns = d.getColumns(onlyColNames=True, dumpMode=True)
         self.assertIn("WHEN UPPER(RTRIM(CAST(COLUMNDATATYPE AS CHAR(254)))) LIKE 'INTEGER%' THEN", seen[-1])
         self.assertEqual(list(columns.values()), [{"T": {"ID": "DECIMAL"}}])
+
+    def test_mssql_float_column(self):
+        # default conversion rounds to 6 digits (e.g. 1234567.89 -> 1.23457e+006)
+        from lib.core.agent import agent
+        import lib.techniques.union.use as uu
+
+        set_dbms("Microsoft SQL Server")
+        saved, savedColumns, savedDirect = kb.dbms, kb.data.get("cachedColumns"), conf.direct
+        savedUse = uu.initTechnique, uu._oneShotUnionUse
+        seen = []
+        try:
+            kb.dbms = "Microsoft SQL Server"
+            conf.db = "app"
+            conf.direct = False
+            kb.data.cachedColumns = {"app": {"dbo.users": {"f": "float", "[a b]": "real"}}}
+            f, r = (agent.preprocessField("dbo.users", _) for _ in ("f", "[a b]"))
+            self.assertEqual(f, "CONVERT(NVARCHAR(50),f,(CASE WHEN CAST(CAST(f AS NVARCHAR(50)) AS FLOAT)=f THEN 0 ELSE 2 END))")
+            self.assertIn("AS REAL)=[a b]", r)
+
+            # FOR JSON returns them in their full precision
+            uu.initTechnique = lambda *args: None
+            kb.counters[PAYLOAD.TECHNIQUE.UNION] = 0
+            uu._oneShotUnionUse = lambda expression, *args, **kwargs: seen.append(expression) or "%s1%s" % (kb.chars.start, kb.chars.stop)
+            uu.unionUse("SELECT %s,id,%s FROM users" % (f, r))
+            self.assertIn("(SELECT f,id,[a b] FROM users FOR JSON", seen[0])
+        finally:
+            uu.initTechnique, uu._oneShotUnionUse = savedUse
+            kb.dbms, kb.data.cachedColumns, conf.direct = saved, savedColumns, savedDirect
 class TestDirectBinaryFields(_BaseEnumTest):
     def test_table_named_as_binary_column(self):
         from lib.request.direct import direct
@@ -1481,6 +1528,19 @@ class TestDatabasesBruteForce(_DbBase):
         cols = result["testdb"]["users"]
         self.assertEqual(sorted(cols.keys()), ["a", "b"])
         self.assertIsNone(cols.get("a"))
+
+
+class TestApostropheInDatabaseName(_BaseEnumTest):
+    def test_tables(self):
+        seen = []
+        for dbms in ("MySQL", "PostgreSQL"):
+            set_dbms(dbms)
+            conf.direct = True
+            conf.db = "o'neil"
+            d = self._fresh()
+            dbmod.inject.getValue = lambda query, *a, **k: seen.append(query) or [["o'neil", "t1"]]
+            d.getTables()
+            self.assertIn("'o''neil'", seen[-1], msg=dbms)
 
 
 if __name__ == "__main__":

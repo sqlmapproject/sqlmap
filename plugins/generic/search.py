@@ -78,7 +78,7 @@ class Search(object):
                 exclDbsQuery = ""
 
             dbQuery = "%s%s" % (dbCond, dbCondParam)
-            dbQuery = dbQuery % unsafeSQLIdentificatorNaming(db)
+            dbQuery = dbQuery % unsafeSQLIdentificatorNaming(db).replace("'", "''")
 
             if any(isTechniqueAvailable(_) for _ in (PAYLOAD.TECHNIQUE.UNION, PAYLOAD.TECHNIQUE.ERROR, PAYLOAD.TECHNIQUE.QUERY)) or conf.direct:
                 if Backend.isDbms(DBMS.MYSQL) and not kb.data.has_information_schema:
@@ -180,7 +180,7 @@ class Search(object):
 
             if dbCond and conf.db:
                 _ = conf.db.split(',')
-                whereDbsQuery = " AND (" + " OR ".join("%s = '%s'" % (dbCond, unsafeSQLIdentificatorNaming(db)) for db in _) + ")"
+                whereDbsQuery = " AND (" + " OR ".join("%s = '%s'" % (dbCond, unsafeSQLIdentificatorNaming(db).replace("'", "''")) for db in _) + ")"
                 infoMsg += " for database%s '%s'" % ("s" if len(_) > 1 else "", ", ".join(db for db in _))
             elif conf.excludeSysDbs:
                 whereDbsQuery = "".join(" AND '%s' %s %s" % (unsafeSQLIdentificatorNaming(db), notEqual, dbCond) for db in self.excludeDbsList)
@@ -195,7 +195,7 @@ class Search(object):
             logger.info(infoMsg)
 
             tblQuery = "%s%s" % (tblCond, tblCondParam)
-            tblQuery = tblQuery % unsafeSQLIdentificatorNaming(tbl)
+            tblQuery = tblQuery % unsafeSQLIdentificatorNaming(tbl).replace("'", "''")
 
             if any(isTechniqueAvailable(_) for _ in (PAYLOAD.TECHNIQUE.UNION, PAYLOAD.TECHNIQUE.ERROR, PAYLOAD.TECHNIQUE.QUERY)) or conf.direct:
                 query = rootQuery.inband.query
@@ -286,7 +286,7 @@ class Search(object):
 
                     query = rootQuery.blind.count2
                     if Backend.getIdentifiedDbms() not in (DBMS.SQLITE, DBMS.FIREBIRD):
-                        query = query % unsafeSQLIdentificatorNaming(db)
+                        query = query % unsafeSQLIdentificatorNaming(db).replace("'", "''")
                     query += " AND %s" % tblQuery
 
                     count = inject.getValue(query, union=False, error=False, expected=EXPECTED.INT, charsetType=CHARSET_TYPE.DIGITS)
@@ -317,7 +317,7 @@ class Search(object):
                             query = safeStringFormat(query, index)
 
                         if Backend.getIdentifiedDbms() not in (DBMS.SQLITE, DBMS.FIREBIRD):
-                            query = safeStringFormat(query, unsafeSQLIdentificatorNaming(db))
+                            query = safeStringFormat(query, unsafeSQLIdentificatorNaming(db).replace("'", "''"))
 
                         if not Backend.isDbms(DBMS.FIREBIRD):
                             query = agent.limitQuery(index, query)
@@ -407,7 +407,7 @@ class Search(object):
                     tbls = conf.tbl.split(',')
                     if conf.exclude:
                         tbls = [_ for _ in tbls if re.search(conf.exclude, _, re.I) is None]
-                    whereTblsQuery = " AND (" + " OR ".join("%s = '%s'" % (tblCond, unsafeSQLIdentificatorNaming(tbl)) for tbl in tbls) + ")"
+                    whereTblsQuery = " AND (" + " OR ".join("%s = '%s'" % (tblCond, unsafeSQLIdentificatorNaming(tbl).replace("'", "''")) for tbl in tbls) + ")"
                     infoMsgTbl = " for table%s '%s'" % ("s" if len(tbls) > 1 else "", ", ".join(unsafeSQLIdentificatorNaming(tbl) for tbl in tbls))
 
             if conf.db == CURRENT_DB:
@@ -416,7 +416,7 @@ class Search(object):
             if dbCond:
                 if conf.db:
                     _ = conf.db.split(',')
-                    whereDbsQuery = " AND (" + " OR ".join("%s = '%s'" % (dbCond, unsafeSQLIdentificatorNaming(db)) for db in _) + ")"
+                    whereDbsQuery = " AND (" + " OR ".join("%s = '%s'" % (dbCond, unsafeSQLIdentificatorNaming(db).replace("'", "''")) for db in _) + ")"
                     infoMsgDb = " in database%s '%s'" % ("s" if len(_) > 1 else "", ", ".join(unsafeSQLIdentificatorNaming(db) for db in _))
                 elif conf.excludeSysDbs:
                     whereDbsQuery = "".join(" AND %s %s '%s'" % (dbCond, notEqual, unsafeSQLIdentificatorNaming(db)) for db in self.excludeDbsList)
@@ -431,7 +431,7 @@ class Search(object):
             logger.info("%s%s%s" % (infoMsg, infoMsgTbl, infoMsgDb))
 
             colQuery = "%s%s" % (colCond, colCondParam)
-            colQuery = colQuery % unsafeSQLIdentificatorNaming(column)
+            colQuery = colQuery % unsafeSQLIdentificatorNaming(column).replace("'", "''")
 
             if any(isTechniqueAvailable(_) for _ in (PAYLOAD.TECHNIQUE.UNION, PAYLOAD.TECHNIQUE.ERROR, PAYLOAD.TECHNIQUE.QUERY)) or conf.direct:
                 if not all((conf.db, conf.tbl)):
@@ -534,7 +534,7 @@ class Search(object):
                 # (O(n^2) blind requests) and duplicated their found tables
                 for column, dbData in ((column, foundCols[column]),):
                     colQuery = "%s%s" % (colCond, colCondParam)
-                    colQuery = colQuery % unsafeSQLIdentificatorNaming(column)
+                    colQuery = colQuery % unsafeSQLIdentificatorNaming(column).replace("'", "''")
 
                     for db in dbData:
                         conf.db = origDb
@@ -548,7 +548,7 @@ class Search(object):
 
                         query = rootQuery.blind.count2
                         if not re.search(r"(?i)%s\Z" % METADB_SUFFIX, db or ""):
-                            query = query % unsafeSQLIdentificatorNaming(db)
+                            query = query % unsafeSQLIdentificatorNaming(db).replace("'", "''")
                             query += " AND %s" % colQuery
                         else:
                             query = query % colQuery
@@ -581,7 +581,7 @@ class Search(object):
                             else:
                                 query += " AND %s" % (colQuery + whereTblsQuery)
 
-                            query = safeStringFormat(query, unsafeSQLIdentificatorNaming(db))
+                            query = safeStringFormat(query, unsafeSQLIdentificatorNaming(db).replace("'", "''"))
                             query = agent.limitQuery(index, query)
 
                             tbl = unArrayizeValue(inject.getValue(query, union=False, error=False))

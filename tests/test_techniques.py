@@ -944,6 +944,21 @@ class TestErrorUse(_ErrorCase):
         self._install_page(self._wrap('C:\\\\\\\\000a\\000a\\00a0""x""'))
         self.assertEqual(eu.errorUse("SELECT name"), u'C:\\\\000a\n\xa0"x"')
 
+    def test_oracle_order_of_rows(self):
+        # without sorting, (separate) retrievals of indexed and non-indexed columns have a different order of rows
+        set_dbms("Oracle")
+        seen = []
+
+        def oracle(payload=None, content=False, raise404=False, **kwargs):
+            seen.append(payload)
+            return (self._wrap("2" if "COUNT" in payload.upper() else "x"), {}, 200) if content else None
+        Request.queryPage = staticmethod(oracle)
+        eu.Request.queryPage = staticmethod(oracle)
+        eu.errorUse("SELECT NAME,PASSWORD FROM SYS.USER$")
+        seen = [_ for _ in seen if "WHERE CAP=" in _]
+        self.assertEqual(len(seen), 4)
+        self.assertTrue(all("FROM SYS.USER$ ORDER BY ROWNUM) WHERE CAP=" in _ for _ in seen), msg=seen)
+
 
 # ===========================================================================
 # LDAP:  lib/techniques/ldap/inject.py
@@ -2159,6 +2174,29 @@ class TestCharsetCorruptionDetection(unittest.TestCase):
     def test_low_hex_escape_not_flagged(self):
         # a literal low '\x41' (ASCII 'A') is not an undecodable-byte marker
         self.assertFalse(inject._pageCharsetCorrupted(u"literal \\x41 text"))
+
+    def test_refetch(self):
+        # values that legitimately look like corrupted ones (e.g. U+0085), as well as binary columns, must not prevent the repair of others
+        names = ("isTechniqueAvailable", "errorUse", "setTechnique", "getTechnique")
+        saved = dict((_, getattr(inject, _)) for _ in names)
+        savedConf = dict((_, conf.get(_)) for _ in ("hexConvert", "noCast", "binaryFields", "direct", "dnsDomain"))
+        savedSafe = kb.safeCharEncode
+        try:
+            set_dbms("MySQL")
+            conf.hexConvert = conf.noCast = conf.direct = conf.dnsDomain = None
+            conf.binaryFields = ["photo"]
+            inject.isTechniqueAvailable = lambda _: _ == PAYLOAD.TECHNIQUE.ERROR
+            inject.setTechnique = lambda _: None
+            inject.getTechnique = lambda: PAYLOAD.TECHNIQUE.ERROR
+            inject.errorUse = lambda query, dump=False: [u"\\x85", u"\u0161"] if conf.hexConvert else [u"\\x85", u"\\xc5\\xa1"]
+            self.assertEqual(inject.getValue("SELECT name FROM users", union=False, blind=False, time=False), [u"\\x85", u"\u0161"])
+        finally:
+            for _ in names:
+                setattr(inject, _, saved[_])
+            for _ in savedConf:
+                conf[_] = savedConf[_]
+            kb.safeCharEncode = savedSafe
+            reset_dbms()
 
 
 class TestDistinctExpressionWrap(_InferenceCase):

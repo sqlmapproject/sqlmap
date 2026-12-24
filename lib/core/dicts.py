@@ -457,7 +457,10 @@ DUMP_DATA_PREPROCESS = {
         "DATETIME": "CONVERT(NVARCHAR(50),%s,121)",     # Note: default style comes without seconds
         "MONEY": "CONVERT(NVARCHAR(50),%s,2)",          # Note: default style rounds to 2 decimal places
         "SMALLMONEY": "CONVERT(NVARCHAR(50),%s,2)",
+        "FLOAT": "CONVERT(NVARCHAR(50),%s,(CASE WHEN CAST(CAST(%s AS NVARCHAR(50)) AS FLOAT)=%s THEN 0 ELSE 2 END))",   # Note: default style rounds to 6 digits (e.g. 1234567.89 -> 1.23457e+006)
+        "REAL": "CONVERT(NVARCHAR(50),%s,(CASE WHEN CAST(CAST(%s AS NVARCHAR(50)) AS REAL)=%s THEN 0 ELSE 2 END))",
         "IMAGE": "CONVERT(VARBINARY(MAX),%s)",
+        "TIMESTAMP": "master.dbo.fn_varbintohexstr(%s)",    # Note: (binary) row version, not convertible to NVARCHAR
         "GEOMETRY": "(%s).STAsText()",
         "GEOGRAPHY": "(%s).STAsText()"
     },

@@ -677,6 +677,25 @@ class TestCsrfTokenEncoding(unittest.TestCase):
             Connect.queryPage(value=body, place=PLACE.CUSTOM_POST, content=True)
             self.assertEqual(self.sent[-1]["post"], expected)
 
+    def test_percent_inside_of_identificator(self):
+        # '%Ad' of a column name is not an (already) URL encoded character, while the one from boundaries is
+        from lib.core.common import safeSQLIdentificatorNaming
+        from lib.core.enums import PLACE
+        from lib.core.settings import PAYLOAD_DELIMITER
+        from lib.request.connect import Connect
+        from _testutils import set_dbms
+
+        conf.csrfToken = None
+        set_dbms("MySQL")
+        try:
+            conf.parameters = {PLACE.GET: "id=1"}
+            conf.paramDict = {PLACE.GET: {"id": "1"}}
+            Connect.queryPage(value="id=%s1%%0aUNION SELECT %s,50%%%s" % (PAYLOAD_DELIMITER, safeSQLIdentificatorNaming("%Admin"), PAYLOAD_DELIMITER), place=PLACE.GET, content=True)
+        finally:
+            set_dbms(None)
+
+        self.assertEqual(self.sent[-1]["get"], "id=1%0aUNION%20SELECT%20%60%25Admin%60%2C50%25")
+
 
 class TestRefreshHeader(unittest.TestCase):
     def setUp(self):

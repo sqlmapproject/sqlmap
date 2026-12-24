@@ -46,6 +46,15 @@ class TestIdentifierQuoting(unittest.TestCase):
                 self.assertEqual(safeSQLIdentificatorNaming(ident), ident, msg="%s %r" % (dbms, ident))
                 self.assertEqual(unsafeSQLIdentificatorNaming(safeSQLIdentificatorNaming(ident)), ident)
 
+    def test_unquoted_character_quoting(self):
+        # e.g. "syntax error at or near '@x'"
+        for dbms, name, expected in ((DBMS.MYSQL, "at@x", "`at@x`"), (DBMS.PGSQL, "at@x", '"at@x"'), (DBMS.PGSQL, "$total", '"$total"'), (DBMS.PGSQL, "dol$lar", "dol$lar"), (DBMS.MSSQL, "$total", "[$total]"), (DBMS.ORACLE, "EMP@REMOTE", "EMP@REMOTE"), (DBMS.ORACLE, "V$SESSION", "V$SESSION")):
+            set_dbms(dbms)
+            self.assertEqual(safeSQLIdentificatorNaming(name), expected)
+
+        set_dbms(DBMS.MSSQL)
+        self.assertEqual(safeSQLIdentificatorNaming("$total", True), "dbo.[$total]")
+
     def test_mssql_default_schema(self):
         # table name containing (sub)string 'dbo' still has to be prefixed with the default schema
         set_dbms(DBMS.MSSQL)
@@ -133,6 +142,14 @@ class TestIdentifierQuoting(unittest.TestCase):
         for dbms in (DBMS.MYSQL, DBMS.MSSQL, DBMS.PGSQL):
             set_dbms(dbms)
             self.assertEqual(unsafeSQLIdentificatorNaming(safeSQLIdentificatorNaming("weird name")), "weird name")
+
+    def test_safe_encoded_backslash(self):
+        # names retrieved from the back-end DBMS are safe encoded (i.e. having doubled backslashes)
+        from lib.core.common import decodeIdentificator
+        set_dbms(DBMS.MSSQL)
+        for name in ("CORP\\\\nick.orders", "CORP\\nick.orders"):
+            self.assertEqual(decodeIdentificator(safeSQLIdentificatorNaming(name, True)), "[CORP\\nick].orders")
+            self.assertEqual(unsafeSQLIdentificatorNaming(safeSQLIdentificatorNaming(name, True)), "CORP\\nick.orders")
 
 
 class TestSafeCSValue(unittest.TestCase):

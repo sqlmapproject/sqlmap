@@ -1733,6 +1733,13 @@ class TestCommonDecodeDbmsHex(unittest.TestCase):
         from lib.core.common import decodeDbmsHexValue
         self.assertEqual(decodeDbmsHexValue("5.1.41"), u"5.1.41")
 
+    def test_mssql_binary_field(self):
+        # (last) binary column must not have an impact to values of others, while it is a (hexed) text itself
+        from lib.core.common import decodeDbmsHexValue
+        set_dbms(DBMS.MSSQL)
+        kb.binaryField = True
+        self.assertEqual(decodeDbmsHexValue(["0x61016200", "0x300078003000300046004600"]), [u"\u0161b", u"0x00FF"])
+
 
 class TestCommonUnsafeSQLIdentificator(unittest.TestCase):
     def tearDown(self):

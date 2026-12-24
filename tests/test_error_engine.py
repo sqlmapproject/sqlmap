@@ -141,6 +141,12 @@ class TestOneShotErrorUse(unittest.TestCase):
         self.assertIn(",1,100) FROM syscolumns", payloads[0])
         self.assertNotIn("type_name", payloads[0])
 
+    def test_html_references_inside_of_value(self):
+        # textual pages are HTML decoded before the parsing, while others (e.g. XML) are not
+        for contentType, expected in (("text/html; charset=utf-8", "&lt;b&gt; R&amp;D"), ("application/xml", "<b> R&D")):
+            eu.Request.queryPage = staticmethod(lambda payload=None, **kwargs: ("error: '%s&lt;b&gt; R&amp;D%s'" % (kb.chars.start, kb.chars.stop), {"Content-Type": contentType}, 200))
+            self.assertEqual(eu._oneShotErrorUse("SELECT CONCAT(user())"), expected)
+
 
 class TestErrorChunkLengthHex(unittest.TestCase):
     """Regression: the error-chunk-length search measures the channel's CHARACTER capacity, which is
@@ -313,6 +319,38 @@ class TestErrorMultipleRows(unittest.TestCase):
         finally:
             eu.initTechnique, eu._oneShotErrorUse, eu._errorFields, technique, kb.injection.data = saved
             setTechnique(technique)
+
+
+class TestErrorChunkSurrogates(TestOneShotErrorUse):
+    def test_long_value_with_emojis(self):
+        # SUBSTRING() of Microsoft SQL Server counts UTF-16 units
+        secret = u"ab\U0001F600" * 10
+        units = secret.encode("utf-16-le")
+        kb.errorChunkLength = 8
+        set_dbms("Microsoft SQL Server")
+
+        def oracle(payload=None, content=False, raise404=True, **kwargs):
+            match = re.search(r"SUBSTRING\(.+,(\d+),(\d+)\)", payload)
+            offset = (int(match.group(1)) - 1) * 2
+            return (u"'%s%s%s'" % (kb.chars.start, units[offset:offset + int(match.group(2)) * 2].decode("utf-16-le"), kb.chars.stop), {}, 200) if content else True
+
+        eu.Request.queryPage = staticmethod(oracle)
+        self.assertEqual(eu._oneShotErrorUse("SELECT name FROM users", "name"), secret)
+
+
+class TestErrorCutMessage(TestOneShotErrorUse):
+    def test_unrepresentable_character(self):
+        # e.g. "XPATH syntax error: 'qxjzqab" on MariaDB (Note: '\xff' is used for triggering of the hexadecimal re-fetch)
+        secret = u"ab\U0001F600cd"
+        kb.errorChunkLength = 8
+
+        def oracle(payload=None, content=False, raise404=True, **kwargs):
+            match = re.search(r"MID\(.+,(\d+),(\d+)\)", payload)
+            chunk = u"%s%s%s" % (kb.chars.start, secret[int(match.group(1)) - 1:][:int(match.group(2))], kb.chars.stop)
+            return (chunk.split(u"\U0001F600")[0], {}, 200) if content else True
+
+        eu.Request.queryPage = staticmethod(oracle)
+        self.assertEqual(eu._oneShotErrorUse("SELECT name FROM users", "name"), "ab\\xff")
 
 
 if __name__ == "__main__":
