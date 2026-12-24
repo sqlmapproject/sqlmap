@@ -13,7 +13,6 @@ from lib.core.common import expandAsteriskForColumns
 from lib.core.common import isTechniqueAvailable
 from lib.core.common import maskNested
 from lib.core.common import splitFields
-from lib.core.common import zeroDepthSearch
 from lib.core.compat import xrange
 from lib.core.dicts import FROM_DUMMY_TABLE
 from lib.core.enums import DBMS
@@ -107,8 +106,11 @@ def _expandAsterisk(field, tail):
         if query.startswith("SELECT *"):
             return None, tail
 
-        index = zeroDepthSearch(query, " FROM ")[0]
-        return splitFields(query[len("SELECT "):index]), query[index:]
+        match = re.search(r"(?i)\sFROM\s", maskNested(query))
+        if not match:
+            return None, tail
+
+        return splitFields(query[len("SELECT "):match.start()]), query[match.start():]
 
     for match in matches:
         start, end = match.start("table") + shift, match.end("table") + shift

@@ -127,6 +127,39 @@ class TestForgeUserQuery(unittest.TestCase):
                     expected, result = (sorted([str(_) for _ in row] for row in rows) for rows in (expected, result))
                 self.assertEqual(result, expected, msg="%s -> %s" % (query, forged))
 
+    def test_asterisk_expansion(self):
+        # keywords can be written in lowercase, while names of columns can contain quotes and parentheses
+        from lib.core.data import conf
+        original = dict((_, conf.get(_)) for _ in ("db", "tbl", "sqlQuery", "dbmsHandler"))
+
+        class Handler(object):
+            columns = {}
+
+            def getColumns(self, onlyColNames=False):
+                return {conf.db: {conf.tbl: self.columns}}
+
+        try:
+            conf.dbmsHandler = Handler()
+            for dbms in (DBMS.MYSQL, DBMS.PGSQL, DBMS.MSSQL, DBMS.ORACLE, DBMS.SQLITE):
+                set_dbms(dbms)
+                for query in ("select * from emp", "Select * From emp where id=1", "SELECT * FROM emp"):
+                    conf.db, conf.tbl, conf.sqlQuery = "testdb", None, None
+                    Handler.columns = {"id": None, "name": None}
+                    self.assertTrue(forgeUserQuery(query).startswith("SELECT id,name FROM ("), msg="%s (%s)" % (query, dbms))
+
+            set_dbms(DBMS.MYSQL)
+            for name in ("`it's`", "`a (b`", "`a FROM b`", "it's"):
+                conf.db, conf.tbl, conf.sqlQuery = "testdb", None, None
+                Handler.columns = {name: None}
+                self.assertIn("from emp", forgeUserQuery("select * from emp"))
+
+            conf.db, conf.tbl, conf.sqlQuery = "testdb", None, "select * from emp"     # i.e. option '-D'
+            Handler.columns = {"id": None}
+            self.assertIn("from testdb.emp", forgeUserQuery(conf.sqlQuery))
+        finally:
+            for _ in original:
+                conf[_] = original[_]
+
     def test_informix(self):
         set_dbms(DBMS.INFORMIX)
         self.assertEqual(forgeUserQuery("SELECT name FROM emp ORDER BY id LIMIT 3"), "SELECT name FROM (SELECT FIRST 3 name FROM emp ORDER BY id) x")
