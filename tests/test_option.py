@@ -1917,12 +1917,13 @@ class TestMistypedOption(unittest.TestCase):
         from lib.parse import cmdline
 
         for argv, expected in ((["-u", "http://a/?id=1", "--tabels"], "did you mean '--tables'?"), (["-u", "http://a/?id=1", "--qwxzy"], "--qwxzy\n")):
-            saved, sys.stderr = sys.stderr, six.StringIO()
+            saved, sys.stderr = (sys.stderr, cmdline._input), six.StringIO()
+            cmdline._input = lambda *args: ""   # Note: waiting for Enter on Windows
             try:
                 self.assertRaises(SystemExit, cmdline.cmdLineParser, ["sqlmap.py"] + argv)
                 self.assertIn(expected, sys.stderr.getvalue())
             finally:
-                sys.stderr = saved
+                sys.stderr, cmdline._input = saved
 
 
 class TestSocketPreConnect(unittest.TestCase):
