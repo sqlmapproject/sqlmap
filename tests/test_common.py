@@ -972,14 +972,14 @@ class TestFormatGetOs(unittest.TestCase):
         self.assertIn("8.10", out)
         self.assertIn("web application technology:", out)
 
-    def test_api_mode_returns_dict(self):
+    def test_same_in_api_mode(self):
+        # dictionary used to end as a Python literal inside of the fingerprint (e.g. "{'web application technology': 'IIS'}")
         orig = conf.api
         try:
             conf.api = True
             info = {"type": set(["Windows"]), "technology": set(["IIS"])}
             out = Format.getOs("back-end DBMS", info)
-            self.assertIsInstance(out, dict)
-            self.assertIn("web application technology", out)
+            self.assertEqual(out, "back-end DBMS operating system: Windows\nweb application technology: IIS")
         finally:
             conf.api = orig
 

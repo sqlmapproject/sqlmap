@@ -110,7 +110,7 @@ class Dump(object):
         value + COMPLETE status), independent of console/file rendering. No-op unless a report
         collector is active - which is only ever the case for a CLI --report-json run, never under
         --api - so this never double-captures alongside StdDbOut. A None content_type is resolved
-        via the kb.partRun fallback (e.g. the fingerprint line), mirroring the API exactly.
+        via the kb.partRun fallback, mirroring the API exactly.
 
         Keyed by kb.reportTaskId rather than the fixed REPORT_TASKID so that a multi-target run
         (e.g. '-m' bulk file) keeps each target's results separate instead of later targets

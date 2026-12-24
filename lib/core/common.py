@@ -330,36 +330,26 @@ class Format(object):
         """
 
         infoStr = ""
-        infoApi = {}
 
         if info and "type" in info:
-            if conf.api:
-                infoApi["%s operating system" % target] = info
-            else:
-                infoStr += "%s operating system: %s" % (target, Format.humanize(info["type"]))
+            infoStr += "%s operating system: %s" % (target, Format.humanize(info["type"]))
 
-                if "distrib" in info:
-                    infoStr += " %s" % Format.humanize(info["distrib"])
+            if "distrib" in info:
+                infoStr += " %s" % Format.humanize(info["distrib"])
 
-                if "release" in info:
-                    infoStr += " %s" % Format.humanize(info["release"])
+            if "release" in info:
+                infoStr += " %s" % Format.humanize(info["release"])
 
-                if "sp" in info:
-                    infoStr += " %s" % Format.humanize(info["sp"])
+            if "sp" in info:
+                infoStr += " %s" % Format.humanize(info["sp"])
 
-                if "codename" in info:
-                    infoStr += " (%s)" % Format.humanize(info["codename"])
+            if "codename" in info:
+                infoStr += " (%s)" % Format.humanize(info["codename"])
 
         if "technology" in info:
-            if conf.api:
-                infoApi["web application technology"] = Format.humanize(info["technology"], ", ")
-            else:
-                infoStr += "\nweb application technology: %s" % Format.humanize(info["technology"], ", ")
+            infoStr += "\nweb application technology: %s" % Format.humanize(info["technology"], ", ")
 
-        if conf.api:
-            return infoApi
-        else:
-            return infoStr.lstrip()
+        return infoStr.lstrip()
 
 class Backend(object):
     @staticmethod

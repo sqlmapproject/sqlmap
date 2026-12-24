@@ -115,7 +115,7 @@ def action():
 
         raise SqlmapUnsupportedDBMSException(errMsg)
 
-    conf.dumper.singleString(conf.dbmsHandler.getFingerprint())
+    conf.dumper.singleString(conf.dbmsHandler.getFingerprint(), CONTENT_TYPE.DBMS_FINGERPRINT)
 
     kb.fingerprinted = True
 

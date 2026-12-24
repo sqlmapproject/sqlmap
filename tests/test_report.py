@@ -95,10 +95,39 @@ class TestMergeSemantics(_CollectorCase):
         self.assertEqual(data[0]["value"], "foobar")        # appended
 
 
+class TestFingerprint(_CollectorCase):
+    def test_action_reports_fingerprint(self):
+        # back-end DBMS was missing in the REST API results and --report-json
+        from lib.controller import action
+        from lib.core.dump import Dump
+
+        class _Dump(Dump):
+            def _write(self, *args, **kwargs):
+                raise StopIteration     # Note: rest of action() is not of interest here
+
+        class _Handler(object):
+            getFingerprint = lambda self: "back-end DBMS: SQLite"
+
+        saved = dict((_, conf.get(_)) for _ in ("dumper", "dbmsHandler", "reportCollector"))
+        saved_handler, saved_bypass, saved_dbms = action.setHandler, kb.get("wafBypass"), kb.get("dbms")
+        try:
+            action.setHandler = lambda: None
+            conf.dumper, conf.dbmsHandler, conf.reportCollector = _Dump(), _Handler(), self.c
+            kb.partRun = kb.wafBypass = None
+            kb.dbms = "SQLite"
+            self.assertRaises(StopIteration, action.action)
+        finally:
+            action.setHandler, kb.wafBypass, kb.dbms = saved_handler, saved_bypass, saved_dbms
+            for name, value in saved.items():
+                conf[name] = value
+
+        data = api._assembleData(self.c, api.REPORT_TASKID)["data"]
+        self.assertEqual([(_["type_name"], _["value"]) for _ in data], [("DBMS_FINGERPRINT", "back-end DBMS: SQLite")])
+
+
 class TestPartRunFallback(_CollectorCase):
     def test_untyped_output_tagged_via_partrun(self):
-        # untyped output during a part-run (e.g. the fingerprint line) is tagged by kb.partRun -
-        # this is how DBMS_FINGERPRINT is captured with no explicit content_type
+        # untyped output during a part-run is tagged by kb.partRun
         kb.partRun = "getFingerprint"
         self._store("back-end DBMS: MySQL >= 5.1", None)    # content_type=None
         data = api._assembleData(self.c, api.REPORT_TASKID)["data"]
