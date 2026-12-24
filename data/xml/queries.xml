@@ -595,7 +595,8 @@
 
     <dbms value="Sybase">
         <cast query="CONVERT(VARCHAR(16384),%s)"/>
-        <length query="LTRIM(STR(LEN(%s+'.')-1))"/>
+        <!-- NOTE: NULL+'.' results with '.' (i.e. NULL looked like an empty string) -->
+        <length query="LTRIM(STR(LEN(ISNULL(CONVERT(VARCHAR(16384),%s),' ')+'.')-1))"/>
         <isnull query="ISNULL(%s,' ')"/>
         <delimiter query="+"/>
         <limit query="SELECT TOP %d "/>
@@ -642,7 +643,7 @@
         </tables>
         <columns>
             <inband query="SELECT %s..syscolumns.name,%s..syscolumns.usertype FROM %s..syscolumns WHERE %s..syscolumns.id=object_id('%s')" condition="[DB]..syscolumns.name"/>
-            <blind/>
+            <blind query2="SELECT MIN(usertype) FROM %s..syscolumns WHERE id=object_id('%s') AND name='%s'"/>
         </columns>
         <dump_table>
             <inband query="SELECT %s FROM %s.%s"/>

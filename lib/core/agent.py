@@ -1146,6 +1146,9 @@ class Agent(object):
                     startLimit = 0
                     stopLimit = int(topLimit.group(1))
                     limitCond = int(stopLimit) > 1
+                    if Backend.isDbms(DBMS.SYBASE):     # Note: TOP can't be used inside of a subquery there
+                        limitCond = True
+                        expression = expression[:topLimit.start()] + expression[topLimit.end():]
 
             elif Backend.isDbms(DBMS.ORACLE):
                 limitCond = False
@@ -1337,7 +1340,32 @@ class Agent(object):
             limitedQuery = safeStringFormat(limitedQuery, (fromFrom,))
             limitedQuery += "=%d" % (num + 1)
 
-        elif Backend.getIdentifiedDbms() in (DBMS.MSSQL, DBMS.SYBASE):
+        elif Backend.isDbms(DBMS.SYBASE):   # Note: TOP is not supported inside of subqueries, hence, rows are being numbered by counting of the preceding ones
+            index = maskNested(limitedQuery).find(" ORDER BY ")
+            keys = splitFields(limitedQuery[index + len(" ORDER BY "):]) if index >= 0 else []
+            fromFrom = limitedQuery[fromIndex + 1:index if index >= 0 else len(limitedQuery)]
+            untilFrom = re.sub(r"(?i)\A(SELECT\s+)?(TOP\s+\d+\s+)?", "SELECT ", untilFrom)
+            fields = splitFields(untilFrom[len("SELECT "):])
+            outer, inner = self._exposeFields(untilFrom, untilFrom)
+            names = splitFields(outer[len("SELECT "):])
+
+            cast, isnull = queries[DBMS.SYBASE].cast.query, queries[DBMS.SYBASE].isnull.query
+            before, same = [], ""
+            for i in xrange(len(keys)):
+                match = re.search(r"(?is)\A(.+?)(?:\s+(ASC|DESC))?\Z", keys[i].strip())
+                key, name = match.group(1), "sqlmap_k%d" % i
+                inner += ",%s AS %s" % (fields[int(key) - 1] if key.isdigit() and 0 < int(key) <= len(fields) else key, name)
+                first, second = "ab" if (match.group(2) or "").upper() == "DESC" else "ba"
+                before.append("(%s(%s.%s<%s.%s OR (%s.%s IS NULL AND %s.%s IS NOT NULL)))" % ((same,) + (first, name, second, name) * 2))
+                same += "(b.%s=a.%s OR (b.%s IS NULL AND a.%s IS NULL)) AND " % ((name,) * 4)
+
+            first, second = ("+CHAR(1)+".join(isnull % (cast % ("%s.%s" % (alias, _))) for _ in names) for alias in "ba")
+            before = " OR ".join(before + ["(%s%s<%s)" % (same, first, second)])
+
+            inner = "(%s %s)" % (inner, fromFrom)
+            limitedQuery = "SELECT %s FROM (SELECT %s FROM %s a WHERE (SELECT COUNT(*) FROM %s b WHERE %s)<=%d AND (SELECT COUNT(*) FROM %s b WHERE %s OR (%s%s=%s))>%d) x" % (names[fields.index(field)] if uniqueField and field in fields else ','.join(names), ','.join("MAX(%s) AS %s" % (cast % ("a.%s" % _), _) for _ in names), inner, inner, before, num, inner, before, same, first, second, num)
+
+        elif Backend.isDbms(DBMS.MSSQL):
             forgeNotIn = True
             field, uniqueField = (re.sub(r"(?i) AS \w+\Z", "", _) if isinstance(_, six.string_types) else _ for _ in (field, uniqueField))  # Note: alias (e.g. TYPE_NAME(...) AS type_name) is not allowed inside of ORDER BY and WHERE clauses
 
@@ -1347,7 +1375,7 @@ class Agent(object):
                 limitedQuery = limitedQuery[:index]
 
             # Note: Microsoft SQL Server 2012+ (and Azure) supports OFFSET/FETCH (row position based), while the (old) NOT IN forging is value based (i.e. collapses duplicate values)
-            if Backend.isDbms(DBMS.MSSQL) and (Backend.isVersionGreaterOrEqualThan("2012") or Backend.isVersionWithin(("Azure",))) and not re.search(r"(?i)\A(SELECT\s+)?(TOP|DISTINCT)\b", limitedQuery):
+            if (Backend.isVersionGreaterOrEqualThan("2012") or Backend.isVersionWithin(("Azure",))) and not re.search(r"(?i)\A(SELECT\s+)?(TOP|DISTINCT)\b", limitedQuery):
                 limitedQuery = "%s%s OFFSET %d ROWS FETCH NEXT 1 ROWS ONLY" % (limitedQuery, orderBy or " ORDER BY %s" % (uniqueField or '1'), num)
                 return limitedQuery
 

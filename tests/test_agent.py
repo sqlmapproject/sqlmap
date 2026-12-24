@@ -356,6 +356,9 @@ class TestLimitQueryDialects(unittest.TestCase):
                 # these dialects have no dedicated limitQuery branch and return
                 # the query unchanged (documented no-op).
                 self.assertEqual(out, "SELECT user FROM users", msg=dbms)
+            elif dbms == DBMS.SYBASE:
+                # rows are being numbered by counting of the preceding ones
+                self.assertIn("SELECT COUNT(*)", out)
             else:
                 # every other running dialect emits a real limit construct
                 self.assertTrue(any(tok in out.upper() for tok in LIMIT_TOKENS),

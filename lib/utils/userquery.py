@@ -283,7 +283,7 @@ def forgeUserQuery(query, stable=True):
     while query.startswith('(') and maskNested(query).find(')') == len(query) - 1:
         query = query[1:-1].strip()
 
-    if dbms not in (DBMS.MYSQL, DBMS.PGSQL, DBMS.MSSQL, DBMS.ORACLE, DBMS.SQLITE) and dbms not in DERIVED_ORDER_SUFFIX or not re.search(r"(?i)\A\(*\s*(?:SELECT|WITH)\b", query):
+    if dbms not in (DBMS.MYSQL, DBMS.PGSQL, DBMS.MSSQL, DBMS.ORACLE, DBMS.SQLITE, DBMS.SYBASE) and dbms not in DERIVED_ORDER_SUFFIX or not re.search(r"(?i)\A\(*\s*(?:SELECT|WITH)\b", query):
         outer = maskNested(query)
         match = re.search(r"(?i)\ASELECT\s+((?:MIN|MAX)\(_*\))\s+FROM\b", outer)
 
@@ -332,6 +332,30 @@ def forgeUserQuery(query, stable=True):
     if not separated and not any((combined, top, limit, ordered, Backend.isDbms(DBMS.DERBY))) and re.search(r"(?i)\ASELECT (?!ALL\b|DISTINCT\b)", outer) and not re.search(r"(?i)\b(?:GROUP\s+BY|HAVING|CONNECT\s+BY)\b", outer):
         if all(re.search(r"\A\w+\Z" if Backend.isDbms(DBMS.ORACLE) else r"\A[\w.]+\Z", expression) and name == expression.split('.')[-1] for expression, name in fields) and forged == query.replace(", ", ','):
             return query
+
+    # Note: neither ORDER BY is allowed inside of a derived table, nor TOP inside of a subquery (i.e. engine takes care of them)
+    if Backend.isDbms(DBMS.SYBASE):
+        keys, hidden = [], []
+        if ordered:
+            for key in splitFields(forged[ordered.end():]):
+                match = re.search(r"(?is)\A(.+?)(\s+(?:ASC|DESC))?\Z", key.strip())
+                key = match.group(1)
+                name = names[int(key) - 1] if key.isdigit() and 0 < int(key) <= len(names) else ([name for expression, name in fields if key.lower() in (expression.lower(), name.lower())] or [None])[0]
+                if not name:
+                    name = "o%d" % (len(hidden) + 1)
+                    hidden.append(",%s AS %s" % (key, name))
+                keys.append("%s%s" % (name, match.group(2) or ""))
+            forged = forged[:ordered.start()]
+
+        if top:
+            match = re.search(SELECT_REGEX, outer)
+            forged = forged[:match.start("top")] + forged[match.end("top"):]
+
+        if hidden:
+            index = re.search(r"(?i)\sFROM\s", maskNested(forged)).start()
+            forged = "%s%s%s" % (forged[:index], "".join(hidden), forged[index:])
+
+        return "SELECT %s%s FROM (%s) x%s" % ("%s " % top.strip() if top else "", ','.join(names), forged, " ORDER BY %s" % ','.join(keys) if keys else "")
 
     # Fields of the same row are being retrieved with separate queries, while (e.g.) usage of a different index
     # changes the order of rows, thus silently mixing the data of different ones

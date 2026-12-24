@@ -99,7 +99,7 @@ class TestForgeUserQuery(unittest.TestCase):
 
         retVal = []
         for num in range(self._run(stripOrderBy(query.replace(fields, "COUNT(*)", 1)))[0][0]):
-            retVal.append(tuple(self._run(agent.limitQuery(num, query, field, fieldsList[0]).replace(fields, field, 1))[0][0] for field in fieldsList))
+            retVal.append(tuple(self._run(agent.replaceFields(agent.limitQuery(num, query, field, fieldsList[0]), fields, field))[0][0] for field in fieldsList))
         return retVal
 
     def test_sqlite_equivalence(self):
@@ -110,6 +110,21 @@ class TestForgeUserQuery(unittest.TestCase):
                 expected, result = self._run(query), self._retrieve(forged)
                 if " ORDER BY " not in maskNested(cleanStatement(query)):
                     expected, result = sorted(expected, key=repr), sorted(result, key=repr)
+                self.assertEqual(result, expected, msg="%s -> %s" % (query, forged))
+
+    def test_sybase_equivalence(self):
+        # rows are being numbered by counting of the preceding ones, as TOP is not supported inside of subqueries
+        set_dbms(DBMS.SYBASE)
+        run, self._run = self._run, lambda query: run(re.sub(r"CONVERT\(VARCHAR\(16384\),([\w.]+)\)", r"CAST(\1 AS TEXT)", query).replace("+CHAR(1)+", "||CHAR(1)||").replace("ISNULL(", "IFNULL("))
+        for query in QUERIES:
+            if " LIMIT " not in maskNested(cleanStatement(query)) and "SELECT *" not in query:
+                forged = forgeUserQuery(query)
+                expected = run(query)
+                result = self._retrieve(forged)
+                if " ORDER BY " in maskNested(cleanStatement(query)):
+                    expected, result = [[str(_) for _ in row] for row in expected], [[str(_) for _ in row] for row in result]
+                else:
+                    expected, result = (sorted([str(_) for _ in row] for row in rows) for rows in (expected, result))
                 self.assertEqual(result, expected, msg="%s -> %s" % (query, forged))
 
     def test_tidb_ordering(self):
@@ -142,7 +157,7 @@ class TestForgeUserQuery(unittest.TestCase):
             for query in ("SELECT name FROM emp", "SELECT name FROM emp WHERE id=1", "CREATE TABLE a(b INT)"):
                 self.assertEqual(forgeUserQuery(query), query)
 
-        set_dbms(DBMS.SYBASE)
+        set_dbms(DBMS.MAXDB)
         self.assertEqual(forgeUserQuery("SELECT DISTINCT a AS b FROM c"), "SELECT DISTINCT a AS b FROM c")
 
     def test_other_dbmses(self):
@@ -185,7 +200,7 @@ class TestForgeUserQuery(unittest.TestCase):
             set_dbms(dbms)
             self.assertEqual(forgeUserQuery("SELECT MAX(id) FROM emp WHERE a=(b)"), "(SELECT MAX(id) FROM emp WHERE a=(b))")
 
-        set_dbms(DBMS.SYBASE)
+        set_dbms(DBMS.MAXDB)
         for query in ("SELECT MAX(id) FROM emp GROUP BY dept", "SELECT MAX(id),MIN(id) FROM emp", "SELECT MAX(id) FROM emp UNION SELECT 1"):
             self.assertEqual(forgeUserQuery(query), query)
 

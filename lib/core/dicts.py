@@ -459,6 +459,14 @@ DUMP_DATA_PREPROCESS = {
         "GEOMETRY": "(%s).STAsText()",
         "GEOGRAPHY": "(%s).STAsText()"
     },
+    DBMS.SYBASE: {
+        "DATETIME": "CONVERT(VARCHAR(50),%s,109)",      # Note: default style comes without seconds
+        "TIME": "CONVERT(VARCHAR(50),%s,108)",
+        "BIGDATETIME": "CONVERT(VARCHAR(50),%s,140)",
+        "BIGTIME": "CONVERT(VARCHAR(50),%s,137)",
+        "MONEY": "CONVERT(DECIMAL(19,4),%s)",           # Note: default style rounds to 2 decimal places
+        "SMALLMONEY": "CONVERT(DECIMAL(19,4),%s)"
+    },
     DBMS.DB2: {
         "BLOB": "CAST(%s AS VARCHAR(16000) FOR BIT DATA)",    # Note: 16336 bytes is the limit for HEX()
         "XML": "XMLSERIALIZE(%s AS CLOB(1M))"

@@ -43,6 +43,7 @@ def pivotDumpTable(table, colList, count=None, blind=True, alias=None):
     entries = {}
 
     dumpNode = queries[Backend.getIdentifiedDbms()].dump_table.blind
+    whereQuery = agent.whereQuery if not table.startswith('(') else lambda query: query     # Note: option '--where' is not meant for the enumeration of (e.g.) column names
 
     validColumnList = False
     validPivotValue = False
@@ -50,7 +51,7 @@ def pivotDumpTable(table, colList, count=None, blind=True, alias=None):
 
     if count is None:
         query = dumpNode.count % table
-        query = agent.whereQuery(query)
+        query = whereQuery(query)
         count = inject.getValue(query, union=False, error=False, expected=EXPECTED.INT, charsetType=CHARSET_TYPE.DIGITS) if blind else inject.getValue(query, blind=False, time=False, expected=EXPECTED.INT)
 
     if hasattr(count, "isdigit") and count.isdigit():
@@ -100,7 +101,7 @@ def pivotDumpTable(table, colList, count=None, blind=True, alias=None):
             logger.info(infoMsg)
 
             query = dumpNode.count2 % (column, table)
-            query = agent.whereQuery(query)
+            query = whereQuery(query)
             value = inject.getValue(query, blind=blind, union=not blind, error=not blind, expected=EXPECTED.INT, charsetType=CHARSET_TYPE.DIGITS)
 
             if isNumPosStrValue(value):
@@ -126,7 +127,7 @@ def pivotDumpTable(table, colList, count=None, blind=True, alias=None):
             # a value in every individual column are no longer silently dropped (ref: #1545).
             _composite = agent.concatQuery(','.join(colList))
             query = dumpNode.count2 % (_composite, table)
-            query = agent.whereQuery(query)
+            query = whereQuery(query)
             value = inject.getValue(query, blind=blind, union=not blind, error=not blind, expected=EXPECTED.INT, charsetType=CHARSET_TYPE.DIGITS)
 
             if isNumPosStrValue(value) and int(value) == count:
@@ -154,7 +155,7 @@ def pivotDumpTable(table, colList, count=None, blind=True, alias=None):
         else:
             query = dumpNode.query2.replace("'%s'" if unescaper.escape(pivotValue, False) != pivotValue else "%s", "%s") % (agent.preprocessField(table, column), table, agent.preprocessField(table, colList[0]), unescaper.escape(pivotValue, False) if SINGLE_QUOTE_MARKER not in dumpNode.query2 else pivotValue)
 
-        query = agent.whereQuery(query)
+        query = whereQuery(query)
         return unArrayizeValue(inject.getValue(query, blind=blind, time=blind, union=not blind, error=not blind, dump=blind and bool(kb.dumpTable) and column != colList[0]))     # Note: pivot value has to be complete (e.g. regardless of --first)
 
     limitStart, limitStop = conf.limitStart, conf.limitStop

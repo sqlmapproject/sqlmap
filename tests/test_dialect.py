@@ -83,16 +83,14 @@ class TestLimitQuery(unittest.TestCase):
         self.assertTrue(q.startswith("SELECT TOP 1 name FROM users WHERE"), msg=q)
         self.assertIn("ORDER BY 1", q)
 
-    def test_sybase_limit_fix_is_top_based(self):
-        # REGRESSION: the user's limitQuery fix. Sybase must now produce a TOP-based
-        # limited query (mirroring MSSQL), NOT the query returned unchanged.
+    def test_sybase_limit_without_top(self):
+        # Note: ASE refuses TOP inside of subqueries ("Incorrect syntax near the keyword 'TOP'")
         set_dbms(DBMS.SYBASE)
-        q = agent.limitQuery(0, "SELECT name FROM users", "name")
-        self.assertTrue(q.startswith("SELECT TOP 1 name FROM users WHERE"), msg=q)
-        self.assertIn("ORDER BY 1", q)
-        self.assertNotEqual(q, "SELECT name FROM users")   # the pre-fix (broken) behavior
-        # Sybase casts via CONVERT(VARCHAR(...)), distinguishing it from MSSQL's NVARCHAR
-        self.assertIn("CONVERT(VARCHAR", q)
+        q = agent.limitQuery(3, "SELECT name FROM users", "name")
+        self.assertTrue(q.startswith("SELECT name FROM (SELECT MAX("), msg=q)
+        self.assertNotIn("TOP", q)
+        self.assertIn("<=3 AND ", q)
+        self.assertTrue(q.endswith(">3) x"), msg=q)
 
     def test_custom_limit_is_consumed(self):
         # Note: otherwise, the second LIMIT gets appended (or it is ignored)
