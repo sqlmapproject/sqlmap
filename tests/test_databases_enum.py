@@ -460,6 +460,14 @@ class TestGetColumns(_BaseEnumTest):
         finally:
             conf.getComments, dbmod.logger.info = saved, savedInfo
 
+    def test_comment_queries_mssql(self):
+        # Note: schema is not the same thing as the database there (i.e. comments were never found)
+        set_dbms("Microsoft SQL Server")
+        root, forge = queries["Microsoft SQL Server"], self._fresh()._forgeCommentQuery
+        for table, schema, name in (("users", "dbo", "users"), ("sales.[it's]", "sales", "it''s")):
+            self.assertEqual(forge(root.table_comment.query, "shopdb", table), "SELECT value FROM shopdb.sys.fn_listextendedproperty('MS_Description','schema','%s','table','%s',NULL,NULL)" % (schema, name))
+        self.assertIn("'dbo','table','users','column','id')", forge(root.column_comment.query, "shopdb", "dbo.users", "id"))
+
     def test_columns_direct_mssql(self):
         result = self._run_direct("Microsoft SQL Server", "master", "users", [["id", "int"]])
         # MSSQL wraps the db identifier in [brackets]; assert the column landed.

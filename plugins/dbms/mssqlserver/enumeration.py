@@ -120,6 +120,10 @@ class Enumeration(GenericEnumeration):
                     value = [safeSQLIdentificatorNaming(unArrayizeValue(_), True) for _ in value]
                     kb.data.cachedTables[db] = value
 
+                    if conf.getComments:
+                        for table in value:
+                            self._showTableComment(db, table, blind=False, time=False)
+
         if not kb.data.cachedTables and isInferenceAvailable() and not conf.direct:
             for db in dbs:
                 if conf.excludeSysDbs and unsafeSQLIdentificatorNaming(db) in self.excludeDbsList:
@@ -162,6 +166,10 @@ class Enumeration(GenericEnumeration):
 
                 if tables:
                     kb.data.cachedTables[db] = tables
+
+                    if conf.getComments:
+                        for table in tables:
+                            self._showTableComment(db, table, union=False, error=False)
                 else:
                     warnMsg = "unable to retrieve the tables "
                     warnMsg += "for database '%s'" % db

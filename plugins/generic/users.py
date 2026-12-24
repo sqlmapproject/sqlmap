@@ -106,6 +106,7 @@ class Users(object):
         condition = (Backend.isDbms(DBMS.MSSQL) and Backend.isVersionWithin(("2005", "2008")))
         condition |= (Backend.isDbms(DBMS.MYSQL) and not kb.data.has_information_schema)
         condition |= (Backend.isDbms(DBMS.H2) and not isDBMSVersionAtLeast("2"))
+        condition |= (Backend.isDbms(DBMS.HSQLDB) and isDBMSVersionAtLeast("2") is False)   # Note: column was renamed, while USER became a function (i.e. current user)
 
         if any(isTechniqueAvailable(_) for _ in (PAYLOAD.TECHNIQUE.UNION, PAYLOAD.TECHNIQUE.ERROR, PAYLOAD.TECHNIQUE.QUERY)) or conf.direct:
             if Backend.isDbms(DBMS.MYSQL) and Backend.isFork(FORK.DRIZZLE):

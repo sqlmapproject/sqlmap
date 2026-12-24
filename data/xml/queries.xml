@@ -201,8 +201,8 @@
         <current_user query="SELECT SYSTEM_USER"/>
         <current_db query="SELECT DB_NAME()"/>
         <hostname query="@@SERVERNAME"/>
-        <table_comment query="SELECT value FROM fn_listextendedproperty(NULL,'schema','%s','table','%s',NULL,NULL)"/>
-        <column_comment query="SELECT value FROM fn_listextendedproperty(NULL,'schema','%s','table','%s','column','%s')"/>
+        <table_comment query="SELECT value FROM %s.sys.fn_listextendedproperty('MS_Description','schema','%s','table','%s',NULL,NULL)"/>
+        <column_comment query="SELECT value FROM %s.sys.fn_listextendedproperty('MS_Description','schema','%s','table','%s','column','%s')"/>
         <is_dba query="IS_SRVROLEMEMBER('sysadmin')=1" query2="IS_SRVROLEMEMBER('sysadmin','%s')=1"/>
         <users>
             <inband query="SELECT name FROM master..syslogins" query2="SELECT name FROM sys.sql_logins"/>
@@ -729,8 +729,9 @@
             <blind query="SELECT tabname FROM (SELECT ROW_NUMBER() OVER () AS CAP,tabname FROM syscat.tables WHERE tabschema='%s' AND type IN ('T','V')) AS qq WHERE CAP=INT('%d')" count="SELECT COUNT(*) FROM syscat.tables WHERE tabschema='%s' AND type IN ('T','V')"/>
         </tables>
         <columns>
-            <inband query="SELECT name,RTRIM(coltype)||'('||RTRIM(CAST(length AS CHAR(254)))||')'||(CASE WHEN codepage=0 AND coltype LIKE '%%CHAR%%' THEN ' FOR BIT DATA' ELSE '' END) FROM sysibm.syscolumns WHERE tbname='%s' AND tbcreator='%s'" condition="name"/>
-            <blind query="SELECT name FROM sysibm.syscolumns WHERE tbname='%s' AND tbcreator='%s'" query2="SELECT RTRIM(coltype)||'('||RTRIM(CAST(length AS CHAR(254)))||')'||(CASE WHEN codepage=0 AND coltype LIKE '%%CHAR%%' THEN ' FOR BIT DATA' ELSE '' END) FROM sysibm.syscolumns WHERE tbname='%s' AND name='%s' AND tbcreator='%s'" count="SELECT COUNT(name) FROM sysibm.syscolumns WHERE tbname='%s' AND tbcreator='%s'" condition="name"/>
+            <!-- NOTE: column CODEPAGE does not exist on DB2 for z/OS, where the (dummy) outer one is being used instead -->
+            <inband query="SELECT name,RTRIM(coltype)||'('||RTRIM(CAST(length AS CHAR(254)))||')'||(CASE WHEN cp=0 AND coltype LIKE '%%CHAR%%' THEN ' FOR BIT DATA' ELSE '' END) FROM (SELECT c.name,c.tbname,c.tbcreator,c.coltype,c.length,(SELECT codepage FROM sysibm.syscolumns x WHERE x.tbname=c.tbname AND x.tbcreator=c.tbcreator AND x.name=c.name) AS cp FROM sysibm.syscolumns c,(SELECT 1 AS codepage FROM SYSIBM.SYSDUMMY1) d) q WHERE tbname='%s' AND tbcreator='%s'" condition="name"/>
+            <blind query="SELECT name FROM sysibm.syscolumns WHERE tbname='%s' AND tbcreator='%s'" query2="SELECT RTRIM(coltype)||'('||RTRIM(CAST(length AS CHAR(254)))||')'||(CASE WHEN cp=0 AND coltype LIKE '%%CHAR%%' THEN ' FOR BIT DATA' ELSE '' END) FROM (SELECT c.name,c.tbname,c.tbcreator,c.coltype,c.length,(SELECT codepage FROM sysibm.syscolumns x WHERE x.tbname=c.tbname AND x.tbcreator=c.tbcreator AND x.name=c.name) AS cp FROM sysibm.syscolumns c,(SELECT 1 AS codepage FROM SYSIBM.SYSDUMMY1) d) q WHERE tbname='%s' AND name='%s' AND tbcreator='%s'" count="SELECT COUNT(name) FROM sysibm.syscolumns WHERE tbname='%s' AND tbcreator='%s'" condition="name"/>
         </columns>
         <dump_table>
             <inband query="SELECT %s FROM %s"/>
@@ -782,8 +783,8 @@
         <check_udf/>
         <users>
             <!-- LIMIT is needed at start for v1.7; this gets mangled unless no-cast is used -->
-            <blind query="SELECT LIMIT %d 1 u FROM (SELECT DISTINCT(user) AS u FROM INFORMATION_SCHEMA.SYSTEM_USERS) AS x ORDER BY u" count="SELECT COUNT(DISTINCT(user)) FROM INFORMATION_SCHEMA.SYSTEM_USERS"/>
-            <inband query="SELECT user FROM INFORMATION_SCHEMA.SYSTEM_USERS ORDER BY user"/>
+            <blind query="SELECT LIMIT %d 1 u FROM (SELECT DISTINCT(user_name) AS u FROM INFORMATION_SCHEMA.SYSTEM_USERS) AS x ORDER BY u" query2="SELECT LIMIT %d 1 u FROM (SELECT DISTINCT(user) AS u FROM INFORMATION_SCHEMA.SYSTEM_USERS) AS x ORDER BY u" count="SELECT COUNT(DISTINCT(user_name)) FROM INFORMATION_SCHEMA.SYSTEM_USERS" count2="SELECT COUNT(DISTINCT(user)) FROM INFORMATION_SCHEMA.SYSTEM_USERS"/>
+            <inband query="SELECT user_name FROM INFORMATION_SCHEMA.SYSTEM_USERS ORDER BY user_name" query2="SELECT user FROM INFORMATION_SCHEMA.SYSTEM_USERS ORDER BY user"/>
         </users>
         <passwords>
             <!-- Passwords only shown in later versions &gt;=2.0  -->
@@ -1344,7 +1345,7 @@
             <blind query="SELECT PRIV_NAME FROM SYSTEM_.SYS_GRANT_OBJECT_ JOIN SYSTEM_.SYS_PRIVILEGES_ ON SYSTEM_.SYS_GRANT_OBJECT_.PRIV_ID=SYSTEM_.SYS_PRIVILEGES_.PRIV_ID JOIN SYSTEM_.SYS_USERS_ ON SYSTEM_.SYS_USERS_.USER_ID=SYSTEM_.SYS_GRANT_OBJECT_.GRANTEE_ID WHERE USER_NAME='%s' LIMIT %d,1" count="SELECT COUNT(PRIV_NAME) FROM SYSTEM_.SYS_GRANT_OBJECT_ JOIN SYSTEM_.SYS_PRIVILEGES_ ON SYSTEM_.SYS_GRANT_OBJECT_.PRIV_ID=SYSTEM_.SYS_PRIVILEGES_.PRIV_ID JOIN SYSTEM_.SYS_USERS_ ON SYSTEM_.SYS_USERS_.USER_ID=SYSTEM_.SYS_GRANT_OBJECT_.GRANTEE_ID WHERE USER_NAME='%s'"/>
         </privileges>
         <roles>
-            <inband query="SELECT GRANTEE.USER_NAME AS GRANTEE, USER_ROLE.USER_NAME AS GRANTED_ROLE FROM SYSTEM_.SYS_USER_ROLES_ JOIN SYSTEM_.SYS_USERS_ GRANTEE ON GRANTEE_ID=GRANTEE.USER_ID JOIN SYSTEM_.SYS_USERS_ USER_ROLE ON ROLE_ID=USER_ROLE.USER_ID" condition="GRANTEE"/>
+            <inband query="SELECT GRANTEE.USER_NAME AS GRANTEE, USER_ROLE.USER_NAME AS GRANTED_ROLE FROM SYSTEM_.SYS_USER_ROLES_ JOIN SYSTEM_.SYS_USERS_ GRANTEE ON GRANTEE_ID=GRANTEE.USER_ID JOIN SYSTEM_.SYS_USERS_ USER_ROLE ON ROLE_ID=USER_ROLE.USER_ID" condition="GRANTEE.USER_NAME"/>
             <blind query="SELECT USER_ROLE.USER_NAME AS GRANTED_ROLE FROM SYSTEM_.SYS_USER_ROLES_ JOIN SYSTEM_.SYS_USERS_ GRANTEE ON GRANTEE_ID=GRANTEE.USER_ID JOIN SYSTEM_.SYS_USERS_ USER_ROLE ON ROLE_ID=USER_ROLE.USER_ID WHERE GRANTEE.USER_NAME='%s' LIMIT %d,1" count="SELECT COUNT(*) FROM SYSTEM_.SYS_USER_ROLES_ JOIN SYSTEM_.SYS_USERS_ GRANTEE ON GRANTEE_ID=GRANTEE.USER_ID JOIN SYSTEM_.SYS_USERS_ USER_ROLE ON ROLE_ID=USER_ROLE.USER_ID WHERE GRANTEE.USER_NAME='%s'"/>
         </roles>
         <statements/>

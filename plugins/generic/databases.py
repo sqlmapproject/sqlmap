@@ -83,6 +83,29 @@ class Databases(object):
         kb.data.cachedLinks = []
         kb.data.cachedAudit = []
 
+    @staticmethod
+    def _forgeCommentQuery(query, db, table, column=None):
+        names = [unsafeSQLIdentificatorNaming(_).replace("'", "''") for _ in (db, table, column) if _ is not None]
+
+        if Backend.isDbms(DBMS.MSSQL):  # Note: table comes with a schema (e.g. dbo.users)
+            names[0:2] = [safeSQLIdentificatorNaming(db)] + (names[1] if '.' in names[1] else "dbo.%s" % names[1]).split('.', 1)
+
+        return query % tuple(names)
+
+    def _showTableComment(self, db, table, **kwargs):
+        _ = queries[Backend.getIdentifiedDbms()].table_comment
+        if hasattr(_, "query"):
+            comment = unArrayizeValue(inject.getValue(self._forgeCommentQuery(_.query, db, table), **kwargs))
+            if not isNoneValue(comment) and comment.strip():
+                infoMsg = "retrieved comment '%s' for table '%s'" % (comment, unsafeSQLIdentificatorNaming(table))
+                if METADB_SUFFIX not in db:
+                    infoMsg += " in database '%s'" % unsafeSQLIdentificatorNaming(db)
+                logger.info(infoMsg)
+        else:
+            warnMsg = "on %s it is not " % Backend.getIdentifiedDbms()
+            warnMsg += "possible to get table comments"
+            singleTimeWarnMessage(warnMsg)
+
     def getCurrentDb(self):
         infoMsg = "fetching current database"
         logger.info(infoMsg)
@@ -366,20 +389,7 @@ class Databases(object):
                         table = safeSQLIdentificatorNaming(table, True).strip()
 
                         if conf.getComments:
-                            _ = queries[Backend.getIdentifiedDbms()].table_comment
-                            if hasattr(_, "query"):
-                                query = _.query % (unsafeSQLIdentificatorNaming(db).replace("'", "''"), unsafeSQLIdentificatorNaming(table))
-
-                                comment = unArrayizeValue(inject.getValue(query, blind=False, time=False))
-                                if not isNoneValue(comment) and comment.strip():
-                                    infoMsg = "retrieved comment '%s' for table '%s'" % (comment, unsafeSQLIdentificatorNaming(table))
-                                    if METADB_SUFFIX not in db:
-                                        infoMsg += " in database '%s'" % unsafeSQLIdentificatorNaming(db)
-                                    logger.info(infoMsg)
-                            else:
-                                warnMsg = "on %s it is not " % Backend.getIdentifiedDbms()
-                                warnMsg += "possible to get table comments"
-                                singleTimeWarnMessage(warnMsg)
+                            self._showTableComment(db, table, blind=False, time=False)
 
                         if db not in kb.data.cachedTables:
                             kb.data.cachedTables[db] = [table]
@@ -469,20 +479,7 @@ class Databases(object):
 
                         if conf.getComments:
                             for table in tables:
-                                _ = queries[Backend.getIdentifiedDbms()].table_comment
-                                if hasattr(_, "query"):
-                                    query = _.query % (unsafeSQLIdentificatorNaming(db).replace("'", "''"), unsafeSQLIdentificatorNaming(table))
-
-                                    comment = unArrayizeValue(inject.getValue(query, union=False, error=False))
-                                    if not isNoneValue(comment) and comment.strip():
-                                        infoMsg = "retrieved comment '%s' for table '%s'" % (comment, unsafeSQLIdentificatorNaming(table))
-                                        if METADB_SUFFIX not in db:
-                                            infoMsg += " in database '%s'" % unsafeSQLIdentificatorNaming(db)
-                                        logger.info(infoMsg)
-                                else:
-                                    warnMsg = "on %s it is not " % Backend.getIdentifiedDbms()
-                                    warnMsg += "possible to get table comments"
-                                    singleTimeWarnMessage(warnMsg)
+                                self._showTableComment(db, table, union=False, error=False)
 
                         break
                     else:
@@ -757,7 +754,7 @@ class Databases(object):
                                 if conf.getComments:
                                     _ = queries[Backend.getIdentifiedDbms()].column_comment
                                     if hasattr(_, "query"):
-                                        query = _.query % (unsafeSQLIdentificatorNaming(conf.db).replace("'", "''"), unsafeSQLIdentificatorNaming(tbl).replace("'", "''"), unsafeSQLIdentificatorNaming(name).replace("'", "''"))
+                                        query = self._forgeCommentQuery(_.query, conf.db, tbl, name)
 
                                         comment = unArrayizeValue(inject.getValue(query, blind=False, time=False))
                                         if not isNoneValue(comment) and comment.strip():
@@ -955,7 +952,7 @@ class Databases(object):
                         if conf.getComments:
                             _ = queries[Backend.getIdentifiedDbms()].column_comment
                             if hasattr(_, "query"):
-                                query = _.query % (unsafeSQLIdentificatorNaming(conf.db).replace("'", "''"), unsafeSQLIdentificatorNaming(tbl).replace("'", "''"), unsafeSQLIdentificatorNaming(column).replace("'", "''"))
+                                query = self._forgeCommentQuery(_.query, conf.db, tbl, column)
 
                                 comment = unArrayizeValue(inject.getValue(query, union=False, error=False))
                                 if not isNoneValue(comment) and comment.strip():

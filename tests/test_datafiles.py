@@ -63,7 +63,7 @@ class TestQueriesXmlCoverage(unittest.TestCase):
             self.assertEqual(missing, [], msg="%s missing core tags: %s" % (dbms.get("value"), missing))
 
     def test_column_comment_queries_format_with_three_args(self):
-        # Regression: getColumns() formats every column_comment query with exactly (db, tbl, name)
+        # Regression: getColumns() formats every column_comment query with (db, tbl, name)
         # via '%'-formatting (plugins/generic/databases.py). A literal LIKE wildcard that is not
         # escaped to '%%' (or a wrong placeholder count) raises at format time and aborts
         # '--columns --comments' before any request. Vertica's entry had 'LIKE '%.%s'' (ValueError).
@@ -73,7 +73,7 @@ class TestQueriesXmlCoverage(unittest.TestCase):
                 query = node.get("query")
                 if query:
                     try:
-                        query % ("db", "tbl", "col")
+                        query % (("db", "schema", "tbl", "col") if dbms.get("value") == "Microsoft SQL Server" else ("db", "tbl", "col"))
                     except (ValueError, TypeError) as ex:
                         self.fail("%s column_comment query cannot be formatted with (db, tbl, name): %r (%s)"
                                   % (dbms.get("value"), query, ex))
@@ -316,6 +316,27 @@ class TestInbandListings(unittest.TestCase):
                     if re.search(SQL_SCALAR_REGEX, query, re.I) and not re.search(r"(?i)\ASELECT\s+(DISTINCT|MAX)\(", query):
                         offenders.append((dbms.get("value"), node.tag))
         self.assertEqual(offenders, [])
+
+    def test_condition_is_column(self):
+        # (e.g.) "... JOIN SYS_USERS_ GRANTEE ON GRANTEE_ID=GRANTEE.USER_ID WHERE (GRANTEE = 'foo')" compares a table alias
+        tree = ET.parse(os.path.join(ROOT, "data", "xml", "queries.xml"))
+        offenders = []
+        for dbms in tree.getroot():
+            for node in dbms:
+                for inband in node.findall("inband"):
+                    condition = inband.get("condition")
+                    if condition and re.search(r"(?i)(?<![\w.])%s\." % re.escape(condition), inband.get("query") or ""):
+                        offenders.append((dbms.get("value"), node.tag))
+        self.assertEqual(offenders, [])
+
+    def test_blind_column_type_shape(self):
+        # getColumns() (i.e. dumping) splits the query at the first FROM, hence it must not be the one of a subquery
+        tree = ET.parse(os.path.join(ROOT, "data", "xml", "queries.xml"))
+        for dbms in tree.getroot():
+            for blind in dbms.findall("columns/blind"):
+                match = re.match(r"(?is)\s*SELECT\s+(.+?)\s+FROM\s+(.+)", blind.get("query2") or "")
+                if match:
+                    self.assertEqual(match.group(1).count('('), match.group(1).count(')'), msg=dbms.get("value"))
 
 
 class TestOracleSubstring(unittest.TestCase):

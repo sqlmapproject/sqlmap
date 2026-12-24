@@ -24,6 +24,7 @@ from _testutils import bootstrap, set_dbms, reset_dbms
 
 bootstrap()
 
+from lib.core.common import Backend
 from lib.core.data import conf, kb
 from lib.core.enums import EXPECTED, PAYLOAD
 import plugins.generic.users as umod
@@ -89,6 +90,17 @@ class TestUsersEnum(unittest.TestCase):
             kb.data.has_information_schema = self._his
 
     # --- getUsers -----------------------------------------------------------
+
+    def test_users_hsqldb(self):
+        # USER is a function (i.e. current user) in HSQLDB 2.x, where the column was renamed to USER_NAME
+        for version, column in (("1.8.0", "user"), ("2.7.2", "user_name")):
+            set_dbms("HSQLDB")
+            Backend.setVersion("= %s" % version)
+            asked = []
+            umod.inject.getValue = lambda query, *a, **k: asked.append(query) or [["SA"], ["BOB"]]
+            kb.data.cachedUsers = []
+            self.assertEqual(Users().getUsers(), ["SA", "BOB"])
+            self.assertTrue(asked[0].startswith("SELECT %s FROM" % column), asked[0])
 
     def test_get_users_mysql(self):
         umod.inject.getValue = lambda query, *a, **k: [["root"], ["guest"]]
