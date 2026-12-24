@@ -1367,7 +1367,7 @@ class Connect(object):
         if not kwargs.get("challenged"):
             agent = conf.parameters.get(PLACE.USER_AGENT)
             if antibot.solveAnubis(page, url) or antibot.solveBrowser(page, responseHeaders, url):
-                threadData.excludedTime += calculateDeltaSeconds(start)    # Note: challenge (round-trip and solving) is not a response time (e.g. for time-based SQLi)
+                threadData.excludedTime = excludedTime + calculateDeltaSeconds(start)    # Note: challenge (round-trip and solving) is not a response time (e.g. for time-based SQLi)
                 kwargs["challenged"] = True
                 if kwargs.get("ua") == agent:  # Note: User-Agent might have been changed (i.e. browser's one), while it is not the one being tested
                     kwargs["ua"] = conf.parameters.get(PLACE.USER_AGENT)

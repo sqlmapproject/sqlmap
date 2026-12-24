@@ -256,6 +256,25 @@ class TestNullCastConcatFields(unittest.TestCase):
             # a bare quoted literal is returned untouched
             self.assertEqual(agent.nullCastConcatFields("'abc'"), "'abc'", msg=dbms)
 
+    def test_complete_expressions(self):
+        # Note: already being NULL safe and casted
+        set_dbms(DBMS.MSSQL)
+        for field in ("(CASE WHEN (1=1) THEN 1 ELSE 0 END)", "(IIF(1=1,1,0))", "SUBSTRING((a),1,10)", "MID((a),1,10)"):
+            self.assertEqual(agent.nullCastConcatFields(field), field)
+            if field.startswith('('):
+                self.assertEqual(agent.nullAndCastField(field), field)
+
+    def test_no_cast(self):
+        # Note: number can't be concatenated with a string on Microsoft SQL Server
+        saved = conf.noCast
+        try:
+            conf.noCast = True
+            for dbms, field, casted in ((DBMS.MSSQL, "COUNT(*)", True), (DBMS.MSSQL, "name", False), (DBMS.MYSQL, "COUNT(*)", False)):
+                set_dbms(dbms)
+                self.assertEqual(agent.nullAndCastField(field) != field, casted)
+        finally:
+            conf.noCast = saved
+
 
 class TestNullAndCastField(unittest.TestCase):
     def test_all_dialects(self):
@@ -390,6 +409,16 @@ class TestLimitQuerySybase(unittest.TestCase):
             self.assertEqual(result, expected, msg=query)
         connection.close()
 
+    def test_field(self):
+        set_dbms(DBMS.SYBASE)
+        for query in ("SELECT id,name FROM users", "SELECT id,name FROM users ORDER BY 2 desc"):
+            self.assertEqual(agent.limitQuery(1, query.replace("SELECT ", "SELECT TOP 5 ")), agent.limitQuery(1, query))
+            self.assertTrue(agent.limitQuery(1, query, "name", "name").startswith("SELECT name FROM (SELECT MAX("))
+            for field, uniqueField in (("name", None), ("other", "other")):
+                self.assertTrue(agent.limitQuery(1, query, field, uniqueField).startswith("SELECT id,name FROM (SELECT MAX("))
+        self.assertEqual(agent.limitQuery(1, "SELECT id FROM users ORDER BY id desc"), agent.limitQuery(1, "SELECT id FROM users ORDER BY id DESC"))
+        self.assertIn("3 AS sqlmap_k0", agent.limitQuery(1, "SELECT id,name FROM users ORDER BY 3"))
+
 
 class TestForgeCaseStatement(unittest.TestCase):
     def test_all_dialects(self):
@@ -426,6 +455,19 @@ class TestRunAsDBMSUserAndWhere(unittest.TestCase):
             set_dbms(dbms)
             # without conf.dbmsCred the query is returned unchanged
             self.assertEqual(agent.runAsDBMSUser("SELECT 1"), "SELECT 1", msg=dbms)
+
+    def test_run_as_user_quotes(self):
+        saved = [conf.get(_) for _ in ("dbmsCred", "dbmsUsername", "dbmsPassword")]
+        try:
+            conf.dbmsCred, conf.dbmsUsername, conf.dbmsPassword = "sa:a'b", "sa", "a'b"
+            query = agent.runAsDBMSUser("SELECT 'x'")
+            self.assertIn("'';'sa';'a''b'", query)
+            self.assertIn("SELECT ''x''", query)
+            self.assertEqual(agent.runAsDBMSUser(query.replace("OPENROWSET", "Ad Hoc Distributed Queries")).count("a''b"), 1)
+            conf.dbmsPassword = None
+            self.assertIn("'';'sa';''", agent.runAsDBMSUser("SELECT 1"))
+        finally:
+            conf.dbmsCred, conf.dbmsUsername, conf.dbmsPassword = saved
 
 
 # --------------------------------------------------------------------------- #
@@ -512,6 +554,26 @@ class TestForgeUnionQuery(DbmsStateMixin, unittest.TestCase):
         finally:
             amod.hashDBRetrieve = original
 
+    def test_ordered_top(self):
+        # Note: otherwise, (outer) ORDER BY is being applied after the TOP
+        for dbms, query, expected in (
+            (DBMS.ACCESS, "TOP 1 a FROM t ORDER BY b", "NULL,qq,NULL FROM (SELECT TOP 1 a AS qq FROM t ORDER BY b)"),
+            (DBMS.ACCESS, "a FROM t ORDER BY b", "NULL,a,NULL FROM t ORDER BY b"),
+            (DBMS.ACCESS, "TOP 1 a FROM t", "TOP 1 NULL,a,NULL FROM t"),
+            (DBMS.MSSQL, "TOP 1 a FROM t ORDER BY b", "TOP 1 NULL,a,NULL FROM t ORDER BY b"),
+        ):
+            set_dbms(dbms)
+            self.assertEqual(agent.forgeUnionQuery(query, 1, 3, None, None, None, "NULL", None), " UNION ALL SELECT %s" % expected)
+
+    def test_template(self):
+        saved = kb.unionTemplate
+        set_dbms(DBMS.DERBY)
+        try:
+            for kb.unionTemplate, expected in ((["1", "%s", "'x'"], "1,a,'x'"), (["1", "%s"], "NULL,a,NULL"), (None, "NULL,a,NULL")):    # Note: one with a different number of columns is not usable
+                self.assertEqual(agent.forgeUnionQuery("a FROM t", 1, 3, None, None, None, "NULL", None), " UNION ALL SELECT %s FROM t" % expected)
+        finally:
+            kb.unionTemplate = saved
+
 
 class TestLimitQuery(DbmsStateMixin, unittest.TestCase):
     """limitQuery dialect shapes beyond the single limitQuery(0,...) smoke test."""
@@ -553,6 +615,16 @@ class TestLimitQuery(DbmsStateMixin, unittest.TestCase):
         self.assertIn("TOP", out.upper(), msg=out)
         self.assertIn("NOT IN", out.upper(), msg=out)
 
+    def test_hsqldb_nested_order(self):
+        set_dbms(DBMS.HSQLDB)
+        for query, expected in (
+            ("SELECT a FROM t ORDER BY b", "SELECT LIMIT 2 1 a FROM t ORDER BY b"),
+            ("SELECT a FROM (SELECT a FROM t ORDER BY b) x", "SELECT LIMIT 2 1 a FROM (SELECT a FROM t ORDER BY b) x"),
+            ("SELECT a FROM (SELECT a FROM t ORDER BY b) x ORDER BY a DESC", "SELECT LIMIT 2 1 a FROM (SELECT a FROM t ORDER BY b) x ORDER BY a DESC"),
+            ("SELECT a FROM (SELECT a FROM t ORDER BY a) x ORDER BY a", "SELECT LIMIT 2 1 a FROM (SELECT a FROM t ORDER BY a) x ORDER BY a"),
+        ):
+            self.assertEqual(agent.limitQuery(2, query), expected)
+
     def test_mssql_aliased_unique_field(self):
         # alias of the (unique) field is allowed only inside of the SELECT list
         set_dbms(DBMS.MSSQL)
@@ -567,6 +639,36 @@ class TestLimitQuery(DbmsStateMixin, unittest.TestCase):
                     self.assertTrue(out.index("AS table_name") < out.index(" FROM "), msg=out)
         finally:
             kb.dbmsVersion = saved
+
+    def test_rows(self):
+        first = "SELECT TOP 1 a FROM t WHERE ISNULL(CAST(a AS NVARCHAR(MAX)),' ') NOT IN (SELECT TOP 2 ISNULL(CAST(a AS NVARCHAR(MAX)),' ') FROM t ORDER BY 1) ORDER BY 1"
+        saved = kb.dbmsVersion
+        try:
+            for dbms, versions, query, field, expected in (
+                (DBMS.MSSQL, ("2012", "Azure"), "SELECT a FROM t ORDER BY b", "a", "SELECT a FROM t ORDER BY b OFFSET 2 ROWS FETCH NEXT 1 ROWS ONLY"),
+                (DBMS.MSSQL, ("2012", "Azure"), "SELECT a FROM (SELECT TOP 5 a FROM t ORDER BY b) x", "a", "SELECT a FROM (SELECT TOP 5 a FROM t ORDER BY b) x ORDER BY 1 OFFSET 2 ROWS FETCH NEXT 1 ROWS ONLY"),
+                (DBMS.MSSQL, ("2008",), "SELECT a FROM t", "a", first),
+                (DBMS.MSSQL, ("2008", "2012"), "SELECT TOP 5 a FROM t", "a", first),     # Note: TOP and OFFSET can't be used together
+                (DBMS.MSSQL, ("2008", "2012"), "SELECT DISTINCT(a) FROM t ORDER BY a", "a", "SELECT TOP 1 a FROM t WHERE a NOT IN (SELECT TOP 2 a FROM t ORDER BY a) ORDER BY a"),
+                (DBMS.MONETDB, (None,), "SELECT a,b FROM t ORDER BY b", "a", "SELECT x.z FROM (SELECT a AS z,row_number() over(ORDER BY b) AS y FROM t)x WHERE x.y-1=2"),
+                (DBMS.MONETDB, (None,), "SELECT UPPER(a) FROM (SELECT a FROM t ORDER BY b) q", "UPPER(a)", "SELECT x.z FROM (SELECT UPPER(a) AS z,row_number() over() AS y FROM (SELECT a FROM t ORDER BY b) q)x WHERE x.y-1=2"),
+                (DBMS.MONETDB, (None,), "SELECT a FROM t", "c", "SELECT a FROM t"),
+                (DBMS.CACHE, (None,), "SELECT a FROM (SELECT TOP 3 a FROM t ORDER BY b) x", "a", "SELECT TOP 1 a FROM (SELECT a FROM (SELECT TOP 3 a FROM t ORDER BY b) x) WHERE %VID>2"),
+                (DBMS.CACHE, (None,), "SELECT UPPER(a) FROM t", "UPPER(a)", "SELECT TOP 1 sqlmap_c0 FROM (SELECT UPPER(a) AS sqlmap_c0 FROM t) WHERE %VID>2"),
+                (DBMS.ORACLE, (None,), "SELECT a||b FROM t", None, "SELECT sqlmap_c0 FROM (SELECT a||b AS sqlmap_c0,ROWNUM AS CAP FROM t) WHERE CAP=3"),
+            ):
+                set_dbms(dbms)
+                for version in versions:
+                    kb.dbmsVersion = [version] if version else saved
+                    self.assertEqual(agent.limitQuery(2, query, field), expected)
+        finally:
+            kb.dbmsVersion = saved
+
+    def test_access_field(self):
+        set_dbms(DBMS.ACCESS)
+        for field, uniqueField, expected in (("a", "a", "a"), ("c", "c", "a,b"), ("a", None, "a,b")):
+            self.assertTrue(agent.limitQuery(2, "SELECT a,b FROM t", field, uniqueField).startswith("SELECT TOP 1 %s FROM (SELECT a,b," % expected))
+        self.assertIn("5 AS qo0", agent.limitQuery(2, "SELECT a FROM t ORDER BY 5"))
 
 
 class TestLimitConditionUserLimit(DbmsStateMixin, unittest.TestCase):
@@ -991,6 +1093,16 @@ class TestAgentPure(unittest.TestCase):
         fieldsSelectFrom = result[0]
         self.assertIsNone(fieldsSelectFrom)
         self.assertEqual(result[6], "1")
+
+    def test_query_output_length(self):
+        for dbms, query, expected in (
+            (DBMS.MYSQL, "SELECT TOP 1 a FROM t", "CHAR_LENGTH((SELECT TOP 1 a FROM t))"),
+            (DBMS.MYSQL, "SELECT MAX(a) FROM t", "CHAR_LENGTH((SELECT MAX(a) FROM t))"),
+            (DBMS.MYSQL, "SELECT a FROM t", "SELECT CHAR_LENGTH(a) FROM t"),
+            (DBMS.ACCESS, "SELECT TOP 1 a FROM t", "SELECT TOP 1 LEN(RTRIM(CVAR(a))) FROM t"),
+        ):
+            set_dbms(dbms)
+            self.assertEqual(agent.forgeQueryOutputLength(query), expected)
 
 
 class TestAgentWhereQuery(unittest.TestCase):

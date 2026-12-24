@@ -1335,9 +1335,10 @@ class Agent(object):
                         break
 
         elif Backend.isDbms(DBMS.HSQLDB):
-            match = re.search(r"ORDER BY (?:\"[^\"]+\"|[^ \"]| (?=(?:ASC|DESC)\b)|(?<=,) )+", limitedQuery) if " ORDER BY " in maskNested(limitedQuery) else None
+            index = maskNested(limitedQuery).find(" ORDER BY ")
+            match = re.compile(r"ORDER BY (?:\"[^\"]+\"|[^ \"]| (?=(?:ASC|DESC)\b)|(?<=,) )+").search(limitedQuery, index) if index >= 0 else None     # Note: not the nested one
             if match:
-                limitedQuery = re.sub(r"\s*%s\s*" % re.escape(match.group(0)), " ", limitedQuery).strip()
+                limitedQuery = ("%s %s" % (limitedQuery[:index], limitedQuery[match.end():].lstrip())).strip()
                 limitedQuery += " %s" % match.group(0)
 
             if query.startswith("SELECT ") and not query.startswith("SELECT DISTINCT("):
