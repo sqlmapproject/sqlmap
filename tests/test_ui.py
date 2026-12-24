@@ -764,8 +764,8 @@ class TestJobs(unittest.TestCase):
                 os.makedirs(directory)
                 open(os.path.join(directory, "t.csv"), "w").close()
                 filename = os.path.join(paths.SQLMAP_OUTPUT_PATH, name, "target.txt")
-                with open(filename, "w") as f:
-                    f.write(content)
+                with open(filename, "wb") as f:     # Note: no newline translation (i.e. as written by sqlmap)
+                    f.write(content.encode("utf-8"))
                 os.utime(filename, (1000 + i, 1000 + i))
             os.mkdir(os.path.join(paths.SQLMAP_OUTPUT_PATH, "e"))
             os.mkdir(os.path.join(paths.SQLMAP_OUTPUT_PATH, "e", "target.txt"))     # Note: something that can't be read
