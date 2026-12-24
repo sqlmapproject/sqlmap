@@ -53,7 +53,7 @@ def scan(url=None, requestFile=None, timeout=None, outputDir=None, raw=None, **o
     Runs a sqlmap scan in a dedicated subprocess and returns its structured result (library usage).
 
     Keyword options are plain sqlmap option names - exactly the names used in a sqlmap configuration
-    file (data/sqlmap.conf) and by the REST API, i.e. the 'conf' names, NOT command line switches. So
+    file (sqlmap.conf) and by the REST API, i.e. the 'conf' names, NOT command line switches. So
     scan(url, technique="BEU", getBanner=True, dumpTable=True, tbl="users", level=3) is equivalent to
     the config file lines 'technique = BEU', 'getBanner = True', 'dumpTable = True', 'tbl = users',
     'level = 3'. Unknown names are rejected. The scan is driven through a generated config file passed

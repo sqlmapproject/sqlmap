@@ -13,7 +13,7 @@
 * Added the switch `--sparql`. It tests for SPARQL injection in triple stores (Apache Jena, Virtuoso, Blazegraph, GraphDB). It confirms the finding with a SPARQL-only construct and then blindly dumps the predicates and the triple objects of the default graph.
 * Added the switch `--odata`. It tests for OData `$filter` injection (Microsoft OData, Apache Olingo). It confirms the finding with an OData-only function, tells the versions apart, and blindly dumps the entities, including the properties that the endpoint does not return.
 * Added the switch `--xslt`. It tests for XSLT injection. The engine names itself in the response. sqlmap then dumps the XML document that the stylesheet transforms. It also reads the files that the engine can reach. When the engine exposes an extension bridge (PHP `php:function` or the Xalan `java:` namespace), sqlmap reads any file through it, and with `--os-cmd` or `--os-shell` it runs operating system commands.
-* Added the switch `--xxe`. It tests for XML External Entity injection. It uses in-band, error-based, and out-of-band channels.
+* Added the switch `--xxe`. It tests for XML External Entity injection. It uses in-band, error-based, and out-of-band channels. The options `--oob-server` and `--oob-token` set your own out-of-band server.
 * Added the switch `--jwt`. It examines JSON Web Tokens for weak keys and for injection in the claims.
 * sqlmap now offers to get around a WAF/IPS on its own. Once it identifies one and the ordinary payloads come back blocked, it drops the scanner fingerprint and tries the tamper scripts that suit that WAF, and it keeps the first one that brings the injection back.
 
@@ -36,7 +36,7 @@
 
 * Added the option `--openapi`. It makes the list of targets from an OpenAPI or Swagger document. The options `--openapi-base` and `--openapi-tags` limit that list.
 * Added the switch `--mine-params`. It finds hidden GET parameters.
-* Added the switch `--proof`. It proves the exploitation of each injection point that it finds.
+* Added the switch `--proof`. It proves the exploitation of each injection point that it finds. It also writes the proof to the file `proof.md`, in Markdown.
 * Added the option `--report-json`. It writes the results of the run to a JSON file.
 * Added the switch `--procs`. It retrieves the stored procedures and their source code.
 * Added the switch `--links`. It enumerates the database links (Microsoft SQL Server linked servers and Oracle database links).
@@ -46,6 +46,7 @@
 * The option `-l` now also reads HAR logs (e.g. from ZAP or a browser).
 * The option `-T` now also limits the `--graphql` dumps.
 * Added JSONL as a dump format.
+* Added the cracking of newer password hashes: bcrypt, SHA-256 and SHA-512 crypt, PBKDF2 (Django, Werkzeug, and ASP.NET Identity), scrypt (Werkzeug, only on Python 3), PostgreSQL SCRAM, MySQL `caching_sha2_password`, and Oracle 12c.
 * Added the use of sqlmap as a library.
 * Added experimental support for gRPC-Web (text) requests.
 * Added the switch `--skip-xmlencode`. It stops the safe encoding of the payloads in SOAP/XML data.
@@ -64,6 +65,7 @@
 * Added a boolean-based blind payload for the MySQL ORDER BY clause.
 * The option `--suffix` now also applies to the DNS exfiltration queries.
 * Added out-of-band DNS channels for H2 and ClickHouse.
+* The option `--dns-domain` now also accepts the value `interactsh`. sqlmap then uses a public interactsh server, so you do not need your own domain.
 * Added PostgreSQL command execution through a PL extension.
 * Added the running of non-query statements without stacked queries through a gadget. On PostgreSQL, when the `dblink` extension is there and the current user can run it, `--sql-query`, `--file-write`, `--os-cmd`, and `--os-shell` now work from a plain (e.g. boolean-based) injection point.
 * Added file read and file write support for SQLite through the `fileio` extension functions `readfile` and `writefile`.
@@ -92,6 +94,8 @@
 * Put the option `--eval` behind the environment variable `SQLMAP_UNSAFE_EVAL`.
 * Put the option `--alert` behind the environment variable `SQLMAP_UNSAFE_ALERT`.
 * Hardened the Brotli and the Zstandard decoders against hostile input.
+* The target can no longer send control characters (e.g. escape sequences) to your terminal.
+* sqlmap no longer sends the credentials to a different host after a redirection.
 
 ## Correctness
 
@@ -168,7 +172,6 @@
 * The option `-X` now sets the HTTP method, the same as `--method`. Its old function (the identifiers that sqlmap must not enumerate) is now in the option `--exclude`.
 * Removed the switches `--keep-alive` and `--predict-output`. sqlmap now does both on its own.
 * The user interfaces `--gui` and `--tui` are rewritten. `--gui` is now a web page that is served locally. It asks for a token.
-* The switch `--proof` now also writes the proof to the file `proof.md`, in Markdown.
 * The names of the databases, tables, and columns now keep their letter case. On Oracle, IBM DB2, Firebird, H2, and others, sqlmap still turns a name like `-T users` into upper case, but a quoted one (e.g. `-T '"MyTable"'`) is used as it is.
 * The error-based and the blind dumps now send one or two more requests for each table. They use them to find a safe order of the rows.
 * JSON and XML values with the same name are now all tested. The second one is shown as (e.g.) `JSON #2 id`.
@@ -188,7 +191,7 @@
 
 ## Quality
 
-* Added a unit test suite. It has more than 90 modules, and it runs on Python 2 and Python 3.
+* Added a unit test suite. It has more than 120 modules, and it runs on Python 2 and Python 3.
 * Added Pyflakes and more self-test stages to the CI/CD pipeline.
 * Added `doc/ARCHITECTURE.md`.
 
