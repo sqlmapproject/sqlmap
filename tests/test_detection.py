@@ -233,6 +233,17 @@ class TestDetection(unittest.TestCase):
             found += bool(injection and PAYLOAD.TECHNIQUE.BOOLEAN in injection.data and not injection.notes)
         self.assertGreaterEqual(found, 7)
 
+    def test_random_token(self):
+        # random token (e.g. CSRF) having more of an effect than the affected content used to hide the injection
+        conf.technique = [PAYLOAD.TECHNIQUE.BOOLEAN]
+        generator, found = random.Random(1), 0
+        render = lambda rows, error: ("<html><body><i>%032x</i><h1>%s</h1><p>%s</p></body></html>" % (generator.getrandbits(128), "Found" if rows else "Missing", FILLER[:120]), 200)
+        for _ in range(10):
+            conf.string = conf.notString = conf.code = None
+            injection = self._detect("1", "SELECT id, name FROM users WHERE id=%s", render)
+            found += bool(injection and PAYLOAD.TECHNIQUE.BOOLEAN in injection.data and not injection.notes)
+        self.assertGreaterEqual(found, 9)
+
     def test_single_character_is_not_match_string(self):
         # single digit used to be found in the error message too, making the injection look like a false positive
         conf.technique, conf.level = [PAYLOAD.TECHNIQUE.BOOLEAN], 3
