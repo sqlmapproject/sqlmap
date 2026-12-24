@@ -1873,7 +1873,10 @@ def parseTargetUrl():
         raise SqlmapSyntaxException(errMsg)
 
     if len(hostnamePort) > 2 or len(hostnamePort) == 2 and not re.search(r"\A[0-9]+\Z", hostnamePort[1]):  # Note: strictly ASCII digits (e.g. not 'host:80:8080', ':+80' or non-ASCII digits)
-        errMsg = "invalid target URL port ('%s')" % originalUrl
+        if hostnamePort[1]:
+            errMsg = "invalid target URL port ('%s')" % originalUrl
+        else:  # Note: mistyped scheme ends here too (e.g. 'htp://www.site.com' or 'http:/www.site.com')
+            errMsg = "invalid target URL ('%s'). Valid form is, for instance, 'http://www.site.com/vuln.php?id=1'" % originalUrl
         raise SqlmapSyntaxException(errMsg)
     elif len(hostnamePort) == 2:
         conf.port = int(hostnamePort[1])

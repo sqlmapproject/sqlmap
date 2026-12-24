@@ -137,6 +137,13 @@ class TestIPv6Ports(unittest.TestCase):
             self.assertEqual(_parse("%s://[::1]/path" % scheme), ("::1", port, scheme, "/path"))
             self.assertEqual(conf.url, "%s://[::1]/path" % scheme)
 
+    def test_mistyped_scheme(self):
+        # used to be reported as an "invalid target URL port"
+        for url in ("htp://www.site.com/?id=1", "http:/www.site.com/", "ftp://www.site.com/"):
+            with self.assertRaises(SqlmapSyntaxException) as context:
+                _parse(url)
+            self.assertIn("invalid target URL ('%s')" % url, str(context.exception))
+
     def test_userinfo_with_invalid_port(self):
         with self.assertRaises(SqlmapSyntaxException):
             _parse("http://user:pass@[::1]:8080junk/path")
