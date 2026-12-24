@@ -832,6 +832,18 @@ class TestCleanupPayloadOrigValue(DbmsStateMixin, unittest.TestCase):
         self.assertEqual(agent.cleanupPayload("[ORIGVALUE]", origValue="p.name", clause=[2, 3]), "p.name")
         self.assertIn("'p.name'", agent.cleanupPayload("[ORIGVALUE]", origValue="p.name", clause=[1, 2, 3]))
 
+    def test_random_numbers_are_different(self):
+        # Note: otherwise, each condition could be TRUE (e.g. [RANDNUM]=(... ELSE (SELECT [RANDNUM1] UNION SELECT [RANDNUM2]) END) on SQLite)
+        from lib.core import agent as module
+
+        saved, module.randomInt = module.randomInt, lambda *args: 1234
+        try:
+            values = agent.cleanupPayload("[RANDNUM] [RANDNUM1] [RANDNUM2] [RANDNUM]").split()
+            self.assertEqual(values[0], values[3])
+            self.assertEqual(len(set(values)), 3)
+        finally:
+            module.randomInt = saved
+
     def test_random_values_avoid_string_marker(self):
         # a reflected [RANDNUM] (e.g. quoted back in a DBMS error message) containing the --string
         # marker would fake a True response (e.g. --string=98 vs. 8988)

@@ -68,6 +68,7 @@ from lib.core.settings import LOW_CARDINALITY_THRESHOLD
 from lib.core.settings import NAME_PREDICTION_CONTEXTS
 from lib.core.settings import NAME_MARKOV_ORDER
 from lib.core.settings import ORACLE_LITMUS_CHECK_EVERY
+from lib.core.settings import ORACLE_TRUE_STREAK
 from lib.core.settings import PREDICTION_FEEDBACK_MAX_ITEMS
 from lib.core.settings import PREDICTION_FEEDBACK_MAX_LENGTH
 from lib.core.settings import INFERENCE_BLANK_BREAK
@@ -564,8 +565,9 @@ def oracleReliabilityLitmus(expressionUnescaped, value, timeBasedCompare):
 
 def _checkOracle(timeBasedCompare, value=None, initial=False):
     """
-    Makes sure that the known-true condition is still being answered with TRUE, as otherwise (e.g. expired session) everything
-    is being read as FALSE (i.e. as an end of the value). Returns False if the retrieved value should be discarded
+    Makes sure that the target still distinguishes TRUE from FALSE, as otherwise (e.g. expired session) everything is being
+    read as FALSE (i.e. as an end of the value) or as TRUE (i.e. as an endless junk). Only the opposite of the last answer
+    has to be checked. Returns False if the retrieved value should be discarded
     """
 
     technique = getTechnique()
@@ -581,7 +583,7 @@ def _checkOracle(timeBasedCompare, value=None, initial=False):
         return bool(Request.queryPage(agent.payload(newValue=query), timeBasedCompare=timeBasedCompare, raise404=False)) is expected
 
     if technique not in kb.knownAnswers and (initial or value):
-        if check():
+        if check() and (initial or check(False)):
             truePage = getCurrentThreadData().lastPage
             if initial and not check(False):    # e.g. already expired session (i.e. all pages are the same as the original one)
                 Request.checkTarget(lambda: check() and check(False))
@@ -592,7 +594,9 @@ def _checkOracle(timeBasedCompare, value=None, initial=False):
             kb.knownAnswers[technique] = False      # Note: check itself is not usable for the target (e.g. WAF)
         return True
 
-    return Request.checkTarget(check)
+    pending = [not kb.trueAnswers]
+
+    return Request.checkTarget(lambda: check(pending.pop()) if pending else check() and check(False))
 
 def _resemblesNeitherModel(page):
     """
@@ -673,6 +677,7 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
 
     abortedFlag = False
     trusted = True
+    recovered = []
     showEta = False
     partialValue = u""
     finalValue = None
@@ -849,6 +854,8 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
                         notEqualsQuery = agent.suffixQuery(agent.prefixQuery(getTechniqueData().vector.replace(INFERENCE_MARKER, "NOT(%s)" % matchCondition)))
                         hit = not Request.queryPage(agent.payload(newValue=notEqualsQuery), timeBasedCompare=timeBasedCompare, raise404=False)
                         incrementCounter(getTechnique())
+                    if hit and kb.trueAnswers >= ORACLE_TRUE_STREAK and not _checkOracle(timeBasedCompare):
+                        break
                     if hit:
                         threadData.lowCardHit = True
                         finalValue = candidate
@@ -1067,6 +1074,9 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
                     break
             else:
                 kb.trueTemplate = kb.falseTemplate = None   # Note: models are not representative (e.g. dynamic page)
+
+            if kb.trueAnswers >= ORACLE_TRUE_STREAK and not _checkOracle(timeBasedCompare):
+                recovered.append(True)  # Note: everything retrieved in the meantime could be junk
 
             return result
 
@@ -1804,7 +1814,7 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
         if not abortedFlag and not kb.threadException:
             trusted = False
             try:
-                trusted = _checkOracle(timeBasedCompare, finalValue or partialValue)
+                trusted = _checkOracle(timeBasedCompare, finalValue or partialValue) and not recovered
             finally:
                 if not trusted:
                     finalValue, partialValue = None, ""     # Note: not to be stored

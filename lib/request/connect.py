@@ -2138,7 +2138,9 @@ class Connect(object):
             kb.testQueryCount += 1
 
         if timeBasedCompare:
-            return wasLastResponseDelayed()
+            retVal = wasLastResponseDelayed()
+            kb.trueAnswers = kb.trueAnswers + 1 if retVal else 0
+            return retVal
         elif noteResponseTime:
             kb.responseTimes.setdefault(kb.responseTimeMode, [])
             kb.responseTimes[kb.responseTimeMode].append(threadData.lastQueryDuration)
@@ -2165,7 +2167,9 @@ class Connect(object):
         if getRatioValue:
             return comparison(page, headers, code, getRatioValue=False, pageLength=pageLength), comparison(page, headers, code, getRatioValue=True, pageLength=pageLength)
         else:
-            return comparison(page, headers, code, getRatioValue, pageLength)
+            retVal = comparison(page, headers, code, getRatioValue, pageLength)
+            kb.trueAnswers = kb.trueAnswers + 1 if retVal else 0
+            return retVal
 
 def setHTTPHandlers():  # Cross-referenced function
     raise NotImplementedError

@@ -2445,6 +2445,7 @@ def _setKnowledgeBaseAttributes(flushAll=True):
 
     kb.matchRatio = None
     kb.maxConnectionsFlag = False
+    kb.trueAnswers = 0
     kb.trueLength = None
     kb.mergeCookies = None
     kb.mysqlUtf8mb4 = None

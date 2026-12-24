@@ -421,8 +421,13 @@ class Agent(object):
             if value in replacements:
                 payload = payload.replace(value, replacements[value])
 
+        used = set()
         for _ in set(re.findall(r"(?i)\[RANDNUM(?:\d+)?\]", payload)):
-            payload = payload.replace(_, _markerSafeRandom(randomInt))
+            value = _markerSafeRandom(randomInt)
+            while value in used:    # Note: same numbers could turn the payload into always true one (e.g. [RANDNUM]=(... ELSE (SELECT [RANDNUM1] UNION SELECT [RANDNUM2]) END) on SQLite)
+                value = str(int(value) + 1)
+            used.add(value)
+            payload = payload.replace(_, value)
 
         for _ in set(re.findall(r"(?i)\[RANDSTR(?:\d+)?\]", payload)):
             payload = payload.replace(_, _markerSafeRandom(randomStr))

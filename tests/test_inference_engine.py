@@ -265,7 +265,7 @@ class TestCharComparisonHuffman(unittest.TestCase):
            "originalTimeDelay", "counters", "disableHuffman", "huffmanModel", "huffmanValidated",
            "huffmanProbes", "huffmanEscapes", "huffmanNullEnd", "lowCardCache", "dumpCharset",
            "dumpCharsetStable", "dumpLengths", "dumpMatch", "litmusCounter", "reliabilityAlarm",
-           "threadContinue", "multiThreadMode", "commonOutputs")
+           "threadContinue", "multiThreadMode", "commonOutputs", "trueAnswers")
 
     def setUp(self):
         self._saved_conf = {k: conf.get(k) for k in self._CONF}
@@ -301,15 +301,20 @@ class TestCharComparisonHuffman(unittest.TestCase):
         Connect.queryPage = self._saved_qp
         inf.Request.queryPage = self._saved_qp
 
-    def _extract(self, secret, no_huffman=False, length="auto", charsetType=None, outage=None):
+    def _extract(self, secret, no_huffman=False, length="auto", charsetType=None, outage=None, answer=False):
         db = sqlite3.connect(":memory:")
         db.execute("CREATE TABLE v (s TEXT)")
         db.execute("INSERT INTO v VALUES (?)", (secret,))
 
-        def oracle(payload=None, *args, **kwargs):
+        def oracle(*args, **kwargs):
+            retVal = _oracle(*args, **kwargs)
+            kb.trueAnswers = kb.trueAnswers + 1 if retVal else 0    # Note: as by Connect.queryPage()
+            return retVal
+
+        def _oracle(payload=None, *args, **kwargs):
             if outage and outage():
-                getCurrentThreadData().lastPage = "Please log in to continue"
-                return False
+                getCurrentThreadData().lastPage = "<html>product found</html>" if answer else "Please log in to continue"
+                return answer
             sql = "SELECT CASE WHEN (%s) THEN 1 ELSE 0 END" % payload
             try:
                 row = db.execute(sql).fetchone()
@@ -368,7 +373,7 @@ class TestCharComparisonHuffman(unittest.TestCase):
         self.assertEqual(self._extract("105", length=None, charsetType=CHARSET_TYPE.DIGITS)[0], "105")
 
     def test_lost_target(self):
-        # e.g. expired session: everything is FALSE from some point on (i.e. looking like the end of the value)
+        # e.g. expired session: everything is FALSE from some point on (i.e. looking like the end of the value), or TRUE (i.e. endless junk)
         from lib.core.exception import SqlmapConnectionException
         from lib.request import connect
 
@@ -383,7 +388,7 @@ class TestCharComparisonHuffman(unittest.TestCase):
             state["count"] += 1
             return state["count"] > limit and (not recovers or state["slept"] < 2)
 
-        vector = AttribDict({"vector": inf.INFERENCE_MARKER})
+        vector = AttribDict({"vector": inf.INFERENCE_MARKER, "trueCode": None, "falseCode": None})
         saved = save_attrs(inf.agent, "prefixQuery", "suffixQuery", "payload")
         savedGetTechniqueData, savedTime, savedThreadContinue = inf.getTechniqueData, connect.time, kb.threadContinue
         connect.time = _Time()
@@ -392,15 +397,15 @@ class TestCharComparisonHuffman(unittest.TestCase):
         payload = inf.agent.payload
         inf.agent.payload = lambda *args, **kwargs: kwargs["newValue"] if list(kwargs) == ["newValue"] else payload(*args, **kwargs)
         try:
-            for recovers in (False, True):
-                for limit in (0, 9, 31):
+            for recovers, limit, answer in [(recovers, limit, answer) for recovers in (False, True) for limit in (0, 9, 31) for answer in (False, True)]:
+                for no_huffman in (False, True):
                     state = {"count": 0, "slept": 0}
                     kb.knownAnswers, kb.targetLost = {}, False
                     if recovers:
-                        self.assertEqual(self._extract("luther", length=None, outage=outage)[0], "luther")
+                        self.assertEqual(self._extract("luther", no_huffman, length=None, outage=outage, answer=answer)[0], "luther")
                         self.assertEqual(state["slept"], 2)
                     else:
-                        self.assertRaises(SqlmapConnectionException, self._extract, "luther", length=None, outage=outage)
+                        self.assertRaises(SqlmapConnectionException, self._extract, "luther", no_huffman, length=None, outage=outage, answer=answer)
                         self.assertTrue(kb.targetLost)
 
             # check itself is not usable
