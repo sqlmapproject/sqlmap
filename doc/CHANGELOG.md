@@ -93,6 +93,7 @@
 * The REST API now requires authentication credentials.
 * Put the option `--eval` behind the environment variable `SQLMAP_UNSAFE_EVAL`.
 * Put the option `--alert` behind the environment variable `SQLMAP_UNSAFE_ALERT`.
+* The REST API server now refuses the options that write to a file of your choice (`dumpFile`, `harFile`, `resultsFile`, and `trafficFile`) and the option `msfPath`. A client with a password could use them to run its own code on the server.
 * Hardened the Brotli and the Zstandard decoders against hostile input.
 * The target can no longer send control characters (e.g. escape sequences) to your terminal.
 * sqlmap no longer sends the credentials to a different host after a redirection.

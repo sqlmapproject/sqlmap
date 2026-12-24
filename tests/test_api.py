@@ -21,14 +21,20 @@ test_report.py; here we focus on what that file does not exercise.
 import io
 import json
 import os
+import shutil
+import subprocess
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _testutils import bootstrap
 bootstrap()
 
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
 import lib.utils.api as api
+from lib.core.common import saveConfig
 from lib.core.data import conf
 from lib.core.data import kb
 from lib.core.convert import encodeBase64
@@ -154,6 +160,24 @@ class TestGenericHelpers(unittest.TestCase):
         self.assertFalse(api.is_admin(""))
 
 
+class TestClient(unittest.TestCase):
+    def test_unavailable_server(self):
+        import socket
+
+        # server which is gone must not end the (interactive) client with a traceback
+        sock = socket.socket()
+        sock.bind(("127.0.0.1", 0))
+        url = "http://127.0.0.1:%d/version" % sock.getsockname()[1]
+        sock.close()
+
+        for options in (None, {"level": 1}):
+            result = json.loads(api._client(url, options))
+            self.assertFalse(result["success"])
+            self.assertIn(url, result["message"])
+
+        self.assertRaises(Exception, api._client, url, None, True)
+
+
 class TestValidateTaskOptions(unittest.TestCase):
     def setUp(self):
         self._saved_tasks = api.DataStore.tasks
@@ -180,6 +204,11 @@ class TestValidateTaskOptions(unittest.TestCase):
             self.assertIn("Unsupported value", api.validate_task_options("t1", {"tamper": value}, "scan_start") or "", value)
         for value in ("between,randomcase", "between.py", "", None):
             self.assertIsNone(api.validate_task_options("t1", {"tamper": value}, "scan_start"))
+
+    def test_local_file_writing_rejected(self):
+        # target controls the content, so (e.g.) {"dumpFile": "tamper/x.py"} followed by {"tamper": "x"} would run a local code
+        for option in ("dumpFile", "harFile", "resultsFile", "trafficFile", "msfPath"):
+            self.assertIn("Unsupported option", api.validate_task_options("t1", {option: "tamper/x.py"}, "scan_start") or "", option)
 
     def test_readonly_option_rejected(self):
         # taskid is in RESTAPI_READONLY_OPTIONS
@@ -693,6 +722,41 @@ class TestScanStart(_ApiServerCase):
         self.assertEqual(task.get_option("url"), "http://t/?id=1")
 
 
+class TestInvalidOptions(unittest.TestCase):
+    """Scan refused before it began must leave the reason in its log"""
+
+    def test_reason_is_logged(self):
+        directory = tempfile.mkdtemp()
+        old = api.Database.filepath
+        api.Database.filepath = os.path.join(directory, "ipc.sqlite")
+        db = api.Database()
+
+        try:
+            db.connect()
+            db.init()
+
+            for options, expected in (({"url": "http://127.0.0.1:1/?id=1", "level": "abc"}, "option 'level'"), ({}, "missing a mandatory option")):
+                task = api.Task("feedfeedfeedfeed", "127.0.0.1")
+                for option, value in options.items():
+                    task.set_option(option, value)
+                filename = os.path.join(directory, "sqlmap.conf")
+                saveConfig(task.options, filename)
+
+                with open(os.devnull, "r+b") as devnull:
+                    process = subprocess.Popen([sys.executable, "-B", os.path.join(ROOT, "sqlmap.py"), "--api", "-c", filename], stdin=devnull, stdout=devnull, stderr=devnull)
+                    self.assertEqual(process.wait(), 1)
+
+                rows = db.execute("SELECT level, message FROM logs WHERE taskid = ? ORDER BY id DESC LIMIT 1", ("feedfeedfeedfeed",))
+                self.assertTrue(rows, "nothing logged for %s" % options)
+                self.assertEqual(rows[0][0], "CRITICAL")
+                self.assertIn(expected, rows[0][1])
+        finally:
+            db.disconnect()
+            api.Database.filepath = old
+            shutil.rmtree(directory)
+
+
+# ---------------------------------------------------------------------------
 class TestAdminRoutes(_ApiServerCase):
     def test_admin_list_with_token(self):
         taskid = self._new_task()
@@ -745,6 +809,12 @@ class TestAuthentication(_ApiServerCase):
         api.DataStore.username = "user"
         api.DataStore.password = "pass"
         code, _, raw = _wsgi_call("GET", "/version")
+        self.assertEqual(code, 401)
+
+    def test_missing_auth_header_denied_post(self):
+        api.DataStore.username = "user"
+        api.DataStore.password = "pass"
+        code, _, raw = _wsgi_call("POST", "/scan/0123456789abcdef/start", body={})
         self.assertEqual(code, 401)
 
     def test_wrong_credentials_denied(self):

@@ -1754,8 +1754,8 @@ RESTAPI_DEFAULT_ADDRESS = "127.0.0.1"
 # Default REST API server listen port
 RESTAPI_DEFAULT_PORT = 8775
 
-# Unsupported options by REST API server
-RESTAPI_UNSUPPORTED_OPTIONS = ("sqlShell", "wizard", "evalCode", "alert", "preprocess", "postprocess", "authRefresh", "reportJson")
+# Unsupported options by REST API server (Note: either running local programs or writing files, which could be used to plant a local code, e.g. as a new tamper script)
+RESTAPI_UNSUPPORTED_OPTIONS = ("sqlShell", "wizard", "evalCode", "alert", "preprocess", "postprocess", "authRefresh", "reportJson", "dumpFile", "harFile", "resultsFile", "trafficFile", "msfPath")
 
 # Environment variable used (by the user interfaces) to request storing of the regular console output along with the log messages in API runs
 CONSOLE_LOG_ENV = "SQLMAP_CONSOLE_LOG"
