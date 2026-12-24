@@ -515,9 +515,9 @@ def _detectES(place, parameter):
     # '*' (matches everything) vs a literal sentinel (matches nothing) is a cheap FIRST-PASS trigger,
     # but on its own it is NOT proof of injection: many search APIs treat '*' as a wildcard by design.
     # STRUCTURAL proof the value is parsed as a Lucene query_string (not used as a literal search term):
-    # boolean operators the parser evaluates - `(* NOT (<rand> AND <rand>))` matches all (Note: nested NOT on its own matches nothing in Solr), `(<rand> AND (NOT <rand>))`
+    # boolean operators the parser evaluates - `(* NOT (<rand> AND <rand>))` matches all (Note: nested NOT on its own matches nothing in Solr), `(<rand> AND (* NOT <rand>))`
     # matches nothing - whereas a plain wildcard-search box treats both as a literal string (no divergence).
-    twin = lambda: tuple(_fetchValue(place, parameter, template % (NOSQL_SENTINEL, randomStr(10, lowercase=True))) for template in ("(* NOT (%s AND %s))", "(%s AND (NOT %s))"))
+    twin = lambda: tuple(_fetchValue(place, parameter, template % (NOSQL_SENTINEL, randomStr(10, lowercase=True))) for template in ("(* NOT (%s AND %s))", "(%s AND (* NOT %s))"))
     return _proven(lambda: _fetchValue(place, parameter, '*'), lambda: _fetchValue(place, parameter, NOSQL_SENTINEL), twin)
 
 def _detectCypher(place, parameter):

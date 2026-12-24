@@ -395,9 +395,10 @@ class TestCookieEncoding(unittest.TestCase):
         conf.parameters, conf.paramDict, conf.url, conf.httpHeaders, conf.string, conf.batch = {PLACE.COOKIE: "id=7"}, {PLACE.COOKIE: {"id": "7"}}, "http://127.0.0.1/", [], "luther", True
         kb.checkedCookies, kb.postHint, kb.choices.cookieEncode = set(), None, None
         Connect.getPage = staticmethod(getPage)
+        Connect.queryPage = staticmethod(getattr(Connect.queryPage, "__func__", Connect.queryPage))     # Note: other tests can leave it as an unbound method (Python 2)
         try:
             for _ in range(2):
-                getattr(Connect.queryPage, "__func__", Connect.queryPage)("id=%s7 AND 1=1%s" % (PAYLOAD_DELIMITER, PAYLOAD_DELIMITER), PLACE.COOKIE, noteResponseTime=False)
+                Connect.queryPage("id=%s7 AND 1=1%s" % (PAYLOAD_DELIMITER, PAYLOAD_DELIMITER), PLACE.COOKIE, noteResponseTime=False)
         finally:
             Connect.getPage = original
             for target, values in ((conf, saved), (kb, savedKb)):

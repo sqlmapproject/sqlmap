@@ -56,7 +56,7 @@ def _mongo(place, parameter, op, value, isArray=False):
 def _es(place, parameter, value):
     if value == "*":
         return MATCH
-    if " AND (NOT " in value:                                   # Lucene (rand AND (NOT rand)) -> nothing
+    if " AND (* NOT " in value:                                 # Lucene (rand AND (* NOT rand)) -> nothing
         return NOMATCH
     if value.startswith("(* NOT ") and value.endswith(")"):       # Lucene (* NOT (rand AND rand)) -> everything
         return MATCH
