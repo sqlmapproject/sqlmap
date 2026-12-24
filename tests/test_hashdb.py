@@ -69,6 +69,21 @@ class TestSessionKey(_HashDBCase):
             conf.update(saved[0])
             kb.resumeValues = saved[1]
 
+    def test_direct_databases_not_mixed(self):
+        # e.g. two SQLite files
+        saved = (dict((_, conf.get(_)) for _ in self.KEYS + ("dbmsDb",)), kb.resumeValues)
+        conf.update({"hashDB": self.db, "hostname": "localhost", "path": None, "port": 0, "direct": "sqlite3://a.db", "flushSession": False, "freshQueries": False})
+        kb.resumeValues = True
+        try:
+            for conf.dbmsDb in ("a.db", "b.db"):
+                self.assertIsNone(hashDBRetrieve("query"))
+                hashDBWrite("query", conf.dbmsDb)
+                self.db.flush()
+                self.assertEqual(hashDBRetrieve("query"), conf.dbmsDb)
+        finally:
+            conf.update(saved[0])
+            kb.resumeValues = saved[1]
+
 
 class TestScalar(_HashDBCase):
     def test_string_roundtrip(self):

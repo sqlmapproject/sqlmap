@@ -82,6 +82,24 @@ class TestCharset(unittest.TestCase):
         out = decodePage(page, None, "text/html")
         self.assertIn(u"АБВ", out)
 
+    def test_http_and_meta_charset(self):
+        saved = kb.pageEncoding, conf.encoding
+        page = u'<html><head><meta charset="%s"></head><body>%s</body></html>'
+        try:
+            conf.encoding = None
+            for httpCharset, metaCharset, body, expected in (
+                ("koi8-r", "windows-1251", "a", "koi8-r"),
+                ("koi8-r", "windows-1251", u"\xc0", None),                # Note: not known which one is the right one
+                ("windows-1251", "windows-1251", u"\xc0", "windows-1251"),
+                ("windows-1251", None, u"\xc0", "windows-1251"),
+                (None, "windows-1251", u"\xc0", "windows-1251"),
+                (None, None, u"\xc0", None),
+            ):
+                decodePage((page % (metaCharset or "", body)).encode("latin1"), None, "application/xhtml+xml%s" % ("; charset=%s" % httpCharset if httpCharset else ""))
+                self.assertEqual(kb.pageEncoding, expected)
+        finally:
+            kb.pageEncoding, conf.encoding = saved
+
 
 class TestPercentDecoding(unittest.TestCase):
     """page is being URL-decoded, while the retrieved values (e.g. stored URLs) must not be changed"""

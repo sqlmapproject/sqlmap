@@ -45,6 +45,7 @@ from lib.core.settings import MAX_CONNECT_RETRIES
 from lib.core.settings import NONSQL_TECHNIQUES
 from lib.core.exception import SqlmapFilePathException
 from lib.core.exception import SqlmapGenericException
+from lib.core.exception import SqlmapMissingDependence
 from lib.core.exception import SqlmapMissingMandatoryOptionException
 from lib.core.exception import SqlmapSyntaxException
 from lib.core.exception import SqlmapSystemException
@@ -360,6 +361,44 @@ class TestSetRequestFromFile(unittest.TestCase):
         finally:
             shutil.rmtree(directory)
 
+    def test_explicit_values(self):
+        # Note: options '--data', '--cookie' and '--method' are overriding the values from the request file
+        directory = tempfile.mkdtemp()
+        try:
+            for name, content in (("get", "GET /?id=1 HTTP/1.1\nHost: h\nCookie: a=1\n\n"), ("put", "PUT /?id=1 HTTP/1.1\nHost: h\nCookie: a=1\n\nb=1")):
+                with open(os.path.join(directory, "1-request-%s" % name), "w") as f:
+                    f.write(content)
+
+            keys = ("requestFile", "logFile", "secondReq", "data", "cookie", "multipleTargets", "scope", "headers", "method", "paramDel")
+            for name, data, cookie, method, expected in (
+                ("get", None, None, None, ("GET", None, "a=1")),
+                ("get", None, "c=2", None, ("GET", None, "c=2")),
+                ("get", "d=2", None, None, ("POST", "d=2", "a=1")),
+                ("get", "", None, None, ("POST", "", "a=1")),
+                ("get", "d=2", None, "GET", ("GET", "d=2", "a=1")),
+                ("put", None, "c=2", None, ("PUT", "b=1", "c=2")),
+                ("put", "d=2", None, None, ("PUT", "d=2", "a=1")),
+            ):
+                with _preserve(conf, *keys), _preserve(kb, "targets"):
+                    for key in keys:
+                        conf[key] = None
+                    kb.targets = set()
+                    conf.requestFile, conf.data, conf.cookie, conf.method = os.path.join(directory, "1-request-%s" % name), data, cookie, method
+                    option._setRequestFromFile()
+                    self.assertEqual([_[1:4] for _ in kb.targets], [expected])
+
+            for cookie in (None, "c=2"):
+                with _preserve(conf, *keys), _preserve(kb, "targets"):
+                    for key in keys:
+                        conf[key] = None
+                    kb.targets = set()
+                    conf.logFile, conf.cookie = directory, cookie
+                    option._setMultipleTargets()
+                    self.assertEqual(set(_[3] for _ in kb.targets), set([cookie or "a=1"]))
+                    self.assertEqual(len(kb.targets), 2)
+        finally:
+            shutil.rmtree(directory)
+
 
 class TestSetHTTPHeaderSetters(unittest.TestCase):
     def test_referer_appended(self):
@@ -453,6 +492,13 @@ class TestSetHTTPExtraHeaders(unittest.TestCase):
         with _preserve(conf, "headers", "httpHeaders", "requestFile", "encoding"):
             conf.httpHeaders = []
             conf.headers = "content-length: 3\nX-A: 1\nTransfer-Encoding: chunked"
+            option._setHTTPExtraHeaders()
+            self.assertEqual(conf.httpHeaders, [("X-A", "1")])
+
+    def test_blank_parts_are_ignored(self):
+        with _preserve(conf, "headers", "httpHeaders", "requestFile", "encoding"):
+            conf.httpHeaders = []
+            conf.headers = "X-A: 1\nX-B:\n: 2\nTransfer-Encoding : chunked"
             option._setHTTPExtraHeaders()
             self.assertEqual(conf.httpHeaders, [("X-A", "1")])
 
@@ -681,11 +727,30 @@ class TestCleanupOptions(_BackendGuard):
             option._cleanupOptions()
             self.assertTrue(conf.url.startswith("http://"), msg=conf.url)
 
+    def test_url_credentials(self):
+        with _preserve(conf, "authType", "authCred", "authFile", *self._KEYS), _preserve(kb, "explicitSettings", "randomPool", "dbmsFilter", "adjustTimeDelay"):
+            kb.explicitSettings = set()
+            kb.randomPool = {}
+            for authCred, authFile, expected in ((None, None, "user:p@ss"), ("a:b", None, "a:b"), (None, "key.pem", None)):    # Note: explicit options have precedence
+                self._base()
+                conf.authType, conf.authCred, conf.authFile = None, authCred, authFile
+                conf.url = "http://user:p%40ss@h/?id=1"
+                option._cleanupOptions()
+                self.assertEqual((conf.url, conf.authCred), ("http://h/?id=1", expected))
+
+    def test_unusable_encoding(self):
+        with _preserve(conf, *self._KEYS), _preserve(kb, "explicitSettings", "randomPool", "dbmsFilter", "adjustTimeDelay"):
+            for encoding in ("foobar", "hex", "rot_13", "zlib"):
+                self._base()
+                conf.encoding = encoding
+                self.assertRaises(SqlmapValueException, option._cleanupOptions)
+                self.assertIsNone(conf.encoding)    # Note: used while reporting the error itself
+
     def test_url_quotes_and_scheme(self):
         with _preserve(conf, *self._KEYS), _preserve(kb, "explicitSettings", "randomPool", "dbmsFilter", "adjustTimeDelay"):
             kb.explicitSettings = set()
             kb.randomPool = {}
-            for url, expected in (("'http://h/?id=1'", "http://h/?id=1"), ("'http://h/?id=1", "http://h/?id=1"), ('"h/?id=1"', "http://h/?id=1"), ("http://h/?id='1'", "http://h/?id='1'")):
+            for url, expected in (("'http://h/?id=1'", "http://h/?id=1"), ("'http://h/?id=1", "http://h/?id=1"), ('"h/?id=1"', "http://h/?id=1"), ("http://h/?id='1'", "http://h/?id='1'"), (" http://h/?id=1 ", "http://h/?id=1"), ("//h/?id=1", "http://h/?id=1")):
                 self._base()
                 conf.url = url
                 option._cleanupOptions()
@@ -1333,6 +1398,48 @@ class TestBasicOptionValidationExtra(unittest.TestCase):
             conf.csvDel = ""
             self.assertRaises(SqlmapSyntaxException, option._basicOptionValidation)
 
+    def test_values(self):
+        for name, valid, invalid in (
+            ("limitStart", (None, 1), (0, -1, "1")),
+            ("limitStop", (None, 1), (0, -1, "1")),
+            ("firstChar", (None, 1), (0, -1, "1")),
+            ("lastChar", (None, 1), (0, -1, "1")),
+            ("delay", (None, 0, 0.5), (-1, float("nan"), float("inf"), 10 ** 9)),
+            ("timeLimit", (None, 0, 60), (-1, float("nan"), float("inf"), 10 ** 9)),
+            ("csrfRetries", (None, 0, 1), (-1,)),
+            ("crawlDepth", (None, 0, 1), (-1,)),
+        ):
+            with self._ctx(), _preserve(conf, name):
+                for conf[name] in valid:
+                    option._basicOptionValidation()
+                for conf[name] in invalid:
+                    self.assertRaises(SqlmapSyntaxException, option._basicOptionValidation)
+
+    def test_incompatible_pairs(self):
+        for first, second in (("smart", "skipHeuristics"), ("http2", "chunked")):
+            with self._ctx(), _preserve(conf, first, second):
+                conf.data = "id=1"
+                for conf[first], conf[second] in ((True, False), (False, True)):
+                    option._basicOptionValidation()
+                conf[first] = conf[second] = True
+                self.assertRaises(SqlmapSyntaxException, option._basicOptionValidation)
+
+    def test_browser(self):
+        original = option.findBrowser
+        with self._ctx(), _preserve(conf, "browser"), _preserve(kb, "browserPath"):
+            try:
+                conf.browser, kb.browserPath = True, None
+                option.findBrowser = lambda: "/usr/bin/chromium"
+                option._basicOptionValidation()
+                self.assertEqual(kb.browserPath, "/usr/bin/chromium")
+
+                option.findBrowser = lambda: None
+                self.assertRaises(SqlmapMissingDependence, option._basicOptionValidation)
+                conf.browser = False
+                option._basicOptionValidation()
+            finally:
+                option.findBrowser = original
+
     def test_bad_limit_start_raises(self):
         with self._ctx():
             conf.limitStart = -1
@@ -1701,6 +1808,15 @@ class TestOptionSetHTTPAuthentication(unittest.TestCase):
         option._setHTTPAuthentication()
         self.assertIn((HTTP_HEADER.AUTHORIZATION, "Bearer tok123"), conf.httpHeaders)
 
+    def test_bearer_prefix(self):
+        # e.g. copied value of the whole header
+        conf.authType = "bearer"
+        conf.authCred = " bearer  tok123 "
+        conf.authFile = None
+        conf.httpHeaders = []
+        option._setHTTPAuthentication()
+        self.assertEqual(conf.httpHeaders, [(HTTP_HEADER.AUTHORIZATION, "Bearer tok123")])
+
     def test_unsupported_type_raises(self):
         conf.authType = "wrongtype"
         conf.authCred = "a:b"
@@ -1812,12 +1928,12 @@ class TestSetHTTPHandlersProxyCredentials(unittest.TestCase):
     def setUp(self):
         from _testutils import save_attrs
 
-        self._socks, self._socksAddress = [], []
+        self._socks, self._socksAddress, self._socksType = [], [], []
         self._saved = save_attrs(option.socks, "setdefaultproxy", "wrapmodule", "unwrapmodule")
         self._saved += save_attrs(option.proxyHandler, "proxies", "http_open", "https_open")
         self._saved += save_attrs(option._urllib.request, "install_opener")
 
-        option.socks.setdefaultproxy = lambda *args, **kwargs: (self._socks.append((kwargs.get("username"), kwargs.get("password"))), self._socksAddress.append(args[1:3]))
+        option.socks.setdefaultproxy = lambda *args, **kwargs: (self._socks.append((kwargs.get("username"), kwargs.get("password"))), self._socksAddress.append(args[1:3]), self._socksType.append(args[0]))
         option.socks.wrapmodule = option.socks.unwrapmodule = lambda *args: None
         option._urllib.request.install_opener = lambda *args: None
 
@@ -1845,6 +1961,11 @@ class TestSetHTTPHandlersProxyCredentials(unittest.TestCase):
     def test_socks_url_credentials_decoded(self):
         self._run("socks5://user:p%40ss@127.0.0.1:1080")
         self.assertEqual(self._socks, [("user", "p@ss")])
+
+    def test_socks_type(self):
+        self._run("socks4://127.0.0.1:1080")
+        self._run("socks5://127.0.0.1:1080")
+        self.assertEqual(self._socksType, [option.socks.PROXY_TYPE_SOCKS4, option.socks.PROXY_TYPE_SOCKS5])
 
     def test_ipv6_http_address(self):
         self.assertEqual(self._run("http://[::1]:8080"), "[::1]:8080")

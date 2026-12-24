@@ -395,7 +395,7 @@ class TestSetRequestParams(_TargetTestBase):
         self.assertIn(PLACE.USER_AGENT, conf.paramDict)
 
     def test_missing_test_parameter_is_reported(self):
-        for testParameter, missing in ((["uid", "idd"], "idd"), (["uid", "sess"], None), (["uid", "user-agent"], None)):
+        for testParameter, missing in ((["uid", "idd"], "idd"), (["uid", "sess"], None), (["uid", "user-agent"], None), (["uid", "User-Agent"], None)):
             self._fresh()
             conf.batch = True
             conf.cookie = "sess=abc; uid=5"
@@ -443,6 +443,30 @@ class TestSetRequestParams(_TargetTestBase):
         conf.url = "http://h/?id=1"
         _setRequestParams()
         self.assertEqual(conf.data, "")
+
+    def test_original_body(self):
+        # Note: body with a structure is being sent as provided (i.e. without the decoding done for the regular one)
+        for data in ("{id:'a%41b'}", '--x\r\nContent-Disposition: form-data; name="id"\r\n\r\na%41b\r\n--x--\r\n'):
+            self._fresh()
+            conf.method = HTTPMETHOD.POST
+            conf.batch = True
+            conf.base64Parameter = None
+            conf.data = data
+            initTargetEnv()
+            _setRequestParams()
+            self.assertIn("a%41b", conf.data)
+
+    def test_no_uri_injections_with_other_parameters(self):
+        for url, data, expected in (("http://h/page", None, True), ("http://h/page?id=1", None, False), ("http://h/page", "id=1", False), ("http://h/page", '{"id": 1}', False)):
+            self._fresh()
+            conf.batch = True
+            conf.url = url
+            conf.parameters = {PLACE.GET: "id=1"} if '?' in url else {}
+            conf.data = data
+            conf.cookie = "uid=5"
+            conf.httpHeaders = [(HTTP_HEADER.HOST, "h")]
+            _setRequestParams()
+            self.assertEqual(PLACE.URI in conf.paramDict, expected)
 
 
 class TestResumeDBMS(_TargetTestBase):
@@ -721,6 +745,15 @@ class TestCreateDirs(_TargetTestBase):
             content = f.read()
         self.assertIn("http://example.com/?id=1", content)
         self.assertIn("(%s)" % HTTPMETHOD.GET, content)
+
+    def test_non_ascii_hostname(self):
+        # Note: everything has to end inside of the same directory
+        out = self._outdir("i_out")
+        conf.hostname = u"b\xfccher.example"
+        conf.fileRead, conf.commonFiles, conf.dumpTable = "/etc/passwd", None, True
+        _createFilesDir()
+        _createDumpDir()
+        self.assertEqual((conf.filePath, conf.dumpPath), (os.path.join(out, "bucher.example", "files"), os.path.join(out, "bucher.example", "dump")))
 
 
 class TestSetResultsFile(_TargetTestBase):

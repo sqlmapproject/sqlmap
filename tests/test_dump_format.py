@@ -218,6 +218,16 @@ class TestTablesLayout(_CaptureCase):
         self.d.dbTablesCount({db: {5: ["users"]}})
         self.assertEqual(self.text().count("Database: <current>\n"), 2)
 
+    def test_quoted_database_name(self):
+        saved = kb.forcedDbms
+        try:
+            Backend.forceDbms("MySQL")
+            self.d.dbTables({"`test-db`": ["users"]})
+            self.d.dbTablesCount({"`test-db`": {5: ["users"]}})
+            self.assertEqual(self.text().count("Database: test-db\n"), 2)
+        finally:
+            kb.forcedDbms = saved
+
     def test_wide_and_unknown_counts(self):
         self.d.dbTablesCount({"testdb": {1234567890: ["big"], 5: ["small"]}})
         self.assertEqual(len(set(len(_) for _ in self.lines[1:-1])), 1, self.text())
@@ -281,6 +291,36 @@ class _FileDumpCase(unittest.TestCase):
             return f.read()
 
 
+class TestLogFile(unittest.TestCase):
+    def test_multiple_targets(self):
+        saved = [(_, conf.get(_)) for _ in ("outputPath", "noLogging", "flushSession", "api", "threads")], kb.dataOutputFlag
+        directory = tempfile.mkdtemp(prefix="sqlmap-dumpfmt-test")
+        d = Dump()
+        try:
+            conf.noLogging = conf.flushSession = conf.api = False
+            handles = []
+            for name in ("first", "second"):
+                conf.outputPath = os.path.join(directory, name)
+                os.mkdir(conf.outputPath)
+                d.setOutputFile()
+                handles.append(d._outputFP)
+                kb.dataOutputFlag = False
+                d._write(name, console=False)
+                self.assertTrue(kb.dataOutputFlag)
+            self.assertTrue(handles[0].closed)
+            d.flush()
+            for name in ("first", "second"):
+                with open(os.path.join(directory, name, "log")) as f:
+                    self.assertEqual(f.read(), "%s\n" % name)
+        finally:
+            if d._outputFP:
+                d._outputFP.close()
+            for key, value in saved[0]:
+                conf[key] = value
+            kb.dataOutputFlag = saved[1]
+            shutil.rmtree(directory)
+
+
 class TestCsvDump(_FileDumpCase):
     def _sample(self):
         return _PlainOrderedDict([
@@ -333,6 +373,41 @@ class TestCsvDump(_FileDumpCase):
         conf.csvDel = ";"
         content = self._dump(self._sample(), DUMP_FORMAT.CSV, "csv")
         self.assertEqual(content.splitlines()[0].split(";"), ["id", "name"])
+
+    def test_requested_order_of_columns(self):
+        # e.g. -C name,id
+        for col, expected in (("name,id", "name,id"), ("id,name", "id,name"), (None, "id,name")):
+            conf.col = col
+            self.assertEqual(self._dump(self._sample(), DUMP_FORMAT.CSV, "csv").splitlines()[0], expected)
+
+    def test_quoted_names(self):
+        # Note: quotes are used only inside of the queries
+        def _run(fmt, column="`first name`"):
+            conf.dumpFormat = fmt
+            self.d.dbTableValues(_PlainOrderedDict([("__infos__", {"count": 1, "db": "`test-db`", "table": "`user-data`"}), (column, {"length": 10, "values": ["foo"]})]))
+
+        conf.limitStart, conf.limitStop, conf.csvDel = 1, 1, ";"
+        for _ in range(2):
+            for fmt in (DUMP_FORMAT.CSV, DUMP_FORMAT.SQLITE):
+                _run(fmt)
+
+        self.assertEqual(sorted(os.listdir(self.tmp)), ["test_db", "test_db.sqlite3"])
+        self.assertEqual(os.listdir(os.path.join(self.tmp, "test_db")), ["user_data.csv"])     # Note: second one is being appended
+        with io.open(os.path.join(self.tmp, "test_db", "user_data.csv"), encoding="utf-8") as f:
+            self.assertEqual(f.read(), "first name\nfoo\nfoo\n")
+
+        connection = sqlite3.connect(os.path.join(self.tmp, "test_db.sqlite3"))
+        try:
+            self.assertEqual(connection.execute('SELECT "first name" FROM "user-data"').fetchall(), [("foo",), ("foo",)])
+        finally:
+            connection.close()
+
+        for column in ('`a;"b"`', "`a<b`"):     # Note: header has to be recognized in its written (i.e. escaped) form
+            for fmt, ext in ((DUMP_FORMAT.CSV, "csv"), (DUMP_FORMAT.HTML, "html")):
+                for _ in range(2):
+                    _run(fmt, column)
+                with io.open(os.path.join(self.tmp, "test_db", "user_data.%s" % ext), encoding="utf-8") as f:
+                    self.assertEqual(f.read().count("foo"), 2)
 
     def test_append_only_under_same_header(self):
         # rows of some other column(s) (e.g. later --start/--stop run with different -C) must not land under the existing header

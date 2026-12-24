@@ -325,6 +325,12 @@ class TestForgeUserQuery(unittest.TestCase):
         set_dbms(DBMS.MYSQL)
         self.assertEqual(cleanStatement("select \"it's\", \"a\""), "select 'it''s', \"a\"")
 
+    def test_mssql_bracketed_names(self):
+        set_dbms(DBMS.MSSQL)
+        self.assertEqual(cleanStatement("select [a  --b] ,\n c -- d"), "select [a  --b] , c")
+        set_dbms(DBMS.PGSQL)
+        self.assertEqual(cleanStatement("select a[1 --b\n]"), "select a[1 ]")
+
     def test_informix(self):
         set_dbms(DBMS.INFORMIX)
         self.assertEqual(forgeUserQuery("SELECT name FROM emp ORDER BY id LIMIT 3"), "SELECT name FROM (SELECT FIRST 3 name FROM emp ORDER BY id) x")

@@ -67,6 +67,81 @@ from lib.core.common import (
     cleanReplaceUnicode,
     commonFinderOnly,
     enumValueToNameLookup,
+    expandAsteriskForColumns,
+    extractErrorMessage,
+    extractExpectedValue,
+    extractRegexResult,
+    extractTextTagContent,
+    filePathToSafeString,
+    filterListValue,
+    filterNone,
+    filterPairValues,
+    filterStringValue,
+    findMultipartPostBoundary,
+    findPageForms,
+    flattenValue,
+    Format,
+    getCharset,
+    extractStructuralTokens,
+    getFilteredPageContent,
+    getHeader,
+    getLimitRange,
+    getPageWordSet,
+    getPartRun,
+    getRequestHeader,
+    getSQLSnippet,
+    getTechnique,
+    getText,
+    intersect,
+    isDBMSVersionAtLeast,
+    isListLike,
+    isNoneValue,
+    isNullValue,
+    isNumber,
+    isNumPosStrValue,
+    isWindowsDriveLetterPath,
+    isZipFile,
+    joinValue,
+    listToStrValue,
+    normalizeUnicode,
+    paramToDict,
+    parseJson,
+    parsePasswordHash,
+    parseRequestFile,
+    parseTargetDirect,
+    parseTargetUrl,
+    parseUnionPage,
+    removePostHintPrefix,
+    removeReflectiveValues,
+    resetCookieJar,
+    safeExpandUser,
+    safeFilepathEncode,
+    safeStringFormat,
+    safeSQLIdentificatorNaming,
+    saveConfig,
+    serializeObject,
+    setColor,
+    setTechnique,
+    splitFields,
+    trimAlphaNum,
+    unArrayizeValue,
+    unserializeObject,
+    urlencode,
+    zeroDepthSearch,
+)
+from lib.core.common import (
+    aliasToDbmsEnum,
+    applyFunctionRecursively,
+    arrayizeValue,
+    Backend,
+    boldifyMessage,
+    calculateDeltaSeconds,
+    checkFile,
+    checkOldOptions,
+    checkSystemEncoding,
+    cleanReplaceUnicode,
+    commonFinderOnly,
+    enumValueToNameLookup,
     extractErrorMessage,
     extractExpectedValue,
     extractRegexResult,
@@ -235,6 +310,46 @@ class TestParamToDict(unittest.TestCase):
         # "&nope;" is not a real entity, so '&' remains a genuine delimiter
         result = paramToDict(PLACE.GET, "a=1&nope=2")
         self.assertEqual(list(result.items()), [("a", "1"), ("nope", "2")])
+
+    def test_base64_value(self):
+        for name, value in (("base64Parameter", ["q"]), ("testParameter", None), ("multipleTargets", None), ("paramDel", None), ("csrfToken", None)):
+            self.addCleanup(conf.__setitem__, name, conf.get(name))
+            conf[name] = value
+        self.addCleanup(setattr, kb, "base64Originals", kb.base64Originals)
+        kb.base64Originals = {}
+
+        for value in ("YVxiKzE=", "YVxiKzE%3D"):    # Note: 'a\b+1'
+            self.assertEqual(list(paramToDict(PLACE.POST, "id=1&q=%s" % value).items()), [("id", "1"), ("q", "a\\b+1")])
+            self.assertEqual(kb.base64Originals, {"q": value})
+
+    def test_value_with_structure(self):
+        # injecting inside of the value, while the rest of it (and other parameters) stays the same
+        from lib.core import common
+        from lib.core.settings import BOUNDED_INJECTION_MARKER as MARKER
+
+        def _parse(value):
+            return json.loads(re.sub(r"\d{4,}(?=%s)" % re.escape(MARKER), "RAND", value))
+
+        self.addCleanup(setattr, common, "readInput", common.readInput)
+        for name in ("testParameter", "multipleTargets", "base64Parameter", "paramDel", "csrfToken"):
+            self.addCleanup(conf.__setitem__, name, conf.get(name))
+            conf[name] = None
+        common.readInput = lambda *args, **kwargs: True
+
+        for value, expected in (
+            ('{"a":1,"b":{"c":true,"d":null},"e":[]}', {"a": {"a": "1%s", "b": {"c": True, "d": None}, "e": []}, "c": {"a": 1, "b": {"c": "true%s", "d": None}, "e": []}, "d": {"a": 1, "b": {"c": True, "d": "RAND%s"}, "e": []}, "e": {"a": 1, "b": {"c": True, "d": None}, "e": ["RAND%s"]}}),
+            ('{"a": 1, "b": "x"}', {"a": {"a": "1%s", "b": "x"}, "b": {"a": 1, "b": "x%s"}}),
+            ('{"a":"1*","b":["2"]}', {"a": {"a": "1%s", "b": ["2"]}}),
+        ):
+            result = paramToDict(PLACE.GET, "x=0&q=%s&z=2" % value)
+            self.assertEqual(sorted(result), sorted(["x", "z"] + ["q (%s)" % key for key in expected]))
+            for key in expected:
+                actual = re.search(r"\Ax=0&q=(.+)&z=2\Z", result["q (%s)" % key]).group(1)
+                self.assertEqual(_parse(actual), json.loads(json.dumps(expected[key]).replace("%s", MARKER)))
+                self.assertEqual(", " in actual, ", " in value)      # Note: formatting stays the same too
+
+        for value, expected in (("<a><b>7</b></a>", "<a><b>7%s</b></a>"), ("(1)", "(1%s)")):
+            self.assertEqual(paramToDict(PLACE.GET, "x=0&q=%s&z=2" % value)["q"], "x=0&q=%s&z=2" % (expected % MARKER))
 
     def test_json_deserializable_candidates_keep_json_escaping(self):
         # The candidate value is spliced into the parameter string: backslashes/newlines inside JSON
@@ -554,6 +669,29 @@ class TestGetPartRun(unittest.TestCase):
 
     def test_non_alias_form_also_none(self):
         self.assertIsNone(getPartRun(alias=False))
+
+    def test_enumeration_method(self):
+        # e.g. type of the content inside of a REST API response
+        class _Handler(object):
+            def getTables(self):
+                return self._retrieve()
+
+            def getHostname(self):
+                return self._retrieve()
+
+            def getCurrentUser(self):
+                return self.getHostname()
+
+            def _retrieve(self):
+                return getPartRun(alias=False), getPartRun()
+
+        old, conf.dbmsHandler = conf.dbmsHandler, _Handler()
+        try:
+            self.assertEqual(conf.dbmsHandler.getTables(), ("getTables", "Tables"))
+            self.assertEqual(conf.dbmsHandler.getHostname(), ("getHostname", "getHostname"))
+            self.assertEqual(conf.dbmsHandler.getCurrentUser(), ("getHostname", "getHostname"))     # Note: the closest one
+        finally:
+            conf.dbmsHandler = old
 
 
 # =========================================================================== #
@@ -998,6 +1136,13 @@ x.open('POST', 'http://[bad/x'); x.send('id=1');
 y.open('POST', 'b.php'); y.send('id=1');</script>"""
         forms = findPageForms(html, "http://www.site.com/dir/page")
         self.assertEqual(set(_[0] for _ in forms), set(("http://www.site.com/other/f.php", "http://www.site.com/dir/a.php", "http://www.site.com/dir/b.php")))
+
+    def test_inline_js_out_of_scope(self):
+        # same filtering as for regular forms
+        html = """<script>$.post('/a.php?x=1&amp;y=2', {id: 1}); $.post('/logout.php', {id: 1}); $.post('http://other.com/b.php', {id: 1});</script>"""
+        a, logout = "http://www.site.com/a.php?x=1&y=2", "http://www.site.com/logout.php"
+        for conf.scope, conf.crawlExclude, expected in ((None, None, [a, logout]), (None, "logout", [a]), ("LOGOUT", None, [logout]), ("site", "a[.]php", [logout])):
+            self.assertEqual([_[0] for _ in findPageForms(html, "http://www.site.com")], expected)
 
     def test_blank_content_returns_empty_set(self):
         self.assertEqual(findPageForms("", "http://www.site.com"), set())
@@ -2301,6 +2446,37 @@ class TestParseSqliteTableSchemaDelimiters(unittest.TestCase):
                 self.assertEqual(list(kb.data.cachedColumns[conf.db]['t']), [_[1] for _ in connection.execute("PRAGMA table_info(t)")])
         finally:
             conf.db, conf.tbl, kb.data.cachedColumns = db, tbl, cached
+
+
+class TestExpandAsteriskForColumns(unittest.TestCase):
+    def test_table_names(self):
+        saved = conf.db, conf.tbl, conf.dbmsHandler, conf.batch, kb.forcedDbms
+        requested = []
+
+        class _Handler(object):
+            @staticmethod
+            def getColumns(onlyColNames=False):
+                requested.append((conf.db, conf.tbl))
+                return {conf.db: {conf.tbl: {"b": None, "a": None}}}
+
+        try:
+            conf.dbmsHandler, conf.batch = _Handler, True
+            for dbms, table, expected in (
+                (DBMS.MSSQL, "users", (None, "dbo.users")),
+                (DBMS.MSSQL, "dbo.users", (None, "dbo.users")),
+                (DBMS.MSSQL, "app.users", (None, "app.users")),
+                (DBMS.MSSQL, "testdb..users", ("testdb", "dbo.users")),
+                (DBMS.MSSQL, "testdb.dbo.users", ("testdb", "dbo.users")),
+                (DBMS.MSSQL, "testdb.app.users", ("testdb", "app.users")),
+                (DBMS.MYSQL, "testdb.users", ("testdb", "users")),
+                (DBMS.PGSQL, "Public.Users", ("public", "users")),
+            ):
+                set_dbms(dbms)
+                expression = expandAsteriskForColumns("SELECT * FROM %s WHERE a=1" % table)
+                self.assertEqual(requested.pop(), expected)
+                self.assertEqual(expression, "SELECT a, b FROM %s WHERE a=1" % table)
+        finally:
+            conf.db, conf.tbl, conf.dbmsHandler, conf.batch, kb.forcedDbms = saved
 
 
 if __name__ == "__main__":

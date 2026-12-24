@@ -172,12 +172,14 @@ class TestRedirectSetCookieMerge(unittest.TestCase):
                 rh.SmartRedirectHandler().http_error_302(req, fp, 302, "Found", headers)
             finally:
                 _urllib.request.HTTPRedirectHandler.http_error_302 = saved
-            return set(_.lower() for _ in req.headers)
+            return dict((key.lower(), value) for key, value in req.headers.items())
 
-        self.assertFalse({"cookie", "authorization"} & _redirect("https://example.com/login", "http://example.com/home"))
-        self.assertFalse({"cookie", "authorization"} & _redirect("https://example.com/login", "//other.com/home"))
-        self.assertTrue({"cookie", "authorization"} <= _redirect("https://example.com/login", "https://www.example.com/home"))
-        self.assertTrue({"cookie", "authorization"} <= _redirect("http://example.com/login", "https://example.com/home"))
+        self.assertFalse({"cookie", "authorization"} & set(_redirect("https://example.com/login", "http://example.com/home")))
+        self.assertFalse({"cookie", "authorization"} & set(_redirect("https://example.com/login", "//other.com/home")))
+        self.assertTrue({"cookie", "authorization"} <= set(_redirect("https://example.com/login", "https://www.example.com/home")))
+        self.assertTrue({"cookie", "authorization"} <= set(_redirect("http://example.com/login", "https://example.com/home")))
+        self.assertFalse({"cookie", "authorization"} & set(_redirect("HTTPS://example.com/login", "HTTP://example.com/home")))
+        self.assertEqual([_redirect("https://example.com/login", _).get("host") for _ in ("/home", "home", "//other.com/home")], ["example.com", "example.com", "other.com"])
 
 
 class TestCookieExpires(unittest.TestCase):
@@ -246,6 +248,13 @@ class TestForgeHeadersCookieMerge(unittest.TestCase):
         conf.cookieDel = "\\"
         conf.httpHeaders = [(HTTP_HEADER.COOKIE, "sid=OLD\\a=1")]
         self.assertEqual(forgeHeaders().get(HTTP_HEADER.COOKIE), "sid=NEW\\a=1")
+
+        # server's value is not a replacement template
+        conf.cookieDel = None
+        conf.httpHeaders = [(HTTP_HEADER.COOKIE, "sid=OLD; a=1")]
+        for cookie in conf.cj:
+            cookie.value = r"\1\g<0>"
+        self.assertEqual(forgeHeaders().get(HTTP_HEADER.COOKIE), r"sid=\1\g<0>; a=1")
 
 
     def test_cookie_as_second_order_channel(self):
@@ -678,6 +687,12 @@ class TestCsrfTokenEncoding(unittest.TestCase):
             Connect.queryPage(value=body, place=PLACE.CUSTOM_POST, content=True)
             self.assertEqual(self.sent[-1]["post"], expected)
 
+        # inside of the target URL
+        kb.postHint = None
+        conf.parameters = {PLACE.URI: "http://127.0.0.1/token=y*?token=x&id=1"}
+        Connect.queryPage(value="http://127.0.0.1/token=y?token=x&id=1", place=PLACE.URI, content=True)
+        self.assertEqual(self.sent[-1]["url"], "http://127.0.0.1/token=y?token=ab%2Bcd%2Fef%3D%3D&id=1")
+
     def test_param_del(self):
         # (custom) parameter delimiter must not be URL encoded in payload-free requests having the (adjusted) POST data
         from lib.core.enums import PLACE
@@ -718,6 +733,26 @@ class TestCsrfTokenEncoding(unittest.TestCase):
             set_dbms(None)
 
         self.assertEqual(self.sent[-1]["get"], "id=1%0aUNION%20SELECT%20%60%25Admin%60%2C50%25")
+
+    def test_payload_inside_of_structured_body(self):
+        # e.g. quotes from the payload must not break the body itself
+        from lib.core.enums import PLACE, POST_HINT
+        from lib.core.settings import PAYLOAD_DELIMITER
+        from lib.request.connect import Connect
+
+        conf.csrfToken = None
+        kb.postUrlEncode = False
+        payload = "1\" OR 'a'<'b'&1"
+        for kb.postHint, body, expected in (
+            (POST_HINT.JSON, '{"id": "%s"}', '1\\" OR \'a\'<\'b\'&1'),
+            (POST_HINT.JSON_LIKE, "{'id': '%s'}", '1" OR \\\'a\\\'<\\\'b\\\'&1'),
+            (POST_HINT.XML, "<id>%s</id>", "1&quot; OR &apos;a&apos;&lt;&apos;b&apos;&amp;1"),
+            (POST_HINT.MULTIPART, "--a\r\n\r\n%s\r\n--a--", payload),
+        ):
+            conf.parameters = {PLACE.CUSTOM_POST: body % "1"}
+            conf.paramDict = {}
+            Connect.queryPage(value=body % ("%s%s%s" % (PAYLOAD_DELIMITER, payload, PAYLOAD_DELIMITER)), place=PLACE.CUSTOM_POST, content=True)
+            self.assertEqual(self.sent[-1]["post"], body % expected)
 
 
 class TestRefreshHeader(unittest.TestCase):

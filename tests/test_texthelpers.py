@@ -91,6 +91,11 @@ class TestParseFilePaths(unittest.TestCase):
             parseFilePaths(page)
             self.assertEqual(kb.absFilePaths, reference(page), page)
 
+    def test_path_with_space(self):
+        # already found path must not be found again by its (truncated) part
+        parseFilePaths("Warning: foobar in <b>/var/www/my site/a.php</b> on line 1, Cannot read '/etc/b.conf'")
+        self.assertEqual(kb.absFilePaths, set(("/var/www/my site/a.php", "/etc/b.conf")))
+
     def test_quoted_non_path_ignored(self):
         # a leading quote must not turn ordinary quoted words or URLs into "paths"
         parseFilePaths("error: 'foobar' invalid; see 'https://example.com/help' for info")
