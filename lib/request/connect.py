@@ -500,7 +500,7 @@ class Connect(object):
             time.sleep(max(0, kb.rateLimitUntil - time.time()))
 
         threadData.excludedTime += calculateDeltaSeconds(start)     # Note: (inter-request) waiting is not a response time (e.g. for time-based SQLi)
-        start = time.time()
+        start, excludedTime = time.time(), threadData.excludedTime
 
         with kb.locks.request:
             kb.requestCounter += 1
@@ -1352,8 +1352,8 @@ class Connect(object):
                 if kb.originalPage is None:
                     kb.originalCode = None
 
-                threadData.excludedTime += calculateDeltaSeconds(start)     # Note: only the last response is the relevant one (e.g. for time-based SQLi)
-                start = time.time()
+                threadData.excludedTime = excludedTime + calculateDeltaSeconds(start)     # Note: only the last response is the relevant one (e.g. for time-based SQLi), while everything before is excluded once (e.g. delay of the previous repeated request)
+                start, excludedTime = time.time(), threadData.excludedTime
                 page, responseHeaders, code = Connect._getPageProxy(**kwargs)
                 if Connect._failureType(page, code, threadData.lastIncomplete) != failure:
                     logger.debug("temporary problem detected (%s)" % ("HTTP code %d" % failure if isinstance(failure, int) else "%s response" % failure))

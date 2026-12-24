@@ -1076,6 +1076,29 @@ class TestTemporaryProblem(unittest.TestCase):
         self.assertEqual(results, [("SQL error", 500)] * 6)
         self.assertEqual(count, 9)
 
+    def test_excluded_time(self):
+        # '--delay' of the repeated requests was excluded twice, hence, delayed (i.e. time-based) response looked like a regular one
+        import time
+        from lib.core.threads import getCurrentThreadData
+        from lib.request.connect import Connect
+
+        def failureType(page, code, incomplete=False):
+            responses.append(code)
+            return 500 if len(responses) < 4 else None
+
+        threadData, original, responses = getCurrentThreadData(), Connect.__dict__["_failureType"], []
+        delay, conf.delay, conf.retries, kb.originalPage = conf.delay, 0.1, 3, None
+        kb.reproducedFailures, kb.temporaryFailures, conf.httpHeaders = {}, set(), [("X-Auth-Token", "fresh")]
+        Connect._failureType = staticmethod(failureType)
+        try:
+            start, excludedTime = time.time(), threadData.excludedTime
+            Connect.getPage(url=conf.url)
+            self.assertEqual(len(responses), 4)
+            self.assertLess(threadData.excludedTime - excludedTime, time.time() - start)
+            self.assertGreater(threadData.excludedTime - excludedTime, 0.35)
+        finally:
+            Connect._failureType, conf.delay = original, delay
+
 
 class TestLatinReferences(unittest.TestCase):
     def test_references(self):
