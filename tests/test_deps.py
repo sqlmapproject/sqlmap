@@ -71,6 +71,23 @@ class TestCheckDependencies(unittest.TestCase):
             msg="missing CUBRID driver did not produce a library-naming warning: %r" % warnings,
         )
 
+    def test_own_client_is_not_reported_as_requirement(self):
+        saved = deps.DBMS_DICT
+        try:
+            deps.DBMS_DICT = dict((_, saved[_]) for _ in (deps.DBMS.CUBRID, deps.DBMS.MIMERSQL))
+            for name in ("CUBRIDdb", "mimerpy"):
+                sys.modules[name] = None        # makes the import fail
+            checkDependencies()
+        finally:
+            deps.DBMS_DICT = saved
+            for name in ("CUBRIDdb", "mimerpy"):
+                sys.modules.pop(name, None)
+
+        warnings = self.rec.messages("warning")
+        self.assertTrue(any("own client" in _ and "CUBRID" in _ for _ in warnings), warnings)
+        self.assertFalse(any("requires" in _ and "CUBRID" in _ for _ in warnings), warnings)
+        self.assertTrue(any("requires" in _ and "Mimer" in _ for _ in warnings), warnings)
+
     def test_all_present_emits_all_installed_info(self):
         # force every __import__ to succeed so no library is ever recorded as
         # missing; the empty-missing-set branch must emit the summary info line.

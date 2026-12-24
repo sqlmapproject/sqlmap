@@ -7,6 +7,7 @@ See the file 'LICENSE' for copying permission
 
 from lib.core.data import logger
 from lib.core.dicts import DBMS_DICT
+from lib.core.dicts import DBWIRE_MODULES
 from lib.core.enums import DBMS
 from lib.core.settings import IS_WIN
 
@@ -61,8 +62,12 @@ def checkDependencies():
             elif dbmsName == DBMS.HANA:
                 __import__("hdbcli")
         except:
-            warnMsg = "sqlmap requires '%s' third-party library " % data[1]
-            warnMsg += "in order to directly connect to the DBMS "
+            if dbmsName in DBWIRE_MODULES:
+                warnMsg = "optional '%s' third-party library is missing. sqlmap " % data[1]
+                warnMsg += "is going to use its own client to directly connect to the DBMS "
+            else:
+                warnMsg = "sqlmap requires '%s' third-party library " % data[1]
+                warnMsg += "in order to directly connect to the DBMS "
             warnMsg += "'%s'. Download from '%s'" % (dbmsName, data[2])
             logger.warning(warnMsg)
             missing_libraries.add(data[1])
