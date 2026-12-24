@@ -25,6 +25,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -34,11 +35,14 @@ bootstrap()
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 import lib.utils.api as api
+from lib.core.common import dataToStdout
 from lib.core.common import saveConfig
 from lib.core.data import conf
 from lib.core.data import kb
 from lib.core.convert import encodeBase64
+from lib.core.convert import stdoutEncode
 from lib.core.enums import CONTENT_STATUS, CONTENT_TYPE
+from lib.core.settings import CONSOLE_LOG_ENV
 from thirdparty.bottle.bottle import default_app
 
 
@@ -392,6 +396,49 @@ class TestStdDbOutAndLogRecorder(unittest.TestCase):
         self.assertEqual(self.db.execute("SELECT error FROM errors"), [(u"\u017d",)])
         api.ReportErrorRecorder(self.db).emit(logging.LogRecord("sqlmap", logging.ERROR, __file__, 1, u"\u4e2d", None, None))
         self.assertEqual(len(self.db.execute("SELECT error FROM errors")), 2)
+
+    def test_non_ascii_partial_output(self):
+        # Note: used to hang the whole (multi-threaded) dump on Python 2, as the failed write left the logging lock behind
+        std = api.StdDbOut("t1", messagetype="stdout")
+        sys.stdout = self._saved["stdout"]
+        for _ in range(2):
+            std.write(stdoutEncode(u"retrieved: '\u017d'\n"), content_type=CONTENT_TYPE.DUMP_TABLE)
+        self.assertEqual(json.loads(self.db.execute("SELECT value FROM data")[0][0]), 2 * u"retrieved: '\u017d'\n")
+
+        os.environ[CONSOLE_LOG_ENV] = "1"
+        try:
+            std.write(stdoutEncode(u"\u017d\n"))
+        finally:
+            del os.environ[CONSOLE_LOG_ENV]
+        self.assertEqual(self.db.execute("SELECT message FROM logs"), [(u"\u017d",)])
+
+    def test_failed_write_does_not_block_other_threads(self):
+        class _Stream(object):
+            def write(self, *args):
+                raise ValueError
+
+            def flush(self):
+                pass
+
+        def _write():
+            try:
+                dataToStdout("foobar\n", forceOutput=True)
+            except ValueError:
+                pass
+
+        multiThreadMode = kb.get("multiThreadMode")
+        sys.stdout = _Stream()
+        kb.multiThreadMode = True
+        try:
+            _write()
+            thread = threading.Thread(target=_write)
+            thread.daemon = True
+            thread.start()
+            thread.join(5)
+            self.assertFalse(thread.is_alive())
+        finally:
+            kb.multiThreadMode = multiThreadMode
+            sys.stdout = self._saved["stdout"]
 
 
 class TestStdDbOutMultiTarget(unittest.TestCase):

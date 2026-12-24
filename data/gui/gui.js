@@ -137,6 +137,7 @@ const OVERVIEW = { getBanner: true, getCurrentUser: true, getCurrentDb: true, is
 function currentOptions() {
   const options = Object.assign({}, S.parsed ? S.parsed.options : {}, DEPTHS[S.depth][1], S.overview ? OVERVIEW : {}, S.manual);
   if (S.params.size && !S.manual.testParameter) options.testParameter = [...S.params].join(",");
+  for (const dest of Object.keys(options)) if (options[dest] === null) delete options[dest];     // turned off (see setOption())
   return options;
 }
 
@@ -144,6 +145,7 @@ function setOption(dest, value) {
   if (value === "" || value === false || value === null) {
     delete S.manual[dest];
     if (S.parsed) delete S.parsed.options[dest];
+    if (currentOptions()[dest] !== undefined) S.manual[dest] = null;       // part of a preset (e.g. "Deep"), hence has to be explicitly turned off
   } else S.manual[dest] = value;
   refreshComposer();
   if (dest === "data" || dest === "method") parse();
@@ -197,7 +199,7 @@ function refreshComposer() {
   paint($("under"), [S.parsed, S.error, [...S.params], S.manual, S.text === ""], showUnder);
   paint($("settings"), [S.depth, S.overview, S.manual, S.parsed && S.parsed.options], () => {
     const seg = (items, current, pick) => h("div", { class: "seg" }, items.map(([label, value]) => h("button", { "aria-pressed": String(value === current), onclick: () => pick(value) }, label)));
-    const custom = Object.keys(S.manual).filter(_ => !["threads", "randomAgent", "tor", "forceSSL", "forms", "crawlDepth", "mineParams"].includes(_));
+    const custom = Object.keys(S.manual).filter(_ => S.manual[_] !== null && !["threads", "randomAgent", "tor", "forceSSL", "forms", "crawlDepth", "mineParams"].includes(_));
     return [
       h("div", {}, "How thorough"),
       h("div", { class: "stack" }, h("div", {}, seg(DEPTHS.map((_, i) => [_[0], i]), S.depth, value => { S.depth = value; delete S.manual.level; delete S.manual.risk; refreshComposer(); })), h("span", { class: "small muted" }, DEPTHS[S.depth][2])),
@@ -206,7 +208,7 @@ function refreshComposer() {
       h("div", {}, "Connection"),
       h("div", { class: "row", }, toggle("randomAgent", "Look like a browser"), toggle("tor", "Through Tor"), S.parsed && S.parsed.kind !== "direct" && (S.parsed.url || "").startsWith("http:") && toggle("forceSSL", "Use HTTPS")),
       h("div", {}, "If vulnerable"),
-      h("label", { class: "check" }, h("input", { type: "checkbox", checked: S.overview, onchange: e => { S.overview = e.target.checked; refreshComposer(); } }), "Get the version, current user and list of databases"),
+      h("label", { class: "check" }, h("input", { type: "checkbox", checked: S.overview, onchange: e => { S.overview = e.target.checked; for (const dest of Object.keys(OVERVIEW)) delete S.manual[dest]; refreshComposer(); } }), "Get the version, current user and list of databases"),
       h("div", {}, "Everything else"),
       h("div", { class: "row" }, h("button", { onclick: openOptions }, "All options\u2026"), h("span", { class: "small muted" }, custom.length ? custom.length + " set: " + custom.map(flagOf).join(" ") : "Ctrl+K")),
     ];

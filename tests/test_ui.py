@@ -12,6 +12,7 @@ optparse via a lightweight stand-in).
 import argparse
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -189,6 +190,26 @@ class TestParseTarget(unittest.TestCase):
         self.assertEqual(result["options"], {"url": "http://www.target.com/?id=1", "level": 3, "getDbs": True, "headers": "X-Foo: bar"})
         self.assertEqual(result["ignored"], ["osShell"])
 
+    def test_quoting_on_windows(self):
+        saved = ui.IS_WIN
+        try:
+            ui.IS_WIN = True
+            for value, expected in (
+                (u"http://www.target.com/?id=1", u"http://www.target.com/?id=1"),
+                (u"http://www.target.com/?id=1&cat=2", u'"http://www.target.com/?id=1&cat=2"'),    # Note: otherwise everything after '&' would be a new command
+                (u"a b", u'"a b"'),
+                (u"a&b\\", u'"a&b\\\\"'),
+                (u'"&calc&"', u'^"\\^"^&calc^&\\^"^"'),
+            ):
+                self.assertEqual(ui.quoteArgument(value), expected)
+        finally:
+            ui.IS_WIN = saved
+
+    def test_non_ascii(self):
+        url = u"http://www.target.com/?id=\u017d"
+        for text in (u"curl '%s'", u"sqlmap.py -u '%s'"):
+            self.assertEqual(ui.parseTarget(text % url)["options"], {"url": url})
+
     def test_verbosity(self):
         parser = argparse.ArgumentParser()
         parser.add_argument("-v", dest="verbose", type=int)
@@ -196,6 +217,9 @@ class TestParseTarget(unittest.TestCase):
         parser.add_argument_group("General").add_argument("--flush-session", dest="flushSession", action="store_true")
         options = ui.parseTarget("sqlmap -u http://t/ -v 3")["options"]
         self.assertIn(" -v 3", ui.buildCommand(ui.getOptionGroups(parser), options))
+
+    def test_explicit_zero(self):
+        self.assertEqual(ui.parseTarget("sqlmap -u 'http://www.target.com/?id=1' --retries 0 -v 0")["options"], {"url": "http://www.target.com/?id=1", "retries": 0, "verbose": 0})
 
     def test_config_defaults(self):
         # Note: '--save' stores all options (i.e. including those not being a part of the user interface)
@@ -219,6 +243,17 @@ class TestParseTarget(unittest.TestCase):
     def test_invalid(self):
         for text in ("", "foobar", "sqlmap -u", "sqlmap --no-such-option", "curl 'http://www.target.com"):
             self.assertRaises(ui.UIException, ui.parseTarget, text)
+
+    def test_invalid_url(self):
+        # Note: anything other than UIException ends the --tui, while such workspace makes the state of --gui unavailable
+        for text in ("http://[", "http://[::1", "curl 'http://[' -H 'Host: a'", "sqlmap -u 'http://['", "GET / HTTP/1.1\nHost: [\n", "GET http://[/ HTTP/1.1\nHost: a\n"):
+            self.assertRaises(ui.UIException, ui.parseTarget, text)
+        self.assertEqual(ui.parseTarget("http://[::1]:8080/?id=1")["options"], {"url": "http://[::1]:8080/?id=1"})
+
+        engine = ui.Engine.__new__(ui.Engine)
+        engine.groups, engine.workspaces = [{"options": [{"dest": "url", "flag": "--url", "type": "string", "default": None}]}], []
+        self.assertRaises(ui.UIException, engine.scan, {"url": "http://["})
+        self.assertEqual(engine.workspaces, [])
 
     def test_message(self):
         # Note: presented to the user as is (i.e. without the name of the class)
@@ -347,6 +382,31 @@ class TestTerminalText(unittest.TestCase):
         self.assertEqual(tui.cleanText(u"a\x1b]0;x\x07b\u202ec\x9bd"), u"a ]0;x b c d")
 
 
+class TestExplore(unittest.TestCase):
+    def test_target_from_request_log(self):
+        # method, headers, cookie and JSON body of such target are available only inside of the log
+        class _Workspace(object):
+            def __init__(self, options, url):
+                self.options, self.url = options, url
+
+            def baseOptions(self):
+                return self.options
+
+            def model(self):
+                return {"targets": [{"url": self.url, "data": None}]}
+
+        engine = ui.Engine.__new__(ui.Engine)
+        engine.scan = lambda options: options
+
+        options = engine.explore(_Workspace({"logFile": "burp.log", "level": 2}, "http://www.target.com:80/a.php?id=1"), 0)
+        self.assertEqual((options["logFile"], options["level"], options.get("url")), ("burp.log", 2, None))
+        for url, expected in (("http://www.target.com:80/a.php?id=1", True), ("http://www.target.com/a.php?id=1", True), ("http://www.target.com/a.php?id=10", False), ("http://www.target.com/b.php?id=1", False)):
+            self.assertEqual(re.search(options["scope"], url) is not None, expected, msg=url)
+
+        options = engine.explore(_Workspace({"bulkFile": "urls.txt"}, "http://www.target.com/?id=1"), 0)
+        self.assertEqual((options["url"], options.get("bulkFile")), ("http://www.target.com/?id=1", None))
+
+
 class TestTerminalKeys(unittest.TestCase):
     @unittest.skipIf(tui.curses is None, "missing 'curses'")
     def test_explore_tenth_target(self):
@@ -365,6 +425,37 @@ class TestTerminalKeys(unittest.TestCase):
             instance.engine = type("Engine", (), {"explore": lambda self, workspace, index: explored.append(index)})()
             instance.keyFindings("char", key)
         self.assertEqual(explored, [0, 9])
+
+    @unittest.skipIf(tui.curses is None, "missing 'curses'")
+    def test_option_value_is_taken_as_typed(self):
+        instance = tui.Tui.__new__(tui.Tui)
+        instance.resetNew()
+        instance.optionsFilter, instance.optionsIndex = tui.Field(), 0
+        instance.engine = type("Engine", (), {"command": lambda self, options: None, "groups": [{"title": "Injection", "options": [{"dest": "suffix", "flag": "--suffix", "label": "--suffix", "help": "", "type": "string", "default": None}]}]})()
+        for value in (" -- ", "') "):
+            instance.keyOptions("char", "\n")
+            instance.keyPrompt("char", "\x15")
+            instance.keyPrompt("paste", "%s\n" % value)
+            instance.keyPrompt("char", "\n")
+            self.assertEqual(instance.options()["suffix"], value)
+
+        # Note: zero used to be presented as an empty value, hence lost on confirmation
+        self.assertEqual(tui.Field(0).value, "0")
+        self.assertEqual(tui.Field(None).value, "")
+
+    @unittest.skipIf(tui.curses is None, "missing 'curses'")
+    def test_keys_are_ignored_in_too_small_terminal(self):
+        pressed = []
+        instance = tui.Tui.__new__(tui.Tui)
+        instance.prompt, instance.screen, instance.quit = None, "work", False
+        instance.keyWork = lambda kind, key: pressed.append(key)
+        for size in ((tui.MIN_HEIGHT - 1, 80), (24, tui.MIN_WIDTH - 1), (24, 80)):
+            instance.stdscr = type("Screen", (), {"getmaxyx": lambda self: size})()
+            instance.handle("key", tui.curses.KEY_UP)
+        self.assertEqual(pressed, [tui.curses.KEY_UP])
+        instance.stdscr = type("Screen", (), {"getmaxyx": lambda self: (1, 1)})()
+        instance.handle("key", tui.curses.KEY_F10)
+        self.assertTrue(instance.quit)
 
     @unittest.skipIf(tui.curses is None, "missing 'curses'")
     def test_terminal_without_cursor_hiding(self):

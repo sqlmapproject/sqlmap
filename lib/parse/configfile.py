@@ -23,16 +23,43 @@ from lib.core.enums import OPTION_TYPE
 from lib.core.exception import SqlmapMissingMandatoryOptionException
 from lib.core.exception import SqlmapSyntaxException
 from lib.core.optiondict import optDict
+from lib.core.settings import CONFIG_LINE_MARKER
 from lib.core.settings import PARAMETER_SEMICOLON_MARKER
 from lib.core.settings import QUOTED_CONFIG_VALUE_REGEX
 
 config = None
+
+def readConfig(stream):
+    """
+    Returns parsed content of a configuration file
+    """
+
+    retVal = UnicodeRawConfigParser()
+
+    if hasattr(retVal, "read_file"):
+        retVal.read_file(stream)
+    else:
+        # Note: Python 2 treats everything after ' ;' as an inline comment (e.g. cookie 'a=1 ;b=2')
+        retVal.readfp(io.StringIO(re.sub(r"(?<=[ \t]);", PARAMETER_SEMICOLON_MARKER, stream.read())))
+
+    return retVal
+
+def getConfigValue(config, section, option):
+    """
+    Returns (string) value as it was prior to the saving (i.e. reverse of the changes made in saveConfig())
+    """
+
+    retVal = (config.get(section, option) or "").replace(PARAMETER_SEMICOLON_MARKER, ';').replace(CONFIG_LINE_MARKER, "")
+    return extractRegexResult(QUOTED_CONFIG_VALUE_REGEX, retVal) or retVal
 
 def configFileProxy(section, option, datatype):
     """
     Parse configuration file and save settings into the configuration
     advanced dictionary.
     """
+
+    if not config.has_option(section, option):  # Note: option could have been moved to another section since the (older) file was made (e.g. 'authRefresh')
+        section = next((_ for _ in config.sections() if config.has_option(_, option)), section)
 
     if config.has_option(section, option):
         try:
@@ -43,8 +70,7 @@ def configFileProxy(section, option, datatype):
             elif datatype == OPTION_TYPE.FLOAT:
                 value = config.getfloat(section, option) if config.get(section, option) else 0.0
             else:
-                value = (config.get(section, option) or "").replace(PARAMETER_SEMICOLON_MARKER, ';')
-                value = extractRegexResult(QUOTED_CONFIG_VALUE_REGEX, value) or value
+                value = getConfigValue(config, section, option)
         except ValueError as ex:
             errMsg = "error occurred while processing the option "
             errMsg += "'%s' in provided configuration file ('%s')" % (option, getUnicode(ex))
@@ -75,12 +101,7 @@ def configFileParser(configFile):
     configFP = openFile(configFile, 'r')
 
     try:
-        config = UnicodeRawConfigParser()
-        if hasattr(config, "read_file"):
-            config.read_file(configFP)
-        else:
-            # Note: Python 2 treats everything after ' ;' as an inline comment (e.g. cookie 'a=1 ;b=2')
-            config.readfp(io.StringIO(re.sub(r"(?<=[ \t]);", PARAMETER_SEMICOLON_MARKER, configFP.read())))
+        config = readConfig(configFP)
     except Exception as ex:
         errMsg = "you have provided an invalid and/or unreadable configuration file ('%s')" % getSafeExString(ex)
         raise SqlmapSyntaxException(errMsg)

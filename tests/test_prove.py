@@ -95,6 +95,26 @@ class TestProve(unittest.TestCase):
         finally:
             kb.postHint, kb.postUrlEncode = saved
 
+    def test_datum_in_chunks(self):
+        # Note: the last request returns only the last chunk, hence it must not be presented as the one returning the whole value
+        saved = prove._datumQuery, kb.get("requestCounter")
+        self.threadData.lastRequestMsg = "HTTP request [#1]:\r\nGET /?id=1 HTTP/1.1\r\nHost: t"
+        try:
+            prove._datumQuery = lambda stype: ("VERSION()", "banner")
+            for requests in (1, 3):
+                def _getValue(*args, **kwargs):
+                    kb.requestCounter += requests
+                    return "8.0.33"
+
+                kb.requestCounter = 0
+                inject.getValue = _getValue
+                content = "\n".join(prove._datum([PAYLOAD.TECHNIQUE.ERROR]))
+                self.assertIn("GET /?id=1", content)
+                self.assertEqual("More than one request" in content, requests > 1)
+                self.assertEqual("| Requests |" in content, requests > 1)
+        finally:
+            prove._datumQuery, kb.requestCounter = saved
+
     def test_markdown_keeps_target_data_inert(self):
         self.assertEqual(prove._code("a``b|\n# c"), "```a``b| # c```")
         self.assertEqual(prove._fence(["```", "x"]), "````http\n```\nx\n````")

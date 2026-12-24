@@ -127,7 +127,7 @@ def _storeData(cursor, taskid, value, status=CONTENT_STATUS.IN_PROGRESS, content
         if len(output) == 0:
             cursor.execute("INSERT INTO data VALUES(NULL, ?, ?, ?, ?)", (taskid, status, content_type, jsonize(value)))
         else:
-            new_value = "%s%s" % (dejsonize(output[0][2]), value)
+            new_value = "%s%s" % (dejsonize(output[0][2]), getUnicode(value))
             cursor.execute("UPDATE data SET value = ? WHERE id = ?", (jsonize(new_value), output[0][0]))
 
 # Internal detection/plumbing fields that are meaningless to API/report consumers and are stripped
@@ -471,7 +471,7 @@ class StdDbOut(object):
         if self.messagetype == "stdout":
             # Note: otherwise ignored messages (e.g. findings of non-SQL techniques, answered questions) are of interest to the user interfaces
             if content_type is None and kb.partRun is None and os.environ.get(CONSOLE_LOG_ENV) and isinstance(value, six.string_types) and '\n' in value and value.strip():
-                conf.databaseCursor.execute("INSERT INTO logs VALUES(NULL, ?, ?, ?, ?)", (self.taskid, time.strftime("%X"), CONSOLE_LOG_LEVEL, value.strip("\r\n")))
+                conf.databaseCursor.execute("INSERT INTO logs VALUES(NULL, ?, ?, ?, ?)", (self.taskid, time.strftime("%X"), CONSOLE_LOG_LEVEL, getUnicode(value.strip("\r\n"))))
 
             # Note: per-target key in multi-target scans, so a later target's COMPLETE row doesn't delete an earlier one's (#2503)
             taskid = "%s-%s" % (self.taskid, kb.reportTaskId) if kb.get("reportTaskId") else self.taskid

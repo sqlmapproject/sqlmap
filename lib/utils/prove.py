@@ -286,12 +286,15 @@ def _datum(passing):
         if not value:
             continue
         exchange = _exchange()
+        requests = kb.requestCounter - started
         retVal = ["### Data read from the back-end"]
-        if stype in _INBAND:
+        if stype in _INBAND and requests == 1:
             retVal.append(_table(["Data", "Value", "Technique"] + _FACTS, [[label, _code(value), _name(stype)] + _facts(exchange)]))
             retVal.append(_fence(exchange[0]))
-        else:   # inferred one bit at a time: a single request would not represent the exchange
-            retVal.append(_table(["Data", "Value", "Technique", "Requests"], [[label, _code(value), _name(stype), kb.requestCounter - started]]))
+        else:   # inferred one bit at a time or returned in chunks: a single request would not represent the exchange
+            retVal.append(_table(["Data", "Value", "Technique", "Requests"], [[label, _code(value), _name(stype), requests]]))
+            if stype in _INBAND:
+                retVal.extend(["More than one request was needed to retrieve the value. The last one was:", _fence(exchange[0])])
         return retVal
 
     return []

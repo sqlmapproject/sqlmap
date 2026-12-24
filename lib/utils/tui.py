@@ -122,7 +122,7 @@ class Field(object):
         self.set(value)
 
     def set(self, value):
-        self.value = getUnicode(value or "")
+        self.value = getUnicode("" if value is None else value)
         self.position = len(self.value)
 
     def handle(self, kind, key):
@@ -339,7 +339,7 @@ class Tui(object):
         height, width = self.stdscr.getmaxyx()
         self.stdscr.erase()
 
-        if height < MIN_HEIGHT or width < MIN_WIDTH:
+        if self.tooSmall():
             self.put(0, 0, "Please enlarge the terminal (at least %dx%d)" % (MIN_WIDTH, MIN_HEIGHT))
             self.stdscr.refresh()
             return
@@ -348,6 +348,10 @@ class Tui(object):
         getattr(self, "draw%s" % self.screen.capitalize())(2, height - 3, width)
         self.drawStatus(height - 2, width)
         self.stdscr.refresh()
+
+    def tooSmall(self):
+        height, width = self.stdscr.getmaxyx()
+        return height < MIN_HEIGHT or width < MIN_WIDTH
 
     def drawHeader(self, width):
         self.put(0, 1, "sqlmap", "title")
@@ -647,9 +651,9 @@ class Tui(object):
             self.prompt = None
         elif key in ("\n", "\r", curses.KEY_ENTER):
             self.prompt = None
-            callback(field.value.strip())
+            callback(field.value)                                          # Note: surrounding spaces can be of importance (e.g. --suffix=" -- ")
         else:
-            field.handle(kind, key)
+            field.handle(kind, key.strip("\n") if kind == "paste" else key)
 
     # --- workspace ---
 
@@ -825,6 +829,8 @@ class Tui(object):
         return os.path.abspath(filename)
 
     def saveReport(self, filename):
+        filename = filename.strip()
+
         if filename:
             self.notify("Report saved to '%s'" % self.save(filename, createReport(self.workspace)))
 
@@ -952,7 +958,7 @@ class Tui(object):
             self.workspace.action("rows", db=db, table=table, where=where)
 
     def setWhere(self, value):
-        self.where[self.table] = value or None
+        self.where[self.table] = value.strip() or None
         self.getRows()
 
     def keyData(self, kind, key):
@@ -981,7 +987,7 @@ class Tui(object):
                 self.node += {curses.KEY_DOWN: 1, curses.KEY_UP: -1, curses.KEY_NPAGE: 15, curses.KEY_PPAGE: -15}[key]
                 return True
             elif key == "/":
-                self.ask("Filter", self.treeFilter, lambda value: setattr(self, "treeFilter", value))
+                self.ask("Filter", self.treeFilter, lambda value: setattr(self, "treeFilter", value.strip()))
                 return True
             elif kind == "escape" and self.treeFilter:
                 self.treeFilter = ""
@@ -1035,6 +1041,7 @@ class Tui(object):
         return False
 
     def export(self, filename):
+        filename = filename.strip()
         result = self.workspace.rows(self.table[0], self.table[1], limit=0)
 
         if not result:
@@ -1142,6 +1149,8 @@ class Tui(object):
                 self.quit = True
             elif key == curses.KEY_RESIZE:
                 self.stdscr.clear()                                        # Note: terminals (e.g. tmux) move the content while being resized, hence everything has to be drawn again
+            elif self.tooSmall():                                          # Note: nothing is displayed (e.g. positions are not being limited to the existing items)
+                pass
             elif self.prompt:
                 self.keyPrompt(kind, key)
             else:

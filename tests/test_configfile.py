@@ -169,6 +169,26 @@ class TestConfigFileRoundTrip(unittest.TestCase):
             conf.update(saved)
             os.unlink(path)
 
+    def test_option_in_former_section(self):
+        # 'authRefresh' was a part of the section [General] before being moved to [Request]
+        import tempfile
+
+        from lib.core.data import conf
+        from lib.parse.configfile import configFileParser
+
+        handle, path = tempfile.mkstemp(suffix=".ini")
+        os.write(handle, b"[Target]\nurl = http://127.0.0.1:1/?id=1\n\n[General]\nauthRefresh = refresh_auth.py\n")
+        os.close(handle)
+        saved = dict(conf)
+
+        try:
+            configFileParser(path)
+            self.assertEqual(conf.authRefresh, "refresh_auth.py")
+        finally:
+            conf.clear()
+            conf.update(saved)
+            os.unlink(path)
+
     def test_explicit_zero_survives(self):
         # '-v 0 --retries 0 --save=...' followed by '-c' ended up with defaults (1 and 3)
         import tempfile
@@ -211,6 +231,48 @@ class TestConfigValues(unittest.TestCase):
         finally:
             conf.clear()
             conf.update(backup)
+            os.remove(path)
+
+
+    def test_multiline(self):
+        """Empty lines were dropped by Python 2 (e.g. those between the headers and values of a multipart body),
+        lines starting with '#' or ';' by Python 3, and indentation by both"""
+
+        from lib.core.common import saveConfig
+        from lib.core.data import conf
+        from lib.parse.configfile import configFileParser
+
+        handle, path = tempfile.mkstemp()
+        os.close(handle)
+        backup = dict(conf)
+
+        try:
+            for value in (u"--X\nContent-Disposition: form-data; name=\"id\"\n\n1\n--X--\n", u"a\n# b\n; c\n\n\nd", u'{\n  "id": 1\n}', u"\n\na", u" a\n b ", u"\u00a0a"):
+                saveConfig({"url": "http://www.target.com/?id=1", "data": value}, path)
+                conf.data = None
+                configFileParser(path)
+                self.assertEqual(conf.data, value)
+        finally:
+            conf.clear()
+            conf.update(backup)
+            os.remove(path)
+
+    def test_paste_into_user_interface(self):
+        """Saved configuration has to mean the same for '-c' and for --gui/--tui"""
+
+        from lib.core.common import openFile
+        from lib.core.common import saveConfig
+        from lib.utils.ui import parseTarget
+
+        handle, path = tempfile.mkstemp()
+        os.close(handle)
+        options = {"url": "http://www.target.com/?id=1", "suffix": " -- ", "cookie": "a=1 ;b=2", "data": "a\n\n# b"}
+
+        try:
+            saveConfig(options, path)
+            with openFile(path, "r") as f:
+                self.assertEqual(parseTarget(f.read())["options"], options)
+        finally:
             os.remove(path)
 
 

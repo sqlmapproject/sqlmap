@@ -10,6 +10,7 @@ See the file 'LICENSE' for copying permission
 
 import atexit
 import glob
+import io
 import os
 import re
 import shlex
@@ -30,7 +31,6 @@ from lib.core.convert import dejsonize
 from lib.core.convert import encodeBase64
 from lib.core.convert import encodeHex
 from lib.core.convert import getBytes
-from lib.core.convert import getText
 from lib.core.convert import getUnicode
 from lib.core.convert import htmlEscape
 from lib.core.data import conf
@@ -50,7 +50,10 @@ from lib.core.settings import IS_WIN
 from lib.core.settings import METADB_SUFFIX
 from lib.core.settings import SLEEP_TIME_MARKER
 from lib.core.settings import SUPPORTED_DBMS
+from lib.core.settings import UNICODE_ENCODING
 from lib.core.settings import VERSION_STRING
+from lib.parse.configfile import getConfigValue
+from lib.parse.configfile import readConfig
 from lib.utils.api import DataStore
 from lib.utils.api import Database
 from lib.utils.api import scan_data
@@ -271,7 +274,12 @@ def quoteArgument(value):
     value = getUnicode(value)
 
     if IS_WIN:
-        return getUnicode(subprocess.list2cmdline([value]))
+        if not re.search(r"[&|<>^()]", value):
+            return getUnicode(subprocess.list2cmdline([value]))
+
+        # Note: list2cmdline() quotes only values with spaces (hence the enforcing one), while (e.g.) '&' would otherwise end the command
+        retVal = u'"%s' % getUnicode(subprocess.list2cmdline([u" %s" % value]))[2:]
+        return re.sub(r'(["%&|<>^()])', r"^\1", retVal) if '"' in value else retVal
     elif re.search(r"\A[\w@%+=:,./-]+\Z", value) and not re.search(r"[^\x00-\x7f]", value):
         return value
     else:
@@ -299,11 +307,17 @@ def buildCommand(groups, options):
 # --- recognition of the pasted content ---
 
 def _split(text):
-    text = getText(text) if six.PY2 else text
+    text = text.encode(UNICODE_ENCODING) if six.PY2 else text              # Note: module shlex in Python 2 can't process non-ASCII unicode
     try:
         return [getUnicode(_) for _ in shlex.split(text)]
     except ValueError as ex:
         raise UIException("unable to parse the command (%s)" % getSafeExString(ex))
+
+def _splitUrl(url):
+    try:
+        return _urllib.parse.urlsplit(url or "")
+    except ValueError as ex:                                               # Note: e.g. 'http://[' (i.e. IPv6 address still being typed)
+        raise UIException("invalid URL (%s)" % getSafeExString(ex).split(": ", 1)[-1])
 
 def _saveHeaders(retVal, headers):
     extra = []
@@ -315,7 +329,7 @@ def _saveHeaders(retVal, headers):
             retVal["agent"] = value
         elif name.upper() == HTTP_HEADER.REFERER.upper():
             retVal["referer"] = value
-        elif name.upper() == HTTP_HEADER.HOST.upper() and value.lower() != _urllib.parse.urlsplit(retVal.get("url") or "").netloc.lower():
+        elif name.upper() == HTTP_HEADER.HOST.upper() and value.lower() != _splitUrl(retVal.get("url")).netloc.lower():
             retVal["host"] = value
         elif name.upper() not in SKIP_HEADERS:
             extra.append("%s: %s" % (name, value))
@@ -471,20 +485,17 @@ def _parseRequest(text, directory):
     return retVal, url, data
 
 def _parseConfig(text):
-    config = _configparser.RawConfigParser()
-    config.optionxform = str
-
     try:
-        stream = six.StringIO(text)
-        config.read_file(stream) if hasattr(config, "read_file") else config.readfp(stream)
+        config = readConfig(io.StringIO(text))
     except _configparser.Error as ex:
         raise UIException("invalid configuration (%s)" % getSafeExString(ex).split("\n")[0])
 
     retVal = {}
 
     for section in config.sections():
-        for dest, value in config.items(section):
-            if value and dest in optDict.get(section, {}):
+        for dest in optDict.get(section, {}):
+            value = getConfigValue(config, section, dest) if config.has_option(section, dest) else None
+            if value:
                 value = (value.lower() in ("1", "true", "yes", "on")) if "boolean" in optDict[section][dest] else value
                 if value and value != getUnicode(defaults.get(dest)) and not (value == "0" and dest not in defaults):  # Note: skipping default values (e.g. as in case of '--save')
                     retVal[dest] = value
@@ -527,7 +538,7 @@ def _parseCommand(text):
 
     known = set(_ for family in optDict.values() for _ in family)
 
-    return dict((_, options[_]) for _ in options if _ in known and options[_] not in (None, False, "") and options[_] != defaults.get(_))
+    return dict((_, options[_]) for _ in options if _ in known and options[_] not in (None, "") and options[_] is not False and options[_] != defaults.get(_))
 
 def getLocalCode(options):
     """
@@ -556,7 +567,7 @@ def getParameters(url, data=None):
 
     retVal = []
 
-    for place, value in (("GET", _urllib.parse.urlsplit(url or "").query), ("POST", data or "")):
+    for place, value in (("GET", _splitUrl(url).query), ("POST", data or "")):
         if place == "POST" and re.search(r"\A\s*[\[{<]|[\r\n]", value):     # Note: JSON, XML, multipart, etc.
             continue
         for part in value.split('&'):
@@ -1378,6 +1389,8 @@ class Engine(object):
         if not any(options.get(_) for _ in ("url", "direct", "requestFile", "logFile", "bulkFile", "googleDork", "openApiFile")):
             raise UIException("missing a target")
 
+        _splitUrl(options.get("url"))                                      # Note: otherwise state of all workspaces would become unavailable
+
         workspace = Workspace(self, options)
         workspace.add("scan", "Scan", {}, base=options)
         self.workspaces.append(workspace)
@@ -1395,10 +1408,18 @@ class Engine(object):
             raise UIException("no such target")
 
         options = dict((key, value) for key, value in workspace.baseOptions().items() if key not in MULTI_TARGET_DESTS)
-        options["url"] = target["url"]
+        logFile = workspace.baseOptions().get("logFile")
 
-        if target["data"]:
-            options["data"] = target["data"]
+        if logFile:                                                            # Note: the only place having the whole request (i.e. method, headers, cookie and JSON body)
+            options["logFile"] = logFile
+            url = re.sub(r"\A(\w+://[^/?]+?):(?:80|443)(?=[/?]|\Z)", r"\g<1>", target["url"])
+            host = re.search(r"\A(\w+://[^/?]+)?", url).group(0)
+            options["scope"] = r"\A%s(?::(?:80|443))?%s\Z" % (re.escape(host), re.escape(url[len(host):]))
+        else:
+            options["url"] = target["url"]
+
+            if target["data"]:
+                options["data"] = target["data"]
 
         options.update(OVERVIEW_OPTIONS)
 

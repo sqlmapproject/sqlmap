@@ -19,7 +19,7 @@ from lib.core.enums import OS
 from thirdparty import six
 
 # sqlmap version (<major>.<minor>.<month>.<monthly commit>)
-VERSION = "1.10.12.449"
+VERSION = "1.10.12.450"
 TYPE = "dev" if VERSION.count('.') > 2 and VERSION.split('.')[-1] != '0' else "stable"
 TYPE_COLORS = {"dev": 33, "stable": 90, "pip": 34}
 VERSION_STRING = "sqlmap/%s#%s" % ('.'.join(VERSION.split('.')[:-1]) if VERSION.count('.') > 2 and VERSION.split('.')[-1] == '0' else VERSION, TYPE)
@@ -134,8 +134,11 @@ DUMMY_JUNK = "eof9uTo0"
 PARAMETER_AMP_MARKER = "__PARAMETER_AMP__"
 PARAMETER_SEMICOLON_MARKER = "__PARAMETER_SEMICOLON__"
 
+# Marker used at the start of those lines of (multi-line) configuration file values that would be otherwise changed or skipped while reading (e.g. empty ones in Python 2)
+CONFIG_LINE_MARKER = "__CONFIG_LINE__"
+
 # Regular expression used for recognition of quoted configuration file values (i.e. those having the surrounding whitespace)
-QUOTED_CONFIG_VALUE_REGEX = r'(?s)\A"(?P<result>"*(?:\s.*|.*\s)"*)"\Z'
+QUOTED_CONFIG_VALUE_REGEX = r'(?su)\A"(?P<result>"*(?:\s.*|.*\s)"*)"\Z'
 BOUNDARY_BACKSLASH_MARKER = "__BOUNDARY_BACKSLASH__"
 PARAMETER_PERCENTAGE_MARKER = "__PARAMETER_PERCENTAGE__"
 PARTIAL_VALUE_MARKER = "__PARTIAL_VALUE__"
