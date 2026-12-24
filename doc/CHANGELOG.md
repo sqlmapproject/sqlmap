@@ -147,6 +147,10 @@
 * Corrected `--os-cmd` on H2. Command was run again with each request of the blind technique.
 * Corrected the data retrieved with the error-based technique on H2 (doubled backslashes and quotes).
 * Corrected the detection on pages with changing numbers next to the affected content.
+* Corrected the injections in cookies. sqlmap now checks if the target decodes the cookie values. If it does not, sqlmap turns off the URL encoding for them.
+* Corrected the detection on pages with a random text (e.g. advertisements), and on pages where the only difference is a single digit.
+* Corrected the detection of ORDER BY and GROUP BY injections on Apache Derby, CrateDB, HSQLDB, MonetDB, and Trino.
+* Corrected the switch `--nosql` for MongoDB (`$where`), Solr, Cassandra, and newer Lucene versions.
 * Corrected the time-based technique on Firebird 3, and the queries with non-ASCII characters on Firebird 3 and 4.
 * Corrected a hang on Ctrl-C with Python 3.14.
 * sqlmap now turns off an attached debugger, profiler, or coverage tool (`sys.monitoring`) at the start, because with one attached, CPython can corrupt the local variables. When sqlmap crashes with the experimental Python JIT compiler on, it asks to run again without it.
