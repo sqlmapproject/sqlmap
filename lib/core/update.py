@@ -35,12 +35,13 @@ def update():
     if not conf.updateAll:
         return
 
-    success = False
+    success, hint = False, True
 
     if TYPE == "pip":
         infoMsg = "updating sqlmap to the latest stable version from the "
         infoMsg += "PyPI repository"
         logger.info(infoMsg)
+        hint = False
 
         debugMsg = "sqlmap will try to update itself using 'pip' command"
         logger.debug(debugMsg)
@@ -58,11 +59,14 @@ def update():
         finally:
             output = getText(output)
 
+        if success and "Successfully installed" not in output and re.search(r"Retry\(total=0\b|Could not fetch URL", output):
+            success = False     # Note: pip ends with 0 when it can't reach the repository, but the package is already installed
+
         if success:
             version = extractRegexResult(r"\binstalled sqlmap-(?P<result>\d+(\.\d+)+)", output)
             logger.info("%s the latest revision '%s'" % ("updated to" if version else "already at", version or extractRegexResult(r"\((?P<result>\d+(\.\d+)+)\)", output) or VERSION))
         else:
-            logger.error("update could not be completed ('%s')" % re.sub(r"[^a-z0-9:/\\]+", " ", output).strip())
+            logger.error("update could not be completed ('%s')" % re.sub(r"\s+", " ", output).strip())
 
     elif not os.path.exists(os.path.join(paths.SQLMAP_ROOT_PATH, ".git")):
         warnMsg = "not a git repository. It is recommended to clone the 'sqlmapproject/sqlmap' repository "
@@ -143,6 +147,7 @@ def update():
             process = subprocess.Popen("git checkout . && git pull %s HEAD" % GIT_REPOSITORY, shell=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, cwd=paths.SQLMAP_ROOT_PATH)
             output, _ = process.communicate()
             success = not process.returncode
+            hint = IS_WIN or process.returncode == 127  # Note: 127 means that there is no 'git' command
         except Exception as ex:
             success = False
             output = getSafeExString(ex)
@@ -157,9 +162,9 @@ def update():
                 errMsg += "from GitHub (e.g. 'git clone --depth 1 %s sqlmap')" % GIT_REPOSITORY
                 logger.error(errMsg)
             else:
-                logger.error("update could not be completed ('%s')" % re.sub(r"\W+", " ", output).strip())
+                logger.error("update could not be completed ('%s')" % re.sub(r"\s+", " ", output).strip())
 
-    if not success:
+    if not success and hint:
         if IS_WIN:
             infoMsg = "for Windows platform it's recommended "
             infoMsg += "to use the GitHub Desktop client for updating "

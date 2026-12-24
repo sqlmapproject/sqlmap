@@ -105,6 +105,24 @@ class TestCommandUpdate(unittest.TestCase):
         ):
             self.assertIn(expected, self._run(output, 0, "pip"))
 
+    def test_pip_unreachable_repository(self):
+        # pip ends with 0 here, as the package is already installed
+        output = b"WARNING: Retrying (Retry(total=0, connect=None)) after connection broken by 'NewConnectionError()': /simple/sqlmap/\nRequirement already satisfied: sqlmap in /usr/lib/python3/dist-packages (1.10.12)\n"
+        messages = self._run(output, 0, "pip")
+        self.assertFalse(any("the latest revision" in _ for _ in messages), messages)
+        self.assertTrue(any("update could not be completed" in _ for _ in messages), messages)
+        self.assertFalse(any("'git' package" in _ for _ in messages), messages)
+
+    def test_git_failed(self):
+        output = b"Updated 0 paths from the index\nfatal: unable to access 'https://github.com/sqlmapproject/sqlmap.git/': Could not resolve host: github.com\n"
+        messages = self._run(output, 128, "dev")
+        self.assertTrue(any("Could not resolve host: github.com" in _ for _ in messages), messages)
+        self.assertFalse(any("'git' package" in _ for _ in messages), messages)   # it is installed
+
+        if not update.IS_WIN:
+            messages = self._run(b"/bin/sh: 1: git: not found\n", 127, "dev")
+            self.assertTrue(any("'git' package" in _ for _ in messages), messages)
+
     def test_git_not_a_repository(self):
         messages = self._run(b"fatal: not a git repository (or any of the parent directories): .git\n", 128, "dev")
         self.assertTrue(any(_.startswith("not a valid git repository") for _ in messages), messages)
