@@ -765,6 +765,24 @@ def checkSqlInjection(place, parameter, value):
                                                 infoMsg = "%sparameter '%s' appears to be '%s' injectable (with --not-string=\"%s\")" % ("%s " % paramType if paramType != parameter else "", parameter, title, repr(conf.notString).lstrip('u').strip("'"))
                                                 logger.info(infoMsg)
 
+                                # Note: random content (e.g. advertisements) makes the similarity of pages unreliable, contrary to a text specific for a True one
+                                elif not kb.pageStable and not any((conf.string, conf.notString, conf.regexp, conf.code, conf.lengths, conf.titles, kb.nullConnection)):
+                                    candidates = [_ for _ in preferMatchStrings(set(getFilteredPageContent(kb.originalPage or "", True, "\n").split("\n"))) if re.search(r"[^\W\d]{4,}", _)]
+
+                                    for i in xrange(6):
+                                        if candidates:
+                                            page = Request.queryPage(genCmpPayload() if i % 2 else reqPayload, place, content=True, raise404=False)[0] or ""
+                                            candidates = [_ for _ in candidates if (_ in page) == (i % 2 == 0)]
+
+                                    if candidates:
+                                        suggestion = conf.string = max(candidates, key=len)
+
+                                        infoMsg = "%sparameter '%s' appears to be '%s' injectable (with --string=\"%s\")" % ("%s " % paramType if paramType != parameter else "", parameter, title, repr(conf.string).lstrip('u').strip("'"))
+                                        logger.info(infoMsg)
+                                    elif not all(bool(Request.queryPage(genCmpPayload() if i % 2 else reqPayload, place, raise404=False)) == (i % 2 == 0) for i in xrange(4)):
+                                        injectable = False      # Note: accidental match, where other boundaries could be the right ones
+                                        continue
+
                                 if not suggestion:
                                     infoMsg = "%sparameter '%s' appears to be '%s' injectable " % ("%s " % paramType if paramType != parameter else "", parameter, title)
                                     singleTimeLogMessage(infoMsg)

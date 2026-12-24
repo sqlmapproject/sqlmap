@@ -9,6 +9,7 @@ comparison engine) against a small SQLite-backed "web application" replacing the
 """
 
 import os
+import random
 import re
 import sqlite3
 import sys
@@ -219,6 +220,26 @@ class TestDetection(unittest.TestCase):
         injection = self._detect("1", "SELECT id, name FROM users WHERE id=%s", lambda rows, error: (PAGE % ("<p>Visits: %d</p><p>%s</p><p>Online: %d</p>" % (len(self.requests) * 37 % 90 + 10, "User: %s" % rows[0][1] if rows else "-", len(self.requests) * 53 % 90 + 10)), 200))
         self.assertIsNotNone(injection)
         self.assertIn(PAYLOAD.TECHNIQUE.BOOLEAN, injection.data)
+
+    def test_random_text(self):
+        # random amount of a random text used to make the comparison of pages unreliable
+        conf.technique = [PAYLOAD.TECHNIQUE.BOOLEAN]
+        generator, words = random.Random(1), "lorem ipsum dolor sit amet consectetur elit sed do".split()
+        render = lambda rows, error: ("<html><title>News</title><body><h1>News</h1>%s<div>%s</div><p>footer of the page</p></body></html>" % ("<p>1: first story</p>" if rows else "<p>nothing found</p>", " ".join(generator.choice(words) for _ in range(generator.randint(5, 60)))), 200)
+        found = 0
+        for _ in range(10):
+            conf.string = conf.notString = conf.code = None
+            injection = self._detect("1", "SELECT id, name FROM users WHERE id=%s", render)
+            found += bool(injection and PAYLOAD.TECHNIQUE.BOOLEAN in injection.data and not injection.notes)
+        self.assertGreaterEqual(found, 7)
+
+    def test_single_character_is_not_match_string(self):
+        # single digit used to be found in the error message too, making the injection look like a false positive
+        conf.technique, conf.level = [PAYLOAD.TECHNIQUE.BOOLEAN], 3
+        injection = self._detect("id", "SELECT id FROM users GROUP BY %s", lambda rows, error: ("<html><body><p>%s</p></body></html>" % (" ".join("<b>%s</b>" % _ for _ in (1, 2, 3, 4, 5)) if rows else "Error at line 1, column 2345" if error else ""), 200))
+        self.assertIn(PAYLOAD.TECHNIQUE.BOOLEAN, injection.data)
+        self.assertIsNone(injection.conf.string)
+        self.assertFalse(injection.notes)
 
     def test_default_content_on_error(self):
         # page for an invalid statement showing the default record must not be taken as a True one
