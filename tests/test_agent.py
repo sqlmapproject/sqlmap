@@ -810,6 +810,14 @@ class TestPrefixSuffixArgs(DbmsStateMixin, unittest.TestCase):
         out = agent.suffixQuery("1=1", suffix="')")
         self.assertIn("')", out, msg=out)
 
+    def test_suffix_maxdb_balanced_quotes(self):
+        # "Invalid end of SQL statement" because of the (application's) trailing quote being left inside of the comment
+        set_dbms(DBMS.MAXDB)
+        self.assertTrue(agent.suffixQuery("' UNION ALL SELECT NULL FROM DUAL", comment="-- abcd").endswith("-- abcd'"))
+        self.assertTrue(agent.suffixQuery(" UNION ALL SELECT 'a' FROM DUAL", comment="-- abcd").endswith("-- abcd"))
+        set_dbms(DBMS.ORACLE)
+        self.assertTrue(agent.suffixQuery("' UNION ALL SELECT NULL FROM DUAL", comment="-- abcd").endswith("-- abcd"))
+
 
 class TestNullAndCastFieldNoCast(DbmsStateMixin, unittest.TestCase):
     def setUp(self):
@@ -1026,6 +1034,36 @@ class TestMixedCollations(unittest.TestCase):
                 self.assertEqual(agent.nullCastConcatFields("name,[a b]").count("AS NVARCHAR(MAX)) COLLATE DATABASE_DEFAULT,"), count)
         finally:
             kb.dumpTable, kb.nchar = saved
+
+
+class TestFieldInsideOfKeyword(unittest.TestCase):
+    def test_short_names(self):
+        # (e.g.) column A used to turn the "SELECT MAX(A)" into "SELECT MCHR(A)X(A)"
+        self.assertEqual(agent.replaceField("SELECT MAX(A) FROM t WHERE A=1", "A", "CHR(A)"), "SELECT MAX(CHR(A)) FROM t WHERE A=1")
+        self.assertEqual(agent.replaceField('SELECT "C",E FROM t', '"C",E', "x"), "SELECT x FROM t")
+        self.assertEqual(agent.replaceField("SELECT a\\1 FROM t", "a", r"\1"), r"SELECT \1\1 FROM t")
+        set_dbms("Oracle")
+        self.assertTrue(agent.concatQuery("SELECT E FROM t").startswith("'%s'||NVL(CAST(E AS " % kb.chars.start))
+
+
+class TestMaxDBQueries(unittest.TestCase):
+    def test_generic_concatenation(self):
+        # CONCAT() accepts only two arguments
+        set_dbms("SAP MaxDB")
+        for query in ("a,b", "SELECT a,b"):
+            self.assertIn("CONCAT(CONCAT(CONCAT(CONCAT('%s',VALUE(CHR(a),' ')),'%s'),VALUE(CHR(b),' ')),'%s')" % (kb.chars.start, kb.chars.delimiter, kb.chars.stop), agent.concatQuery(query))
+
+    def test_dummy_table(self):
+        # table VERSIONS was used by queries, while the DUAL is being used for forging (i.e. "... FROM VERSIONS)")
+        set_dbms("SAP MaxDB")
+        self.assertEqual(agent.forgeCaseStatement("1=1").count(" FROM "), 1)
+        self.assertTrue(agent.forgeCaseStatement("1=1").endswith(" FROM DUAL"))
+
+    def test_output_length(self):
+        # LENGTH(id) of a number is a length of its internal representation, while (e.g.) CHR((SELECT ...)) is not allowed
+        set_dbms("SAP MaxDB")
+        self.assertIn("LENGTH(CHR(id))", agent.forgeQueryOutputLength("SELECT id FROM users"))
+        self.assertIn("LENGTH((SELECT MAX(id) FROM users))", agent.forgeQueryOutputLength("SELECT MAX(id) FROM users"))
 
 
 class TestMssqlOutputLength(unittest.TestCase):

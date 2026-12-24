@@ -25,7 +25,7 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _testutils import bootstrap, set_dbms, reset_dbms
+from _testutils import bootstrap, set_dbms, reset_dbms, restore_attrs, save_attrs
 bootstrap()
 
 from lib.core.agent import agent
@@ -176,6 +176,38 @@ class TestNestedOrderBy(unittest.TestCase):
             uu._oneShotUnionUse = original_use
             kb.jsonAggMode = saved_json
             kb.partRun = saved_run
+
+
+class TestMaxDBPartialUnion(unittest.TestCase):
+    def test_limit_at_the_end_of_statement(self):
+        # LIMIT is not allowed inside of subqueries, hence, the very same row was being retrieved over and over again
+        set_dbms("SAP MaxDB")
+        query = uu.agent.forgeUnionQuery("SELECT name FROM users LIMIT 1,1", 1, 3, "-- a", "", "", "NULL", 2, limited=True)
+        self.assertTrue(query.strip().endswith("SELECT NULL,name,NULL FROM users LIMIT 1,1-- a"), msg=query)
+
+    def test_paging(self):
+        saved = save_attrs(uu, "initTechnique", "_oneShotUnionUse")
+        savedKb = dict((_, kb.get(_)) for _ in ("jsonAggMode", "partRun", "forcePartialUnion", "threadContinue"))
+        savedData = kb.injection.data
+        seen = []
+        set_dbms("SAP MaxDB")
+
+        def oneShot(query, *args, **kwargs):
+            seen.append(query)
+            match = re.search(r" LIMIT (\d+),1\Z", query)
+            value = "3" if "COUNT(*)" in query else ("row%s" % match.group(1) if match else None)
+            return "%s%s%s" % (kb.chars.start, value, kb.chars.stop) if value else None
+
+        try:
+            uu.initTechnique, uu._oneShotUnionUse = lambda *args: None, oneShot
+            kb.jsonAggMode, kb.forcePartialUnion, kb.threadContinue = False, True, True
+            kb.injection.data = {PAYLOAD.TECHNIQUE.UNION: AttribDict({"where": PAYLOAD.WHERE.NEGATIVE})}
+            self.assertEqual(sorted(uu.unArrayizeValue(_) for _ in uu.unionUse("SELECT name FROM users")), ["row0", "row1", "row2"], msg=seen)
+        finally:
+            restore_attrs(saved)
+            kb.injection.data = savedData
+            for _ in savedKb:
+                kb[_] = savedKb[_]
 
 
 class TestChunkedJsonAgg(unittest.TestCase):

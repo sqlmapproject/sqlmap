@@ -453,6 +453,12 @@ DUMP_DATA_PREPROCESS = {
         "NCLOB": "DBMS_LOB.SUBSTR(%s,1900,1)",
         "DATE": "TO_CHAR(%s,'YYYY-MM-DD HH24:MI:SS')"   # Note: default format usually comes without time
     },
+    DBMS.MAXDB: {
+        "LONG": "RTRIM(SUBSTR(%s,1,3800))",             # Note: can't be used with other functions, while SUBSTR() pads the result with spaces
+        "LONG BYTE": "HEX(SUBSTR(%s,1,1900))",
+        "CHAR BYTE": "HEX(%s)",                         # Note: can't be concatenated with (ordinary) strings
+        "VARCHAR BYTE": "HEX(%s)"
+    },
     DBMS.MSSQL: {
         "DATETIME": "CONVERT(NVARCHAR(50),%s,121)",     # Note: default style comes without seconds
         "MONEY": "CONVERT(NVARCHAR(50),%s,2)",          # Note: default style rounds to 2 decimal places

@@ -200,7 +200,8 @@ class Entries(object):
                 if not conf.direct:
                     conf.binaryFields.extend(agent.preprocessField(tbl, _) for _ in autoBinary if agent.preprocessField(tbl, _) != _ and re.search(BINARY_FIELDS_TYPE_REGEX, getUnicode(columns[_])))  # e.g. MSSQL's image or Oracle's BLOB
                 colString = ','.join(column if conf.direct and column in conf.binaryFields else agent.preprocessField(tbl, column) for column in colList)  # Note: direct() turns bare column names into their hex form
-                if Backend.isDbms(DBMS.ORACLE) and any("LOB" in (columns.get(_) or "") for _ in colList):
+                longColumns = Backend.isDbms(DBMS.MAXDB) and any((columns.get(_) or "").startswith("LONG") for _ in colList)
+                if Backend.isDbms(DBMS.ORACLE) and any("LOB" in (columns.get(_) or "") for _ in colList) or longColumns:
                     singleTimeWarnMessage("(longer) values of LOB columns will be trimmed because of the limitations of the back-end DBMS")
                 if autoBinary:
                     debugMsg = "auto-treating binary column(s) '%s' as binary fields" % ', '.join(unsafeSQLIdentificatorNaming(_) for _ in autoBinary)
@@ -217,9 +218,9 @@ class Entries(object):
                 entriesCount = 0
 
                 def _dumpCountQuery():
-                    if Backend.getIdentifiedDbms() in (DBMS.ORACLE, DBMS.DB2, DBMS.DERBY, DBMS.ALTIBASE, DBMS.MIMERSQL, DBMS.SNOWFLAKE):
+                    if Backend.getIdentifiedDbms() in (DBMS.ORACLE, DBMS.DB2, DBMS.DERBY, DBMS.ALTIBASE, DBMS.MIMERSQL, DBMS.SNOWFLAKE, DBMS.MAXDB):
                         _ = rootQuery.blind.count % (tbl if not conf.db else ("%s.%s" % (conf.db, tbl)))
-                    elif Backend.getIdentifiedDbms() in (DBMS.SQLITE, DBMS.MAXDB, DBMS.ACCESS, DBMS.FIREBIRD, DBMS.MCKOI, DBMS.EXTREMEDB, DBMS.RAIMA):
+                    elif Backend.getIdentifiedDbms() in (DBMS.SQLITE, DBMS.ACCESS, DBMS.FIREBIRD, DBMS.MCKOI, DBMS.EXTREMEDB, DBMS.RAIMA):
                         _ = rootQuery.blind.count % tbl
                     elif Backend.getIdentifiedDbms() in (DBMS.SYBASE, DBMS.MSSQL):
                         _ = rootQuery.blind.count % ("%s.%s" % (conf.db, tbl)) if conf.db else tbl
@@ -333,9 +334,9 @@ class Entries(object):
                     entries = []
                     query = None
 
-                    if Backend.getIdentifiedDbms() in (DBMS.ORACLE, DBMS.DB2, DBMS.DERBY, DBMS.ALTIBASE, DBMS.MIMERSQL, DBMS.SNOWFLAKE):
+                    if Backend.getIdentifiedDbms() in (DBMS.ORACLE, DBMS.DB2, DBMS.DERBY, DBMS.ALTIBASE, DBMS.MIMERSQL, DBMS.SNOWFLAKE, DBMS.MAXDB):
                         query = rootQuery.inband.query % (colString, tbl if not conf.db else ("%s.%s" % (conf.db, tbl)))
-                    elif Backend.getIdentifiedDbms() in (DBMS.SQLITE, DBMS.ACCESS, DBMS.FIREBIRD, DBMS.MAXDB, DBMS.MCKOI, DBMS.EXTREMEDB, DBMS.RAIMA, DBMS.SNOWFLAKE):
+                    elif Backend.getIdentifiedDbms() in (DBMS.SQLITE, DBMS.ACCESS, DBMS.FIREBIRD, DBMS.MCKOI, DBMS.EXTREMEDB, DBMS.RAIMA, DBMS.SNOWFLAKE):
                         query = rootQuery.inband.query % (colString, tbl)
                     elif Backend.getIdentifiedDbms() in (DBMS.SYBASE, DBMS.MSSQL):
                         # Partial inband and error
@@ -399,6 +400,9 @@ class Entries(object):
 
                     query = agent.whereQuery(query)
 
+                    if longColumns and isTechniqueAvailable(PAYLOAD.TECHNIQUE.UNION):   # Note: concatenation with values of other columns results with a garbage
+                        query = None
+
                     if not entries and query and not kb.dumpKeyboardInterrupt:
                         try:
                             entries = inject.getValue(query, blind=False, time=False, dump=True)
@@ -412,6 +416,20 @@ class Entries(object):
                             clearConsoleLine()
                             warnMsg = "Ctrl+C detected in dumping phase"
                             logger.warning(warnMsg)
+
+                    # Note: width of the whole row is limited on SAP MaxDB, while LONG columns can't be retrieved in a blind manner
+                    if isNoneValue(entries) and Backend.isDbms(DBMS.MAXDB) and isTechniqueAvailable(PAYLOAD.TECHNIQUE.UNION) and not kb.dumpKeyboardInterrupt:
+                        try:
+                            retVal = pivotDumpTable("%s.%s" % (conf.db, tbl) if conf.db else tbl, colList, blind=False)
+                        except KeyboardInterrupt:
+                            retVal = None
+                            kb.dumpKeyboardInterrupt = True
+                            clearConsoleLine()
+                            warnMsg = "Ctrl+C detected in dumping phase"
+                            logger.warning(warnMsg)
+
+                        if retVal:
+                            entries = BigArray(_zip(*[retVal[0][colName] for colName in colList]))
 
                     if not isNoneValue(entries):
                         if isinstance(entries, six.string_types):
@@ -451,9 +469,9 @@ class Entries(object):
                     infoMsg += "in database '%s'" % unsafeSQLIdentificatorNaming(conf.db)
                     logger.info(infoMsg)
 
-                    if Backend.getIdentifiedDbms() in (DBMS.ORACLE, DBMS.DB2, DBMS.DERBY, DBMS.ALTIBASE, DBMS.MIMERSQL, DBMS.SNOWFLAKE):
+                    if Backend.getIdentifiedDbms() in (DBMS.ORACLE, DBMS.DB2, DBMS.DERBY, DBMS.ALTIBASE, DBMS.MIMERSQL, DBMS.SNOWFLAKE, DBMS.MAXDB):
                         query = rootQuery.blind.count % (tbl if not conf.db else ("%s.%s" % (conf.db, tbl)))
-                    elif Backend.getIdentifiedDbms() in (DBMS.SQLITE, DBMS.MAXDB, DBMS.ACCESS, DBMS.FIREBIRD, DBMS.MCKOI, DBMS.EXTREMEDB, DBMS.RAIMA):
+                    elif Backend.getIdentifiedDbms() in (DBMS.SQLITE, DBMS.ACCESS, DBMS.FIREBIRD, DBMS.MCKOI, DBMS.EXTREMEDB, DBMS.RAIMA):
                         query = rootQuery.blind.count % tbl
                     elif Backend.getIdentifiedDbms() in (DBMS.SYBASE, DBMS.MSSQL):
                         query = rootQuery.blind.count % ("%s.%s" % (conf.db, tbl)) if conf.db else tbl
@@ -520,6 +538,10 @@ class Entries(object):
                             table = tbl
                         elif Backend.getIdentifiedDbms() in (DBMS.SYBASE, DBMS.MSSQL, DBMS.MAXDB):
                             table = "%s.%s" % (conf.db, tbl) if conf.db else tbl
+
+                        if longColumns:
+                            warnMsg = "values of LONG columns can't be retrieved by using blind techniques"
+                            singleTimeWarnMessage(warnMsg)
 
                         if Backend.isDbms(DBMS.MSSQL) and not conf.forcePivoting:
                             warnMsg = "in case of table dumping problems (e.g. column entry order) "

@@ -142,7 +142,7 @@ def _goInference(payload, expression, charsetType=None, firstChar=None, lastChar
 
             if field and conf.hexConvert or conf.binaryFields and field in conf.binaryFields or Backend.getIdentifiedDbms() in (DBMS.RAIMA,):
                 nulledCastedField = agent.nullAndCastField(field)
-                injExpression = expression.replace(field, nulledCastedField, 1)
+                injExpression = agent.replaceField(expression, field, nulledCastedField)
             else:
                 injExpression = expression
             length = queryOutputLength(injExpression, payload)
@@ -245,7 +245,7 @@ def _goInferenceProxy(expression, fromUser=False, batch=False, unpack=True, char
                 # COUNT(<first field>) - the latter excludes NULLs and would drop NULL-valued rows from
                 # the dump (e.g. dumping a single column whose value is NULL on some rows).
                 countField = queries[Backend.getIdentifiedDbms()].count.query % '*'
-                countedExpression = stripOrderBy(expression.replace(expressionFields, countField, 1))
+                countedExpression = stripOrderBy(agent.replaceField(expression, expressionFields, countField))
 
                 if not stopLimit:
                     count = _goInference(payload, countedExpression, charsetType=CHARSET_TYPE.DIGITS, firstChar=firstChar, lastChar=lastChar)
@@ -405,7 +405,7 @@ def _verifyInferredValue(expression, value):
     if Backend.getDbms():
         _, _, _, _, _, _, fieldToCastStr, _ = agent.getFields(expression)
         nulledCastedField = agent.nullAndCastField(fieldToCastStr)
-        expressionUnescaped = unescaper.escape(expression.replace(fieldToCastStr, nulledCastedField, 1))
+        expressionUnescaped = unescaper.escape(agent.replaceField(expression, fieldToCastStr, nulledCastedField))
     else:
         expressionUnescaped = unescaper.escape(expression)
 

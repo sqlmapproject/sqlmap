@@ -209,6 +209,35 @@ class TestMysqlMultibyteExpansion(_EngineCase):
         self.assertEqual(self._extract_ord(u"caf\xe9")[0], u"caf\xe9")
 
 
+class TestMaxDBSpaces(_EngineCase):
+    def _extractMaxDB(self, secret, **kwargs):
+        payload = queries[DBMS.MAXDB].inference.query
+
+        def oracle(payload=None, *args, **kwargs):
+            match = re.search(r"(?s)LENGTH\(.+ >= (\d+)", payload)
+            if match:
+                return len(secret) >= int(match.group(1))
+            idx, operator, char = re.search(r"(?s),(\d+),1\)(>|=)'(.)'", payload).groups()
+            current = secret[int(idx) - 1:int(idx)] or ' '      # Note: space(s) after the end of the value
+            rank = lambda value: -1 if value == ' ' else ord(value)
+            return rank(current) > rank(char) if operator == '>' else rank(current) == rank(char)
+
+        Connect.queryPage = staticmethod(oracle)
+        inf.Request.queryPage = staticmethod(oracle)
+        td = getCurrentThreadData()
+        td.shared.value, td.shared.index, td.shared.start, td.shared.count = "", [0], 0, 0
+        return inf.bisection("1 AND %s" % payload, "SELECT secret", **kwargs)[1]
+
+    def test_spaces_and_underscores(self):
+        # value of the space character is lower than any other on SAP MaxDB (i.e. same as the end of the value)
+        set_dbms("SAP MaxDB")
+        for secret in ("a b", "first_user with_underscore", "v  two     five_x%", " x"):
+            self.assertEqual(self._extractMaxDB(secret), secret)
+
+    def test_cast(self):
+        self.assertNotIn("REPLACE", queries[DBMS.MAXDB].cast.query)
+
+
 class TestSearchIsLogarithmic(_EngineCase):
     def test_query_count_is_sublinear_in_charset(self):
         # GOAL: catch a regression from binary search to a linear/per-codepoint scan.

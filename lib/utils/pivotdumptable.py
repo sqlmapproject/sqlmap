@@ -126,30 +126,46 @@ def pivotDumpTable(table, colList, count=None, blind=True, alias=None):
             errMsg = "all provided column name(s) are non-existent"
             raise SqlmapNoneDataException(errMsg)
 
-        if not validPivotValue:
+        if not validPivotValue and Backend.isDbms(DBMS.MAXDB) and not table.startswith('('):
+            # Note: implicit (unique) key of the tables without a primary key
+            query = dumpNode.count2 % ("HEX(SYSKEY)", table)
+            query = whereQuery(query)
+            value = inject.getValue(query, blind=blind, union=not blind, error=not blind, expected=EXPECTED.INT, charsetType=CHARSET_TYPE.DIGITS)
+
+            if isNumPosStrValue(value) and int(value) == count:
+                infoMsg = "using an implicit key 'SYSKEY' as a pivot "
+                infoMsg += "for retrieving row data"
+                logger.info(infoMsg)
+
+                compositePivot = "HEX(SYSKEY)"
+
+        if not validPivotValue and compositePivot is None:
             # No single column holds all-distinct values. Fall back to a COMPOSITE pivot (a
             # concatenation of every column) whose combined value is unique per row, so rows sharing
             # a value in every individual column are no longer silently dropped (ref: #1545).
             # Note: result of the plain concatenation can be too long for sorting on Microsoft Access
-            _composite = agent.rowKey(colList) if Backend.isDbms(DBMS.ACCESS) else agent.concatQuery(','.join(colList)).replace(kb.chars.start, "").replace(kb.chars.stop, "")     # Note: otherwise, value of the pivot itself would be trimmed on extraction
+            # Note: LONG columns (i.e. SUBSTR(...)) can't be compared on SAP MaxDB
+            fields = [_ for _ in (agent.preprocessField(table, _) for _ in colList) if "SUBSTR(" not in _] if Backend.isDbms(DBMS.MAXDB) else colList
+            _composite = agent.rowKey(colList) if Backend.isDbms(DBMS.ACCESS) else agent.concatQuery(','.join(fields)).replace(kb.chars.start, "").replace(kb.chars.stop, "").replace(kb.chars.delimiter, kb.chars.delimiter[::-1])     # Note: otherwise, value of the pivot itself would be trimmed (or split) on extraction
             query = dumpNode.count2 % (_composite, table)
             query = whereQuery(query)
             value = inject.getValue(query, blind=blind, union=not blind, error=not blind, expected=EXPECTED.INT, charsetType=CHARSET_TYPE.DIGITS)
 
             # Note: rows having the same value in every column (i.e. duplicates) don't have a unique combined value either
-            if isNumPosStrValue(value) and int(value) >= distinct:
+            if isNumPosStrValue(value) and int(value) >= (distinct if len(fields) == len(colList) else count):
                 infoMsg = "using a concatenation of all columns as a "
                 infoMsg += "composite pivot for retrieving row data"
                 logger.info(infoMsg)
 
                 compositePivot = _composite
-                lengths[compositePivot] = 0
-                entries[compositePivot] = BigArray()
-                colList.insert(0, compositePivot)
-                validPivotValue = True
                 duplicates = int(value) < count
 
-        if not validPivotValue:
+        if compositePivot is not None:
+            lengths[compositePivot] = 0
+            entries[compositePivot] = BigArray()
+            colList.insert(0, compositePivot)
+
+        elif not validPivotValue:
             warnMsg = "no proper pivot column provided (with unique values)."
             warnMsg += " It won't be possible to retrieve all rows"
             logger.warning(warnMsg)
@@ -157,19 +173,33 @@ def pivotDumpTable(table, colList, count=None, blind=True, alias=None):
     pivotValue = " "
     breakRetrieval = False
 
+    def _prepare(query, pivotValue):
+        escaped = unescaper.escape(pivotValue, False)
+        return (query.replace("'%s'", "%s"), escaped) if escaped != pivotValue else (query, pivotValue.replace("'", "''"))
+
     def _(column, pivotValue):
         if column == colList[0]:
-            query = dumpNode.query.replace("'%s'" if unescaper.escape(pivotValue, False) != pivotValue else "%s", "%s") % (agent.preprocessField(table, column), table, agent.preprocessField(table, column), unescaper.escape(pivotValue, False))
+            query, escaped = _prepare(dumpNode.query, pivotValue)
+            query = query % (agent.preprocessField(table, column), table, agent.preprocessField(table, column), escaped)
         else:
-            query = dumpNode.query2.replace("'%s'" if unescaper.escape(pivotValue, False) != pivotValue else "%s", "%s") % (agent.preprocessField(table, column), table, agent.preprocessField(table, colList[0]), unescaper.escape(pivotValue, False) if SINGLE_QUOTE_MARKER not in dumpNode.query2 else pivotValue)
+            query, escaped = _prepare(dumpNode.query2, pivotValue)
+            query = query % (agent.preprocessField(table, column), table, agent.preprocessField(table, colList[0]), escaped if SINGLE_QUOTE_MARKER not in dumpNode.query2 else pivotValue)
+
+            if not blind and Backend.isDbms(DBMS.MAXDB):    # Note: MAX() can't be used on LONG columns, while it strips the (NULL marking) space
+                query = re.sub(r"\ASELECT MAX\((.+?)\) FROM ", r"SELECT \g<1> FROM ", query)
 
         query = whereQuery(query)
         retVal = unArrayizeValue(inject.getValue(query, blind=blind, time=blind, union=not blind, error=not blind, dump=blind and bool(kb.dumpTable) and column != colList[0]))     # Note: pivot value has to be complete (e.g. regardless of --first)
+
+        # Note: in blind retrieval on SAP MaxDB NULL can't be distinguished from an empty string
+        if blind and Backend.isDbms(DBMS.MAXDB) and column != colList[0] and isNoneValue(retVal) and inject.getValue("(%s) IS NULL" % query, union=False, error=False, expected=EXPECTED.BOOL, charsetType=CHARSET_TYPE.BINARY, suppressOutput=True):
+            retVal = " "
+
         return None if column == colList[0] and retVal == " " else retVal     # Note: MIN() of no (more) rows is (casted) NULL
 
     def _repeated(pivotValue):
-        condition = dumpNode.query2[dumpNode.query2.index(" WHERE "):]
-        condition = condition.replace("'%s'" if unescaper.escape(pivotValue, False) != pivotValue else "%s", "%s") % (agent.preprocessField(table, colList[0]), unescaper.escape(pivotValue, False) if SINGLE_QUOTE_MARKER not in dumpNode.query2 else pivotValue)
+        condition, escaped = _prepare(dumpNode.query2[dumpNode.query2.index(" WHERE "):], pivotValue)
+        condition = condition % (agent.preprocessField(table, colList[0]), escaped if SINGLE_QUOTE_MARKER not in dumpNode.query2 else pivotValue)
         query = whereQuery("%s%s" % (dumpNode.count % table, condition))
         retVal = unArrayizeValue(inject.getValue(query, blind=blind, time=blind, union=not blind, error=not blind, expected=EXPECTED.INT, charsetType=CHARSET_TYPE.DIGITS))
         return int(retVal) if isNumPosStrValue(retVal) else 1

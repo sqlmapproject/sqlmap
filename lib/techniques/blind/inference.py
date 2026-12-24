@@ -789,7 +789,7 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
         if Backend.getDbms():
             _, _, _, _, _, _, fieldToCastStr, _ = agent.getFields(expression)
             nulledCastedField = agent.nullAndCastField(fieldToCastStr)
-            expressionReplaced = expression.replace(fieldToCastStr, nulledCastedField, 1)
+            expressionReplaced = agent.replaceField(expression, fieldToCastStr, nulledCastedField)
             expressionUnescaped = unescaper.escape(expressionReplaced)
         else:
             expressionReplaced = expression
@@ -798,7 +798,7 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
         # Note: reduced expression can't be used in comparisons of whole values
         if expression != hashDBKey and " FROM " in hashDBKey.upper():
             fieldToCastStr = agent.getFields(hashDBKey)[6]
-            wholeUnescaped = unescaper.escape(hashDBKey.replace(fieldToCastStr, agent.nullAndCastField(fieldToCastStr), 1))
+            wholeUnescaped = unescaper.escape(agent.replaceField(hashDBKey, fieldToCastStr, agent.nullAndCastField(fieldToCastStr)))
         else:
             wholeUnescaped = expressionUnescaped
 
@@ -1418,6 +1418,12 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
 
                     if len(charTbl) == 1:
                         if maxValue == 1:
+                            # Note: on SAP MaxDB a space is lower than any other character (i.e. same as the end of the value)
+                            if charOperand is not None and Backend.isDbms(DBMS.MAXDB):
+                                incrementCounter(getTechnique())
+                                if Request.queryPage(_charEndPayload(payload, charOperand, expressionUnescaped, idx), timeBasedCompare=timeBasedCompare, raise404=False):
+                                    return ' '
+
                             return None
 
                         # Going beyond the original charset
@@ -1769,7 +1775,7 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
                     dataToStdout(filterControlChars(val))
 
                 # Note: some DBMSes (e.g. Firebird, DB2, etc.) have issues with trailing spaces
-                if Backend.getIdentifiedDbms() in (DBMS.FIREBIRD, DBMS.DB2, DBMS.MAXDB, DBMS.DERBY, DBMS.FRONTBASE) and len(partialValue) > INFERENCE_BLANK_BREAK and partialValue[-INFERENCE_BLANK_BREAK:].isspace():
+                if Backend.getIdentifiedDbms() in (DBMS.FIREBIRD, DBMS.DB2, DBMS.DERBY, DBMS.FRONTBASE) and len(partialValue) > INFERENCE_BLANK_BREAK and partialValue[-INFERENCE_BLANK_BREAK:].isspace():
                     finalValue = partialValue[:-INFERENCE_BLANK_BREAK]
                     break
                 elif charsetType and partialValue[-1:].isspace():

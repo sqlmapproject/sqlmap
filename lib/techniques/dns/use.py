@@ -67,7 +67,7 @@ def dnsUse(payload, expression):
                     fieldToCastStr = extendedField
                 nulledCastedField = queries[Backend.getIdentifiedDbms()].substring.query % (nulledCastedField, offset, chunk_length)
                 nulledCastedField = agent.hexConvertField(nulledCastedField)
-                expressionReplaced = expression.replace(fieldToCastStr, nulledCastedField, 1)
+                expressionReplaced = agent.replaceField(expression, fieldToCastStr, nulledCastedField)
 
                 expressionRequest = getSQLSnippet(Backend.getIdentifiedDbms(), "dns_request", PREFIX=prefix, QUERY=expressionReplaced, SUFFIX=suffix, DOMAIN=conf.dnsDomain)
                 expressionUnescaped = unescaper.escape(expressionRequest)

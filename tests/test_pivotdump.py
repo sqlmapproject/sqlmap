@@ -105,14 +105,62 @@ class TestPivotDumpTable(unittest.TestCase):
 
         P.inject.getValue = getValue
         P.pivotDumpTable("t", ["key", "key_id"], blind=False)
-        self.assertTrue(len(seen) > 4 and kb.chars.delimiter in seen[-1], msg=seen)
-        self.assertFalse(any(_ in query for query in seen for _ in (kb.chars.start, kb.chars.stop)))
+        self.assertTrue(len(seen) > 4 and kb.chars.delimiter[::-1] in seen[-1], msg=seen)
+        self.assertFalse(any(_ in query for query in seen for _ in (kb.chars.start, kb.chars.stop, kb.chars.delimiter)))
+
+
+    def test_quoted_pivot_value(self):
+        # (e.g.) SAP MaxDB doesn't have an escaping of strings, hence, the rest of rows were lost after the value "it's"
+        seen = []
+
+        def getValue(query, *args, **kwargs):
+            seen.append(query)
+            return 2 if kwargs.get("expected") == EXPECTED.INT else "it's"
+
+        P.inject.getValue = getValue
+        P.pivotDumpTable("t", ["key", "key_id"])
+        self.assertTrue(any(_.endswith("='it''s'") for _ in seen), msg=seen)
+        self.assertFalse(any("'it's'" in _ for _ in seen), msg=seen)
+
+    def _maxdb(self, blind, null=True, duplicates=False):
+        set_dbms("SAP MaxDB")
+        seen = []
+
+        def getValue(query, *args, **kwargs):
+            seen.append(query)
+            if kwargs.get("expected") == EXPECTED.INT:
+                return 2 if "HEX(SYSKEY)" in query or not duplicates or "DISTINCT" not in query else 1
+            elif kwargs.get("expected") == EXPECTED.BOOL:
+                return null
+            elif "MIN(" in query:
+                return "a" if query.endswith("'%s'" % ' ') else ("b" if query.endswith("'a'") else None)
+            else:
+                return None
+
+        P.inject.getValue = getValue
+        return P.pivotDumpTable("APP.t", ["key", "key_id"], blind=blind)[0], seen
+
+    def test_maxdb_null(self):
+        # NULL can't be told apart from the empty string in blind retrieval
+        self.assertEqual(list(self._maxdb(True)[0]["key"]), [" ", " "])
+        self.assertEqual(list(self._maxdb(True, null=False)[0]["key"]), ["", ""])
+
+    def test_maxdb_inband(self):
+        # MAX() can't be used on LONG columns
+        self.assertFalse(any("MAX(" in _ for _ in self._maxdb(False)[1]))
+        self.assertTrue(any("MAX(" in _ for _ in self._maxdb(True)[1]))
+
+    def test_maxdb_duplicate_rows(self):
+        entries, seen = self._maxdb(True, duplicates=True)
+        self.assertEqual(sorted(entries), ["key", "key_id"])
+        self.assertEqual(len(entries["key"]), 2)
+        self.assertTrue(any("CHR(HEX(SYSKEY))='b'" in _ for _ in seen), msg=seen)
 
 
 class TestPivotValueMatching(unittest.TestCase):
     def test_no_wildcards(self):
         # e.g. pivot value '50%' matching the row with '50 pages', while '[DRAFT]' not matching even its own
-        for dbms in ("Microsoft SQL Server", "Sybase"):
+        for dbms in ("Microsoft SQL Server", "Sybase", "SAP MaxDB"):
             query = P.queries[dbms].dump_table.blind.query2 % ("pages", "docs", "title", "50%")
             self.assertTrue(query.endswith("='50%'"), msg=query)
 

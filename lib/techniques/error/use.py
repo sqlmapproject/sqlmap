@@ -145,7 +145,7 @@ def _oneShotErrorUse(expression, field=None, chunkTest=False):
                 vector = getTechniqueData().vector
                 query = agent.prefixQuery(vector)
                 query = agent.suffixQuery(query)
-                injExpression = expression.replace(field, nulledCastedField, 1) if field else expression
+                injExpression = agent.replaceField(expression, field, nulledCastedField) if field else expression
                 if Backend.isDbms(DBMS.ACCESS) and not zeroDepthSearch(injExpression, " FROM "):    # Note: FROM is mandatory inside of a subquery there
                     injExpression = re.sub(r"(?i)\ASELECT\s+", "", injExpression)
                 injExpression = unescaper.escape(injExpression)
@@ -381,7 +381,7 @@ def errorUse(expression, dump=False):
             # Count the number of SQL query entries output. NOTE: always COUNT(*) (row count); a single
             # field must NOT use COUNT(field) as that excludes NULLs and would drop NULL-valued rows from
             # the dump (e.g. a column whose value is NULL on some rows).
-            countedExpression = stripOrderBy(expression.replace(expressionFields, queries[Backend.getIdentifiedDbms()].count.query % '*', 1))
+            countedExpression = stripOrderBy(agent.replaceField(expression, expressionFields, queries[Backend.getIdentifiedDbms()].count.query % '*'))
 
             _, _, _, _, _, _, countedExpressionFields, _ = agent.getFields(countedExpression)
             count = unArrayizeValue(_oneShotErrorUse(countedExpression, countedExpressionFields))

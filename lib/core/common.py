@@ -4248,7 +4248,7 @@ def decodeIntToUnicode(value):
                     # Reference: https://docs.microsoft.com/en-us/sql/relational-databases/collations/collation-and-unicode-support?view=sql-server-2017 and https://stackoverflow.com/a/14488478
                     # Note: UNICODE() (i.e. ASCW() on Microsoft Access) returns either a code point or a (single) UTF-16 code unit (cf. joinSurrogates())
                     retVal = _unichr(value)
-                elif Backend.getIdentifiedDbms() in (DBMS.PGSQL, DBMS.SQLITE, DBMS.DB2, DBMS.PRESTO, DBMS.H2, DBMS.HSQLDB, DBMS.DERBY, DBMS.MONETDB, DBMS.VERTICA, DBMS.SPANNER, DBMS.CRATEDB, DBMS.CLICKHOUSE, DBMS.MIMERSQL, DBMS.RAIMA, DBMS.HANA, DBMS.FIREBIRD):     # Note: cases with Unicode code points (e.g. https://web.archive.org/web/20220128025348/https://www.postgresqltutorial.com/postgresql-ascii/); Spanner via TO_CODE_POINTS
+                elif Backend.getIdentifiedDbms() in (DBMS.PGSQL, DBMS.SQLITE, DBMS.DB2, DBMS.PRESTO, DBMS.H2, DBMS.HSQLDB, DBMS.DERBY, DBMS.MONETDB, DBMS.VERTICA, DBMS.SPANNER, DBMS.CRATEDB, DBMS.CLICKHOUSE, DBMS.MIMERSQL, DBMS.RAIMA, DBMS.HANA, DBMS.FIREBIRD, DBMS.MAXDB):     # Note: cases with Unicode code points (e.g. https://web.archive.org/web/20220128025348/https://www.postgresqltutorial.com/postgresql-ascii/); Spanner via TO_CODE_POINTS
                     retVal = _unichr(value)
                 else:
                     retVal = getUnicode(raw, conf.encoding)
@@ -5605,7 +5605,7 @@ def decodeDbmsHexValue(value, raw=False):
                     except UnicodeDecodeError:
                         pass
 
-                elif Backend.getIdentifiedDbms() in (DBMS.HSQLDB, DBMS.H2):
+                elif Backend.getIdentifiedDbms() in (DBMS.HSQLDB, DBMS.H2) or Backend.isDbms(DBMS.MAXDB) and b"\x00" in retVal:
                     try:
                         retVal = retVal.decode("utf-16-be")
                     except UnicodeDecodeError:

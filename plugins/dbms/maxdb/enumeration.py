@@ -30,11 +30,6 @@ from thirdparty import six
 from thirdparty.six.moves import zip as _zip
 
 class Enumeration(GenericEnumeration):
-    def __init__(self):
-        GenericEnumeration.__init__(self)
-
-        kb.data.processChar = lambda x: x.replace('_', ' ') if x else x
-
     def getPasswordHashes(self):
         warnMsg = "on SAP MaxDB it is not possible to enumerate the user password hashes"
         logger.warning(warnMsg)
@@ -50,7 +45,8 @@ class Enumeration(GenericEnumeration):
 
         rootQuery = queries[DBMS.MAXDB].dbs
         query = rootQuery.inband.query
-        retVal = pivotDumpTable("(%s) AS %s" % (query, kb.aliasName), ['%s.schemaname' % kb.aliasName], blind=True)
+        blind = not isTechniqueAvailable(PAYLOAD.TECHNIQUE.UNION)
+        retVal = pivotDumpTable("(%s) AS %s" % (query, kb.aliasName), ['%s.schemaname' % kb.aliasName], blind=blind)
 
         if retVal:
             kb.data.cachedDbs = next(six.itervalues(retVal[0]))
@@ -89,7 +85,7 @@ class Enumeration(GenericEnumeration):
         rootQuery = queries[DBMS.MAXDB].tables
 
         for db in dbs:
-            query = rootQuery.inband.query % (("'%s'" % unsafeSQLIdentificatorNaming(db)) if unsafeSQLIdentificatorNaming(db) != "USER" else 'USER')
+            query = rootQuery.inband.query % unsafeSQLIdentificatorNaming(db).replace("'", "''")
             blind = not isTechniqueAvailable(PAYLOAD.TECHNIQUE.UNION)
             retVal = pivotDumpTable("(%s) AS %s" % (query, kb.aliasName), ['%s.tablename' % kb.aliasName], blind=blind)
 
@@ -203,12 +199,6 @@ class Enumeration(GenericEnumeration):
 
                 return {conf.db: kb.data.cachedColumns[conf.db]}
 
-            if dumpMode and colList:
-                if safeSQLIdentificatorNaming(conf.db) not in kb.data.cachedColumns:
-                    kb.data.cachedColumns[safeSQLIdentificatorNaming(conf.db)] = {}
-                kb.data.cachedColumns[safeSQLIdentificatorNaming(conf.db)][safeSQLIdentificatorNaming(tbl, True)] = dict((_, None) for _ in colList)
-                continue
-
             infoMsg = "fetching columns "
             infoMsg += "for table '%s' " % unsafeSQLIdentificatorNaming(tbl)
             infoMsg += "in database '%s'" % unsafeSQLIdentificatorNaming(conf.db)
@@ -216,15 +206,19 @@ class Enumeration(GenericEnumeration):
 
             blind = not isTechniqueAvailable(PAYLOAD.TECHNIQUE.UNION)
 
-            query = rootQuery.inband.query % (unsafeSQLIdentificatorNaming(tbl), ("'%s'" % unsafeSQLIdentificatorNaming(conf.db)) if unsafeSQLIdentificatorNaming(conf.db) != "USER" else 'USER')
+            query = rootQuery.inband.query % (unsafeSQLIdentificatorNaming(tbl).replace("'", "''"), unsafeSQLIdentificatorNaming(conf.db).replace("'", "''"))
+
+            if dumpMode and colList:
+                # Note: types are needed for a proper dumping (e.g. of the LONG columns)
+                query += " AND columnname IN (%s)" % ','.join("'%s'" % unsafeSQLIdentificatorNaming(_).replace("'", "''") for _ in colList)
+
             retVal = pivotDumpTable("(%s) AS %s" % (query, kb.aliasName), ['%s.columnname' % kb.aliasName, '%s.datatype' % kb.aliasName, '%s.len' % kb.aliasName], blind=blind)
 
             if retVal:
-                table = {}
-                columns = {}
+                columns = dict((_, None) for _ in colList) if dumpMode else {}
 
                 for columnname, datatype, length in _zip(retVal[0]["%s.columnname" % kb.aliasName], retVal[0]["%s.datatype" % kb.aliasName], retVal[0]["%s.len" % kb.aliasName]):
-                    columns[safeSQLIdentificatorNaming(columnname)] = "%s(%s)" % (datatype, length)
+                    columns[safeSQLIdentificatorNaming(columnname)] = "%s(%s)" % (datatype.strip(), length) if (length or "").strip() else (datatype or "").strip()
 
                 if conf.db not in kb.data.cachedColumns:
                     kb.data.cachedColumns[conf.db] = {}
@@ -240,10 +234,6 @@ class Enumeration(GenericEnumeration):
 
     def search(self):
         warnMsg = "on SAP MaxDB search option is not available"
-        logger.warning(warnMsg)
-
-    def getHostname(self):
-        warnMsg = "on SAP MaxDB it is not possible to enumerate the hostname"
         logger.warning(warnMsg)
 
     def getStatements(self):

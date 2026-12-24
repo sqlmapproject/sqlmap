@@ -65,6 +65,15 @@ class TestBase64(unittest.TestCase):
 
 
 class TestDecodeDbmsHexValue(unittest.TestCase):
+    def test_maxdb(self):
+        # HEX() of UNICODE columns is in UTF-16 (big-endian), while (e.g.) numbers are in ASCII
+        try:
+            set_dbms("SAP MaxDB")
+            self.assertEqual(decodeDbmsHexValue("010D0107017E002020AC"), u"\u010d\u0107\u017e \u20ac")
+            self.assertEqual(decodeDbmsHexValue("3132"), u"12")
+        finally:
+            reset_dbms()
+
     # authoritative vectors taken from the function's own doctests
     def test_known_vectors(self):
         self.assertEqual(decodeDbmsHexValue("3132332031"), u"123 1")

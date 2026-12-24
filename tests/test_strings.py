@@ -103,7 +103,7 @@ class TestMiscStrings(unittest.TestCase):
 
     def test_decodeIntToUnicode_code_points(self):
         try:
-            for dbms in ("PostgreSQL", "CrateDB", "ClickHouse", "MimerSQL", "SAP HANA", "Raima Database Manager", "Firebird"):
+            for dbms in ("PostgreSQL", "CrateDB", "ClickHouse", "MimerSQL", "SAP HANA", "Raima Database Manager", "Firebird", "SAP MaxDB"):
                 set_dbms(dbms)
                 self.assertEqual(decodeIntToUnicode(0x20AC), u"\u20ac")
         finally:

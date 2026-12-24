@@ -30,8 +30,10 @@ bootstrap()
 from lib.core.agent import agent
 from lib.core.common import Backend
 from lib.core.common import safeSQLIdentificatorNaming
-from lib.core.data import conf, kb
+from lib.core.data import conf, kb, queries
 from lib.core.datatype import AttribDict
+from lib.core.dicts import DUMP_DATA_PREPROCESS
+from lib.core.enums import DBMS
 from lib.core.enums import EXPECTED
 from lib.core.enums import PAYLOAD
 from lib.core.exception import SqlmapUnsupportedFeatureException
@@ -697,7 +699,72 @@ class TestMaxDBEnum(_EnumBaseB):
         self.assertEqual(self.handler.getPasswordHashes(), {})
 
     def test_get_hostname(self):
-        self.assertIsNone(self.handler.getHostname())
+        seen = []
+        inject.getValue = lambda query, *a, **k: seen.append(query) or "HOST"
+        saved, kb.data.hostname = kb.data.get("hostname"), None
+        try:
+            self.assertEqual(self.handler.getHostname(), "HOST")
+            self.assertEqual(seen, ["SELECT NODE FROM SYSINFO.INSTANCE"])
+        finally:
+            kb.data.hostname = saved
+
+    def _pivotTables(self):
+        tables, pivot = [], self.em.pivotDumpTable
+
+        def fake(table, *args, **kwargs):
+            tables.append(table)
+            return pivot(table, *args, **kwargs)
+
+        self.em.pivotDumpTable = fake
+        return tables
+
+    def test_all_databases(self):
+        # without '-D' only the tables of a (magic) database 'USER' were being enumerated
+        conf.db = conf.tbl = None
+        self._pivot({"schemaname": ["APP", "O'X"]}, {"tablename": ["USERS"]}, {"tablename": ["T"]})
+        tables = self._pivotTables()
+        self.assertEqual(len(self.handler.getTables()), 2)
+        self.assertIn("schemaname='APP'", tables[1])
+        self.assertIn("schemaname='O''X'", tables[2])
+
+    def test_dump_column_types(self):
+        # types of columns are needed for a proper dumping (e.g. LONG)
+        conf.db, conf.tbl, conf.col = "APP", "BIG", "ID,T"
+        self._pivot({"columnname": ["T"], "datatype": ["LONG     "], "len": [" "]})
+        tables = self._pivotTables()
+        columns = self.handler.getColumns(dumpMode=True)["APP"]["BIG"]
+        self.assertEqual(sorted(columns.values(), key=str), ["LONG", None])
+        self.assertIn(" AND columnname IN ('ID','T')", tables[0])
+        self.assertIn("LONG", DUMP_DATA_PREPROCESS[DBMS.MAXDB])
+
+    def _dumpTable(self, value, type_="VARCHAR(10)"):
+        entries = importlib.import_module("plugins.generic.entries")
+        seen = []
+        inject.getValue = lambda query, *a, **k: seen.append(query) or value
+        saved = entries.pivotDumpTable, entries.isTechniqueAvailable, conf.direct
+        entries.pivotDumpTable = lambda table, colList, count=None, blind=True, alias=None: seen.append((table, blind)) or (dict((_, ["x"]) for _ in colList), dict((_, 1) for _ in colList))
+        entries.isTechniqueAvailable = lambda technique: technique == PAYLOAD.TECHNIQUE.UNION
+        conf.direct, conf.dumper = False, _NoOpDumper()
+        conf.db, conf.tbl, conf.col = "APP", "BIG", None
+        self.handler.getColumns = lambda *a, **k: kb.data.cachedColumns.update({"APP": {"BIG": {"ID": "INTEGER(10)", "TXT": type_}}})
+        try:
+            self.handler.dumpTable()
+        finally:
+            entries.pivotDumpTable, entries.isTechniqueAvailable, conf.direct = saved
+        return seen
+
+    def test_dump_schema_qualified(self):
+        self.assertTrue(any(" FROM APP.BIG" in _ for _ in self._dumpTable([["1", "x"]]) if not isinstance(_, tuple)))
+
+    def test_dump_wide_rows(self):
+        # width of the whole row is limited, while LONG columns can't be concatenated with others nor retrieved in a blind manner
+        self.assertIn(("APP.BIG", False), self._dumpTable(None))
+        self.assertIn(("APP.BIG", False), self._dumpTable([["1", "x"]], "LONG"))
+        self.assertFalse(any(isinstance(_, tuple) for _ in self._dumpTable([["1", "x"]])))
+
+    def test_is_dba(self):
+        # "Correlated subquery not allowed" in case of a (scalar) subquery inside of the UNION SELECT
+        self.assertTrue(queries["SAP MaxDB"].is_dba.query.startswith("USER() IN (SELECT "))
 
     def test_get_statements(self):
         self.assertEqual(self.handler.getStatements(), [])

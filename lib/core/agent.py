@@ -385,6 +385,10 @@ class Agent(object):
         if comment is not None:
             expression += comment
 
+            # Note: SAP MaxDB refuses statements with unbalanced quotes even inside of the comments
+            if comment and Backend.isDbms(DBMS.MAXDB) and expression.count("'") % 2:
+                expression += "'"
+
         # If we are replacing (<where>) the parameter original value with
         # our payload do not append the suffix
         if where == PAYLOAD.WHERE.REPLACE and not conf.suffix:
@@ -842,7 +846,7 @@ class Agent(object):
             query = self._collapseFieldDelimiterSpace(query)
             fieldsSelectFrom, fieldsSelect, fieldsNoSelect, fieldsSelectTop, fieldsSelectCase, _, fieldsToCastStr, fieldsExists = self.getFields(query)
             castedFields = self.nullCastConcatFields(fieldsToCastStr)
-            concatenatedQuery = query.replace(fieldsToCastStr, castedFields, 1)
+            concatenatedQuery = self.replaceField(query, fieldsToCastStr, castedFields)
         else:
             return query
 
@@ -939,7 +943,7 @@ class Agent(object):
             elif fieldsSelectCase:
                 concatenatedQuery = concatenatedQuery.replace("SELECT ", "CONCAT(CONCAT('%s'," % kb.chars.start, 1)
                 concatenatedQuery += "),'%s')" % kb.chars.stop
-            elif fieldsSelectFrom or fieldsSelect:
+            elif fieldsSelectFrom or fieldsSelect or fieldsNoSelect:
                 fromTable = ""
 
                 _ = unArrayizeValue(zeroDepthSearch(concatenatedQuery, " FROM "))
@@ -960,8 +964,6 @@ class Agent(object):
             elif fieldsSelect:
                 concatenatedQuery = concatenatedQuery.replace("SELECT ", "CONCAT(CONCAT('%s'," % kb.chars.start, 1)
                 concatenatedQuery += "),'%s')" % kb.chars.stop
-            elif fieldsNoSelect:
-                concatenatedQuery = "CONCAT(CONCAT('%s',%s),'%s')" % (kb.chars.start, concatenatedQuery, kb.chars.stop)
 
         return concatenatedQuery
 
@@ -1036,7 +1038,7 @@ class Agent(object):
 
         unionQuery = self.prefixQuery("UNION ALL SELECT ", prefix=prefix)
 
-        if limited:
+        if limited and not Backend.isDbms(DBMS.MAXDB):  # Note: LIMIT is not allowed inside of subqueries there
             unionQuery += _columns(_collate(('(SELECT * FROM (SELECT %s))' if Backend.isDbms(DBMS.INFORMIX) else '(SELECT %s)') % query))    # Note: SKIP and LIMIT are allowed only inside of a derived table there
             unionQuery += fromTable
             unionQuery = self.suffixQuery(unionQuery, comment, suffix)
@@ -1476,6 +1478,19 @@ class Agent(object):
 
         return limitedQuery
 
+    def replaceField(self, expression, field, value):
+        """
+        Returns expression having the (first) field replaced with a given value, regardless of parts of other words (e.g. MAX) with the same content
+
+        >>> agent.replaceField("SELECT MAX(A) FROM t", "A", "CHR(A)")
+        'SELECT MAX(CHR(A)) FROM t'
+        >>> agent.replaceField("SELECT E FROM t", "E", "COUNT(*)")
+        'SELECT COUNT(*) FROM t'
+        """
+
+        match = re.search(r"(?<![\w$])%s(?![\w$])" % re.escape(field), expression)
+        return "%s%s%s" % (expression[:match.start()], value, expression[match.end():]) if match else expression.replace(field, value, 1)
+
     def replaceFields(self, expression, fields, field):
         """
         Replaces fields of a (limited) query with a single one
@@ -1489,7 +1504,7 @@ class Agent(object):
         index = (zeroDepthSearch(expression, " FROM ") or [None])[0]
 
         if fields in expression[:index]:    # Note: otherwise, field is already chosen by the limitQuery() (e.g. MonetDB)
-            expression = expression.replace(fields, field, 1)
+            expression = self.replaceField(expression, fields, field)
 
         return expression
 
@@ -1507,7 +1522,8 @@ class Agent(object):
         elif (selectTopExpr or selectMinMaxExpr) and not Backend.isDbms(DBMS.ACCESS):   # Note: result of a subquery is being trimmed to 255 characters there
             lengthExpr = lengthQuery % ("(%s)" % expression)
         elif select:
-            lengthExpr = expression.replace(fieldsStr, lengthQuery % fieldsStr, 1)
+            # Note: LENGTH() of a (non-casted) number on SAP MaxDB is the length of its internal representation
+            lengthExpr = self.replaceField(expression, fieldsStr, lengthQuery % (queries[DBMS.MAXDB].cast.query % fieldsStr if Backend.isDbms(DBMS.MAXDB) else fieldsStr))
         else:
             lengthExpr = lengthQuery % expression
 

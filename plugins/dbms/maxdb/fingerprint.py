@@ -126,7 +126,3 @@ class Fingerprint(GenericFingerprint):
             logger.warning(warnMsg)
 
             return False
-
-    def forceDbmsEnum(self):
-        if not conf.db:
-            conf.db = "USER"

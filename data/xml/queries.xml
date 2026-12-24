@@ -540,7 +540,8 @@
    </dbms>
 
    <dbms value="SAP MaxDB">
-        <length query="LENGTH(%s)"/>
+        <length query="CHR(LENGTH(%s))"/>
+        <charlength query="LENGTH(%s)"/>
         <isnull query="VALUE(%s,' ')" query2="IFNULL(%s,' ')"/>
         <delimiter query=","/>
         <limit query="LIMIT %d,%d"/>
@@ -548,36 +549,37 @@
         <limitgroupstart query="1"/>
         <limitgroupstop query="2"/>
         <!-- No real cast on SAP MaxDB -->
-        <cast query="REPLACE(CHR(%s),' ','_')"/>
+        <cast query="CHR(%s)"/>
         <order query="ORDER BY %s ASC"/>
         <count query="COUNT(%s)"/>
         <comment query="--" query2="#"/>
         <substring query="SUBSTR((%s),%d,%d)"/>
         <concatenate query="CONCAT(%s,%s)"/>
-        <case query="SELECT (CASE WHEN (%s) THEN '1' ELSE '0' END) FROM VERSIONS"/>
+        <case query="SELECT (CASE WHEN (%s) THEN '1' ELSE '0' END) FROM DUAL"/>
         <hex query="HEX(%s)"/>
+        <!-- NOTE: SUBSTR((SELECT ...)||'...',%d,1) crashes the whole DBMS (e.g. 7.6.03) -->
         <inference query="SUBSTR((%s),%d,1)>'%c'"/>
         <banner query="SELECT ID FROM SYSINFO.VERSION"/>
-        <current_user query="SELECT USER() FROM VERSIONS"/>
-        <current_db query="SELECT USER() FROM VERSIONS"/>
-        <hostname/>
+        <current_user query="SELECT USER() FROM DUAL"/>
+        <current_db query="SELECT CURRENT_SCHEMA FROM DUAL"/>
+        <hostname query="SELECT NODE FROM SYSINFO.INSTANCE"/>
         <table_comment/>
         <column_comment/>
-        <is_dba query="EXISTS(SELECT USER_ID FROM domain.users WHERE username=USER() AND usermode='SYSDBA')"/>
+        <is_dba query="USER() IN (SELECT username FROM domain.users WHERE usermode='SYSDBA')"/>
         <users>
             <inband query="SELECT username FROM domain.users"/>
             <blind query="SELECT MIN(username) FROM domain.users WHERE username>'%s'" count="SELECT CHR(COUNT(*)) FROM domain.users"/>
         </users>
         <columns>
-            <inband query="SELECT columnname,datatype,len FROM domain.columns WHERE tablename='%s' AND schemaname=%s"/>
+            <inband query="SELECT columnname,DECODE(codetype,'BYTE',datatype||' BYTE',datatype) AS datatype,len FROM domain.columns WHERE tablename='%s' AND schemaname='%s'"/>
             <blind/>
         </columns>
         <tables>
-            <inband query="SELECT tablename FROM domain.tables WHERE schemaname=%s AND type='TABLE'"/>
+            <inband query="SELECT tablename FROM domain.tables WHERE schemaname='%s' AND type='TABLE'"/>
             <blind/>
         </tables> 
         <dbs>
-            <inband query="SELECT DISTINCT(schemaname) FROM domain.tables"/>
+            <inband query="SELECT schemaname FROM domain.schemas"/>
             <blind/>
         </dbs>
         <roles>
@@ -587,7 +589,7 @@
         <statements/>
         <dump_table>
             <inband query="SELECT %s FROM %s"/>
-            <blind query="SELECT MIN(%s) FROM %s WHERE CHR(%s)>'%s'" query2="SELECT MAX(%s) FROM %s WHERE CHR(%s) LIKE '%s'" count="SELECT COUNT(*) FROM %s" count2="SELECT COUNT(*) FROM (SELECT DISTINCT %s FROM %s) AS qq"/>
+            <blind query="SELECT MIN(CHR(%s)) FROM %s WHERE CHR(%s)>'%s'" query2="SELECT MAX(%s) FROM %s WHERE CHR(%s)='%s'" count="SELECT COUNT(*) FROM %s" count2="SELECT COUNT(*) FROM (SELECT DISTINCT CHR(%s) AS z FROM %s) AS qq WHERE z>' '"/>
         </dump_table>
         <search_db>
             <inband query="SELECT schemaname FROM domain.tables WHERE %s" condition="schemaname"/>

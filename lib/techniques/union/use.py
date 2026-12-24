@@ -229,7 +229,7 @@ def _oneShotUnionUse(expression, unpack=True, limited=False):
                     parts = []
 
                     while not parts or parts[-1]:
-                        part = _oneShotUnionUse(expression.replace(fields, queries[DBMS.ACCESS].substring.query % (agent.nullCastConcatFields(fields), len(parts) * ACCESS_UNION_CHUNK_LENGTH + 1, ACCESS_UNION_CHUNK_LENGTH), 1), unpack, limited)
+                        part = _oneShotUnionUse(agent.replaceField(expression, fields, queries[DBMS.ACCESS].substring.query % (agent.nullCastConcatFields(fields), len(parts) * ACCESS_UNION_CHUNK_LENGTH + 1, ACCESS_UNION_CHUNK_LENGTH)), unpack, limited)
                         parts.append(extractRegexResult(r"(?s)%s(?P<result>.*?)%s" % (kb.chars.start, kb.chars.stop), part))
 
                     retVal = "%s%s%s" % (kb.chars.start, "".join(filterNone(parts)), kb.chars.stop) if parts[-1] is not None else None
@@ -379,7 +379,7 @@ def _chunkedJsonAggUse(expression, expressionFields, expressionFieldsList, count
                 alias = "sqlmap_c%d" % index
                 innerFields.append("%s AS %s" % (field, alias))
                 aliases.append(alias)
-        aliasedBase = base.replace(expressionFields, ", ".join(innerFields), 1)
+        aliasedBase = agent.replaceField(base, expressionFields, ", ".join(innerFields))
     nulled = [agent.nullAndCastField(_) for _ in aliases]
 
     # per-DBMS: aggregate-over-windowed-columns expression (mirrors the single-shot branches) plus
@@ -472,24 +472,24 @@ def unionUse(expression, unpack=True, dump=False):
         if match and not (Backend.isDbms(DBMS.ORACLE) and FROM_DUMMY_TABLE[DBMS.ORACLE] in expression) and not re.search(r"\b(MIN|MAX|COUNT|EXISTS)\(", maskNested(expression)):
             kb.jsonAggMode = True
             if Backend.isDbms(DBMS.MYSQL):
-                query = expression.replace(expressionFields, "CONCAT('%s',JSON_ARRAYAGG(%s),'%s')" % (kb.chars.start, _jsonRow(kb.chars.delimiter, [queries[DBMS.MYSQL].isnull.query % field if conf.noCast else agent.nullAndCastField(field) for field in expressionFieldsList]), kb.chars.stop), 1)  # Note: CONCAT_WS() skips NULL values (i.e. shifting the following ones)
+                query = agent.replaceField(expression, expressionFields, "CONCAT('%s',JSON_ARRAYAGG(%s),'%s')" % (kb.chars.start, _jsonRow(kb.chars.delimiter, [queries[DBMS.MYSQL].isnull.query % field if conf.noCast else agent.nullAndCastField(field) for field in expressionFieldsList]), kb.chars.stop))  # Note: CONCAT_WS() skips NULL values (i.e. shifting the following ones)
             elif Backend.isDbms(DBMS.ORACLE):
-                query = expression.replace(expressionFields, "'%s'||JSON_ARRAYAGG(%s%s NULL ON NULL)||'%s'" % (kb.chars.start, ("||'%s'||" % kb.chars.delimiter).join(("NVL(%s||'',' ')" % field if len(expressionFieldsList) > 1 else field) for field in expressionFieldsList), " ORDER BY ROWNUM" if " ORDER BY " in expression.upper() else "", kb.chars.stop), 1)
+                query = agent.replaceField(expression, expressionFields, "'%s'||JSON_ARRAYAGG(%s%s NULL ON NULL)||'%s'" % (kb.chars.start, ("||'%s'||" % kb.chars.delimiter).join(("NVL(%s||'',' ')" % field if len(expressionFieldsList) > 1 else field) for field in expressionFieldsList), " ORDER BY ROWNUM" if " ORDER BY " in expression.upper() else "", kb.chars.stop))
             elif Backend.isDbms(DBMS.SQLITE):
-                query = expression.replace(expressionFields, "'%s'||JSON_GROUP_ARRAY(%s)||'%s'" % (kb.chars.start, ("||'%s'||" % kb.chars.delimiter).join("COALESCE(%s,' ')" % field for field in expressionFieldsList), kb.chars.stop), 1)
+                query = agent.replaceField(expression, expressionFields, "'%s'||JSON_GROUP_ARRAY(%s)||'%s'" % (kb.chars.start, ("||'%s'||" % kb.chars.delimiter).join("COALESCE(%s,' ')" % field for field in expressionFieldsList), kb.chars.stop))
             elif Backend.isDbms(DBMS.PGSQL):
-                query = expression.replace(expressionFields, "STRING_AGG('%s'||%s||'%s','')" % (kb.chars.start, ("||'%s'||" % kb.chars.delimiter).join("COALESCE(%s::text,' ')" % field for field in expressionFieldsList), kb.chars.stop), 1)
+                query = agent.replaceField(expression, expressionFields, "STRING_AGG('%s'||%s||'%s','')" % (kb.chars.start, ("||'%s'||" % kb.chars.delimiter).join("COALESCE(%s::text,' ')" % field for field in expressionFieldsList), kb.chars.stop))
             elif Backend.isDbms(DBMS.MSSQL):
                 # Note: FOR JSON returns floating point numbers in their full precision
                 fields = [re.sub(r"\ACONVERT\(NVARCHAR\(50\),(.+?),\(CASE WHEN .+\Z", r"\g<1>", _) for _ in expressionFieldsList]
 
                 # Note: FOR JSON refuses unnamed columns (e.g. schemas.name+'.'+sysobjects.name)
                 aliased = ','.join("%s AS sqlmap_c%d" % (field, index) if re.search(r"[^\w\s.*\[\]\"]", field) and not re.search(r"(?i)\sAS\s+\w+\Z", field) else field for index, field in enumerate(fields))
-                query = "'%s'+(%s FOR JSON AUTO, INCLUDE_NULL_VALUES)+'%s'" % (kb.chars.start, expression.replace(expressionFields, aliased, 1), kb.chars.stop)
+                query = "'%s'+(%s FOR JSON AUTO, INCLUDE_NULL_VALUES)+'%s'" % (kb.chars.start, agent.replaceField(expression, expressionFields, aliased), kb.chars.stop)
             elif Backend.getIdentifiedDbms() in (DBMS.H2, DBMS.HSQLDB):
-                query = expression.replace(expressionFields, "GROUP_CONCAT('%s'||%s||'%s' SEPARATOR '')" % (kb.chars.start, ("||'%s'||" % kb.chars.delimiter).join(agent.nullAndCastField(field) for field in expressionFieldsList), kb.chars.stop), 1)
+                query = agent.replaceField(expression, expressionFields, "GROUP_CONCAT('%s'||%s||'%s' SEPARATOR '')" % (kb.chars.start, ("||'%s'||" % kb.chars.delimiter).join(agent.nullAndCastField(field) for field in expressionFieldsList), kb.chars.stop))
             elif Backend.isDbms(DBMS.FIREBIRD):
-                query = expression.replace(expressionFields, "LIST('%s'||%s||'%s','')" % (kb.chars.start, ("||'%s'||" % kb.chars.delimiter).join(agent.nullAndCastField(field) for field in expressionFieldsList), kb.chars.stop), 1)
+                query = agent.replaceField(expression, expressionFields, "LIST('%s'||%s||'%s','')" % (kb.chars.start, ("||'%s'||" % kb.chars.delimiter).join(agent.nullAndCastField(field) for field in expressionFieldsList), kb.chars.stop))
             output = _oneShotUnionUse(query, False)
             value = parseUnionPage(output)
             _resumeInfo(value)
@@ -501,7 +501,7 @@ def unionUse(expression, unpack=True, dump=False):
             # JSON aggregation) before the slow per-row fallback. Done here (independent of the
             # detected UNION where-clause) so it engages for any dumpable FROM-table query.
             if value is None and " FROM " in expression.upper() and not re.search(DUMP_SCALAR_REGEX if dump else SQL_SCALAR_REGEX, expression, re.I) and not any((conf.disableJson, conf.binaryFields, conf.limitStart, conf.limitStop)):
-                chunkCountExpr = stripOrderBy(expression.replace(expressionFields, queries[Backend.getIdentifiedDbms()].count.query % '*', 1))
+                chunkCountExpr = stripOrderBy(agent.replaceField(expression, expressionFields, queries[Backend.getIdentifiedDbms()].count.query % '*'))
                 chunkCount = unArrayizeValue(parseUnionPage(_oneShotUnionUse(chunkCountExpr, unpack)))
                 if isNumPosStrValue(chunkCount) and (int(chunkCount) >= JSON_AGG_CHUNK_ROWS or truncated):
                     value = _chunkedJsonAggUse(expression, expressionFields, expressionFieldsList, int(chunkCount))
@@ -518,7 +518,7 @@ def unionUse(expression, unpack=True, dump=False):
             # Count the number of SQL query entries output. NOTE: always COUNT(*) (row count); a single
             # field must NOT use COUNT(field) as that excludes NULLs and would drop NULL-valued rows from
             # the dump (e.g. a column whose value is NULL on some rows).
-            countedExpression = stripOrderBy(expression.replace(expressionFields, queries[Backend.getIdentifiedDbms()].count.query % '*', 1))
+            countedExpression = stripOrderBy(agent.replaceField(expression, expressionFields, queries[Backend.getIdentifiedDbms()].count.query % '*'))
 
             output = _oneShotUnionUse(countedExpression, unpack)
             count = unArrayizeValue(parseUnionPage(output))
@@ -600,6 +600,9 @@ def unionUse(expression, unpack=True, dump=False):
                                 field = None
 
                             limitedExpr = agent.limitQuery(num, expression, field)
+
+                            if Backend.isDbms(DBMS.MAXDB):  # Note: LIMIT is allowed only at the end of a whole statement (i.e. not usable in other techniques)
+                                limitedExpr += " %s" % (queries[DBMS.MAXDB].limit.query % (num, 1))
                             output = _oneShotUnionUse(limitedExpr, unpack, True)
 
                             if not kb.threadContinue:
