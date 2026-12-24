@@ -4188,6 +4188,14 @@ def openFile(filename, mode='r', encoding=UNICODE_ENCODING, errors="reversible",
     elif mode == 'r' and encoding == UNICODE_ENCODING:
         encoding = "utf-8-sig"  # Note: transparently skipping a leading BOM (e.g. files saved with Notepad/PowerShell)
 
+        if filename != STDIN_PIPE_DASH and os.path.isfile(filename):
+            try:
+                with open(filename, "rb") as f:
+                    if f.read(2) in (codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE):  # e.g. output redirected ('>') to a file in Windows PowerShell
+                        encoding = "utf-16"
+            except (IOError, OSError):
+                pass
+
     if buffering == 1 and codecs_open is codecs.open:
         # codecs.open() always opens the underlying file in binary mode, where line buffering
         # (buffering=1) is unsupported: on Python 3.12+ it emits a benign RuntimeWarning and is
@@ -6090,7 +6098,11 @@ def parseRequestFile(reqFile, checkParams=True):
                     headers = [(_["name"], _["value"]) for _ in request.get("headers", []) if not _["name"].startswith(':')]
                     if not any(_[0].upper() == HTTP_HEADER.HOST.upper() for _ in headers):
                         headers.insert(0, (HTTP_HEADER.HOST, _urllib.parse.urlsplit(url).netloc))
-                    reqResList.append("%s %s HTTP/1.1\n%s\n\n%s" % (request["method"], url, "\n".join("%s: %s" % _ for _ in headers), (request.get("postData") or {}).get("text") or ""))
+                    postData = request.get("postData") or {}
+                    body = postData.get("text") or ""
+                    if not body and "urlencoded" in (postData.get("mimeType") or "").lower():  # Note: 'text' and 'params' are mutually exclusive by specification
+                        body = DEFAULT_GET_POST_DELIMITER.join("%s=%s" % tuple(urlencode(_.get(key) or "", safe='%') for key in ("name", "value")) for _ in (postData.get("params") or []))
+                    reqResList.append("%s %s HTTP/1.1\n%s\n\n%s" % (request["method"], url, "\n".join("%s: %s" % _ for _ in headers), body))
                 except (KeyError, TypeError, AttributeError, ValueError):
                     continue
         elif not re.search(BURP_REQUEST_REGEX, content, re.I | re.S):
@@ -6120,7 +6132,7 @@ def parseRequestFile(reqFile, checkParams=True):
         for match in reqResList:
             request = match if isinstance(match, six.string_types) else match.group(1)
             request = re.sub(r"\A[^\w]+", "", request)
-            schemePort = re.search(r"(http[\w]*)\:\/\/.*?\:([\d]+).+?={10,}", request[:request.rfind("=" * 10) + 10], re.I | re.S)  # Note: only up to the last separator, as otherwise it takes cubic time (e.g. in case of JSON body with URLs)
+            schemePort = None if re.search(r"\A[A-Z]+ [^\n]+ HTTP/[\d.]+\s*\n", request) else re.search(r"(http[\w]*)\:\/\/.*?\:([\d]+).+?={10,}", request[:request.rfind("=" * 10) + 10], re.I | re.S)  # Note: only up to the last separator, as otherwise it takes cubic time (e.g. in case of JSON body with URLs)
 
             if schemePort:
                 scheme = schemePort.group(1)
@@ -6160,11 +6172,14 @@ def parseRequestFile(reqFile, checkParams=True):
                 if not line.strip() and index == len(lines) - 1:
                     break
 
+                if method and data is None and re.search(r"\AHTTP/[\d.]+ \d{3}\b", line):  # Note: start of the (stored) response
+                    break
+
                 line = re.sub(INJECT_HERE_REGEX, CUSTOM_INJECTION_MARK_CHAR, line)
 
                 newline = "\r\n" if line.endswith('\r') else '\n'
                 line = line.strip('\r')
-                match = re.search(r"\A([A-Z]+) (.+) HTTP/[\d.]+\Z", line) if not method else None
+                match = re.search(r"\A([A-Z]+) (.+) HTTP/[\d.]+\s*\Z", line) if not method else None
 
                 if len(line.strip()) == 0 and method and (method != HTTPMETHOD.GET or forceBody) and data is None:
                     data = ""
@@ -6225,7 +6240,7 @@ def parseRequestFile(reqFile, checkParams=True):
                         params = True
 
                     # Avoid proxy and connection type related headers
-                    elif key not in (HTTP_HEADER.PROXY_CONNECTION, HTTP_HEADER.CONNECTION, HTTP_HEADER.IF_MODIFIED_SINCE, HTTP_HEADER.IF_NONE_MATCH):
+                    elif key.upper() not in (_.upper() for _ in (HTTP_HEADER.PROXY_CONNECTION, HTTP_HEADER.CONNECTION, HTTP_HEADER.IF_MODIFIED_SINCE, HTTP_HEADER.IF_NONE_MATCH)):  # Note: in lowercase in case of HTTP/2
                         headers.append((getUnicode(key), getUnicode(value)))
 
                     if kb.customInjectionMark in re.sub(PROBLEMATIC_CUSTOM_INJECTION_PATTERNS, "", value or ""):
@@ -6246,6 +6261,7 @@ def parseRequestFile(reqFile, checkParams=True):
                     data = getUnicode(decoded)
                     headers = [_ for _ in headers if _[0].upper() != HTTP_HEADER.TRANSFER_ENCODING.upper()]
 
+            data = re.sub(r"(?s)\nHTTP/[\d.]+ \d{3}\b[^\n]*\n[\w-]+:.*", "", data) if data else data  # Note: (stored) response after the body
             data = data.rstrip("\r\n") if data else data
 
             if getPostReq and (params or cookie or not checkParams):
@@ -6258,8 +6274,8 @@ def parseRequestFile(reqFile, checkParams=True):
                     scheme = "https"
                     port = port or "443"
 
-                if not host:
-                    errMsg = "invalid format of a request file"
+                if not host and not url.startswith("http"):
+                    errMsg = "invalid format of a request file (missing header '%s')" % HTTP_HEADER.HOST
                     raise SqlmapSyntaxException(errMsg)
 
                 if not url.startswith("http"):

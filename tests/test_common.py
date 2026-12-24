@@ -560,6 +560,21 @@ class TestGetPartRun(unittest.TestCase):
 # from tests/test_common_parsers.py
 # =========================================================================== #
 
+class TestOpenFileEncoding(unittest.TestCase):
+    def test_utf16(self):
+        from lib.core.common import openFile
+
+        for encoding in ("utf-16", "utf-8", "utf-8-sig"):
+            handle, path = tempfile.mkstemp()
+            try:
+                os.write(handle, u"http://h/?id=1\r\n\u0161\r\n".encode(encoding))
+                os.close(handle)
+                with openFile(path) as f:
+                    self.assertEqual(f.read(), u"http://h/?id=1\r\n\u0161\r\n")
+            finally:
+                os.unlink(path)
+
+
 class TestParseRequestFileBurp(unittest.TestCase):
     """_parseBurpLog via parseRequestFile (plain '=====' log + Burp XML history)."""
 
@@ -574,6 +589,15 @@ class TestParseRequestFileBurp(unittest.TestCase):
         conf.scope = self._scope
         conf.method = self._method
         conf.headers = self._headers
+
+    def test_absolute_uri_without_host(self):
+        path = _write_temp("GET http://www.target.com:8080/vuln.php?id=1 HTTP/1.0\r\nUser-Agent: foobar\r\n\r\n", ".txt")
+        try:
+            targets = list(parseRequestFile(path))
+        finally:
+            os.unlink(path)
+
+        self.assertEqual(targets, [("http://www.target.com:8080/vuln.php?id=1", HTTPMETHOD.GET, None, None, (("User-Agent", "foobar"),))])
 
     def test_plain_burp_log_get(self):
         content = (
@@ -597,6 +621,16 @@ class TestParseRequestFileBurp(unittest.TestCase):
         self.assertEqual(cookie, "PHPSESSID=abc")
         self.assertIn(("Host", "www.target.com"), headers)
 
+    def test_conditional_headers_are_dropped(self):
+        for names in (("Host", "If-None-Match", "If-Modified-Since", "Connection"), ("host", "if-none-match", "if-modified-since", "connection")):
+            path = _write_temp("GET /vuln.php?id=1 HTTP/2\r\n%s: www.target.com\r\n%s: \"abc\"\r\n%s: x\r\n%s: keep-alive\r\n\r\n" % names, ".txt")
+            try:
+                targets = list(parseRequestFile(path))
+            finally:
+                os.unlink(path)
+
+            self.assertEqual(targets[0][4], ((names[0], "www.target.com"),))
+
     def test_chunked_body(self):
         for newline in ("\r\n", "\n"):
             path = _write_temp(newline.join(("POST /vuln.php HTTP/1.1", "Host: www.target.com", "Transfer-Encoding: chunked", "", "5;x=y", "id=1&", "3", "z=2", "0", "", "")), ".txt")
@@ -606,6 +640,23 @@ class TestParseRequestFileBurp(unittest.TestCase):
                 os.unlink(path)
 
             self.assertEqual((data, headers), ("id=1&z=2", (("Host", "www.target.com"),)))
+
+    def test_response_after_request(self):
+        path = _write_temp("GET /vuln.php?id=1 HTTP/1.1\r\nHost: www.target.com\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 5\r\nSet-Cookie: a=b\r\n\r\nhello", ".txt")
+        try:
+            targets = list(parseRequestFile(path))
+        finally:
+            os.unlink(path)
+
+        self.assertEqual(targets, [("http://www.target.com:80/vuln.php?id=1", HTTPMETHOD.GET, None, None, (("Host", "www.target.com"),))])
+
+        path = _write_temp("POST /vuln.php HTTP/1.1\r\nHost: www.target.com\r\n\r\nid=1&b=2\r\nHTTP/1.1 200 OK\r\nServer: foo\r\n\r\nhello", ".txt")
+        try:
+            targets = list(parseRequestFile(path))
+        finally:
+            os.unlink(path)
+
+        self.assertEqual([_[2] for _ in targets], ["id=1&b=2"])
 
     def test_burp_xml_history_base64_request(self):
         req = "GET /vuln.php?id=1 HTTP/1.1\r\nHost: www.target.com\r\nCookie: SID=xyz\r\n\r\n"
@@ -675,6 +726,15 @@ class TestParseRequestFileBurp(unittest.TestCase):
         self.assertEqual(method, HTTPMETHOD.POST)
         self.assertEqual(data, "user=admin&pw=1")
 
+    def test_request_line_with_trailing_space(self):
+        path = _write_temp("GET /vuln.php?id=1 HTTP/1.1 \nHost: www.target.com\n\n", ".txt")
+        try:
+            targets = list(parseRequestFile(path))
+        finally:
+            os.unlink(path)
+
+        self.assertEqual([_[:2] for _ in targets], [("http://www.target.com:80/vuln.php?id=1", HTTPMETHOD.GET)])
+
     def test_scope_filters_out_nonmatching(self):
         content = (
             "======================================================\n"
@@ -690,6 +750,16 @@ class TestParseRequestFileBurp(unittest.TestCase):
             os.unlink(path)
         self.assertEqual(targets, [])
 
+    def test_har_with_params_only(self):
+        entry = {"request": {"method": "POST", "url": "http://www.target.com/vuln.php", "headers": [], "postData": {"mimeType": "application/x-www-form-urlencoded", "params": [{"name": "id", "value": "1"}, {"name": "n", "value": "a b&c"}, {"name": "e"}]}}}
+        path = _write_temp(json.dumps({"log": {"entries": [entry]}}), ".har")
+        try:
+            targets = list(parseRequestFile(path))
+        finally:
+            os.unlink(path)
+
+        self.assertEqual([_[2] for _ in targets], ["id=1&n=a%20b%26c&e="])
+
     def test_invalid_entries_skipped(self):
         from lib.core.convert import getBytes
 
@@ -704,6 +774,15 @@ class TestParseRequestFileBurp(unittest.TestCase):
             finally:
                 os.unlink(path)
             self.assertEqual([_[0].replace(":80/", "/") for _ in targets], ["http://www.target.com/vuln.php?id=1"])
+
+    def test_zap_log(self):
+        path = _write_temp("===1 ==========\r\nGET http://h/a?id=1 HTTP/1.1\r\nHost: h\r\n\r\n\r\n\r\n===2 ==========\r\nPOST http://h/b HTTP/1.1\r\nHost: h\r\nContent-Length: 8\r\n\r\nid=1&b=2\r\n", ".txt")
+        try:
+            targets = list(parseRequestFile(path))
+        finally:
+            os.unlink(path)
+
+        self.assertEqual([_[:3] for _ in targets], [("http://h/a?id=1", HTTPMETHOD.GET, None), ("http://h/b", HTTPMETHOD.POST, "id=1&b=2")])
 
     def test_large_burp_log(self):
         # Note: search for the entry header line used to take a quadratic time (i.e. minutes for the content used here)
@@ -744,6 +823,18 @@ class TestParseRequestFileBurp(unittest.TestCase):
                 os.unlink(path)
 
             self.assertEqual([_[0] for _ in targets], ["https://www.target.com:8443/?id=1"])
+
+
+class TestParseRequestFileSeparator(unittest.TestCase):
+    def test_separator_inside_body(self):
+        body = '{"text": "http://foo.bar:80/ ============", "id": 1}'
+        path = _write_temp("POST /vuln.php HTTP/1.1\r\nHost: www.target.com\r\nContent-Type: application/json\r\n\r\n%s" % body, ".txt")
+        try:
+            targets = list(parseRequestFile(path))
+        finally:
+            os.unlink(path)
+
+        self.assertEqual([_[2] for _ in targets], [body])
 
 
 class TestParseRequestFileWebScarab(unittest.TestCase):

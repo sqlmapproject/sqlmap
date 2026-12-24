@@ -338,6 +338,26 @@ class TestSetHostname(unittest.TestCase):
             self.assertEqual(conf.hostname, "preexisting")
 
 
+class TestSetRequestFromFile(unittest.TestCase):
+    def test_file_names(self):
+        directory = tempfile.mkdtemp()
+        try:
+            paths_ = [os.path.join(directory, _) for _ in ("a.txt", "b.txt", "c,d.txt")]
+            for i, path in enumerate(paths_):
+                with open(path, "w") as f:
+                    f.write("GET /%d?id=1 HTTP/1.1\nHost: h\n\n" % i)
+            for value, count in (("%s, %s" % tuple(paths_[:2]), 2), ('"%s"' % paths_[0], 1), (paths_[2], 1)):
+                with _preserve(conf, "requestFile", "secondReq", "data", "cookie", "multipleTargets", "scope", "headers", "method"), _preserve(kb, "targets"):
+                    for key in ("secondReq", "data", "cookie", "scope", "headers", "method"):
+                        conf[key] = None
+                    kb.targets = set()
+                    conf.requestFile = value
+                    option._setRequestFromFile()
+                    self.assertEqual(len(kb.targets), count)
+        finally:
+            shutil.rmtree(directory)
+
+
 class TestSetHTTPHeaderSetters(unittest.TestCase):
     def test_referer_appended(self):
         with _preserve(conf, "referer", "httpHeaders"):
@@ -398,6 +418,17 @@ class TestSetHTTPUserAgent(unittest.TestCase):
             self.assertEqual(uas, ["Already/1.0"])
 
 
+class TestSetStdinPipeTargets(unittest.TestCase):
+    def test_targets_without_scheme(self):
+        lines = ("www.site.com/index.php?id=1", "my-site.example.com:8080/x/a.pl?id=1", "127.0.0.1:81/a?id=1", "site.info?id=1", "# comment", "/index.php?id=1", "1,http://x.com/a.php?id=1")
+        with _preserve(conf, "url", "direct", "logFile", "bulkFile", "requestFile", "googleDork", "openApiFile", "stdinPipe", "method", "data", "cookie"), _preserve(kb, "targets"):
+            for key in ("url", "direct", "logFile", "bulkFile", "requestFile", "googleDork", "openApiFile"):
+                conf[key] = None
+            conf.stdinPipe = iter(["%s\n" % _ for _ in lines])
+            option._setStdinPipeTargets()
+            self.assertEqual([_[0] for _ in kb.targets], list(lines[:4]) + ["http://x.com/a.php?id=1"])
+
+
 class TestSetHTTPExtraHeaders(unittest.TestCase):
     def test_parses_newline_separated(self):
         with _preserve(conf, "headers", "httpHeaders", "requestFile", "encoding"):
@@ -414,6 +445,13 @@ class TestSetHTTPExtraHeaders(unittest.TestCase):
             option._setHTTPExtraHeaders()
             self.assertIn(("X-A", "1"), conf.httpHeaders)
             self.assertIn(("X-B", "2"), conf.httpHeaders)
+
+    def test_body_length_headers_are_ignored(self):
+        with _preserve(conf, "headers", "httpHeaders", "requestFile", "encoding"):
+            conf.httpHeaders = []
+            conf.headers = "content-length: 3\nX-A: 1\nTransfer-Encoding: chunked"
+            option._setHTTPExtraHeaders()
+            self.assertEqual(conf.httpHeaders, [("X-A", "1")])
 
     def test_invalid_header_raises(self):
         with _preserve(conf, "headers", "httpHeaders", "requestFile", "encoding"):
@@ -537,6 +575,15 @@ class TestCleanupOptions(_BackendGuard):
             option._cleanupOptions()
             self.assertEqual(conf.testParameter, ["id", "name"])
 
+    def test_names_with_stray_commas(self):
+        with _preserve(conf, "db", "tbl", *self._KEYS), _preserve(kb, "explicitSettings", "randomPool", "dbmsFilter", "adjustTimeDelay"):
+            kb.explicitSettings = set()
+            kb.randomPool = {}
+            self._base()
+            conf.db, conf.tbl, conf.col = " testdb", "users, creds,", "id,, user name , surname"
+            option._cleanupOptions()
+            self.assertEqual((conf.db, conf.tbl, conf.col), ("testdb", "users,creds", "id,user name,surname"))
+
     def test_exclude_list(self):
         with _preserve(conf, *self._KEYS), _preserve(kb, "explicitSettings", "randomPool", "dbmsFilter", "adjustTimeDelay"):
             kb.explicitSettings = set()
@@ -631,6 +678,20 @@ class TestCleanupOptions(_BackendGuard):
             option._cleanupOptions()
             self.assertTrue(conf.url.startswith("http://"), msg=conf.url)
 
+    def test_url_quotes_and_scheme(self):
+        with _preserve(conf, *self._KEYS), _preserve(kb, "explicitSettings", "randomPool", "dbmsFilter", "adjustTimeDelay"):
+            kb.explicitSettings = set()
+            kb.randomPool = {}
+            for url, expected in (("'http://h/?id=1'", "http://h/?id=1"), ("'http://h/?id=1", "http://h/?id=1"), ('"h/?id=1"', "http://h/?id=1"), ("http://h/?id='1'", "http://h/?id='1'")):
+                self._base()
+                conf.url = url
+                option._cleanupOptions()
+                self.assertEqual(conf.url, expected)
+            for url in ("ftp://h/?id=1", "http:/h/?id=1", "htp://h/?id=1"):
+                self._base()
+                conf.url = url
+                self.assertRaises(SqlmapSyntaxException, option._cleanupOptions)
+
     def test_url_credentials_extracted_to_basic_auth(self):
         with _preserve(conf, *self._KEYS), _preserve(kb, "explicitSettings", "randomPool", "dbmsFilter", "adjustTimeDelay"), \
                 _preserve(conf, "authType", "authCred"):
@@ -644,6 +705,23 @@ class TestCleanupOptions(_BackendGuard):
             self.assertNotIn("user:pass@", conf.url)
             self.assertEqual(conf.authCred, "user:pass")
 
+    def test_url_credentials_special(self):
+        for url, authType, authCred, expected in (
+            ("http://user:p%40s+s@example.com/?id=1", None, None, (AUTH_TYPE.BASIC, "user:p@s+s")),
+            ("http://john@corp.com:pass@example.com/?id=1", None, None, (AUTH_TYPE.BASIC, "john@corp.com:pass")),
+            ("http://user:pass@example.com/?id=1", "Digest", None, ("Digest", "user:pass")),
+            ("http://user:pass@example.com/?id=1", "Basic", "foo:bar", ("Basic", "foo:bar")),
+        ):
+            with _preserve(conf, *self._KEYS), _preserve(kb, "explicitSettings", "randomPool", "dbmsFilter", "adjustTimeDelay"), \
+                    _preserve(conf, "authType", "authCred", "authFile"):
+                kb.explicitSettings = set()
+                kb.randomPool = {}
+                self._base()
+                conf.url, conf.authType, conf.authCred, conf.authFile = url, authType, authCred, None
+                option._cleanupOptions()
+                self.assertEqual(conf.url, "http://example.com/?id=1")
+                self.assertEqual((conf.authType, conf.authCred), expected)
+
     def test_random_pool_from_rparam(self):
         with _preserve(conf, *self._KEYS), _preserve(kb, "explicitSettings", "randomPool", "dbmsFilter", "adjustTimeDelay"):
             kb.explicitSettings = set()
@@ -653,6 +731,16 @@ class TestCleanupOptions(_BackendGuard):
             option._cleanupOptions()
             self.assertEqual(conf.rParam, ["id"])
             self.assertEqual(kb.randomPool["id"], ["1", "2", "3"])
+
+    def test_pasted_header_names(self):
+        with _preserve(conf, *self._KEYS), _preserve(kb, "explicitSettings", "randomPool", "dbmsFilter", "adjustTimeDelay"), \
+                _preserve(conf, "referer", "host"):
+            kb.explicitSettings = set()
+            kb.randomPool = {}
+            self._base()
+            conf.cookie, conf.agent, conf.referer, conf.host = "Cookie: a=1; b=2", "user-agent: foo", "Referer: http://h/", "h:80"
+            option._cleanupOptions()
+            self.assertEqual((conf.cookie, conf.agent, conf.referer, conf.host), ("a=1; b=2", "foo", "http://h/", "h:80"))
 
     def test_code_cast_to_int(self):
         with _preserve(conf, *self._KEYS), _preserve(kb, "explicitSettings", "randomPool", "dbmsFilter", "adjustTimeDelay"):

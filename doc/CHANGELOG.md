@@ -149,6 +149,8 @@
 * `--tables` (along with `--dump` and `--search`) now covers views on PostgreSQL, SQLite and Firebird.
 * Custom queries (`--sql-query`, `--sql-shell` and `--sql-file`) now work with multiple columns, `ORDER BY`, `GROUP BY` and `UNION` on H2, HSQLDB, Apache Derby, MonetDB, CrateDB, ClickHouse and Firebird too.
 * Custom queries can now be typed carelessly: in lowercase, without spaces (e.g. `select*from users`), with quoted names (e.g. `` `it's` ``), comments, and more statements in one line. sqlmap now also tells you when a query probably failed.
+* Corrected the reading of request files: UTF-16 files (e.g. from Windows PowerShell), a response saved after the request, lowercase headers from HTTP/2, and HAR files with only the parsed parameters.
+* Corrected the targets from the standard input. A URL without `http://` and with a page name (e.g. `www.site.com/index.php?id=1`) was sent to a wrong host.
 * Corrected `--os-cmd` on H2. Command was run again with each request of the blind technique.
 * Corrected the data retrieved with the error-based technique on H2 (doubled backslashes and quotes).
 * Corrected the detection on pages with changing numbers next to the affected content.
@@ -176,6 +178,9 @@
 * The names of the databases, tables, and columns now keep their letter case. On Oracle, IBM DB2, Firebird, H2, and others, sqlmap still turns a name like `-T users` into upper case, but a quoted one (e.g. `-T '"MyTable"'`) is used as it is.
 * The error-based and the blind dumps now send one or two more requests for each table. They use them to find a safe order of the rows.
 * The option `-D` now works like the statement `USE` for custom queries (`--sql-query`, `--sql-shell`, and `--sql-file`). A table name without a database is taken from that database, if the table exists there.
+* A GET request with a body (e.g. from `-r`) is now really sent as GET. Before, it went out as POST.
+* The headers `Content-Length` and `Transfer-Encoding` given with `-H` or `--headers` are now ignored. sqlmap sets them on its own.
+* The options `--auth-type` and `--auth-cred` now override the credentials from the URL.
 * JSON and XML values with the same name are now all tested. The second one is shown as (e.g.) `JSON #2 id`.
 * Names with special characters (e.g. `Price (USD)`), reserved words, and quotes can now be dumped.
 * The options `--skip`, `--param-exclude`, `--param-del`, and `-p` now also apply to the non-SQL switches (e.g. `--nosql`).

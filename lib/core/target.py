@@ -176,20 +176,20 @@ def _setRequestParams():
                             break
                     else:
                         conf.httpHeaders.append((HTTP_HEADER.ACCEPT, grpcWebContentType))
+                conf.data = getattr(conf.data, UNENCODED_ORIGINAL_VALUE, conf.data)
                 if not (kb.processUserMarks and kb.customInjectionMark in conf.data):
-                    conf.data = getattr(conf.data, UNENCODED_ORIGINAL_VALUE, conf.data)
                     conf.data = conf.data.replace(kb.customInjectionMark, ASTERISK_MARKER)
                     # Note: proper JSON string matching (e.g. "x\\" ends with an escaped backslash, not with an escaped quote)
                     conf.data = re.sub(r'("(?P<name>[^"]+)"\s*:\s*"(?:[^"\\]|\\.)*)"', functools.partial(process, repl=r'\g<1>%s"' % kb.customInjectionMark), conf.data)
                     conf.data = re.sub(r'("(?P<name>[^"]+)"\s*:\s*")"', functools.partial(process, repl=r'\g<1>%s"' % kb.customInjectionMark), conf.data)
-                    conf.data = re.sub(r'("(?P<name>[^"]+)"\s*:\s*)(-?\d[\d\.]*)\b', functools.partial(process, repl=r'\g<1>\g<3>%s' % kb.customInjectionMark), conf.data)
+                    conf.data = re.sub(r'("(?P<name>[^"]+)"\s*:\s*)(-?\d[\d\.]*(?:[eE][+-]?\d+)?)\b', functools.partial(process, repl=r'\g<1>\g<3>%s' % kb.customInjectionMark), conf.data)
                     conf.data = re.sub(r'("(?P<name>[^"]+)"\s*:\s*)((true|false|null))\b', functools.partial(process, repl=r'\g<1>\g<3>%s' % kb.customInjectionMark), conf.data)
                     for match in re.finditer(r'(?P<name>[^"]+)"\s*:\s*\[([^\]]+)\]', conf.data):
                         if not (conf.testParameter and match.group("name") not in conf.testParameter):
                             _ = match.group(2)
                             if kb.customInjectionMark not in _:  # Note: only for unprocessed (simple) forms - i.e. non-associative arrays (e.g. [1,2,3])
                                 _ = re.sub(r'("[^"]+)"', r'\g<1>%s"' % kb.customInjectionMark, _)
-                                _ = re.sub(r'(\A|,|\s+)(-?\d[\d\.]*\b)', r'\g<0>%s' % kb.customInjectionMark, _)
+                                _ = re.sub(r'(\A|,|\s+)(-?\d[\d\.]*(?:[eE][+-]?\d+)?\b)', r'\g<0>%s' % kb.customInjectionMark, _)
                                 conf.data = conf.data.replace(match.group(0), match.group(0).replace(match.group(2), _))
 
         elif re.search(JSON_LIKE_RECOGNITION_REGEX, conf.data):
@@ -201,8 +201,8 @@ def _setRequestParams():
                 raise SqlmapUserQuitException
             elif choice == 'Y':
                 kb.postHint = POST_HINT.JSON_LIKE
+                conf.data = getattr(conf.data, UNENCODED_ORIGINAL_VALUE, conf.data)
                 if not (kb.processUserMarks and kb.customInjectionMark in conf.data):
-                    conf.data = getattr(conf.data, UNENCODED_ORIGINAL_VALUE, conf.data)
                     conf.data = conf.data.replace(kb.customInjectionMark, ASTERISK_MARKER)
                     if '"' in conf.data:
                         conf.data = re.sub(r'((?P<name>"[^"]+"|\w+)\s*:\s*"[^"]+)"', functools.partial(process, repl=r'\g<1>%s"' % kb.customInjectionMark), conf.data)
@@ -233,8 +233,8 @@ def _setRequestParams():
                 raise SqlmapUserQuitException
             elif choice == 'Y':
                 kb.postHint = POST_HINT.SOAP if "soap" in conf.data.lower() else POST_HINT.XML
+                conf.data = getattr(conf.data, UNENCODED_ORIGINAL_VALUE, conf.data)
                 if not (kb.processUserMarks and kb.customInjectionMark in conf.data):
-                    conf.data = getattr(conf.data, UNENCODED_ORIGINAL_VALUE, conf.data)
                     conf.data = conf.data.replace(kb.customInjectionMark, ASTERISK_MARKER)
                     conf.data = re.sub(r"(<(?P<name>[^>]+)( [^<]*)?>)([^<]+)(</\2)", functools.partial(process, repl=r"\g<1>\g<4>%s\g<5>" % kb.customInjectionMark), conf.data)
 
@@ -263,10 +263,10 @@ def _setRequestParams():
                 raise SqlmapUserQuitException
             elif choice == 'Y':
                 kb.postHint = POST_HINT.MULTIPART
+                conf.data = getattr(conf.data, UNENCODED_ORIGINAL_VALUE, conf.data)
                 if not (kb.processUserMarks and kb.customInjectionMark in conf.data):
-                    conf.data = getattr(conf.data, UNENCODED_ORIGINAL_VALUE, conf.data)
                     conf.data = conf.data.replace(kb.customInjectionMark, ASTERISK_MARKER)
-                    conf.data = re.sub(r"(?si)(Content-Disposition:[^\n]+\s+name=\"(?P<name>[^\"]+)\"(?:[^fb]|f(?!ilename=)|b(?!oundary=))*?)((%s)--)" % ("\r\n" if "\r\n" in conf.data else '\n'),
+                    conf.data = re.sub(r"(?si)(Content-Disposition:[^\n]+\s+name=\"?(?P<name>(?<=\")[^\"]+|(?<==)[^\"\s;]+)\"?(?:[^fb]|f(?!ilename=)|b(?!oundary=))*?)((%s)--)" % ("\r\n" if "\r\n" in conf.data else '\n'),
                                        functools.partial(process, repl=r"\g<1>%s\g<3>" % kb.customInjectionMark), conf.data)
 
         # a gRPC-Web body that was NOT accepted as GRPC_WEB (declined prompt) must be sent verbatim,
@@ -831,7 +831,7 @@ def initTargetEnv():
 
         for key, value in conf.httpHeaders:
             if key.upper() == HTTP_HEADER.CONTENT_TYPE.upper():
-                kb.postUrlEncode = "urlencoded" in value
+                kb.postUrlEncode = "urlencoded" in value.lower()
                 break
 
         if kb.postUrlEncode:

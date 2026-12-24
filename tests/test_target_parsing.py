@@ -233,6 +233,14 @@ class TestInitTargetEnv(_TargetTestBase):
         # the raw (still-encoded) original is preserved as an attribute for later re-encoding
         self.assertEqual(getattr(conf.data, UNENCODED_ORIGINAL_VALUE, None), "id=a%20b")
 
+    def test_content_type_letter_case(self):
+        self._base()
+        conf.url = "http://h/"
+        conf.data = "id=a%20b"
+        conf.httpHeaders = [("Content-Type", "Application/X-WWW-Form-Urlencoded")]
+        initTargetEnv()
+        self.assertTrue(kb.postUrlEncode)
+
     def test_non_urlencoded_content_type_skips_decode(self):
         self._base()
         conf.url = "http://h/"
@@ -279,6 +287,17 @@ class TestSetRequestParams(_TargetTestBase):
         _setRequestParams()
         self.assertEqual(conf.parameters[None], "direct connection")
 
+    def test_custom_mark_keeps_raw_body(self):
+        for data in ('{"token": "a+b/%2B=", "id": "1*"}', "<r><token>a+b/%2B=</token><id>1*</id></r>"):
+            self._fresh()
+            conf.method = HTTPMETHOD.POST
+            conf.batch = True
+            conf.base64Parameter = None
+            conf.data = data
+            initTargetEnv()
+            _setRequestParams()
+            self.assertEqual(conf.parameters[PLACE.CUSTOM_POST], data)
+
     def test_get_parameters_split(self):
         self._fresh()
         conf.parameters = {PLACE.GET: "id=1&name=foo"}
@@ -306,6 +325,14 @@ class TestSetRequestParams(_TargetTestBase):
         self.assertFalse(thread.is_alive())
         self.assertEqual(conf.parameters[PLACE.CUSTOM_POST], '{"id":"\\\\g<1>*","name":"x*"}')
 
+    def test_json_exponents(self):
+        self._fresh()
+        conf.method = HTTPMETHOD.POST
+        conf.batch = True
+        conf.data = '{"a": -1.5e+10, "b": 1E3, "c": 1.0, "d": [2e5, 3]}'
+        _setRequestParams()
+        self.assertEqual(conf.parameters[PLACE.CUSTOM_POST], '{"a": -1.5e+10*, "b": 1E3*, "c": 1.0*, "d": [2e5*, 3*]}')
+
     def test_same_names_are_all_testable(self):
         for data in ('{"a": {"id": 1}, "b": {"id": 2}}', "<r><id>1</id><id>2</id></r>"):
             self._fresh()
@@ -316,6 +343,16 @@ class TestSetRequestParams(_TargetTestBase):
             self.assertEqual(sorted(_.split('*')[0][-1] for _ in conf.paramDict[PLACE.CUSTOM_POST].values()), ['1', '2'])
             self.assertEqual(set(_.split(' ')[-1] for _ in conf.paramDict[PLACE.CUSTOM_POST]), set(("id",)))  # Note: used by e.g. option '--skip'
 
+    def test_multipart_names(self):
+        for name in ('"id"', "id", '"i;d"'):  # Note: unquoted ones are used by e.g. .NET (HttpClient)
+            self._fresh()
+            conf.method = HTTPMETHOD.POST
+            conf.batch = True
+            conf.data = "--X\r\nContent-Disposition: form-data; name=%s\r\n\r\n1\r\n--X\r\nContent-Disposition: form-data; name=foo; filename=bar\r\n\r\n2\r\n--X--\r\n" % name
+            _setRequestParams()
+            self.assertEqual(list(conf.paramDict[PLACE.CUSTOM_POST]), ["MULTIPART %s" % name.strip('"')])
+            self.assertIn("\r\n\r\n1*\r\n", conf.parameters[PLACE.CUSTOM_POST])
+
     def test_cookie_parameters_split(self):
         self._fresh()
         conf.parameters = {PLACE.GET: "id=1"}
@@ -324,6 +361,20 @@ class TestSetRequestParams(_TargetTestBase):
         _setRequestParams()
         self.assertIn(PLACE.COOKIE, conf.paramDict)
         self.assertEqual(dict(conf.paramDict[PLACE.COOKIE]), {"sess": "abc", "uid": "5"})
+
+    def test_media_range_is_not_custom_mark(self):
+        self._fresh()
+        conf.parameters = {PLACE.GET: "id=1"}
+        conf.url = "http://h/?id=1"
+        conf.batch = True
+        for value in ("image/avif,image/webp,image/*,*/*;q=0.8", "image/*", "text/*;q=0.5, image/*"):
+            conf.httpHeaders = [("Accept", value)]
+            _setRequestParams()
+            self.assertNotIn(PLACE.CUSTOM_HEADER, conf.paramDict)
+            self.assertEqual(conf.httpHeaders, [("Accept", value)])
+        conf.httpHeaders = [("X-Foo", "image/1*")]
+        _setRequestParams()
+        self.assertIn(PLACE.CUSTOM_HEADER, conf.paramDict)
 
     def test_user_agent_header_is_testable(self):
         self._fresh()

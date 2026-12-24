@@ -616,7 +616,7 @@ COMMON_PASSWORDS = ("123456", "123456789", "12345678", "password", "qwerty", "12
 WEBSCARAB_SPLITTER = "### Conversation"
 
 # Splitter used between requests in BURP log files
-BURP_REQUEST_REGEX = r"={10,}\s+([A-Z]{3,} .+?)\s+(={10,}|\Z)"
+BURP_REQUEST_REGEX = r"={10,}\s+([A-Z]{3,} .+?)\s+(?=(?:=+ ?\d+ )?={10,}|\Z)"  # Note: numbered separators are used by e.g. ZAP ('===2 ==========')
 
 # Regex used for parsing XML Burp saved history items
 BURP_XML_HISTORY_REGEX = r'<port>(\d+)</port>\s*(?:<protocol>\s*(https?)\s*</protocol>)?.*?<request base64="true"><!\[CDATA\[([^]]+)'
@@ -907,7 +907,7 @@ MAX_SITEMAP_URLS = 100000
 # Note: the ';q=' quality-value class excludes '*' so a user-placed injection mark right after a
 # quality value (e.g. 'Accept: ...;q=0.9*') is not swallowed (ref: #5357 - header injection was then
 # missed on a GET lacking a Content-Length header, which is otherwise what forces params detection)
-PROBLEMATIC_CUSTOM_INJECTION_PATTERNS = r"(((?<![^,\s/])\*)?;q=[^;'*]+)|(\*/\*)"
+PROBLEMATIC_CUSTOM_INJECTION_PATTERNS = r"(((?<![^,\s/])\*)?;q=[^;,'*]+)|(\*/\*)|((?<![^,\s'])(application|audio|font|image|text|video)/\*(?=[,;\s']|\Z))"
 
 # Template used for common table existence check
 BRUTE_TABLE_EXISTS_TEMPLATE = "EXISTS(SELECT %d FROM %s)"

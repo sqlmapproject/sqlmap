@@ -313,8 +313,8 @@ def _setRequestFromFile():
     """
 
     if conf.requestFile:
-        for requestFile in re.split(PARAMETER_SPLITTING_REGEX, conf.requestFile):
-            requestFile = safeExpandUser(requestFile)
+        for requestFile in [conf.requestFile] if os.path.isfile(conf.requestFile) else re.split(PARAMETER_SPLITTING_REGEX, conf.requestFile):
+            requestFile = safeExpandUser(requestFile.strip(" '\""))
             url = None
             seen = set()
 
@@ -467,7 +467,7 @@ def _setStdinPipeTargets():
                         line = None
 
                     if line:
-                        match = re.search(r"\b(https?://[^\s'\"]+|[\w.]+\.\w{2,3}[/\w+]*\?[^\s'\"]+)", line, re.I)
+                        match = re.search(r"\bhttps?://[^\s'\"]+|(?<![\w./:-])(?:localhost|[\w-]+(?:\.[\w-]+)+)(?::\d+)?(?:/[^\s'\"?]*)?\?[^\s'\"]+", line, re.I)
                         if match:
                             return (match.group(0), conf.method, conf.data, conf.cookie, None)
                         # Note: a non-empty line that is not a target (blank line, comment,
@@ -1592,7 +1592,7 @@ def _setHTTPAuthentication():
             errMsg = "HTTP %s authentication credentials " % authType
             errMsg += "value must be in format 'username:password'"
         elif authType == AUTH_TYPE.BEARER:
-            conf.httpHeaders.append((HTTP_HEADER.AUTHORIZATION, "Bearer %s" % conf.authCred.strip()))
+            conf.httpHeaders.append((HTTP_HEADER.AUTHORIZATION, "Bearer %s" % re.sub(r"(?i)\ABearer\s+", "", conf.authCred.strip())))
             return
         elif authType in (AUTH_TYPE.NTLM, AUTH_TYPE.NEGOTIATE):
             # Note: the DOMAIN\username part is colon-free, so the password group takes the full
@@ -1661,7 +1661,10 @@ def _setHTTPExtraHeaders():
             elif headerValue.count(':') >= 1:
                 header, value = (_.lstrip() for _ in headerValue.split(":", 1))
 
-                if header and value:
+                if header.strip().upper() in (HTTP_HEADER.CONTENT_LENGTH.upper(), HTTP_HEADER.TRANSFER_ENCODING.upper()):
+                    warnMsg = "ignoring provided HTTP header '%s' as it is set automatically" % header.strip()
+                    logger.warning(warnMsg)
+                elif header and value:
                     # Note: Cookie header provided this way is treated as --cookie (i.e. its parameters become testable)
                     if header.upper() == HTTP_HEADER.COOKIE.upper() and not conf.cookie:
                         conf.cookie = value
@@ -2015,6 +2018,10 @@ def _cleanupOptions():
     else:
         conf.skip = []
 
+    for key, header in (("cookie", HTTP_HEADER.COOKIE), ("agent", HTTP_HEADER.USER_AGENT), ("referer", HTTP_HEADER.REFERER), ("host", HTTP_HEADER.HOST)):
+        if conf.get(key):
+            conf[key] = re.sub(r"(?i)\A\s*%s:\s*" % header, "", conf[key])  # Note: e.g. --cookie="Cookie: foo=bar"
+
     if conf.cookie:
         conf.cookie = re.sub(r"[\r\n]", "", conf.cookie)
 
@@ -2022,7 +2029,10 @@ def _cleanupOptions():
         conf.delay = float(conf.delay)
 
     if conf.url:
-        conf.url = conf.url.strip().lstrip('/')
+        conf.url = re.sub(r"\A(['\"])(.*?)\1?\Z", r"\2", conf.url.strip()).lstrip('/')  # Note: e.g. single quotes are not stripped by the Windows command prompt
+        if re.search(r"(?i)\A(?!(http|ws)s?://)(https?:/|\w+://)", conf.url):
+            errMsg = "invalid target URL ('%s'). It should start with 'http(s)://' or 'ws(s)://'" % conf.url
+            raise SqlmapSyntaxException(errMsg)
         if not re.search(r"\A\w+://", conf.url):
             conf.url = "http://%s" % conf.url
 
@@ -2116,13 +2126,15 @@ def _cleanupOptions():
         conf.retries = min(conf.retries, MAX_CONNECT_RETRIES)
 
     if conf.url:
-        match = re.search(r"\A(\w+://)?([^/@?]+)@", conf.url)
+        match = re.search(r"\A(\w+://)?([^/?#]+)@", conf.url)
         if match:
             credentials = match.group(2)
             conf.url = conf.url.replace("%s@" % credentials, "", 1)
 
-            conf.authType = AUTH_TYPE.BASIC
-            conf.authCred = credentials if ':' in credentials else "%s:" % credentials
+            if not conf.authCred and not conf.authFile:  # Note: explicit options override the ones from URL
+                credentials = urldecode(credentials, convall=True, spaceplus=False)
+                conf.authType = conf.authType or AUTH_TYPE.BASIC
+                conf.authCred = credentials if ':' in credentials else "%s:" % credentials
 
     if conf.code:
         conf.code = int(conf.code)
@@ -2161,7 +2173,7 @@ def _cleanupOptions():
 
     for _ in ("db", "tbl", "col"):
         if conf.get(_):
-            conf[_] = re.sub(r"\s*,\s*", ',', conf[_])
+            conf[_] = re.sub(r"\s*,[\s,]*", ',', conf[_]).strip(", ")  # Note: e.g. -C "id,,name" or -T " users"
 
     if conf.exclude:
         regex = False
