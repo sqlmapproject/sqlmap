@@ -424,7 +424,7 @@
     <dbms value="Microsoft Access">
         <cast query="RTRIM(CVAR(%s))"/>
         <length query="LEN(RTRIM(CVAR(%s)))"/>
-        <isnull query="IIF(LEN(%s)=0,' ',%s)"/>
+        <isnull query="IIF(%s IS NULL,' ',%s)"/>
         <delimiter query="&amp;"/>
         <limit query="TOP %d"/>
         <limitregexp query="\s+TOP\s+([\d]+)"/>
@@ -437,7 +437,8 @@
         <substring query="MID((%s),%d,%d)"/>
         <concatenate query="%s&amp;%s"/>
         <case query="SELECT (IIF(%s,1,0))"/>
-        <inference query="ASCW(MID((%s),%d,1))>%d"/>
+        <!-- Note: ASCW() returns negative values for characters above 0x7FFF -->
+        <inference query="(65536+ASCW(MID((%s),%d,1))) MOD 65536>%d"/>
         <banner/>
         <!--CURRENTUSER() is not available outside the MS Access query tool itself-->
         <current_user/>
@@ -454,7 +455,8 @@
         </tables>
         <dump_table>
             <inband query="SELECT %s FROM %s"/>
-            <blind query="SELECT MIN(%s) FROM %s WHERE CVAR(%s)>'%s'" query2="SELECT TOP 1 %s FROM %s WHERE CVAR(%s) LIKE '%s'" count="SELECT COUNT(*) FROM %s" count2="SELECT COUNT(*) FROM (SELECT DISTINCT %s FROM %s)"/>
+            <!-- Note: a pivot can't be NULL or blank (cf. initial pivot value ' '), while its values have to be compared (and ordered) as text -->
+            <blind query="SELECT MIN(CVAR(%s)) FROM %s WHERE CVAR(%s)>'%s'" query2="SELECT TOP 1 %s FROM %s WHERE CVAR(%s)='%s'" count="SELECT COUNT(*) FROM %s" count2="SELECT COUNT(*) FROM (SELECT DISTINCT %s AS qq FROM %s) WHERE CVAR(qq)>' '"/>
         </dump_table>
         <users/>
         <privileges/>

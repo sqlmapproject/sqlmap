@@ -764,6 +764,12 @@ MIN_ERROR_CHUNK_LENGTH = 8
 # Maximum chunk length used for retrieving data over error based payloads
 MAX_ERROR_CHUNK_LENGTH = 1024
 
+# Chunk length used for retrieving longer entries over UNION on Microsoft Access (Note: results of expressions are being trimmed to 255 characters there)
+ACCESS_UNION_CHUNK_LENGTH = 200
+
+# Number of (most) common table names to try inside of the FROM clause (Note: mandatory in UNION on Microsoft Access) if system tables are not available
+ACCESS_UNION_TABLES_LIMIT = 50
+
 # Do not escape the injected statement if it contains any of the following SQL keywords
 EXCLUDE_UNESCAPE = ("WAITFOR DELAY '", " INTO DUMPFILE ", " INTO OUTFILE ", "CREATE ", "BULK ", "EXEC ", "RECONFIGURE ", "DECLARE ", "LOAD DATA INFILE ", "'%s'" % CHAR_INFERENCE_MARK)
 

@@ -332,7 +332,7 @@ def _goInferenceProxy(expression, fromUser=False, batch=False, unpack=True, char
 
                 return outputs
 
-    elif Backend.getIdentifiedDbms() in FROM_DUMMY_TABLE and expression.upper().startswith("SELECT ") and " FROM " not in expression.upper():
+    elif Backend.getIdentifiedDbms() in FROM_DUMMY_TABLE and not Backend.isDbms(DBMS.ACCESS) and expression.upper().startswith("SELECT ") and " FROM " not in expression.upper():     # Note: dummy table is not always available on Microsoft Access (cf. bisection())
         expression += FROM_DUMMY_TABLE[Backend.getIdentifiedDbms()]
 
     outputs = _goInferenceFields(expression, expressionFields, expressionFieldsList, payload, charsetType=charsetType, firstChar=firstChar, lastChar=lastChar, dump=dump)
@@ -718,6 +718,9 @@ def getValue(expression, blind=True, union=True, error=True, time=True, fromUser
                 elif query.startswith("SELECT DISTINCT "):  # Note: nested ones (e.g. from agent.forgeUserQuery()) are perfectly fine
                     singleTimeWarnMessage("DISTINCT is not supported in provided SQL queries (results can contain duplicates)")
                     query = query.replace("DISTINCT ", "", 1)
+                elif Backend.isDbms(DBMS.ACCESS) and query.startswith("SELECT DISTINCT("):
+                    singleTimeWarnMessage("DISTINCT is not supported in provided SQL queries (results can contain duplicates)")
+                    query = re.sub(r"\ASELECT DISTINCT\(([^()]+)\)", r"SELECT \g<1>", query)
 
             if not conf.forceDns:
                 if union and isTechniqueAvailable(PAYLOAD.TECHNIQUE.UNION):

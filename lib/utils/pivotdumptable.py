@@ -28,6 +28,7 @@ from lib.core.data import logger
 from lib.core.data import queries
 from lib.core.dicts import DUMP_REPLACEMENTS
 from lib.core.enums import CHARSET_TYPE
+from lib.core.enums import DBMS
 from lib.core.enums import EXPECTED
 from lib.core.exception import SqlmapConnectionException
 from lib.core.exception import SqlmapNoneDataException
@@ -48,6 +49,7 @@ def pivotDumpTable(table, colList, count=None, blind=True, alias=None):
     validColumnList = False
     validPivotValue = False
     compositePivot = None
+    duplicates = False
 
     if count is None:
         query = dumpNode.count % table
@@ -95,6 +97,8 @@ def pivotDumpTable(table, colList, count=None, blind=True, alias=None):
             logger.warning(warnMsg)
 
     if not validPivotValue:
+        distinct = 0
+
         for column in colList:
             infoMsg = "fetching number of distinct "
             infoMsg += "values for column '%s'" % decodeIdentificator(column.replace(("%s." % alias) if alias else "", ""))
@@ -106,6 +110,7 @@ def pivotDumpTable(table, colList, count=None, blind=True, alias=None):
 
             if isNumPosStrValue(value):
                 validColumnList = True
+                distinct = max(distinct, int(value))
 
                 if value == count:
                     infoMsg = "using column '%s' as a pivot " % decodeIdentificator(column.replace(("%s." % alias) if alias else "", ""))
@@ -117,7 +122,7 @@ def pivotDumpTable(table, colList, count=None, blind=True, alias=None):
                     colList.insert(0, column)
                     break
 
-        if not validColumnList:
+        if not validColumnList and not Backend.isDbms(DBMS.ACCESS):     # Note: longer values can't be used in DISTINCT there
             errMsg = "all provided column name(s) are non-existent"
             raise SqlmapNoneDataException(errMsg)
 
@@ -125,12 +130,14 @@ def pivotDumpTable(table, colList, count=None, blind=True, alias=None):
             # No single column holds all-distinct values. Fall back to a COMPOSITE pivot (a
             # concatenation of every column) whose combined value is unique per row, so rows sharing
             # a value in every individual column are no longer silently dropped (ref: #1545).
-            _composite = agent.concatQuery(','.join(colList)).replace(kb.chars.start, "").replace(kb.chars.stop, "")     # Note: otherwise, value of the pivot itself would be trimmed on extraction
+            # Note: result of the plain concatenation can be too long for sorting on Microsoft Access
+            _composite = agent.rowKey(colList) if Backend.isDbms(DBMS.ACCESS) else agent.concatQuery(','.join(colList)).replace(kb.chars.start, "").replace(kb.chars.stop, "")     # Note: otherwise, value of the pivot itself would be trimmed on extraction
             query = dumpNode.count2 % (_composite, table)
             query = whereQuery(query)
             value = inject.getValue(query, blind=blind, union=not blind, error=not blind, expected=EXPECTED.INT, charsetType=CHARSET_TYPE.DIGITS)
 
-            if isNumPosStrValue(value) and int(value) == count:
+            # Note: rows having the same value in every column (i.e. duplicates) don't have a unique combined value either
+            if isNumPosStrValue(value) and int(value) >= distinct:
                 infoMsg = "using a concatenation of all columns as a "
                 infoMsg += "composite pivot for retrieving row data"
                 logger.info(infoMsg)
@@ -140,6 +147,7 @@ def pivotDumpTable(table, colList, count=None, blind=True, alias=None):
                 entries[compositePivot] = BigArray()
                 colList.insert(0, compositePivot)
                 validPivotValue = True
+                duplicates = int(value) < count
 
         if not validPivotValue:
             warnMsg = "no proper pivot column provided (with unique values)."
@@ -159,6 +167,13 @@ def pivotDumpTable(table, colList, count=None, blind=True, alias=None):
         retVal = unArrayizeValue(inject.getValue(query, blind=blind, time=blind, union=not blind, error=not blind, dump=blind and bool(kb.dumpTable) and column != colList[0]))     # Note: pivot value has to be complete (e.g. regardless of --first)
         return None if column == colList[0] and retVal == " " else retVal     # Note: MIN() of no (more) rows is (casted) NULL
 
+    def _repeated(pivotValue):
+        condition = dumpNode.query2[dumpNode.query2.index(" WHERE "):]
+        condition = condition.replace("'%s'" if unescaper.escape(pivotValue, False) != pivotValue else "%s", "%s") % (agent.preprocessField(table, colList[0]), unescaper.escape(pivotValue, False) if SINGLE_QUOTE_MARKER not in dumpNode.query2 else pivotValue)
+        query = whereQuery("%s%s" % (dumpNode.count % table, condition))
+        retVal = unArrayizeValue(inject.getValue(query, blind=blind, time=blind, union=not blind, error=not blind, expected=EXPECTED.INT, charsetType=CHARSET_TYPE.DIGITS))
+        return int(retVal) if isNumPosStrValue(retVal) else 1
+
     limitStart, limitStop = conf.limitStart, conf.limitStop
     if limitStart and limitStop and limitStart > limitStop:  # Note: reversed range (cf. getLimitRange())
         limitStart, limitStop = limitStop, limitStart
@@ -175,6 +190,8 @@ def pivotDumpTable(table, colList, count=None, blind=True, alias=None):
                         try:
                             for pivotValue in filterNone(("  " if pivotValue == " " else None, "%s%s" % (pivotValue[0], _unichr(ord(pivotValue[1]) + 1)) if len(pivotValue) > 1 else None, _unichr(ord(pivotValue[0]) + 1))):
                                 value = _(column, pivotValue)
+                                if any(value == entry for entry in entries[column]):    # Note: already retrieved one (e.g. ignored punctuation in case of a language specific sorting)
+                                    value = None
                                 if not isNoneValue(value):
                                     break
                         except ValueError:
@@ -200,6 +217,11 @@ def pivotDumpTable(table, colList, count=None, blind=True, alias=None):
 
                 lengths[column] = max(lengths[column], getConsoleLength(DUMP_REPLACEMENTS.get(getUnicode(value), getUnicode(value))))
                 entries[column].append(value)
+            else:
+                if duplicates and not (limitStart or limitStop):
+                    for _i in xrange(_repeated(pivotValue) - 1):
+                        for column in colList:
+                            entries[column].append(entries[column][-1])
 
     except KeyboardInterrupt:
         kb.dumpKeyboardInterrupt = True

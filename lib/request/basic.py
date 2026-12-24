@@ -490,10 +490,10 @@ def processResponse(page, responseHeaders, code=None, status=None):
 
     parseResponse(page, responseHeaders if kb.processResponseCounter < PARSE_HEADERS_LIMIT else None, status)
 
-    if not kb.tableFrom and Backend.getIdentifiedDbms() in (DBMS.ACCESS,):
-        kb.tableFrom = extractRegexResult(SELECT_FROM_TABLE_REGEX, page)
-    else:
+    if Backend.getIdentifiedDbms() not in (DBMS.ACCESS,):
         kb.tableFrom = None
+    elif not kb.tableFrom:
+        kb.tableFrom = extractRegexResult(SELECT_FROM_TABLE_REGEX, page)
 
     if conf.parseErrors:
         msg = extractErrorMessage(page)

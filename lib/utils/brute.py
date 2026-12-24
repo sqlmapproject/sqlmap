@@ -207,21 +207,30 @@ def columnExists(columnFile, regex=None):
         errMsg += "to distinguish erroneous results)"
         raise SqlmapDataException(errMsg)
 
-    message = "which common columns (wordlist) file do you want to use?\n"
-    message += "[1] default '%s' (press Enter)\n" % columnFile
-    message += "[2] custom"
-    choice = readInput(message, default='1')
+    # Note: otherwise, (e.g.) '--dump -C foobar' would end up with the (found) columns from the wordlist
+    if conf.col and regex is None and not conf.commonColumns:
+        infoMsg = "checking existence of column(s) '%s'" % conf.col
+        logger.info(infoMsg)
 
-    if choice == '2':
-        message = "what's the custom common columns file location?\n"
-        columnFile = readInput(message) or columnFile
+        columns = conf.col.split(',')
+    else:
+        message = "which common columns (wordlist) file do you want to use?\n"
+        message += "[1] default '%s' (press Enter)\n" % columnFile
+        message += "[2] custom"
+        choice = readInput(message, default='1')
 
-    infoMsg = "checking column existence using items from '%s'" % columnFile
-    logger.info(infoMsg)
+        if choice == '2':
+            message = "what's the custom common columns file location?\n"
+            columnFile = readInput(message) or columnFile
 
-    columns = getFileItems(columnFile, unique=True)
-    columns.extend(_addPageTextWords())
-    columns = [foldIdentificatorCase(_) for _ in filterListValue(columns, regex)]
+        infoMsg = "checking column existence using items from '%s'" % columnFile
+        logger.info(infoMsg)
+
+        columns = getFileItems(columnFile, unique=True)
+        columns.extend(_addPageTextWords())
+        columns = filterListValue(columns, regex)
+
+    columns = [foldIdentificatorCase(_) for _ in columns]
 
     for table in conf.tbl.split(','):
         table = safeSQLIdentificatorNaming(table, True)
@@ -313,7 +322,7 @@ def columnExists(columnFile, regex=None):
             kb.data.cachedColumns[conf.db][tableKey] = columnData
 
             for _ in ((conf.db, tableKey, item[0], item[1]) for item in columnData.items()):
-                if _ not in kb.brute.columns:
+                if _ not in kb.brute.columns and (not conf.col or regex is not None or conf.commonColumns):     # Note: otherwise, partial results would be resumed as the complete ones
                     kb.brute.columns.append(_)
 
     hashDBWrite(HASHDB_KEYS.KB_BRUTE_COLUMNS, kb.brute.columns, True)

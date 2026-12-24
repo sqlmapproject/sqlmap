@@ -311,7 +311,7 @@ DBWIRE_MODULES = {
 # Reference: https://blog.jooq.org/tag/sysibm-sysdummy1/
 FROM_DUMMY_TABLE = {
     DBMS.ORACLE: " FROM DUAL",
-    DBMS.ACCESS: " FROM MSysAccessObjects",
+    DBMS.ACCESS: " FROM MSYSACCESSOBJECTS",
     DBMS.FIREBIRD: " FROM RDB$DATABASE",
     DBMS.MAXDB: " FROM DUAL",
     DBMS.DB2: " FROM SYSIBM.SYSDUMMY1",

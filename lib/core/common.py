@@ -4244,9 +4244,9 @@ def decodeIntToUnicode(value):
                     # Note: Oracle's ASCII() returns the same packed bytes of a character in the database character set (e.g. AL32UTF8)
                     # Note: https://github.com/sqlmapproject/sqlmap/issues/1531
                     retVal = getUnicode(raw, conf.encoding or UNICODE_ENCODING)
-                elif Backend.isDbms(DBMS.MSSQL):
+                elif Backend.getIdentifiedDbms() in (DBMS.MSSQL, DBMS.ACCESS):
                     # Reference: https://docs.microsoft.com/en-us/sql/relational-databases/collations/collation-and-unicode-support?view=sql-server-2017 and https://stackoverflow.com/a/14488478
-                    # Note: UNICODE() returns either a code point or a (single) UTF-16 code unit (cf. joinSurrogates())
+                    # Note: UNICODE() (i.e. ASCW() on Microsoft Access) returns either a code point or a (single) UTF-16 code unit (cf. joinSurrogates())
                     retVal = _unichr(value)
                 elif Backend.getIdentifiedDbms() in (DBMS.PGSQL, DBMS.SQLITE, DBMS.DB2, DBMS.PRESTO, DBMS.H2, DBMS.HSQLDB, DBMS.DERBY, DBMS.MONETDB, DBMS.VERTICA, DBMS.SPANNER, DBMS.CRATEDB, DBMS.CLICKHOUSE, DBMS.MIMERSQL, DBMS.RAIMA, DBMS.HANA, DBMS.FIREBIRD):     # Note: cases with Unicode code points (e.g. https://web.archive.org/web/20220128025348/https://www.postgresqltutorial.com/postgresql-ascii/); Spanner via TO_CODE_POINTS
                     retVal = _unichr(value)
@@ -4856,7 +4856,7 @@ def safeSQLIdentificatorNaming(name, isTable=False):
 
         if _:
             pass
-        elif ambiguous or retVal.upper() in kb.keywords or (not isTable and (retVal or " ")[0] == '_') or (retVal or " ")[0].isdigit() or not re.match(r"\A[A-Za-z0-9_@][A-Za-z0-9_@\$]*\Z", retVal) or ('@' in retVal and dbms not in (DBMS.MSSQL, DBMS.SYBASE, DBMS.ORACLE, DBMS.DB2)) or (dbms in (DBMS.PGSQL, DBMS.MONETDB, DBMS.CRATEDB) and retVal != retVal.lower()) or (dbms in UPPER_CASE_DBMSES and retVal != retVal.upper() and METADB_SUFFIX not in retVal):  # Note: some DBMSes fold unquoted names to lowercase or uppercase (e.g. "OrderItem")
+        elif ambiguous or (dbms == DBMS.ACCESS and (isTable or retVal.upper() in ("EQV", "IMP", "YES"))) or retVal.upper() in kb.keywords or (not isTable and (retVal or " ")[0] == '_') or (retVal or " ")[0].isdigit() or not re.match(r"\A[A-Za-z0-9_@][A-Za-z0-9_@\$]*\Z", retVal) or ('@' in retVal and dbms not in (DBMS.MSSQL, DBMS.SYBASE, DBMS.ORACLE, DBMS.DB2)) or (dbms in (DBMS.PGSQL, DBMS.MONETDB, DBMS.CRATEDB) and retVal != retVal.lower()) or (dbms in UPPER_CASE_DBMSES and retVal != retVal.upper() and METADB_SUFFIX not in retVal):  # Note: some DBMSes fold unquoted names to lowercase or uppercase (e.g. "OrderItem"), while Microsoft Access has lots of specific keywords usable (only) as quoted table names (e.g. PASSWORD, IMAGE or COUNTER)
             if not conf.noEscape:
                 retVal = unsafeSQLIdentificatorNaming(retVal)
 

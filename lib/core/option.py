@@ -2520,6 +2520,7 @@ def _setKnowledgeBaseAttributes(flushAll=True):
     kb.uChar = NULL
     kb.udfFail = False
     kb.unionDuplicates = False
+    kb.unionTableTried = None
     kb.unionTemplate = None
     kb.wafBypass = None
     kb.webSocketRecvCount = None

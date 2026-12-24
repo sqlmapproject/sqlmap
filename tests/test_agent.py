@@ -133,7 +133,7 @@ HEX_NOOP = set(DIALECTS) - set(HEX_FUNCTION)
 LIMIT_RAISES = {"Mckoi", "Raima Database Manager"}
 # dialects with no special limitQuery branch: the query is returned unchanged
 # (no limit token is emitted).
-LIMIT_PASSTHROUGH = {"Microsoft Access", "SAP MaxDB"}
+LIMIT_PASSTHROUGH = {"SAP MaxDB"}
 # broad set of dialect limit tokens; every running, non-passthrough dialect
 # emits at least one of these.
 LIMIT_TOKENS = ("LIMIT", "TOP", "ROWNUM", "FETCH", "ROWS", "OFFSET", "ROW_NUMBER")

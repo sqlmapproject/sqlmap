@@ -902,6 +902,11 @@ class Agent(object):
             if fieldsExists:
                 concatenatedQuery = concatenatedQuery.replace("SELECT ", "'%s'&" % kb.chars.start, 1)
                 concatenatedQuery += "&'%s'" % kb.chars.stop
+            elif fieldsSelectTop:
+                topNum = fieldsSelectTop.group(1)
+                concatenatedQuery = concatenatedQuery.replace("SELECT TOP%s " % topNum, "TOP%s '%s'&" % (topNum, kb.chars.start), 1)
+                _ = unArrayizeValue(zeroDepthSearch(concatenatedQuery, " FROM "))
+                concatenatedQuery = "%s&'%s'%s" % (concatenatedQuery[:_], kb.chars.stop, concatenatedQuery[_:])
             elif fieldsSelectCase:
                 concatenatedQuery = concatenatedQuery.replace("SELECT ", "'%s'&(SELECT " % kb.chars.start, 1)
                 concatenatedQuery += ")&'%s'" % kb.chars.stop
@@ -1036,6 +1041,10 @@ class Agent(object):
             return unionQuery
         else:
             _ = zeroDepthSearch(query, " FROM ")
+            if _ and Backend.isDbms(DBMS.ACCESS) and re.search(r"(?i)\ATOP\s.+\sORDER BY\s", query):     # Note: otherwise (outer) ordering is being done after the TOP
+                query = "qq FROM (SELECT %s AS qq%s)" % (query[:_[0]], query[_[0]:])
+                _ = [len("qq")]
+
             if _:
                 fromTable = query[_[0]:]
 
@@ -1159,6 +1168,10 @@ class Agent(object):
             elif Backend.isDbms(DBMS.ORACLE):
                 limitCond = False
 
+            elif Backend.isDbms(DBMS.ACCESS):
+                stopLimit = int(limitRegExp.group(1))
+                limitCond = stopLimit > 1
+
         # We assume that only queries NOT containing a "LIMIT #, 1"
         # (or equivalent depending on the back-end DBMS) can return
         # multiple entries
@@ -1205,7 +1218,7 @@ class Agent(object):
             names, parts = [], []
             for index, part in enumerate(fields):
                 name = part
-                if not re.search(r"\A([\w$#]+|\"[^\"]+\"|\*)\Z", part) and (not isinstance(field, six.string_types) or field == part):
+                if not re.search(r"\A([\w$#]+|\"[^\"]+\"|`[^`]+`|\*)\Z", part) and (not isinstance(field, six.string_types) or field == part):
                     match = re.search(r"(?is)\s+AS\s+(\w+|\"[^\"]+\")\Z", part)
                     name = match.group(1) if match else "sqlmap_c%d" % index
                     part = part if match else "%s AS %s" % (part, name)
@@ -1217,6 +1230,19 @@ class Agent(object):
             outer, inner = "SELECT %s" % ','.join(names), "SELECT %s" % ','.join(parts)
 
         return outer, inner
+
+    def rowKey(self, fields):
+        """
+        Returns (textual) expression distinguishing rows with the given fields on Microsoft Access, where only 255 characters can be sorted and
+        compared (i.e. used are the length and both ends of each value)
+
+        >>> agent.rowKey(["id", "name"])
+        "'.'&(MID(id,1,61)&RIGHT(id,61)&LEN(id))&' '&(MID(name,1,61)&RIGHT(name,61)&LEN(name))"
+        """
+
+        size = max(1, (254 // len(fields) - 5) // 2)
+
+        return "'.'&%s" % "&' '&".join("(MID(%s,1,%d)&RIGHT(%s,%d)&LEN(%s))" % (_, size, _, size, _) for _ in (re.sub(r"(?i)\s+AS\s+\w+\Z", "", field) for field in fields))
 
     def limitQuery(self, num, query, field=None, uniqueField=None):
         """
@@ -1376,6 +1402,15 @@ class Agent(object):
             inner = "(%s %s)" % (inner, fromFrom)
             limitedQuery = "SELECT %s FROM (SELECT %s FROM %s a WHERE (SELECT COUNT(*) FROM %s b WHERE %s)<=%d AND (SELECT COUNT(*) FROM %s b WHERE %s OR (%s%s=%s))>%d) x" % (names[fields.index(field)] if uniqueField and field in fields else ','.join(names), ','.join("MAX(%s) AS %s" % (cast % ("a.%s" % _), _) for _ in names), inner, inner, before, num, inner, before, same, first, second, num)
 
+        elif Backend.isDbms(DBMS.ACCESS):   # Note: there is no paging support, hence, row is being found by the position of its (ordered) key
+            prefix = re.search(r"(?i)\ASELECT\s+(DISTINCT\b\s*)?(TOP\s+\d+\s+)?", untilFrom).group(0)
+            untilFrom = "SELECT %s" % untilFrom[len(prefix):]
+            fields = splitFields(untilFrom[len("SELECT "):])
+            outer, inner = self._exposeFields(untilFrom, untilFrom)
+            names = splitFields(outer[len("SELECT "):])
+            derived = "(%s%s,%s AS qk %s)" % (prefix, inner[len("SELECT "):], self.rowKey(fields), fromFrom)
+            limitedQuery = "SELECT TOP 1 %s FROM %s WHERE qk=(SELECT MAX(qk) FROM (SELECT TOP %d qk FROM %s ORDER BY qk) HAVING COUNT(*)>%d)" % (names[fields.index(field)] if uniqueField and field in fields else ','.join(names), derived, num + 1, derived, num)
+
         elif Backend.isDbms(DBMS.MSSQL):
             forgeNotIn = True
             field, uniqueField = (re.sub(r"(?i) AS \w+\Z", "", _) if isinstance(_, six.string_types) else _ for _ in (field, uniqueField))  # Note: alias (e.g. TYPE_NAME(...) AS type_name) is not allowed inside of ORDER BY and WHERE clauses
@@ -1466,7 +1501,7 @@ class Agent(object):
 
         if Backend.getIdentifiedDbms() in (DBMS.MCKOI,) and selectFrom:
             lengthExpr = "SELECT %s FROM %s" % (lengthQuery % selectFrom.group(1), selectFrom.group(2))
-        elif selectTopExpr or selectMinMaxExpr:
+        elif (selectTopExpr or selectMinMaxExpr) and not Backend.isDbms(DBMS.ACCESS):   # Note: result of a subquery is being trimmed to 255 characters there
             lengthExpr = lengthQuery % ("(%s)" % expression)
         elif select:
             lengthExpr = expression.replace(fieldsStr, lengthQuery % fieldsStr, 1)

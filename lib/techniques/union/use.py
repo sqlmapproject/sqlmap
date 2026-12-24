@@ -17,6 +17,7 @@ from lib.core.common import calculateDeltaSeconds
 from lib.core.common import clearConsoleLine
 from lib.core.common import dataToStdout
 from lib.core.common import extractRegexResult
+from lib.core.common import filterNone
 from lib.core.common import firstNotNone
 from lib.core.common import flattenValue
 from lib.core.common import getConsoleWidth
@@ -31,6 +32,8 @@ from lib.core.common import isNumPosStrValue
 from lib.core.common import listToStrValue
 from lib.core.common import maskNested
 from lib.core.common import parseUnionPage
+from lib.core.common import popValue
+from lib.core.common import pushValue
 from lib.core.common import randomStr
 from lib.core.common import removeReflectiveValues
 from lib.core.common import singleTimeDebugMessage
@@ -54,6 +57,7 @@ from lib.core.enums import HTTP_HEADER
 from lib.core.enums import PAYLOAD
 from lib.core.exception import SqlmapDataException
 from lib.core.exception import SqlmapSyntaxException
+from lib.core.settings import ACCESS_UNION_CHUNK_LENGTH
 from lib.core.settings import DUMP_SCALAR_REGEX
 from lib.core.settings import JSON_AGG_CHUNK_ROWS
 from lib.core.settings import MAX_BUFFERED_PARTIAL_UNION_LENGTH
@@ -92,6 +96,8 @@ def _jsonRow(delimiter, fields):
 
 def _oneShotUnionUse(expression, unpack=True, limited=False):
     retVal = hashDBRetrieve("%s%s" % (conf.hexConvert or False, expression), checkConf=True)  # as UNION data is stored raw unconverted
+
+    trimmedRows = False
 
     threadData = getCurrentThreadData()
     threadData.resumed = retVal is not None
@@ -213,8 +219,23 @@ def _oneShotUnionUse(expression, unpack=True, limited=False):
 
             retVal = _("(?P<result>%s.*%s)" % (kb.chars.start, kb.chars.stop))
 
+            # Note: textual results of expressions are being trimmed to 255 characters on Microsoft Access
+            if Backend.isDbms(DBMS.ACCESS) and (page or "").count(kb.chars.start) > (page or "").count(kb.chars.stop):
+                fields = agent.getFields(expression)[6]
+
+                if not (limited or re.search(r"(?i)\ASELECT\s+TOP\s+1\s", expression)):
+                    kb.respTruncated = trimmedRows = True   # Note: entries are going to be retrieved one by one (cf. unionUse())
+                elif not fields.startswith("MID("):
+                    parts = []
+
+                    while not parts or parts[-1]:
+                        part = _oneShotUnionUse(expression.replace(fields, queries[DBMS.ACCESS].substring.query % (agent.nullCastConcatFields(fields), len(parts) * ACCESS_UNION_CHUNK_LENGTH + 1, ACCESS_UNION_CHUNK_LENGTH), 1), unpack, limited)
+                        parts.append(extractRegexResult(r"(?s)%s(?P<result>.*?)%s" % (kb.chars.start, kb.chars.stop), part))
+
+                    retVal = "%s%s%s" % (kb.chars.start, "".join(filterNone(parts)), kb.chars.stop) if parts[-1] is not None else None
+
             # Note: entries without the trailing marker are being skipped by parseUnionPage()
-            if retVal and (page or "").count(kb.chars.start) > (page or "").count(kb.chars.stop):
+            elif retVal and (page or "").count(kb.chars.start) > (page or "").count(kb.chars.stop):
                 warnMsg = "some of the entries are (most probably) going to be missing, because "
                 warnMsg += "the server trimmed them. You are advised to try to "
                 warnMsg += "retrieve fewer columns at once (e.g. with option '-C')"
@@ -227,7 +248,9 @@ def _oneShotUnionUse(expression, unpack=True, limited=False):
             if Backend.isDbms(DBMS.MSSQL) and wasLastResponseDBMSError():
                 retVal = htmlUnescape(retVal).replace("<br>", "\n")
 
-            hashDBWrite("%s%s" % (conf.hexConvert or False, expression), retVal)
+            if not trimmedRows:
+                hashDBWrite("%s%s" % (conf.hexConvert or False, expression), retVal)
+
             Request.checkInband(payload)
 
         elif not kb.jsonAggMode:
@@ -433,7 +456,7 @@ def unionUse(expression, unpack=True, dump=False):
     # Note: (outer) LIMIT/OFFSET/FETCH would apply to the single aggregated row (i.e. being ignored), while Microsoft SQL Server's FOR JSON wraps the whole statement
     limited = not Backend.isDbms(DBMS.MSSQL) and any(zeroDepthSearch(expression.upper(), _) for _ in (" LIMIT ", " OFFSET ", " FETCH ")) or Backend.isDbms(DBMS.SYBASE) and re.search(r"(?i)\ASELECT TOP \d+ .+ ORDER BY ", expression) is not None
 
-    if not limited and expressionFieldsList and len(expressionFieldsList) > 1 and "ORDER BY" in expression.upper():  # Note: in combination with the (outer) LIMIT, ordering decides which rows are being returned
+    if not limited and expressionFieldsList and len(expressionFieldsList) > 1 and "ORDER BY" in expression.upper() and not (Backend.isDbms(DBMS.ACCESS) and re.search(r"(?i)\ASELECT\s+TOP\s", expression)):  # Note: in combination with the (outer) LIMIT, ordering decides which rows are being returned
         # Only remove outer ordering. Nested ORDER BY clauses can select which
         # rows survive a ROWNUM/TOP limit and must remain intact.
         match = re.search(r"(?is)\bORDER BY\s.+?(?=\s+(?:LIMIT|OFFSET|FETCH|ROWS|FOR)\b|\Z)", maskNested(expression))
@@ -661,9 +684,22 @@ def unionUse(expression, unpack=True, dump=False):
         if Backend.isDbms(DBMS.MSSQL):
             expression = stripOrderBy(expression)  # Note: can't be used inside of a (non-limited) UNION
 
+        kb.respTruncated = False
         output = _oneShotUnionUse(expression, unpack, limited)
         value = parseUnionPage(output)
-        _resumeInfo(value)
+
+        if Backend.isDbms(DBMS.ACCESS) and kb.respTruncated and not conf.forcePartial:
+            debugMsg = "some of the entries were trimmed. Switching to partial mode"
+            logger.debug(debugMsg)
+
+            pushValue(conf.forcePartial)
+            conf.forcePartial = True
+            try:
+                value = unionUse(origExpr, unpack, dump) or value
+            finally:
+                conf.forcePartial = popValue()
+        else:
+            _resumeInfo(value)
 
     duration = calculateDeltaSeconds(start)
 

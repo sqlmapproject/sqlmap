@@ -36,6 +36,7 @@ from lib.core.common import joinSurrogates
 from lib.core.common import randomInt
 from lib.core.common import safeStringFormat
 from lib.core.common import singleTimeWarnMessage
+from lib.core.common import zeroDepthSearch
 from lib.core.data import conf
 from lib.core.data import kb
 from lib.core.data import logger
@@ -508,6 +509,10 @@ def valueMatchCondition(expressionUnescaped, value):
     elif dbms == DBMS.MSSQL and not Backend.isVersionWithin(("2000",)):  # Note: no (MAX) there
         cast = "CAST(%s AS VARBINARY(MAX))" % queries[dbms].cast.query
         condition = "%s%s%s" % (cast % ("(%s)" % expressionUnescaped), INFERENCE_EQUALS_CHAR, cast % ("(%s)" % quoted))
+    elif dbms == DBMS.ACCESS:   # Note: otherwise case-insensitive, while result of a subquery is being trimmed to 255 characters
+        if len(value) >= 255:
+            return None
+        condition = "STRCOMP((%s),%s,0)=0" % (expressionUnescaped, quoted)
     else:
         condition = "(%s)%s%s" % (expressionUnescaped, INFERENCE_EQUALS_CHAR, quoted)
 
@@ -714,6 +719,8 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
 
             return 0, safecharencode(retVal) if kb.safeCharEncode else retVal
 
+    hashDBKey = expression      # Note: expression can be changed (i.e. reduced) from here on
+
     if Backend.isDbms(DBMS.MCKOI):
         match = re.search(r"\ASELECT\b(.+)\bFROM\b(.+)\Z", expression, re.I)
         if match:
@@ -728,6 +735,16 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
             payload = replaceInferenceOperator(payload, " FROM %s)%s" % (match.group(3).strip(), INFERENCE_GREATER_CHAR))
             payload = payload.replace("SUBSTRING", "(SELECT%sSUBSTRING" % (match.group(1) if match.group(1) else " "), 1)
             expression = match.group(2).strip()
+
+    elif Backend.isDbms(DBMS.ACCESS):
+        # Note: result of a subquery is being trimmed to 255 characters, hence, characters have to be taken from the inside of it
+        match = re.search(r"(?i)\ASELECT\s+(TOP\s+\d+\s+)?", expression)
+        if match:
+            index = (zeroDepthSearch(expression, " FROM ") or [None])[0]
+            if index:
+                payload = replaceInferenceOperator(payload, "%s)%s" % (unescaper.escape(expression[index:]), INFERENCE_GREATER_CHAR))
+                payload = payload.replace("(65536+ASCW(", "(SELECT %s(65536+ASCW(" % (match.group(1) or ""), 1)
+            expression = expression[match.end():index]
 
     try:
         # kb.partRun tags the enumeration context so predictive inference (predictValue) fires for BOTH
@@ -778,6 +795,13 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
             expressionReplaced = expression
             expressionUnescaped = unescaper.escape(expression)
 
+        # Note: reduced expression can't be used in comparisons of whole values
+        if expression != hashDBKey and " FROM " in hashDBKey.upper():
+            fieldToCastStr = agent.getFields(hashDBKey)[6]
+            wholeUnescaped = unescaper.escape(hashDBKey.replace(fieldToCastStr, agent.nullAndCastField(fieldToCastStr), 1))
+        else:
+            wholeUnescaped = expressionUnescaped
+
         # Row-independent key for this column (pagination offset masked), grouping all of a column's
         # rows for low-cardinality guessing and for its own per-column online Huffman model.
         columnKey = normalizedExpression(expression) if dump else None
@@ -804,7 +828,7 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
             # probes. A wrong guess costs one probe (self-verifying); a right one confirms the whole value.
             if seen and len(seen) <= LOW_CARDINALITY_THRESHOLD and max(seen.values()) >= 2:
                 for candidate in sorted(seen, key=lambda value: -seen[value])[:LOW_CARDINALITY_MAX_GUESSES]:
-                    matchCondition = valueMatchCondition(expressionUnescaped, candidate)
+                    matchCondition = valueMatchCondition(wholeUnescaped, candidate)
                     if matchCondition is None:   # non-ASCII: no reliable whole-value equality, extract per-char
                         continue
                     forgedQuery = agent.suffixQuery(agent.prefixQuery(getTechniqueData().vector.replace(INFERENCE_MARKER, matchCondition)))
@@ -1646,7 +1670,7 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
                     # range-limited (--first/--last) extraction: a full-value
                     # equality hit returns the WHOLE candidate and would bypass
                     # the requested window (e.g. --last 2 returning a 5-char word).
-                    matchCondition = valueMatchCondition(expressionUnescaped, commonValue) if not rangeLimited else None
+                    matchCondition = valueMatchCondition(wholeUnescaped, commonValue) if not rangeLimited else None
 
                     if matchCondition is not None:
                         # One-shot query containing equals commonValue
@@ -1672,7 +1696,7 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
                     # (likewise skipped when a --first/--last window is active)
                     if commonPattern is not None and not rangeLimited:
                         # Substring-query containing equals commonPattern
-                        subquery = queries[Backend.getIdentifiedDbms()].substring.query % (expressionUnescaped, 1, len(commonPattern))
+                        subquery = queries[Backend.getIdentifiedDbms()].substring.query % (wholeUnescaped, 1, len(commonPattern))
                         matchCondition = valueMatchCondition(subquery, commonPattern)
                     else:
                         matchCondition = None
@@ -1779,7 +1803,7 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
             finalValue = joinSurrogates(finalValue)
             finalValue = decodeDbmsHexValue("%s%s" % (prefix if rangeLimited and firstChar else "", finalValue)) if conf.hexConvert else finalValue
             if not rangeLimited:  # Note: --first/--last give a range-limited (non-complete) output; caching it unmarked would let a later resume serve the truncated value as the full one
-                hashDBWrite(expression, finalValue)
+                hashDBWrite(hashDBKey, finalValue)
 
             # Adaptive intra-run prediction: remember this extracted name for its enumeration context so
             # later same-context items sharing structure (e.g. wp_posts / wp_users ...) are predicted faster.
@@ -1790,7 +1814,7 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
                     and len(kb.commonOutputs.get(kb.partRun) or ()) < PREDICTION_FEEDBACK_MAX_ITEMS):
                 kb.commonOutputs.setdefault(kb.partRun, set()).add(finalValue)
         elif partialValue and not rangeLimited:  # Note: same as above (otherwise resumed as the start of the complete value)
-            hashDBWrite(expression, "%s%s" % (PARTIAL_VALUE_MARKER if not conf.hexConvert else PARTIAL_HEX_VALUE_MARKER, partialValue))
+            hashDBWrite(hashDBKey, "%s%s" % (PARTIAL_VALUE_MARKER if not conf.hexConvert else PARTIAL_HEX_VALUE_MARKER, partialValue))
 
     if not trusted:
         return bisection(*arguments, resume=False)
@@ -1827,7 +1851,7 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
         with kb.locks.prediction:
             kb.litmusCounter += 1
             due = (kb.litmusCounter == 1 or kb.litmusCounter % ORACLE_LITMUS_CHECK_EVERY == 0)
-        if due and not oracleReliabilityLitmus(expressionUnescaped, finalValue, timeBasedCompare):
+        if due and not oracleReliabilityLitmus(wholeUnescaped, finalValue, timeBasedCompare):
             kb.reliabilityAlarm = True
             warnMsg = "the target's responses are inconsistent for known true/false checks "
             warnMsg += "(e.g. WAF or unstable connection), so the extracted data might "

