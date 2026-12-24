@@ -125,7 +125,7 @@
 * sqlmap now finds more injections with the default options: on pages with volatile content, on pages with only small differences, and in the UNION queries on SQLite.
 * Corrected `--file-write` on MySQL and MariaDB (binary files were damaged, and large ones were cut), and the output of `--os-cmd` and `--os-shell` (e.g. nothing came back on PostgreSQL with the blind techniques).
 * Corrected the time-based technique on CockroachDB, and `--passwords` on Sybase and on MySQL before version 5.7.
-* Corrected more than 330 smaller issues. They were in the request handling (cookies, anti-CSRF tokens, `--param-del`, `-p`, HTTP/2, proxies), in the handling of the SQL queries (`--sql-query` with LIMIT and OFFSET, MIN() and MAX(), string literals), and in the dumps (`--dump-format`, `--start` and `--stop`, `--count`).
+* Corrected more than 360 smaller issues. They were in the request handling (cookies, anti-CSRF tokens, `--param-del`, `-p`, HTTP/2, proxies), in the handling of the SQL queries (`--sql-query` with LIMIT and OFFSET, MIN() and MAX(), string literals), and in the dumps (`--dump-format`, `--start` and `--stop`, `--count`).
 * sqlmap now recognizes a target that blocks only its default User-Agent, and it offers to get around that. It also uses the tamper scripts that it chose on its own when it resumes a session.
 * Corrected more than 15 tamper scripts. The payloads with quoted names, values with spaces, or more than one UNION were damaged (e.g. by `between`, `space2comment`, and `modsecurityversioned`).
 * Corrected the dumps on Oracle (a long BLOB or CLOB value made the whole row disappear, and the dates had no time) and on Microsoft SQL Server (the dates had no seconds, and the money values were rounded).
@@ -187,6 +187,9 @@
 * Corrected SAP MaxDB, now tested on a real one: `--tables` and the dumps cover all schemas, LONG and BYTE columns can be dumped (UNION), underscores and non-ASCII characters are kept, and `--hostname` works.
 * Corrected the dumps of columns with short uppercase names (e.g. `A`) on DBMSes without row numbers and with `--force-pivoting`. The values came back blank or wrong.
 * When the column names can't be read, the option `-C` now makes sqlmap check only the given columns.
+* Corrected `SELECT *` in custom queries with `UNION`, `USING`, `NATURAL JOIN`, or `ORDER BY` with a column number.
+* Corrected `--comments` on Microsoft SQL Server and `--users` on HSQLDB. They found nothing.
+* An SQLite dump (`--dump-format=SQLITE`) made in parts with `--start` and `--stop` now keeps the earlier parts.
 
 ## Changed behavior
 
@@ -213,6 +216,7 @@
 * The value given to `--eval` for a JSON parameter is now escaped automatically.
 * The tamper script `space2mysqlblank` no longer uses the character `%A0`, and the tamper script `least` now uses `!=`.
 * A session of a target on a port other than 80 or 443 from an older version is not resumed. The target is tested again.
+* The lines of a multipart body from a request file (`-r`) are now always sent with CRLF ends.
 
 ## Quality
 
