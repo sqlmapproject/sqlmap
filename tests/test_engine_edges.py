@@ -34,7 +34,7 @@ from lib.request.comparison import comparison
 
 class _Base(unittest.TestCase):
     CONF = ("base64Parameter", "binaryFields", "disableJson", "encoding", "forcePartial", "hashDB", "hexConvert", "limitStart", "limitStop", "noCast", "noEscape", "parameters", "paramDict", "reportJson", "string", "notString", "regexp", "code", "skipXmlEncode", "titles", "textOnly")
-    KB = ("bruteMode", "customInjectionMark", "dbmsVersion", "dynamicMarkings", "dynamicStructure", "errorChunkLength", "forcePartialUnion", "forceWhere", "jsonAggMode", "matchRatio", "negativeLogic", "nullConnection", "pageTemplate", "postHint", "skipSeqMatcher", "testMode")
+    KB = ("bruteMode", "customInjectionMark", "dbmsVersion", "dynamicMarkings", "dynamicStructure", "errorChunkLength", "errorIsNone", "forcePartialUnion", "forceWhere", "jsonAggMode", "matchRatio", "negativeLogic", "nullConnection", "pageTemplate", "postHint", "skipSeqMatcher", "testMode")
 
     def setUp(self):
         self._conf = dict((_, conf.get(_)) for _ in self.CONF)
@@ -183,7 +183,7 @@ class TestDynamicStructure(_Base):
         threadData = getCurrentThreadData()
         saved = dict((_, getattr(threadData, _)) for _ in ("lastPageTemplate", "lastPageTemplateStructural", "lastPageTemplateCleaned", "lastPageTemplateJsonMin") if hasattr(threadData, _))
         try:
-            kb.pageTemplate, kb.negativeLogic, kb.nullConnection, kb.dynamicMarkings, kb.skipSeqMatcher = template, False, None, [], False
+            kb.pageTemplate, kb.negativeLogic, kb.nullConnection, kb.dynamicMarkings, kb.skipSeqMatcher, kb.errorIsNone = template, False, None, [], False, False    # Note: page can be marked as an erroneous one by a previous test
             for dynamicStructure, option, equal in ((True, None, False), (True, "titles", True), (True, "textOnly", True), (False, None, True)):
                 kb.dynamicStructure = dynamicStructure
                 conf.titles = conf.textOnly = False
