@@ -898,18 +898,19 @@ def _finalize(retVal, results, processes, attack_info=None):
         if conf.hashDB:
             conf.hashDB.beginTransaction()
 
-        for item in items:
-            user, hash_, word = item
-            results.append(item)
-            removals.add((user, hash_))
-            hashDBWrite(hash_, word)
+        try:
+            for item in items:
+                user, hash_, word = item
+                results.append(item)
+                removals.add((user, hash_))
+                hashDBWrite(hash_, word)
 
-        for item in list(attack_info or []):
-            if (item[0][0], item[0][1]) in removals:
-                attack_info.remove(item)
-
-        if conf.hashDB:
-            conf.hashDB.endTransaction()
+            for item in list(attack_info or []):
+                if (item[0][0], item[0][1]) in removals:
+                    attack_info.remove(item)
+        finally:
+            if conf.hashDB:
+                conf.hashDB.endTransaction()
 
         if hasattr(retVal, "close"):
             retVal.close()
@@ -1522,6 +1523,9 @@ def dictionaryAttack(attack_dict):
         if not attack_info:
             continue
 
+        # the slowest of the remaining methods hence smaller default dict
+        defaultPaths = [paths.SMALL_DICT if hash_regex in (HASH.ORACLE_OLD, HASH.ORACLE_12C, HASH.PHPASS, HASH.SHA256_UNIX_CRYPT, HASH.SHA512_UNIX_CRYPT, HASH.WERKZEUG_SCRYPT, HASH.MYSQL_SHA2) else paths.WORDLIST]
+
         # the pure-Python bcrypt is so slow (seconds per candidate) that even the small dictionary would take
         # many hours; it uses the built-in COMMON_PASSWORDS list (no file), tried candidate-major under a time
         # budget below, and points at a dedicated tool for anything beyond it
@@ -1532,14 +1536,12 @@ def dictionaryAttack(attack_dict):
                 warnMsg += " (e.g. 'hashcat -m %d')" % HASHCAT_MODES[hash_regex]
             singleTimeWarnMessage(warnMsg)
 
+        elif kb.wordlists in ([paths.SMALL_DICT], [paths.WORDLIST]):  # Note: default dictionary depends on the hash type
+            kb.wordlists = defaultPaths
+
         elif not kb.wordlists:
             while not kb.wordlists:
-
-                # the slowest of the remaining methods hence smaller default dict
-                if hash_regex in (HASH.ORACLE_OLD, HASH.ORACLE_12C, HASH.PHPASS, HASH.SHA256_UNIX_CRYPT, HASH.SHA512_UNIX_CRYPT, HASH.WERKZEUG_SCRYPT, HASH.MYSQL_SHA2):
-                    dictPaths = [paths.SMALL_DICT]
-                else:
-                    dictPaths = [paths.WORDLIST]
+                dictPaths = list(defaultPaths)
 
                 message = "what dictionary do you want to use?\n"
                 message += "[1] default dictionary file '%s' (press Enter)\n" % dictPaths[0]

@@ -102,6 +102,25 @@ class _CrackBase(unittest.TestCase):
         kb.choices.storeHashes = self._saved["storeHashes"]
 
 
+class TestDefaultDictionary(_CrackBase):
+    def test_depends_on_hash_type(self):
+        saved, used = (H._bruteProcessVariantA, H._bruteProcessVariantB, H.readInput), []
+        try:
+            H._bruteProcessVariantA = lambda *args: used.append((args[1], args[6]))
+            H._bruteProcessVariantB = lambda *args: used.append((args[3], args[9]))
+            H.readInput = lambda message, default=None, *args, **kwargs: False if kwargs.get("boolean") else default
+            kb.wordlists = None
+            H.dictionaryAttack({"a": ["$P$B8rVv1kUwTGcOmQRwn4u7Q9eBq0xZz1"], "b": [MD5_HASH]})
+            self.assertEqual(dict(used), {H.HASH.PHPASS: [H.paths.SMALL_DICT], H.HASH.MD5_GENERIC: [H.paths.WORDLIST]})
+
+            del used[:]
+            kb.wordlists = [self.wordlist]
+            H.dictionaryAttack({"a": ["$P$B8rVv1kUwTGcOmQRwn4u7Q9eBq0xZz1"], "b": [MD5_HASH]})
+            self.assertEqual(set(_[1][0] for _ in used), set((self.wordlist,)))
+        finally:
+            H._bruteProcessVariantA, H._bruteProcessVariantB, H.readInput = saved
+
+
 class TestDictionaryAttack(_CrackBase):
     def test_crack_md5_generic_variant_a(self):
         # generic (no-salt) algorithms go through _bruteProcessVariantA
