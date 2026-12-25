@@ -247,6 +247,7 @@ class HTTPRequest(_BaseHTTPServer.BaseHTTPRequestHandler):
             self.comment = self.raw_requestline
             self.raw_requestline = self.rfile.readline()
 
+        self.raw_requestline = re.sub(br"HTTP/2(\.0)?(?=\s*\Z)", b"HTTP/1.1", self.raw_requestline)  # Note: not supported by the parser
         self.error_code = self.error_message = None
         self.parse_request()
 

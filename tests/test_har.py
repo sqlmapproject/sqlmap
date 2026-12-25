@@ -10,6 +10,7 @@ request/response parsing used by sqlmap's --har-file feature.
 
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -72,12 +73,19 @@ class TestHTTPCollectorFactory(unittest.TestCase):
 
 
 class TestEarlyExit(unittest.TestCase):
+    def setUp(self):
+        self.home = tempfile.mkdtemp()  # Note: user's own (session, history, etc.) files must stay as they are
+        self.env = dict(os.environ, HOME=self.home, XDG_DATA_HOME=self.home, LOCALAPPDATA=self.home)
+
+    def tearDown(self):
+        shutil.rmtree(self.home, ignore_errors=True)
+
     def test_no_collector(self):
         # an error in the (early) initialization phase, i.e. before the collector gets created
         handle, path = tempfile.mkstemp(suffix=".har")
         os.close(handle)
         try:
-            process = subprocess.Popen([sys.executable, "-B", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "sqlmap.py"), "-u", "http://127.0.0.1:1/?id=1", "--batch", "--har=%s" % path, "--tamper=nonexisting"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            process = subprocess.Popen([sys.executable, "-B", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "sqlmap.py"), "-u", "http://127.0.0.1:1/?id=1", "--batch", "--har=%s" % path, "--tamper=nonexisting"], env=self.env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
             output = process.communicate(b"")[0]
         finally:
             os.remove(path)
@@ -87,10 +95,17 @@ class TestEarlyExit(unittest.TestCase):
     def test_full_disk(self):
         if not os.path.exists("/dev/full"):
             self.skipTest("/dev/full needed")
-        process = subprocess.Popen([sys.executable, "-B", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "sqlmap.py"), "-u", "http://127.0.0.1:1/?id=1", "--batch", "--retries=0", "--har=/dev/full"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        process = subprocess.Popen([sys.executable, "-B", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "sqlmap.py"), "-u", "http://127.0.0.1:1/?id=1", "--batch", "--retries=0", "--har=/dev/full"], env=self.env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         output = process.communicate(b"")[0]
         self.assertIn(b"unable to write HAR file", output)
         self.assertNotIn(b"Traceback", output)
+
+
+class TestHTTP2(unittest.TestCase):
+    def test_request(self):
+        for version in (b"HTTP/2.0", b"HTTP/2", b"HTTP/1.1"):
+            request = H.HTTPRequest(b"GET /a?b=HTTP/2.0 " + version + b"\r\nHost: x\r\n\r\n")
+            self.assertEqual((request.command, request.path, request.headers["Host"]), ("GET", "/a?b=HTTP/2.0", "x"))
 
 
 class TestEntry(unittest.TestCase):
