@@ -1472,15 +1472,6 @@ def _pooledExchange(host, port, proxy, method, path, authority, headers, body, t
     return result
 
 
-def h2_request(host, port=443, method="GET", path="/", authority=None, headers=None, body=None,
-               timeout=30, proxy=None, verify=False, ssl_context=None):
-    conn = _H2Connection(host, port, proxy, timeout, verify=verify, ssl_context=ssl_context)
-    try:
-        return conn.exchange(method, path, authority or _authority_for_host(host, port), headers, body, timeout)
-    finally:
-        conn.close()
-
-
 class H2Response(object):
     """A small urllib-response-compatible wrapper for a buffered HTTP/2 response."""
 

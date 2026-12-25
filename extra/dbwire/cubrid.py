@@ -86,12 +86,6 @@ class _Writer(object):
     def __init__(self, fc):
         self._buf = bytearray(struct.pack(">B", fc))
 
-    def raw_int(self, v):
-        self._buf += struct.pack(">i", v); return self
-
-    def raw_byte(self, v):
-        self._buf += struct.pack(">B", v); return self
-
     def arg_int(self, v):
         self._buf += struct.pack(">ii", 4, v); return self
 

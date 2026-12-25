@@ -370,11 +370,3 @@ class HTTPNtlmAuthHandler(_AbstractNtlmAuthHandler, _urllib.request.BaseHandler)
     def http_error_401(self, req, fp, code, msg, headers):
         fp.close()
         return self._authenticate("www-authenticate", req, headers)
-
-class ProxyNtlmAuthHandler(_AbstractNtlmAuthHandler, _urllib.request.BaseHandler):
-    auth_header = "Proxy-authorization"
-    status = 407
-
-    def http_error_407(self, req, fp, code, msg, headers):
-        fp.close()
-        return self._authenticate("proxy-authenticate", req, headers)

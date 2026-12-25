@@ -231,9 +231,6 @@ class InferenceStrategy(object):
         # returns '' or NULL there - so length can be derived when there is no length fn.
         return "NOT ((%s)='')" % self.substr(expr, pos)
 
-    def renderHex(self, expr):
-        return self.hexfn.format(expr=expr) if self.hexfn else None
-
     def renderCode(self, expr, pos):
         # scalar code point of the char at pos (None unless a code fn was found)
         return self.charcode.format(expr=self.substr(expr, pos)) if self.charcode else None

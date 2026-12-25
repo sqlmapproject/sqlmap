@@ -75,9 +75,6 @@ class Popen(subprocess.Popen):
     def recv_err(self, maxsize=None):
         return self._recv('stderr', maxsize)
 
-    def send_recv(self, input=b'', maxsize=None):
-        return self.send(input), self.recv(maxsize), self.recv_err(maxsize)
-
     def get_conn_maxsize(self, which, maxsize):
         if maxsize is None:
             maxsize = 1024
