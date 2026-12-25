@@ -20,6 +20,8 @@ import tempfile
 import threading
 import time
 
+from wsgiref.simple_server import WSGIRequestHandler
+
 from lib.core.common import dataToStdout
 from lib.core.common import decodeIdentificator
 from lib.core.common import getSafeExString
@@ -56,6 +58,7 @@ from lib.core.settings import CONSOLE_LOG_ENV
 from lib.core.settings import CONSOLE_LOG_LEVEL
 from lib.core.settings import IDENTIFICATOR_CHAR_MARKER
 from lib.core.settings import IS_WIN
+from lib.core.settings import RESTAPI_CLIENT_TIMEOUT
 from lib.core.settings import RESTAPI_DEFAULT_ADAPTER
 from lib.core.settings import RESTAPI_DEFAULT_ADDRESS
 from lib.core.settings import RESTAPI_DEFAULT_PORT
@@ -111,7 +114,7 @@ def _storeData(cursor, taskid, value, status=CONTENT_STATUS.IN_PROGRESS, content
             # Ignore all non-relevant (untyped) messages
             return
 
-    output = cursor.execute("SELECT id, status, value FROM data WHERE taskid = ? AND content_type = ?", (taskid, content_type))
+    output = cursor.execute("SELECT id FROM data WHERE taskid = ? AND content_type = ?", (taskid, content_type))
 
     # Delete partial output from the database if we have got a complete output
     if status == CONTENT_STATUS.COMPLETE:
@@ -125,10 +128,10 @@ def _storeData(cursor, taskid, value, status=CONTENT_STATUS.IN_PROGRESS, content
 
     elif status == CONTENT_STATUS.IN_PROGRESS:
         if len(output) == 0:
-            cursor.execute("INSERT INTO data VALUES(NULL, ?, ?, ?, ?)", (taskid, status, content_type, jsonize(value)))
+            cursor.execute("INSERT INTO data VALUES(NULL, ?, ?, ?, ?)", (taskid, status, content_type, jsonize(getUnicode(value))))
         else:
-            new_value = "%s%s" % (dejsonize(output[0][2]), getUnicode(value))
-            cursor.execute("UPDATE data SET value = ? WHERE id = ?", (jsonize(new_value), output[0][0]))
+            # Note: appending to the stored (JSON) string, as parsing and rewriting it for each partial output is slow
+            cursor.execute("UPDATE data SET value = substr(value, 1, length(value) - 1) || ? WHERE id = ?", (jsonize(getUnicode(value))[1:], output[0][0]))
 
 # Internal detection/plumbing fields that are meaningless to API/report consumers and are stripped
 # from the assembled output (the underlying kb/session structures keep them; only the output is cleaned)
@@ -494,7 +497,11 @@ class LogRecorder(logging.StreamHandler):
         Record emitted events to IPC database for asynchronous I/O
         communication with the parent process
         """
-        conf.databaseCursor.execute("INSERT INTO logs VALUES(NULL, ?, ?, ?, ?)", (conf.taskid, time.strftime("%X"), record.levelname, getUnicode(record.msg % record.args if record.args else record.msg)))
+        message = getUnicode(record.msg % record.args if record.args else record.msg)
+        conf.databaseCursor.execute("INSERT INTO logs VALUES(NULL, ?, ?, ?, ?)", (conf.taskid, time.strftime("%X"), record.levelname, message))
+
+        if record.levelno >= logging.ERROR:  # Note: same as in case of ReportErrorRecorder
+            conf.databaseCursor.execute("INSERT INTO errors VALUES(NULL, ?, ?)", (conf.taskid, message))
 
 class ReportErrorRecorder(logging.Handler):
     def __init__(self, collector):
@@ -951,6 +958,21 @@ def version(token=None):
     logger.debug("Fetched version (%s)" % ("admin" if is_admin(token) else request.remote_addr))
     return jsonize({"success": True, "version": VERSION_STRING.split('/')[-1], "api_version": int(RESTAPI_VERSION.split(".")[0])})
 
+class _RequestHandler(WSGIRequestHandler):
+    timeout = RESTAPI_CLIENT_TIMEOUT  # Note: otherwise a single inactive connection blocks everybody else
+
+    def address_string(self):
+        return self.client_address[0]
+
+    def log_message(self, *args, **kwargs):
+        pass
+
+    def handle(self):
+        try:
+            WSGIRequestHandler.handle(self)
+        except socket.timeout:
+            pass
+
 def server(host=RESTAPI_DEFAULT_ADDRESS, port=RESTAPI_DEFAULT_PORT, adapter=RESTAPI_DEFAULT_ADAPTER, username=None, password=None, database=None):
     """
     REST API server
@@ -995,10 +1017,11 @@ def server(host=RESTAPI_DEFAULT_ADDRESS, port=RESTAPI_DEFAULT_PORT, adapter=REST
             import eventlet
             eventlet.monkey_patch()
         logger.debug("Using adapter '%s' to run Bottle" % adapter)
-        run(host=host, port=port, quiet=True, debug=True, server=adapter)
+        run(host=host, port=port, quiet=True, debug=True, server=adapter, **({"handler_class": _RequestHandler} if adapter == "wsgiref" else {}))
     except socket.error as ex:
         if "already in use" in getSafeExString(ex):
             logger.error("Address already in use ('%s:%s')" % (host, port))
+            return False
         else:
             raise
     except ImportError:
@@ -1009,6 +1032,7 @@ def server(host=RESTAPI_DEFAULT_ADDRESS, port=RESTAPI_DEFAULT_PORT, adapter=REST
             errMsg = "Server support for adapter '%s' is not installed on this system " % adapter
             errMsg += "(Note: you can try to install it with 'apt install python-%s' or 'pip%s install %s')" % (adapter, '3' if six.PY3 else "", adapter)
         logger.critical(errMsg)
+        return False
 
 def _client(url, options=None, check=False):
     logger.debug("Calling '%s'" % url)
@@ -1059,7 +1083,7 @@ def client(host=RESTAPI_DEFAULT_ADDRESS, port=RESTAPI_DEFAULT_PORT, username=Non
             errMsg += "REST API server at '%s' " % addr
             errMsg += "(%s)" % getSafeExString(ex)
             logger.critical(errMsg)
-            return
+            return False
 
     commands = ("help", "new", "use", "data", "log", "status", "option", "stop", "kill", "list", "flush", "version", "exit", "bye", "quit")
     colors = ('red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'lightgrey', 'lightred', 'lightgreen', 'lightyellow', 'lightblue', 'lightmagenta', 'lightcyan')

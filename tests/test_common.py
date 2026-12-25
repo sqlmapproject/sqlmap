@@ -1460,6 +1460,27 @@ class TestResetCookieJar(unittest.TestCase):
         self.assertIsNone(resetCookieJar(jar))
 
 
+    def test_empty_value_is_kept(self):
+        try:
+            from http.cookiejar import MozillaCookieJar
+        except ImportError:  # Python 2
+            from cookielib import MozillaCookieJar
+
+        handle, path = tempfile.mkstemp()
+        os.close(handle)
+        jar = MozillaCookieJar()
+        try:
+            with open(path, "w") as f:
+                f.write("a.test\tFALSE\t/\tFALSE\t0\tempty\t\na.test\tFALSE\t/\tFALSE\t0\tname\tvalue \n")
+            conf.loadCookies = path
+            resetCookieJar(jar)
+            self.assertEqual(dict((_.name, _.value) for _ in jar), {"empty": "", "name": "value"})
+        finally:
+            os.remove(path)
+            if jar.filename:
+                os.remove(jar.filename)
+
+
 # =========================================================================== #
 # from tests/test_core_extra.py (common.py classes)
 # =========================================================================== #
@@ -2339,6 +2360,7 @@ class TestAsciifyUrlIPv6(unittest.TestCase):
         from lib.core.common import asciifyUrl
 
         self.assertEqual(asciifyUrl(u"http://[::1]:8080/caf\u00e9?id=1"), "http://[::1]:8080/caf%C3%A9?id=1")
+        self.assertEqual(asciifyUrl(u"http://a.test/caf\u00e9?id=a+b"), "http://a.test/caf%C3%A9?id=a+b")
 class TestSafeCompareStringsNonAscii(unittest.TestCase):
     """REST API credentials can be non-ASCII"""
 

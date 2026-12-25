@@ -1955,7 +1955,7 @@ def _cleanupOptions():
 
     for key, value in conf.items():
         if value and any(key.endswith(_) for _ in ("Path", "File", "Dir")):
-            if isinstance(value, str):
+            if isinstance(value, six.string_types):
                 conf[key] = safeExpandUser(value)
 
     if conf.testParameter:
@@ -2011,8 +2011,9 @@ def _cleanupOptions():
             original = conf.rParam
             conf.rParam = []
             for part in original.split(';'):
+                part = part.strip()
                 if '=' in part:
-                    left, right = part.split('=', 1)
+                    left, right = (_.strip() for _ in part.split('=', 1))
                     conf.rParam.append(left)
                     kb.randomPool[left] = filterNone(_.strip() for _ in right.split(','))
                 else:
@@ -2273,7 +2274,6 @@ def _setConfAttributes():
     conf.dnsServer = None
     conf.dumpPath = None
     conf.fileWriteType = None
-    conf.HARCollectorFactory = None
     conf.hashDB = None
     conf.hashDBFile = None
     conf.httpCollector = None
@@ -2328,7 +2328,6 @@ def _setKnowledgeBaseAttributes(flushAll=True):
     kb.cache.intBoundaries = None
     kb.cache.parsedDbms = LRUDict(capacity=MAX_CACHE_ITEMS)
     kb.cache.regex = {}
-    kb.cache.stdev = {}
 
     kb.captchaDetected = None
 
@@ -2484,6 +2483,7 @@ def _setKnowledgeBaseAttributes(flushAll=True):
     kb.pageStable = None
     kb.pageStructurallyStable = None
     kb.partRun = None
+    kb.plExecFunc = None
     kb.permissionFlag = False
     kb.place = None
     kb.postHint = None
@@ -2697,10 +2697,10 @@ def _normalizeOptions(inputOptions):
                 type_ = type_[0]
 
             if type_ == OPTION_TYPE.BOOLEAN:
-                try:
+                if isinstance(value, six.string_types):  # e.g. SQLMAP_PURGE=0 (Note: same true values as in configuration file)
+                    value = value.strip().lower() in ("1", "yes", "true", "on")
+                else:
                     value = bool(value)
-                except (TypeError, ValueError):
-                    value = False
             elif type_ == OPTION_TYPE.INTEGER:
                 try:
                     value = int(value)

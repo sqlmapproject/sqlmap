@@ -367,6 +367,22 @@ class TestStdDbOutAndLogRecorder(unittest.TestCase):
         # the helpers are noops but must not raise
         std.flush(); std.close(); std.seek()
 
+    def test_partial_values_are_joined(self):
+        std = api.StdDbOut("t1", messagetype="stdout")
+        sys.stdout = self._saved["stdout"]
+        parts = [u'a"b', u"\\", u"\n\u0161\U0001f600", u"", u"end"]
+        for part in parts:
+            std.write(part, content_type=CONTENT_TYPE.BANNER)
+        rows = self.db.execute("SELECT value FROM data")
+        self.assertEqual([api.dejsonize(_[0]) for _ in rows], [u"".join(parts)])
+
+    def test_logged_errors_are_reported(self):
+        import logging
+        recorder = api.LogRecorder()
+        for level, message in ((logging.INFO, "fine"), (logging.CRITICAL, "unable to connect")):
+            recorder.emit(logging.LogRecord("sqlmapLog", level, __file__, 1, message, None, None))
+        self.assertEqual([_[0] for _ in self.db.execute("SELECT error FROM errors")], ["unable to connect"])
+
     def test_stderr_write_stores_error(self):
         std = api.StdDbOut("t1", messagetype="stderr")
         sys.stderr = self._saved["stderr"]
@@ -894,6 +910,37 @@ class TestAdminRoutes(_ApiServerCase):
         code, parsed, _ = _wsgi_call("GET", "/admin/flush", remote_addr="10.0.0.2")
         self.assertTrue(parsed["success"])
         self.assertIn(taskid, api.DataStore.tasks)
+
+
+class TestInactiveClient(unittest.TestCase):
+    def test_does_not_block_others(self):
+        import socket
+        import threading
+        from wsgiref.simple_server import make_server
+
+        def app(environ, start_response):
+            start_response("200 OK", [("Content-Length", "2")])
+            return [b"ok"]
+
+        class _Handler(api._RequestHandler):
+            timeout = 0.3
+
+        self.assertTrue(api._RequestHandler.timeout)
+        server = make_server("127.0.0.1", 0, app, handler_class=_Handler)
+        thread = threading.Thread(target=server.serve_forever)
+        thread.daemon = True
+        thread.start()
+        inactive = socket.create_connection(server.server_address)
+        active = socket.create_connection(server.server_address)
+        try:
+            active.settimeout(10)
+            active.sendall(b"GET / HTTP/1.0\r\n\r\n")
+            self.assertIn(b"200 OK", active.recv(1024))
+        finally:
+            inactive.close()
+            active.close()
+            server.shutdown()
+            server.server_close()
 
 
 class TestAuthentication(_ApiServerCase):

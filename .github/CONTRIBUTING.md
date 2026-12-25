@@ -16,6 +16,8 @@ Please report all bugs on the [issue tracker](https://github.com/sqlmapproject/s
 
 All code contributions are greatly appreciated. First off, clone the [Git repository](https://github.com/sqlmapproject/sqlmap), read the [user's manual](https://github.com/sqlmapproject/sqlmap/wiki) carefully, go through the code yourself and [drop us an email](mailto:dev@sqlmap.org) if you are having a hard time grasping its structure and meaning. We apologize for not commenting the code enough - you could take a chance to read it through and [improve it](https://github.com/sqlmapproject/sqlmap/issues/37).
 
+The [architecture guide](https://github.com/sqlmapproject/sqlmap/blob/master/doc/ARCHITECTURE.md) is a map of the code. Before you send a patch, please run `python -B -m unittest discover -s tests -p "test_*.py"` and `python sqlmap.py --smoke-test`.
+
 Our preferred method of patch submission is via a Git [pull request](https://help.github.com/articles/using-pull-requests).
 Many [people](https://raw.github.com/sqlmapproject/sqlmap/master/doc/THANKS.md) have contributed in different ways to the sqlmap development. **You** can be the next!
 

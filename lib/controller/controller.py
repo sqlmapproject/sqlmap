@@ -388,6 +388,7 @@ def start():
         errMsg = "you did not edit the configuration file properly, set "
         errMsg += "the target URL, list of targets or Google dork"
         logger.error(errMsg)
+        os._exitcode = 1
         return False
 
     if kb.targets and isListLike(kb.targets) and len(kb.targets) > 1:
@@ -974,6 +975,8 @@ def start():
                 logger.error(errMsg.lstrip(", "))
             else:
                 logger.critical(errMsg)
+                if not isinstance(ex, SqlmapNotVulnerableException):
+                    os._exitcode = 1
                 return False
 
         finally:

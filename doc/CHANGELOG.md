@@ -102,6 +102,12 @@
 
 ## Correctness
 
+* sqlmap now ends with the exit code 1 when a run fails (e.g. it cannot connect to the target, or a parameter from `-p` is not in the request). It was 0. A run that finds no injection still ends with 0.
+* The environment variables for switches (e.g. `SQLMAP_PURGE`) now accept `0` and `false`. Such a value used to turn the switch on.
+* sqlmap no longer loses the retrieved data when the session file is locked, when the disk is full, or after Ctrl+C.
+* The REST API now reports the errors of a scan in `error`, as `--report-json` does. An inactive connection no longer blocks the server.
+* sqlmap now warns about each unknown option in a configuration file.
+* When sqlmap is used as a library, the relative paths now start from the current directory.
 * Made the boolean inference more reliable when the network has much jitter.
 * Added automatic recovery when the page charset and the data charset do not agree.
 * sqlmap now finds binary fields automatically in blind mode.

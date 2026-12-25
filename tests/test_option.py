@@ -531,6 +531,13 @@ class TestNormalizeOptions(unittest.TestCase):
         option._normalizeOptions(opts)
         self.assertEqual(opts["threads"], 0)
 
+    def test_boolean_coercion(self):
+        # e.g. SQLMAP_PURGE=0 must not purge
+        for value, expected in (("0", False), ("false", False), ("", False), ("no", False), ("1", True), ("True", True), (True, True), (False, False), (1, True)):
+            opts = {"purge": value}
+            option._normalizeOptions(opts)
+            self.assertIs(opts["purge"], expected, value)
+
     def test_none_left_alone(self):
         opts = {"threads": None}
         option._normalizeOptions(opts)

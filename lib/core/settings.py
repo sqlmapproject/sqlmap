@@ -19,7 +19,7 @@ from lib.core.enums import OS
 from thirdparty import six
 
 # sqlmap version (<major>.<minor>.<month>.<monthly commit>)
-VERSION = "1.10.12.455"
+VERSION = "1.10.12.456"
 TYPE = "dev" if VERSION.count('.') > 2 and VERSION.split('.')[-1] != '0' else "stable"
 TYPE_COLORS = {"dev": 33, "stable": 90, "pip": 34}
 VERSION_STRING = "sqlmap/%s#%s" % ('.'.join(VERSION.split('.')[:-1]) if VERSION.count('.') > 2 and VERSION.split('.')[-1] == '0' else VERSION, TYPE)
@@ -30,7 +30,6 @@ DEV_EMAIL_ADDRESS = "dev@sqlmap.org"
 ISSUES_PAGE = "https://github.com/sqlmapproject/sqlmap/issues/new"
 GIT_REPOSITORY = "https://github.com/sqlmapproject/sqlmap.git"
 GIT_PAGE = "https://github.com/sqlmapproject/sqlmap"
-WIKI_PAGE = "https://github.com/sqlmapproject/sqlmap/wiki/"
 ZIPBALL_PAGE = "https://github.com/sqlmapproject/sqlmap/zipball/master"
 
 # colorful banner
@@ -829,7 +828,7 @@ UNSAFE_DUMP_FILEPATH_REPLACEMENT = '_'
 MAX_DUMP_FILEPATH_NAME_LENGTH = 200
 
 # Options that need to be restored in multiple targets run mode
-RESTORE_MERGED_OPTIONS = ("code", "col", "db", "dbms", "os", "dnsDomain", "forceDbms", "lengths", "notString", "privEsc", "tbl", "regexp", "string", "textOnly", "threads", "timeSec", "titles", "tmpPath", "uChar", "user")
+RESTORE_MERGED_OPTIONS = ("chunked", "code", "col", "csrfToken", "db", "dbms", "os", "dnsDomain", "forceDbms", "hexConvert", "lengths", "notString", "privEsc", "tbl", "regexp", "string", "textOnly", "threads", "timeSec", "titles", "tmpPath", "uChar", "user")
 
 # Parameters to be ignored in detection phase (upper case)
 IGNORE_PARAMETERS = ("__VIEWSTATE", "__VIEWSTATEENCRYPTED", "__VIEWSTATEGENERATOR", "__EVENTARGUMENT", "__EVENTTARGET", "__EVENTVALIDATION", "__SCROLLPOSITIONX", "__SCROLLPOSITIONY", "__PREVIOUSPAGE", "ASPSESSIONID", "ASP.NET_SESSIONID", "JSESSIONID", "PHPSESSID", "SESSID", "CFID", "CFTOKEN")
@@ -1026,6 +1025,9 @@ HASHDB_RETRIEVE_RETRIES = 3
 
 # Number of retries for unsuccessful HashDB end transaction attempts
 HASHDB_END_TRANSACTION_RETRIES = 3
+
+# Timeout (in seconds) for inactive clients of the (single-threaded) REST API server
+RESTAPI_CLIENT_TIMEOUT = 10
 
 # Unique milestone value used for forced deprecation of old HashDB values (e.g. when changing the hash/serialization mechanism)
 HASHDB_MILESTONE_VALUE = "CvHUbaSNZL"  # python -c 'import random, string; print "".join(random.sample(string.ascii_letters, 10))'

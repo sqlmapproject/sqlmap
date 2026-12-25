@@ -9,8 +9,10 @@ enum helpers, DBMS alias/version checks, column prioritization.
 """
 
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -202,6 +204,18 @@ class TestArrayHelpers(unittest.TestCase):
 
 
 class TestBrokenPipe(unittest.TestCase):
+    def test_exit_code(self):
+        # failed run has to be recognizable by scripts
+        home = tempfile.mkdtemp()
+        env = dict(os.environ, HOME=home, XDG_DATA_HOME=home, LOCALAPPDATA=home)
+        try:
+            for arguments in (["--retries=0"], ["--sql-file=nonexisting"], ["-p", "nonexisting"]):
+                process = subprocess.Popen([sys.executable, "-B", "sqlmap.py", "-u", "http://127.0.0.1:1/?id=1", "--batch"] + arguments, cwd=C.paths.SQLMAP_ROOT_PATH, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                output = process.communicate(b"")[0]
+                self.assertEqual(process.returncode, 1, output)
+        finally:
+            shutil.rmtree(home, ignore_errors=True)
+
     def test_help(self):
         process = subprocess.Popen([sys.executable, "-B", "sqlmap.py", "-hh"], cwd=C.paths.SQLMAP_ROOT_PATH, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         process.stdout.close()      # e.g. '| head'

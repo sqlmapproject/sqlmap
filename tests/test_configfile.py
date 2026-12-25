@@ -276,6 +276,34 @@ class TestConfigValues(unittest.TestCase):
             os.remove(path)
 
 
+class TestUnknownOption(unittest.TestCase):
+    def test_warning(self):
+        from lib.core.data import conf
+        from lib.core.data import logger
+        from lib.parse import configfile
+
+        handle, filename = tempfile.mkstemp()
+        os.close(handle)
+        old, warning, messages = dict(conf), logger.warning, []
+        try:
+            with open(filename, "w") as f:
+                f.write("[Target]\nurl = http://a.test/?id=1\n[Enumeration]\ngetBaner = True\ngetBanner = True\n")
+            logger.warning = messages.append
+            configfile.configFileParser(filename)
+            self.assertEqual(len(messages), 1)
+            self.assertIn("'getbaner'", messages[0])
+            del messages[:]
+            configfile.cmdLineOptions["url"] = "http://a.test/?id=1"
+            configfile.configFileParser(os.path.join(ROOT, "sqlmap.conf"))
+            self.assertEqual(messages, [])
+        finally:
+            configfile.cmdLineOptions.pop("url", None)
+            logger.warning = warning
+            os.remove(filename)
+            conf.clear()
+            conf.update(old)
+
+
 class TestConfigInjection(unittest.TestCase):
     """
     Values (e.g. names of tables chosen in user interfaces) can originate from the target. They must not be

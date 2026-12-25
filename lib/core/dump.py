@@ -817,10 +817,16 @@ class Dump(object):
                 dataToDumpFile(dumpFP, "</tbody>\n</table>\n<script>let lc=-1,ld=1;function sortTable(n,h){var t=document.querySelector(\"table\"),r=Array.from(t.tBodies[0].rows);ld=(lc==n?-ld:1);lc=n;r.sort((a,b)=>{var x=a.cells[n].innerText.trim(),y=b.cells[n].innerText.trim(),nx=parseFloat(x),ny=parseFloat(y);return(!isNaN(nx)&&!isNaN(ny)?(nx-ny)*ld:x.localeCompare(y)*ld)});r.forEach(e=>t.tBodies[0].appendChild(e));Array.from(t.tHead.rows[0].cells).forEach(c=>{c.innerText=c.innerText.replace(/[\u2191\u2193]/g,\"\")});h.innerText=h.innerText+ (ld==1?\"\u2191\":\"\u2193\");}</script>\n</body>\n</html>")
             # Note: each CSV row already ends with '\n' (above); no extra close-newline, otherwise
             # the file ends with a blank line and a later --start/--stop append injects an empty record
-            dumpFP.close()
+            failed = getattr(dumpFP, "failed", False)
+            try:
+                dumpFP.close()
+            except (IOError, OSError):
+                failed = True
 
             msg = "table '%s' dumped to %s file '%s'" % (decodeIdentificator("%s.%s" % (db, table)), conf.dumpFormat, dumpFileName)
-            if not warnFile:
+            if failed:
+                logger.error("table '%s' was not (completely) dumped to %s file '%s'" % (decodeIdentificator("%s.%s" % (db, table)), conf.dumpFormat, dumpFileName))
+            elif not warnFile:
                 logger.info(msg)
             else:
                 logger.warning(msg)

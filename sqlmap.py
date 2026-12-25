@@ -630,6 +630,7 @@ def main():
                 logger.info("JSON report written to '%s'" % conf.reportJson)
             except Exception as ex:
                 logger.error("unable to write JSON report to '%s' ('%s')" % (conf.reportJson, getSafeExString(ex)))
+                os._exitcode = 1
             finally:
                 try:
                     conf.reportCollector.disconnect()

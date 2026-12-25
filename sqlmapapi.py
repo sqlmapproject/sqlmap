@@ -109,12 +109,16 @@ def main():
         apiparser.error("--username and --password are mandatory for REST API server/client usage")
 
     # Start the client or the server
+    result = None
     if args.server:
-        server(args.host, args.port, adapter=args.adapter, username=args.username, password=args.password, database=args.database)
+        result = server(args.host, args.port, adapter=args.adapter, username=args.username, password=args.password, database=args.database)
     elif args.client:
-        client(args.host, args.port, username=args.username, password=args.password)
+        result = client(args.host, args.port, username=args.username, password=args.password)
     else:
         apiparser.print_help()
+
+    if result is False:
+        sys.exit(1)
 
 if __name__ == "__main__":
     main()

@@ -329,7 +329,7 @@ def cmdLineParser(argv=None):
             help="Use HTTP parameter pollution method")
 
         request.add_argument("--eval", dest="evalCode",
-            help="Evaluate provided Python code before the request (e.g. \"import hashlib;id2=hashlib.md5(id).hexdigest()\")")
+            help="Evaluate provided Python code before the request (e.g. \"import hashlib;id2=hashlib.md5(id.encode()).hexdigest()\")")
 
         # Optimization options
         optimization = parser.add_argument_group("Optimization", "These options can be used to optimize the performance of sqlmap")

@@ -135,7 +135,7 @@ def scan(url=None, requestFile=None, timeout=None, outputDir=None, raw=None, **o
     logHandle, logFile = tempfile.mkstemp(prefix="sqlmap-", suffix=".log")
     devnull = open(os.devnull, "rb")
 
-    kwargs = {"shell": False, "close_fds": os.name != "nt", "cwd": os.path.dirname(SQLMAP_FILE) or '.', "stdin": devnull, "stdout": logHandle, "stderr": subprocess.STDOUT}
+    kwargs = {"shell": False, "close_fds": os.name != "nt", "stdin": devnull, "stdout": logHandle, "stderr": subprocess.STDOUT}
     if os.name == "nt":
         kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
     elif sys.version_info >= (3, 2):

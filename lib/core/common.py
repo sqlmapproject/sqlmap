@@ -785,7 +785,7 @@ def paramToDict(place, parameters=None):
             if value and not value.isdigit():
                 for encoding in ("hex", "base64"):
                     try:
-                        decoded = codecs.decode(value, encoding)
+                        decoded = codecs.decode(getBytes(value), encoding)
                         if len(decoded) > MIN_ENCODED_LEN_CHECK and all(_ in getBytes(string.printable) for _ in decoded):
                             warnMsg = "provided parameter '%s' " % parameter
                             warnMsg += "appears to be '%s' encoded" % encoding
@@ -1084,10 +1084,15 @@ def dataToTrafficFile(data):
         raise SqlmapSystemException(errMsg)
 
 def dataToDumpFile(dumpFile, data):
+    if getattr(dumpFile, "failed", False):
+        return
+
     try:
         dumpFile.write(data)
-        dumpFile.flush()
+        if data.endswith("\n"):
+            dumpFile.flush()
     except IOError as ex:
+        dumpFile.failed = True
         if "No space left" in getUnicode(ex):
             errMsg = "no space left on output device"
             logger.error(errMsg)
@@ -4709,7 +4714,8 @@ def removeReflectiveValues(content, payload, suppressWarning=False):
                 content = content.replace(preserve, REPLACEMENT_MARKER)
 
             if regex not in (payload, REFLECTED_REPLACEMENT_REGEX):  # Note: payload without a single alphanumeric character (e.g. '*') would match everything
-                if all(part.lower() in content.lower() for part in filterNone(regex.split(REFLECTED_REPLACEMENT_REGEX))[1:]):  # fast optimization check
+                lowered = content.lower()
+                if all(part.lower() in lowered for part in filterNone(regex.split(REFLECTED_REPLACEMENT_REGEX))[1:]):  # fast optimization check
                     parts = regex.split(REFLECTED_REPLACEMENT_REGEX)
 
                     # Note: naive approach
@@ -5256,7 +5262,7 @@ def asciifyUrl(url, forceQuote=False):
         # Triggers on non-ascii characters - another option would be:
         #     _urllib.parse.quote(s.replace('%', '')) != s.replace('%', '')
         # which would trigger on all %-characters, e.g. "&".
-        if getUnicode(s).encode("ascii", "replace") != s or forceQuote:
+        if getUnicode(s).encode("ascii", "replace") != getBytes(s) or forceQuote:
             s = _urllib.parse.quote(getBytes(s), safe=safe + "%")  # Note: keeping (already) percent-encoded parts intact (like browsers do)
         return s
 
@@ -5801,7 +5807,7 @@ def resetCookieJar(cookieJar):
 
                 content = readCachedFileContent(conf.loadCookies)
                 content = re.sub("(?im)^#httpOnly_", "", content)
-                lines = filterNone(line.strip() for line in content.split("\n") if not line.startswith('#'))
+                lines = filterNone(line.strip(" \r") for line in content.split("\n") if not line.startswith('#'))
                 handle, filename = tempfile.mkstemp(prefix=MKSTEMP_PREFIX.COOKIE_JAR)
                 os.close(handle)
 

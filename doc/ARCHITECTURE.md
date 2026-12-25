@@ -31,7 +31,8 @@ setup), then dispatches to `start()` for a normal scan, or to the self-tests
 ## 2. Global state: `conf` and `kb`
 
 Almost everything hangs off two process-global singletons defined in `lib/core/data.py`,
-both `AttribDict` (attribute-accessible dicts; missing keys read back as `None`):
+both `AttribDict` (attribute-accessible dicts; reading a missing key raises
+`AttributeError`, so use `.get()` for the optional ones):
 
 - **`conf`** - the resolved user configuration (options + derived settings). What the
   user asked for.

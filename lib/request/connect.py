@@ -558,7 +558,7 @@ class Connect(object):
                     dataToStdout("\n")
 
                     if not valid:
-                        errMsg = "problem occurred while loading cookies from file '%s'" % conf.liveCookies
+                        errMsg = "live cookies file '%s' is still empty or non-existent after %d seconds" % (conf.liveCookies, LIVE_COOKIES_TIMEOUT)
                         raise SqlmapValueException(errMsg)
 
                 with openFile(conf.liveCookies) as f:

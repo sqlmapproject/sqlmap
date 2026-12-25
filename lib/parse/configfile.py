@@ -108,13 +108,15 @@ def configFileParser(configFile):
     finally:
         configFP.close()
 
-    if not config.has_section("Target"):
-        errMsg = "missing a mandatory section 'Target' in the configuration file"
-        raise SqlmapMissingMandatoryOptionException(errMsg)
-
     if config.has_section("API"):                                          # Note: has to be known prior to reporting of any problem with the other options
         for option, datatype in optDict["API"].items():
             configFileProxy("API", option, datatype)
+
+    known = set(option.lower() for family in optDict.values() for option in family)
+    for section in config.sections():
+        for option in config.options(section):
+            if option.lower() not in known:
+                logger.warning("ignoring unknown option '%s' (section '%s') in the configuration file" % (option, section))
 
     mandatory = False
 

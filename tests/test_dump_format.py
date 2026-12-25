@@ -438,6 +438,29 @@ class TestCsvDump(_FileDumpCase):
         self.assertEqual(contents, ["y\n2\n3\n", "x\n1\n"])
 
 
+class TestFullDisk(_FileDumpCase):
+    def test_failure_is_reported_once(self):
+        if not os.path.exists("/dev/full"):
+            self.skipTest("/dev/full needed")
+
+        from lib.core import dump
+
+        messages = {"info": [], "error": []}
+        saved = dump.openFile, dump.logger.info, dump.logger.error
+        try:
+            dump.openFile = lambda *args, **kwargs: saved[0]("/dev/full", "w", buffering=1024)
+            dump.logger.info, dump.logger.error = messages["info"].append, messages["error"].append
+            for fmt in (DUMP_FORMAT.CSV, DUMP_FORMAT.HTML, DUMP_FORMAT.JSONL):
+                del messages["error"][:]
+                conf.dumpFormat = fmt
+                self.d.dbTableValues({"__infos__": {"count": 500, "db": "testdb", "table": "t"}, "id": {"length": 2, "values": ["x" * 20] * 500}})
+                self.assertEqual(len(messages["error"]), 2, messages["error"][:5])
+                self.assertIn("not (completely) dumped", messages["error"][-1])
+            self.assertFalse(any("dumped to" in _ for _ in messages["info"]))
+        finally:
+            dump.openFile, dump.logger.info, dump.logger.error = saved
+
+
 class TestHtmlDump(_FileDumpCase):
     def _sample(self):
         return _PlainOrderedDict([
