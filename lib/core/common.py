@@ -4321,7 +4321,7 @@ def pythonBuildInfo():
         if sys._jit.is_enabled():
             retVal.append("JIT")
     except:
-        if os.getenv("PYTHON_JIT") == '1':
+        if sys.version_info >= (3, 13) and os.getenv("PYTHON_JIT") == '1':
             retVal.append("JIT")
 
     return ", ".join(retVal)
@@ -4349,6 +4349,69 @@ def getCpuInfo():
 
     return str(retVal or platform.processor() or platform.machine() or "unknown")
 
+def checkBytecode(tb=None):
+    """
+    Checks whether bytecode of functions from the (current) traceback corresponds to their source code. Python does not verify the content of
+    .pyc files, while damaged bytecode (e.g. faulty disk or RAM) raises exceptions which the source code can't produce
+
+    >>> checkBytecode()
+    """
+
+    retVal = []
+    tb = tb or sys.exc_info()[2]
+
+    def _find(code, wanted):
+        if (code.co_name, code.co_firstlineno, code.co_varnames) == (wanted.co_name, wanted.co_firstlineno, wanted.co_varnames):
+            return code
+
+        for const in code.co_consts:
+            if isinstance(const, type(code)):
+                found = _find(const, wanted)
+                if found:
+                    return found
+
+    def _diff(first, second):
+        first, second = bytearray(first), bytearray(second)
+        if len(first) != len(second):
+            return "length %d->%d" % (len(first), len(second))
+        return ", ".join("%d:0x%02x->0x%02x" % (i, first[i], second[i]) for i in xrange(len(first)) if first[i] != second[i])
+
+    seen = set()
+    while tb:
+        code, tb = tb.tb_frame.f_code, tb.tb_next
+
+        if code in seen:
+            continue
+
+        seen.add(code)
+
+        try:
+            with open(code.co_filename, "rb") as f:
+                original = _find(compile(f.read(), code.co_filename, "exec", 0, True), code)
+
+            if original is None:
+                continue
+
+            difference = _diff(original.co_code, code.co_code)
+            if difference:
+                cached = None
+
+                try:
+                    import importlib.util
+                    import marshal
+
+                    with open(importlib.util.cache_from_source(code.co_filename), "rb") as f:
+                        cached = _find(marshal.loads(f.read()[16:]), code)
+                except:
+                    pass
+
+                location = "unknown" if cached is None else ("memory" if cached.co_code == original.co_code else "disk")
+                retVal.append("%s in %s (%s; %s)" % (code.co_name, os.path.basename(code.co_filename), location, difference[:100]))
+        except:
+            pass
+
+    return "; ".join(retVal) or None
+
 def unhandledExceptionMessage():
     """
     Returns detailed message about occurred unhandled exception
@@ -4373,6 +4436,7 @@ def unhandledExceptionMessage():
     errMsg += "Python version: %s%s\n" % (PYVERSION, (" (%s)" % buildInfo) if buildInfo else "")
     errMsg += "Operating system: %s\n" % platform.platform()
     errMsg += "CPU: %s\n" % getCpuInfo()
+    errMsg += "Bytecode: %s\n" % (checkBytecode() or "intact")
     errMsg += "Command line: %s\n" % re.sub(r".+?\bsqlmap\.py\b", "sqlmap.py", getUnicode(" ".join(sys.argv), encoding=getattr(sys.stdin, "encoding", None)))
     errMsg += "Technique: %s\n" % (enumValueToNameLookup(PAYLOAD.TECHNIQUE, getTechnique()) if getTechnique() is not None else ("DIRECT" if conf.get("direct") else None))
     errMsg += "Back-end DBMS:"

@@ -4,16 +4,14 @@
 Copyright (c) 2006-2026 sqlmap developers (https://sqlmap.org)
 See the file 'LICENSE' for copying permission
 
-The last branch of main()'s unhandled-exception chain in sqlmap.py: when the
-experimental Python JIT is turned on, a crash gets the tier-2 advisory (Reference:
-'https://github.com/python/cpython/issues/156319') instead of the automatic
-issue-creation prompt - but the traceback is still printed, so a genuine sqlmap
-bug is not swallowed.
+A crash is offered for reporting regardless of the experimental Python JIT, where the report itself carries the state of it (along
+with the CPU and the result of the bytecode check), as an advisory based on a guess would only hide genuine sqlmap bugs.
 
 Driven through a subprocess because it is main()'s own except chain under test.
 """
 
 import os
+import re
 import subprocess
 import sys
 import unittest
@@ -37,7 +35,6 @@ lib.core.option.loadPayloads = lambda: iter([])()
 sqlmap.main()
 """ % ROOT
 
-ADVISORY = "experimental Python JIT compiler is turned on"
 TRACEBACK = "TypeError"
 PROMPT = "automatically create a new (anonymized) issue"
 
@@ -62,23 +59,13 @@ def _jitEnabled(jit):
 
 
 class TestJitGuard(unittest.TestCase):
-    def test_advisory_replaces_issue_prompt_but_keeps_traceback(self):
-        if not _jitEnabled('1'):
-            self.skipTest("interpreter does not report the JIT as enabled")
-
-        out = _run('1')
-        self.assertIn(ADVISORY, out)
-        self.assertIn(TRACEBACK, out)          # a real bug must still be visible in full
-        self.assertNotIn(PROMPT, out)          # ... but not auto-filed while the JIT is on
-
-    def test_normal_path_is_untouched_without_jit(self):
-        if _jitEnabled('0'):
-            self.skipTest("JIT stays enabled with PYTHON_JIT=0 on this build")
-
-        out = _run('0')
-        self.assertNotIn(ADVISORY, out)
-        self.assertIn(TRACEBACK, out)
-        self.assertIn(PROMPT, out)
+    def test_crash_is_reported_regardless_of_jit(self):
+        for jit in ('0', '1'):
+            out = _run(jit)
+            self.assertIn(TRACEBACK, out)
+            self.assertIn("Bytecode: intact", out)
+            self.assertEqual(re.search(r"Python version: .*\bJIT\b", out) is not None, _jitEnabled(jit))
+            self.assertIn(PROMPT, out)
 
 
 # Tool id 3 is unused by CPython's own well-known ids (DEBUGGER=0, COVERAGE=1, PROFILER=2, OPTIMIZER=5)
