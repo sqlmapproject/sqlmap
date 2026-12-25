@@ -113,13 +113,13 @@ class UDF(object):
             self.sysUdfs.pop("sys_fileread")
 
         if not conf.osPwn:
-            self.sysUdfs.pop("sys_bineval")
+            self.sysUdfs.pop("sys_bineval", None)
 
         if not conf.osCmd and not conf.osShell and not conf.regRead:
-            self.sysUdfs.pop("sys_eval")
+            self.sysUdfs.pop("sys_eval", None)
 
             if not conf.osPwn and not conf.regAdd and not conf.regDel:
-                self.sysUdfs.pop("sys_exec")
+                self.sysUdfs.pop("sys_exec", None)
 
     def udfSetRemotePath(self):
         errMsg = "udfSetRemotePath() method must be defined within the plugin"

@@ -633,6 +633,10 @@ class _TestTakeover(tmod.Takeover):
         self.bofCalled = True
 
 
+class _TestTakeoverCleanup(_TestTakeover, Miscellaneous):
+    pass
+
+
 class TestTakeover(_GenericBase):
     def _saved_takeover_readInput(self):
         return tmod.readInput
@@ -1073,6 +1077,48 @@ class TestCleanup(_GenericBase):
             mmod.inject.goStacked, kb.gadget = saved, savedGadget
 
         self.assertIn("DROP TABLE filetbl", queries)
+
+    def test_udfs_created_again_after_cleanup(self):
+        set_dbms("MySQL")
+        self._force_os(OS.WINDOWS)
+        conf.direct, conf.osCmd, conf.regRead = True, "id", True
+        queries, saved = [], (mmod.inject.goStacked, mmod.inject.getValue, mmod.readInput, conf.osCmd, conf.regRead)
+        handler = _TestTakeoverCleanup()
+        handler.fileTblName = "filetbl"
+        handler.udfSetLocalPaths = handler.udfSetRemotePath = lambda: None
+        handler.udfLocalFile = handler.udfRemoteFile = __file__
+        handler.writeFile = lambda *args, **kwargs: True
+        handler.udfCreateFromSharedLib = lambda udf, inpRet: (queries.append("CREATE %s" % udf), handler.createdUdf.add(udf))
+        handler.sysUdfs = dict((_, {}) for _ in ("sys_exec", "sys_eval", "sys_bineval", "sys_fileread"))
+
+        try:
+            mmod.inject.goStacked = lambda query, **kwargs: queries.append(query)
+            mmod.inject.getValue = lambda *args, **kwargs: False
+            mmod.readInput = lambda *args, **kwargs: True
+            handler.udfInjectSys()      # e.g. --os-cmd
+            handler.cleanup()
+            del queries[:]
+            handler.udfInjectSys()      # e.g. --reg-read in the same run
+        finally:
+            mmod.inject.goStacked, mmod.inject.getValue, mmod.readInput, conf.osCmd, conf.regRead = saved
+
+        self.assertIn("CREATE sys_eval", queries)
+
+    def test_mssql_procedure_not_used_after_removal(self):
+        set_dbms("Microsoft SQL Server")
+        handler = _TestTakeoverCleanup()
+        handler.fileTblName = "filetbl"
+        handler.xpCmdshellStr, saved = "master..new_xp_cmdshell", (mmod.inject.goStacked, mmod.readInput, kb.get("xpCmdshellAvailable"))
+        handler.webBackdoorFilePath = None
+
+        try:
+            mmod.inject.goStacked = lambda query, **kwargs: None
+            mmod.readInput = lambda *args, **kwargs: True
+            kb.xpCmdshellAvailable, conf.direct = True, True
+            handler.cleanup()
+            self.assertEqual((handler.xpCmdshellStr, kb.xpCmdshellAvailable), ("master..xp_cmdshell", False))
+        finally:
+            mmod.inject.goStacked, mmod.readInput, kb.xpCmdshellAvailable = saved
 
     def test_mssql_procedure(self):
         self.assertIn("EXEC master..sp_executesql N'DROP PROCEDURE new_xp_cmdshell'", self._cleanup("Microsoft SQL Server"))

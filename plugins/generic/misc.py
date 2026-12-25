@@ -173,6 +173,7 @@ class Miscellaneous(object):
         if not onlyFileTbl:
             inject.goStacked("DROP TABLE %s" % self.cmdTblName, silent=True)
             self.envInitialized = False  # Note: support table has to be recreated for a next command (e.g. --os-cmd with --reg-read)
+            self.createdUdf, self.udfToCreate = set(), set()  # Note: same goes for the removed UDFs
 
             if kb.get("plExecFunc"):
                 inject.goStacked("DROP FUNCTION %s(text)" % kb.plExecFunc, silent=True)
@@ -199,6 +200,9 @@ class Miscellaneous(object):
 
                     logger.debug("removing UDF '%s'" % udf)
                     inject.goStacked(agent.runAsDBMSUser(dropStr) if Backend.isDbms(DBMS.MSSQL) else dropStr, silent=True)
+
+                    if Backend.isDbms(DBMS.MSSQL) and getattr(self, "xpCmdshellStr", "").endswith("new_xp_cmdshell"):
+                        self.xpCmdshellStr, kb.xpCmdshellAvailable = "master..xp_cmdshell", False  # Note: has to be created again
 
             logger.info("database management system cleanup finished")
 
