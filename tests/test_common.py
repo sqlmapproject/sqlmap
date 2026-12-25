@@ -537,6 +537,31 @@ class TestParseTargetDirect(unittest.TestCase):
             else:
                 conf.parameters[None] = orig_none
 
+    def test_quote_characters_inside_credentials(self):
+        # Note: only a matching pair of surrounding quotes is syntax, other quote characters are part of the value
+        saved = self._save()
+        orig_smoke = kb.smokeMode
+        orig_none = conf.parameters.get(None)
+        try:
+            kb.smokeMode = True
+            for direct, user, password in (
+                ("mysql://user:Pa55\"@127.0.0.1:3306/test", "user", "Pa55\""),
+                ("mysql://user:'Pa55\"'@127.0.0.1:3306/test", "user", "Pa55\""),
+                ("mysql://user:\"'P@ss'\"@127.0.0.1:3306/test", "user", "'P@ss'"),
+                ("mysql://user:'@127.0.0.1:3306/test", "user", "'"),
+            ):
+                conf.direct = direct
+                parseTargetDirect()
+                self.assertEqual((conf.dbmsUser, conf.dbmsPass), (user, password), direct)
+                self.assertEqual(conf.hostname, "127.0.0.1")
+        finally:
+            self._restore(saved)
+            kb.smokeMode = orig_smoke
+            if orig_none is None:
+                conf.parameters.pop(None, None)
+            else:
+                conf.parameters[None] = orig_none
+
     def test_empty_direct_returns_none(self):
         saved = self._save()
         try:

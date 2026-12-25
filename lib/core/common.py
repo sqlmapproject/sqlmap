@@ -1701,8 +1701,9 @@ def parseTargetDirect():
             conf.dbms = details.group("dbms")
 
             if details.groupdict().get("credentials"):
-                conf.dbmsUser = details.group("user").strip("'\"")
-                conf.dbmsPass = details.group("pass").strip("'\"")
+                # Note: only a matching pair of surrounding quotes is removed (e.g. 'P@ssw0rd'), as any other quote character belongs to the value itself (e.g. password ending with '"')
+                conf.dbmsUser = re.sub(r"(?s)\A(['\"])(.*)\1\Z", r"\g<2>", details.group("user"))
+                conf.dbmsPass = re.sub(r"(?s)\A(['\"])(.*)\1\Z", r"\g<2>", details.group("pass"))
             else:
                 if conf.dbmsCred:
                     conf.dbmsUser, conf.dbmsPass = conf.dbmsCred.split(':', 1)
