@@ -230,6 +230,18 @@ class TestDnsExfilEngine(_DnsCase):
         secret = "p@ss W0rd!#%&"
         self.assertEqual(self._extract(secret), secret)
 
+    def test_lost_lookup(self):
+        secret = "The quick brown fox jumps over the lazy dog 0123456789 abcdef"
+        self._install_oracle(secret)
+        oracle, calls = dnsmod.Request.queryPage, []
+
+        def lossy(*args, **kwargs):
+            calls.append(args)
+            return oracle(*args, **kwargs) if len(calls) != 2 else None
+
+        dnsmod.Request.queryPage = staticmethod(lossy)
+        self.assertEqual(dnsmod.dnsUse("%s AND %d=%d", "user()"), secret)
+
     def test_domain_label_colliding_with_suffix(self):
         # adversarial: --dns-domain's leading label equals the random suffix. A greedy
         # extraction regex would run past the real boundary into the domain and corrupt the

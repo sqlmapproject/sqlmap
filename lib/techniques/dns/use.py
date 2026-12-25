@@ -54,6 +54,7 @@ def dnsUse(payload, expression):
 
         if output is None:
             kb.dnsMode = True
+            retried = False
 
             while True:
                 count += 1
@@ -94,9 +95,12 @@ def dnsUse(payload, expression):
                     _ = decodeDbmsHexValue(_)
                     output = (output or "") + _
                     offset += len(_)
+                    retried = False
 
                     if len(_) < chunk_length:
                         break
+                elif output and not retried:  # Note: could be a lost packet instead of the end of value
+                    retried = True
                 else:
                     break
 
