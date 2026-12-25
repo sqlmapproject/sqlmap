@@ -275,6 +275,8 @@ def checkCharEncoding(encoding, warn=True):
 
     return encoding
 
+_HTML_ENTITIES_BYTES = dict((getBytes(key), value) for key, value in HTML_ENTITIES.items())
+
 @cachedmethod
 def isAsciiCompatible(encoding):
     """
@@ -441,7 +443,7 @@ def decodePage(page, contentEncoding, contentType, percentDecode=True):
 
             # e.g. &amp; (Note: escaped references - e.g. &amp;nbsp; - have to wait for the last phase, as those would be otherwise decoded twice)
             if b"&" in page:
-                page = re.sub(b"&(?!amp;#?\\w+;)(\\w+);", lambda _: six.int2byte(HTML_ENTITIES[getText(_.group(1))]) if HTML_ENTITIES.get(getText(_.group(1)), 256) < limit else _.group(0), page)
+                page = re.sub(b"&(?!amp;#?\\w+;)(\\w+);", lambda _: six.int2byte(_HTML_ENTITIES_BYTES[_.group(1)]) if _HTML_ENTITIES_BYTES.get(_.group(1), 256) < limit else _.group(0), page)
 
             kb.pageEncoding = kb.pageEncoding or checkCharEncoding(getHeuristicCharEncoding(page))
 

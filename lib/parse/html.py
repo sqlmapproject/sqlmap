@@ -63,13 +63,14 @@ class HTMLHandler(ContentHandler):
         elif name == "error":
             regexp = attrs.get("regexp")
             if regexp not in kb.cache.regex:
-                keywords = re.findall(r"\w+", re.sub(r"\\.", " ", regexp))
-                keywords = sorted(keywords, key=len)
-                kb.cache.regex[regexp] = (keywords[-1].lower(), _optimizeRegex(regexp))
+                # Note: only the mandatory words (i.e. without escapes, character classes, groups, quantifiers and optional characters)
+                keywords = re.sub(r"\\.|\[[^\]]*\]|\{[^}]*\}|\w\?", " ", regexp)
+                keywords = re.findall(r"\w+", re.sub(r"\([^()]*\)", " ", keywords).lower())
+                kb.cache.regex[regexp] = (keywords, _optimizeRegex(regexp))
 
-            keyword, optimized = kb.cache.regex[regexp]
+            keywords, optimized = kb.cache.regex[regexp]
 
-            if ('|' in regexp or keyword in (self._lowerPage or keyword)) and re.search(optimized, self._urldecodedPage, re.I):
+            if (self._lowerPage is None or all(_ in self._lowerPage for _ in keywords)) and re.search(optimized, self._urldecodedPage, re.I):
                 self.dbms = self._dbms
                 self._markAsErrorPage()
                 kb.forkNote = kb.forkNote or attrs.get("fork")

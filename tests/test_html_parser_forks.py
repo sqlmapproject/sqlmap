@@ -7,6 +7,7 @@ See the file 'LICENSE' for copying permission
 
 import itertools
 import os
+import random
 import re
 import sys
 import unittest
@@ -21,7 +22,9 @@ from lib.core.enums import DBMS
 from lib.core.enums import FORK
 from lib.parse.html import _getElements
 from lib.parse.html import _optimizeRegex
+from lib.parse.html import HTMLHandler
 from lib.parse.html import htmlParser
+from thirdparty import six
 
 
 class TestOptimizedErrorRegexes(unittest.TestCase):
@@ -208,6 +211,59 @@ class TestHtmlParserForks(unittest.TestCase):
     def test_firebird_multiline_error(self):
         # message as given by the client library (e.g. isql, Python's drivers)
         self.assertEqual(htmlParser("Dynamic SQL Error\n-SQL error code = -104\n-Token unknown - line 1, column 44\n-'"), DBMS.FIREBIRD)
+
+
+class TestKeywordFilter(unittest.TestCase):
+    """Fast (keyword) check done prior to the regular expression must never hide its match"""
+
+    def _sample(self, tokens, rand):
+        retVal = u""
+        for op, value in tokens:
+            op = str(op).lower()
+            if op == "literal":
+                retVal += six.unichr(value)
+            elif op == "any":
+                retVal += rand.choice(u"xZ7 _-")
+            elif op == "not_literal":
+                retVal += rand.choice([_ for _ in u"xZ7 _-" if _ != six.unichr(value)])
+            elif op == "in":
+                negate, chars = False, u""
+                for op_, value_ in value:
+                    op_, value_ = str(op_).lower(), str(value_).lower() if "category" in str(op_).lower() else value_
+                    if op_ == "negate":
+                        negate = True
+                    elif op_ == "literal":
+                        chars += six.unichr(value_)
+                    elif op_ == "range":
+                        chars += u"".join(six.unichr(_) for _ in range(value_[0], value_[1] + 1))
+                    else:
+                        chars += {"category_digit": u"0123456789", "category_word": u"aZ0_", "category_not_word": u" -<", "category_space": u" "}[value_]
+                retVal += rand.choice([_ for _ in u"aZ0_ -<.:'" if _ not in chars] if negate else chars)
+            elif op in ("max_repeat", "min_repeat"):
+                retVal += u"".join(self._sample(value[2], rand) for _ in range(rand.randint(value[0], min(int(value[1]), value[0] + 2))))
+            elif op == "subpattern":
+                retVal += self._sample(value[-1], rand)
+            elif op == "branch":
+                retVal += self._sample(rand.choice(value[1]), rand)
+            elif op != "at":
+                raise ValueError(op)
+        return retVal
+
+    def test_no_missed_matches(self):
+        parser, rand, count = getattr(re, "_parser", None) or __import__("sre_parse"), random.Random(0), 0
+        for name, attrs in _getElements(paths.ERRORS_XML):
+            if name == "error":
+                regexp = attrs["regexp"]
+                for _ in range(20):
+                    page = self._sample(parser.parse(regexp), rand)
+                    page = rand.choice((page, page.upper(), page.lower()))
+                    if re.search(regexp, page, re.I):
+                        handler = HTMLHandler(u"")
+                        handler._urldecodedPage, handler._lowerPage, handler._dbms = page, page.lower(), "x"
+                        handler.startElement("error", {"regexp": regexp})
+                        self.assertEqual(handler.dbms, "x", (regexp, page))
+                        count += 1
+        self.assertGreater(count, 1000)
 
 
 if __name__ == "__main__":
