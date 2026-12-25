@@ -17,6 +17,7 @@ cycle on both Python 2 and 3 (it silently failed on py3 before the patch.py fix)
 """
 
 import os
+import sqlite3
 import sys
 import tempfile
 import unittest
@@ -28,6 +29,7 @@ bootstrap()
 from lib.utils.hashdb import HashDB
 from lib.core.common import hashDBRetrieve
 from lib.core.common import hashDBWrite
+from lib.utils import hashdb
 from lib.core.data import conf
 from lib.core.data import kb
 from lib.core.datatype import AttribDict
@@ -186,6 +188,56 @@ class TestKeyHashing(_HashDBCase):
         keys = ["key_%d_%s" % (i, "abcdefgh"[i % 8]) for i in range(200)]
         hashes = set(HashDB.hashKey(k) for k in keys)
         self.assertEqual(len(hashes), len(keys), msg="hashKey produced collisions across distinct keys")
+
+
+class TestFailedFlush(_HashDBCase):
+    def _stored(self):
+        connection = sqlite3.connect(self.path)
+        try:
+            return connection.execute("SELECT COUNT(*) FROM storage").fetchone()[0]
+        finally:
+            connection.close()
+
+    def _failOnce(self, ex):
+        # the tenth INSERT fails (and keeps failing until the method returns)
+        db, state = self.db, {"count": 0}
+
+        class _Cursor(object):
+            def __init__(self, cursor):
+                self._cursor = cursor
+
+            def __getattr__(self, name):
+                return getattr(self._cursor, name)
+
+            def execute(self, statement, *args):
+                if statement.startswith("INSERT"):
+                    state["count"] += 1
+                    if state["count"] >= 10:
+                        raise ex
+                return self._cursor.execute(statement, *args)
+
+        saved, db.cursor = db.cursor, _Cursor(db.cursor)
+        retries, hashdb.HASHDB_FLUSH_RETRIES = hashdb.HASHDB_FLUSH_RETRIES, 0
+        try:
+            db.flush()
+        finally:
+            db.cursor, hashdb.HASHDB_FLUSH_RETRIES = saved, retries
+
+    def test_values_are_kept(self):
+        for ex in (KeyboardInterrupt(), sqlite3.OperationalError("database is locked")):
+            for i in range(50):
+                self.db.write("%s%d" % (type(ex).__name__, i), "value")
+            try:
+                self._failOnce(ex)
+            except KeyboardInterrupt:
+                pass
+            self.assertEqual(len(self.db._write_cache), 50)
+            self.db.write("%s0" % type(ex).__name__, "newer")
+            self.db.flush()
+            self.assertEqual(self.db._write_cache, {})
+            self.db._read_cache.clear()
+            self.assertEqual(self.db.retrieve("%s0" % type(ex).__name__), "newer")
+        self.assertEqual(self._stored(), 100)
 
 
 class TestUnusableSessionFile(unittest.TestCase):

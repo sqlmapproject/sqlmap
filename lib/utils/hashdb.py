@@ -40,6 +40,7 @@ class HashDB(object):
         self._cache_lock = threading.Lock()
         self._connections = []
         self._last_flush_time = time.time()
+        self._flush_failed = False
 
     def _get_cursor(self):
         threadData = getCurrentThreadData()
@@ -159,7 +160,7 @@ class HashDB(object):
                     cache_size = len(self._write_cache)
                     time_since_flush = time.time() - self._last_flush_time
 
-            if cache_size >= HASHDB_FLUSH_THRESHOLD_ITEMS or time_since_flush >= HASHDB_FLUSH_THRESHOLD_TIME:
+            if (cache_size >= HASHDB_FLUSH_THRESHOLD_ITEMS and not self._flush_failed) or time_since_flush >= HASHDB_FLUSH_THRESHOLD_TIME:
                 self.flush()
 
     def flush(self):
@@ -171,7 +172,7 @@ class HashDB(object):
             self._write_cache = {}
             self._last_flush_time = time.time()
 
-        began = False
+        began = success = False
         try:
             began = self.beginTransaction()
             for hash_, value in flush_cache.items():
@@ -203,12 +204,24 @@ class HashDB(object):
                             time.sleep(1)
                     else:
                         break
+            success = True
         finally:
             # Only close a transaction we actually opened; when flush() runs nested inside an
             # outer batch (e.g. lib/utils/hash.py wrapping cracked-password writes) beginTransaction()
             # returns False and the outer owner keeps ownership - ending it here would commit it early
-            if began:
-                self.endTransaction()
+            try:
+                if began and not self.endTransaction():
+                    success = False
+            except:
+                success = False
+                raise
+            finally:
+                self._flush_failed = not success
+                if not success:  # Note: e.g. Ctrl-C, locked session file or full disk (values are kept for the next flush)
+                    with self._cache_lock:
+                        flush_cache.update(self._write_cache)
+                        self._write_cache = flush_cache
+                        self._last_flush_time = time.time()
 
     def beginTransaction(self):
         threadData = getCurrentThreadData()
@@ -230,6 +243,10 @@ class HashDB(object):
         return True
 
     def endTransaction(self):
+        """
+        Returns False if the changes were not stored
+        """
+
         threadData = getCurrentThreadData()
         if threadData.inTransaction:
             retries = 0
@@ -242,9 +259,9 @@ class HashDB(object):
                 except sqlite3.ProgrammingError:
                     self.cursor = None
                     threadData.inTransaction = False
-                    return
+                    return False
                 else:
-                    return
+                    return True
 
                 retries += 1
                 time.sleep(1)
@@ -256,3 +273,7 @@ class HashDB(object):
                 self.cursor = None
             finally:
                 threadData.inTransaction = False
+
+            return False
+
+        return True
