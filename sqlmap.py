@@ -600,6 +600,13 @@ def main():
         errMsg = maskSensitiveData(errMsg)
         excMsg = maskSensitiveData(excMsg)
 
+        # Note: such CPU occasionally executes a wrong instruction, raising exceptions that the code can't produce (Reference: https://github.com/python/cpython/issues/159764)
+        if re.search(r"(?m)^CPU: .*Intel.*\bFamily 6 Model (183|191)\b", errMsg):
+            warnMsg = "your CPU is an Intel 13th/14th Gen processor, prone to the Vmin Shift instability which causes random errors in any program "
+            warnMsg += "(Reference: 'https://www.intel.com/content/www/us/en/support/articles/000102331/processors.html'). "
+            warnMsg += "If this one is not reproducible, please update your BIOS (microcode 0x12F or later) and use 'Intel Default Settings'"
+            logger.warning(warnMsg)
+
         if conf.get("api") or not valid or kb.get("lastCtrlCTime"):
             logger.critical("%s\n%s" % (errMsg, excMsg))
         else:

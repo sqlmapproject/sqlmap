@@ -39,10 +39,11 @@ TRACEBACK = "TypeError"
 PROMPT = "automatically create a new (anonymized) issue"
 
 
-def _run(jit):
+def _run(jit, cpu=None):
     env = dict(os.environ)
     env["PYTHON_JIT"] = jit
-    proc = subprocess.Popen([sys.executable, "-c", DRIVER], cwd=ROOT, env=env,
+    driver = DRIVER.replace("sqlmap.main()", "lib.core.common.getCpuInfo = lambda: %r\nsqlmap.main()" % cpu) if cpu else DRIVER
+    proc = subprocess.Popen([sys.executable, "-c", driver], cwd=ROOT, env=env,
                             stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT)
     out = proc.communicate(input=b"")[0]
@@ -65,6 +66,13 @@ class TestJitGuard(unittest.TestCase):
             self.assertIn(TRACEBACK, out)
             self.assertIn("Bytecode: intact", out)
             self.assertEqual(re.search(r"Python version: .*\bJIT\b", out) is not None, _jitEnabled(jit))
+            self.assertIn(PROMPT, out)
+
+    def test_unstable_cpu_is_mentioned_while_crash_is_still_reported(self):
+        for cpu, expected in (("Intel(R) Core(TM) i7-14700KF (GenuineIntel Family 6 Model 183 Stepping 1)", True), ("Intel64 Family 6 Model 183 Stepping 1, GenuineIntel", True), ("AMD Ryzen 9 5900X 12-Core Processor (AuthenticAMD Family 25 Model 33 Stepping 0)", False)):
+            out = _run('0', cpu)
+            self.assertIn("CPU: %s" % cpu, out)
+            self.assertEqual("Vmin Shift" in out, expected)
             self.assertIn(PROMPT, out)
 
 
