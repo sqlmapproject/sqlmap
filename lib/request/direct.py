@@ -80,26 +80,29 @@ def direct(query, content=True, resume=True, dump=False):
     logger.log(CUSTOM_LOGGING.PAYLOAD, query)
 
     output = hashDBRetrieve(query, True, True) if resume else None  # Note: e.g. command execution (SELECT sys_eval(...)) has to be repeated
+    state = None
     start = time.time()
 
     if not select and re.search(r"(?i)\bEXEC ", query) is None:
-        timeout(func=conf.dbmsConnector.execute, args=(query,), duration=conf.timeout, default=None)
+        _, state = timeout(func=conf.dbmsConnector.execute, args=(query,), duration=conf.timeout, default=None)
     elif not (output and ("%soutput" % conf.tablePrefix) not in query and ("%sfile" % conf.tablePrefix) not in query):
         output, state = timeout(func=conf.dbmsConnector.select, args=(query,), duration=conf.timeout, default=None)
         if output and isListLike(output):
             output = [tuple(_hexifyBinary(_) for _ in row) if isListLike(row) else _hexifyBinary(row) for row in output]
         if state == TIMEOUT_STATE.NORMAL:
             hashDBWrite(query, output, True)
-        elif state in (TIMEOUT_STATE.TIMEOUT, TIMEOUT_STATE.EXCEPTION):
-            # a timed-out OR fatally-errored query (e.g. the connector raised SqlmapConnectionException, or the
-            # connection dropped mid-scan) left the connection unusable; reconnect so the rest of the scan
-            # recovers instead of every following query being silently swallowed to None (wrong/empty data).
-            # A genuinely dead DB makes connect() raise here and the scan aborts cleanly, as with TIMEOUT.
-            conf.dbmsConnector.close()
-            conf.dbmsConnector.connect()
     elif output:
         infoMsg = "resumed: %s..." % getUnicode(output, UNICODE_ENCODING)[:20]
         logger.info(infoMsg)
+
+    if state in (TIMEOUT_STATE.TIMEOUT, TIMEOUT_STATE.EXCEPTION):
+        # a timed-out OR fatally-errored query (e.g. the connector raised SqlmapConnectionException, or the
+        # connection dropped mid-scan) left the connection unusable; reconnect so the rest of the scan
+        # recovers instead of every following query being silently swallowed to None (wrong/empty data)
+        # or getting the answer of the previous one.
+        # A genuinely dead DB makes connect() raise here and the scan aborts cleanly, as with TIMEOUT.
+        conf.dbmsConnector.close()
+        conf.dbmsConnector.connect()
 
     threadData.lastQueryDuration = calculateDeltaSeconds(start)
 
