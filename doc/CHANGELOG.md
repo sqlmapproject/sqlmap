@@ -199,6 +199,11 @@
 * Corrected the UNION dumps with `--no-cast` when there are NULL values. The columns were shifted (MySQL), or the rows were missing (H2, HSQLDB, and Firebird).
 * The blind techniques now also notice when the target starts to answer everything with TRUE (e.g. an expired session). Before, sqlmap could retrieve junk without an end.
 * The user names with an apostrophe (e.g. `O'Brien`) now work with `--passwords`, `--privileges`, `--roles`, and `--is-dba`.
+* Corrected the UNION query technique on Oracle when the columns use the national character set (e.g. `NVARCHAR2`). sqlmap reported such a parameter as not injectable.
+* Corrected rare wrong values with the UNION query technique. sqlmap could take the start of a value (e.g. `xxx`) for its own cut-off marker.
+* Corrected the switch `--browser` on macOS (the browser could wait for the system keychain) and on Linux without a desktop session.
+* Corrected the switch `--timeless` on Python 2 with SQLite. It always went back to the usual time-based technique.
+* Corrected the start of the REST API server on macOS. It could take more than 30 seconds.
 
 ## Changed behavior
 
@@ -232,6 +237,7 @@
 * Added a unit test suite. It has more than 120 modules, and it runs on Python 2 and Python 3.
 * Added Pyflakes and more self-test stages to the CI/CD pipeline.
 * Added `doc/ARCHITECTURE.md`.
+* The automatic tests now also run sqlmap against real MySQL, PostgreSQL, Microsoft SQL Server, and Oracle servers.
 
 # Version 1.10 (2026-01-01)
 

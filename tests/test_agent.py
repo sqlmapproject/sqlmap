@@ -35,7 +35,7 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _testutils import bootstrap, set_dbms, reset_dbms
+from _testutils import bootstrap, cpuTime, reset_dbms, set_dbms
 bootstrap()
 
 from lib.core.agent import agent
@@ -299,12 +299,11 @@ class TestNullAndCastFieldSuffix(unittest.TestCase):
         # Regression: the ' AS <alias>' detection must not catastrophically backtrack
         # on a long field with no suffix (e.g. a hex-encoded binary file written via
         # UNION DUMPFILE), which used to take tens of seconds per field.
-        import time
         set_dbms(DBMS.MYSQL)
         field = "0x" + ("41" * 60000)
-        start = time.time()
+        start = cpuTime()
         out = agent.nullAndCastField(field)
-        self.assertLess(time.time() - start, 2.0)
+        self.assertLess(cpuTime() - start, 2.0)
         self.assertIn(field, out)
 
 
@@ -836,13 +835,15 @@ class TestCleanupPayloadOrigValue(DbmsStateMixin, unittest.TestCase):
         # Note: otherwise, each condition could be TRUE (e.g. [RANDNUM]=(... ELSE (SELECT [RANDNUM1] UNION SELECT [RANDNUM2]) END) on SQLite)
         from lib.core import agent as module
 
-        saved, module.randomInt = module.randomInt, lambda *args: 1234
+        numbers = iter((2458, 2458, 2459, 2458, 2460))
+        saved, module.randomInt = (module.randomInt, conf.string), lambda *args: next(numbers)
+        conf.string = "9"
         try:
-            values = agent.cleanupPayload("[RANDNUM] [RANDNUM1] [RANDNUM2] [RANDNUM]").split()
-            self.assertEqual(values[0], values[3])
-            self.assertEqual(len(set(values)), 3)
+            values = agent.cleanupPayload("[RANDNUM] [RANDNUM1] [RANDNUM]").split()
+            self.assertEqual(values[0], values[2])
+            self.assertEqual(set(values), set(("2458", "2460")))
         finally:
-            module.randomInt = saved
+            module.randomInt, conf.string = saved
 
     def test_random_values_avoid_string_marker(self):
         # a reflected [RANDNUM] (e.g. quoted back in a DBMS error message) containing the --string

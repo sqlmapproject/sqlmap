@@ -20,6 +20,7 @@ import hashlib
 import os
 import sys
 import tempfile
+import time
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -263,6 +264,8 @@ class TestFinalize(_CrackBase):
         queue = context.Queue()
         process = context.Process(target=_produce, args=(queue, 5000))
         process.start()
+        while queue.empty() and process.is_alive():     # Note: start of a process can take a while (e.g. on a busy Windows machine)
+            time.sleep(0.1)
         results = []
         H._finalize(queue, results, [process])
         self.assertEqual(len(results), 5000)

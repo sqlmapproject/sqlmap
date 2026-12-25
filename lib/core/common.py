@@ -2559,7 +2559,7 @@ def getConsoleWidth(default=80):
 
     return width or default
 
-def shellExec(cmd, timeout=None):
+def shellExec(cmd, timeout=None, env=None):
     """
     Executes arbitrary shell command, optionally bounded by 'timeout' seconds - killing (and
     flagging) a hung child instead of blocking forever, as callers otherwise have no other
@@ -2573,7 +2573,7 @@ def shellExec(cmd, timeout=None):
     timedOut = []
 
     try:
-        popenKwargs = {"shell": True, "stdout": subprocess.PIPE, "stderr": subprocess.STDOUT}
+        popenKwargs = {"shell": True, "stdout": subprocess.PIPE, "stderr": subprocess.STDOUT, "env": env}
         if timeout:
             # shell=True's Popen.pid is the shell, not the (possibly grandchild) command it runs -
             # killing just that pid leaves the real child holding the stdout pipe open, so

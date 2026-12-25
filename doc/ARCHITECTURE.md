@@ -226,18 +226,24 @@ drift; `RESTAPI_VERSION` is the API contract version (major exposed as integer).
 
 ## 11. Tests and self-tests
 
-Two complementary layers:
+Three complementary layers:
 
 - **Offline unit/regression suite** (`tests/`) - stdlib `unittest` only (no pytest/pip),
   green on py2 + py3. `_testutils.py` bootstraps global state and provides the
   property/fuzz harness (`Rng` - a cross-version-identical PRNG - and `for_all`). Run:
-  `python -B -m unittest discover -s tests -p "test_*.py"` (`-B` matters: a cached `.pyc`
-  makes a `getFileType(__file__)` doctest see `binary`).
+  `python -B tests` (in parallel; `python -B tests test_hash` for chosen modules). Reasons of
+  skipped tests are listed at the end. (`-B` matters: a cached `.pyc` makes a
+  `getFileType(__file__)` doctest see `binary`).
 - **In-tree self-tests** (`lib/core/testing.py`, hidden switches): `--smoke-test`
   (doctests + regex sanity over the whole tree), `--vuln-test` (end-to-end scans against
   the bundled `extra/vulnserver`), `--payload-lint` (offline sanity check of the enumeration payloads),
-  `--fp-test` (false-positive traps), `--api-test` (live REST round-trip). The CI workflow
-  (`.github/workflows/tests.yml`) runs all of these except `--fp-test`.
+  `--fp-test` (false-positive traps), `--api-test` (live REST round-trip). `--vuln-test` and `--fp-test` run in parallel (as many
+  scans as CPU cores, or `--threads`), each scan group in its own temporary home directory.
+  A single case can be picked with `--test-filter` (e.g. `--vuln-test --test-filter=ssti`).
+- **Real DBMS** (`tests/live.py`) - dumps a table from a real MySQL, PostgreSQL, Microsoft SQL Server
+  or Oracle (e.g. inside of a Docker container) with each of the techniques and compares the content.
+
+The CI workflow (`.github/workflows/tests.yml`) runs all of these.
 
 ---
 

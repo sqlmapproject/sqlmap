@@ -11,9 +11,11 @@ MixedWriteTextIO, and _codecs_open.
 
 import io
 import os
+import socket
 import sys
 import tempfile
 import unittest
+from wsgiref.simple_server import make_server
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _testutils import bootstrap
@@ -112,6 +114,22 @@ class TestWichmannHill(unittest.TestCase):
         r = WichmannHill()
         with self.assertRaises(ValueError):
             r.setstate((999, (1, 1, 1), None))
+
+
+class TestServerStart(unittest.TestCase):
+    def test_no_reverse_lookup(self):
+        # (e.g.) REST API needed more than 30 seconds to start on macOS
+        def getfqdn(*args):
+            raise AssertionError("reverse DNS lookup")
+
+        saved, socket.getfqdn = socket.getfqdn, getfqdn
+        try:
+            server = make_server("127.0.0.1", 0, None)
+            server.server_close()
+        finally:
+            socket.getfqdn = saved
+        self.assertEqual(server.server_name, "127.0.0.1")
+        self.assertEqual(server.server_port, server.server_address[1])
 
 
 class TestPatchHeaders(unittest.TestCase):

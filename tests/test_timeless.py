@@ -25,6 +25,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _testutils import bootstrap
 bootstrap()
 
+from lib.core.enums import DBMS
 from lib.request import timeless as _timeless
 from lib.request.http2 import _UnprocessedStream
 from lib.request.timeless import (
@@ -289,6 +290,15 @@ class TimelessPayloadTest(unittest.TestCase):
         self.assertEqual(cond.count("HEAVY"), 1)
         self.assertEqual(neg.count("HEAVY"), 1)
         self.assertNotEqual(cond, neg)
+
+
+class TimelessConditionsTest(unittest.TestCase):
+    def test_calibration_conditions_mix_with_unicode(self):
+        # Note: chr(255) used to be a raw byte on Python 2 (i.e. UnicodeDecodeError and hence, no timeless on SQLite)
+        for dbms in (DBMS.SQLITE, DBMS.MYSQL, DBMS.PGSQL, DBMS.MSSQL, DBMS.ORACLE):
+            trueCond, falseCond = _timeless._calibrationConditions(dbms)
+            self.assertNotEqual(trueCond, falseCond)
+            self.assertIn(u"\xff" if dbms == DBMS.SQLITE else u"255", u"%s" % falseCond)
 
 
 class TimelessOracleTest(unittest.TestCase):

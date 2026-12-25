@@ -12,133 +12,124 @@ concurrency:
 permissions:
   contents: read
 
-jobs:
-  build:
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+env:
+  # deterministic dict/set iteration order run-to-run (guards against hash-order flakiness in CI)
+  PYTHONHASHSEED: "0"
+  PYTHONDONTWRITEBYTECODE: "1"
+  SQLMAP_JITTER_STRESS: "1"
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
 
-    env:
-      # deterministic dict/set iteration order run-to-run (guards against hash-order flakiness in CI)
-      PYTHONHASHSEED: "0"
+jobs:
+  tests:
+    name: ${{ matrix.os }}, ${{ matrix.python-version }}
+    runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container }}
+    timeout-minutes: 20
 
     strategy:
+      fail-fast: false      # Note: failures are usually specific for a single platform
       matrix:
         include:
           - os: ubuntu-latest
-            python-version: "pypy-2.7"
-          - os: macos-latest
+            python-version: "2.7"
+            container: python:2.7     # Note: not available in setup-python
+          - os: ubuntu-24.04          # Note: the last one having Python 3.8
             python-version: "3.8"
+          - os: ubuntu-latest
+            python-version: "3.15"
+            coverage: true
+          - os: macos-latest
+            python-version: "3.14"
           - os: windows-latest
             python-version: "3.14"
 
+    defaults:
+      run:
+        shell: bash         # Note: fail on ANY failed line (Windows' default pwsh reports only the last command's exit code)
+
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
-          fetch-depth: 1
           persist-credentials: false
 
-      - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
+        if: ${{ !matrix.container }}
         with:
           python-version: ${{ matrix.python-version }}
 
-      - name: Python sanity
-        run: python -VV
+      - name: Install (optional) test dependencies
+        # Note: tests needing a missing library skip themselves (reasons are listed at the end of unit tests)
+        run: python -m pip install -q --prefer-binary pyflakes coverage lxml jinja2 h2 cryptography pyyaml pycryptodome sqlalchemy
 
       - name: Pyflakes lint
-        shell: bash
         run: |
-          python - <<'PY'
-          from __future__ import print_function
-
-          import subprocess
-          import sys
-
-          subprocess.check_call([
-              sys.executable, "-m", "pip", "install", "pyflakes"
-          ])
-
-          files = subprocess.check_output(
-              ["git", "ls-files", "*.py"]
-          ).decode("utf-8").splitlines()
-
-          files = [
-              f for f in files
-              if not f.startswith("thirdparty/")
-          ]
-
-          proc = subprocess.Popen(
-              [sys.executable, "-m", "pyflakes"] + files,
-              stdout=subprocess.PIPE,
-              stderr=subprocess.STDOUT,
-          )
-          out, _ = proc.communicate()
-
-          text = out.decode("utf-8", "replace")
-          lines = [
-              line for line in text.splitlines()
-              if " redefines " not in line
-          ]
-
-          if lines:
-              print("\n".join(lines))
-              sys.exit(1)
-
-          if proc.returncode not in (0, 1):
-              if text:
-                  print(text)
-              print("pyflakes failed unexpectedly with status %s" % proc.returncode)
-              sys.exit(proc.returncode or 1)
-
-          print("pyflakes: clean")
-          PY
-
-      - name: Basic import test
-        run: python -c "import sqlmap; import sqlmapapi"
-
-      - name: Install optional test deps (lxml, jinja2, h2, cryptography)
-        # lxml has no PyPy-2.7 wheel and 5.x is Py3-only, so it cannot be pip-installed there. The
-        # tests that use it (test_xpath's real-XPath checks, and the --xpath/--ssti vuln-test
-        # endpoints) skip themselves when the engine is unavailable, so these deps are only needed
-        # on the Py3 jobs. Same for h2/cryptography (vulnserver's HTTP/2 endpoint for --timeless and
-        # the reference-peer checks in test_http2).
-        if: matrix.python-version != 'pypy-2.7'
-        run: python -m pip install -q "lxml<6.2; python_version<'3.9'" "lxml; python_version>='3.9'" jinja2 h2 cryptography   # Note: lxml 6.2+ fails to build on 3.8 (no macOS arm64 wheel)
+          output=$(git ls-files '*.py' | grep -v ^thirdparty/ | tr '\n' '\0' | xargs -0 python -m pyflakes 2>&1 | grep -v ' redefines ' || true)
+          echo "$output"
+          [ -z "$output" ]
 
       - name: Unit tests
-        if: matrix.python-version == 'pypy-2.7'     # Note: Py3 jobs run these under coverage (below)
-        # -B: do not write .pyc files. On Python 2 / PyPy a cached .pyc makes a module's __file__
-        # point at the .pyc, which would make the later --smoke getFileType(__file__) doctest see
-        # 'binary' instead of 'text'. Keeping this step byte-compile-free leaves --smoke clean.
-        run: python -B -m unittest discover -s tests -p "test_*.py"
-
-      - name: Esperanto self-test
-        # offline, deterministic engine check against an in-memory SQLite boolean oracle: all
-        # compare modes + identify + bytes/text + noisy-oracle quorum + integrity + strategy
-        # handoff (a failed assertion exits non-zero)
-        run: python extra/esperanto/run.py --self-test
-
-      - name: Unit and smoke tests (with coverage)
-        if: matrix.python-version != 'pypy-2.7'
-        shell: bash     # Note: fail on ANY failed line (Windows' default pwsh reports only the last command's exit code)
-        run: |
-          python -m pip install coverage
-          python -m coverage run --source=lib,plugins,tamper -m unittest discover -s tests -p "test_*.py"
-          python -m coverage run -a --source=lib,plugins,tamper sqlmap.py --smoke-test
-          python -m coverage report --fail-under=50
+        run: python tests ${{ matrix.coverage && '--coverage' || '' }}
 
       - name: Smoke test
-        if: matrix.python-version == 'pypy-2.7'
-        run: python sqlmap.py --smoke-test
+        run: python ${{ matrix.coverage && '-m coverage run -p --source=lib,plugins,tamper' || '' }} sqlmap.py --smoke-test
+
+      - name: Coverage
+        if: matrix.coverage
+        run: |
+          python -m coverage combine -q
+          python -m coverage report --skip-covered --fail-under=70
+
+      - name: Compile
+        # Note: sqlmap doesn't write bytecode by itself, hence (otherwise) each of the following (numerous) runs would compile everything
+        run: python -m compileall -q lib plugins thirdparty extra
 
       - name: Payload lint
         # offline: emulates blind + UNION enumeration across all DBMSes and checks
         # every payload agent.py builds with lib/utils/sqllint (structural sanity)
         run: python sqlmap.py --payload-lint
 
-      - name: Vuln test
-        run: python sqlmap.py --vuln-test
+      - name: Esperanto self-test
+        run: python extra/esperanto/run.py --self-test
 
       - name: API test
         run: python sqlmap.py --api-test
+
+      - name: False positive test
+        if: runner.os != 'Windows'      # Note: slow there, while platform independent
+        run: python sqlmap.py --fp-test
+
+      - name: Vuln test
+        run: python sqlmap.py --vuln-test
+
+  dbms:
+    name: ${{ matrix.dbms }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - dbms: mysql
+            options: -p 3306:3306 -e MYSQL_ROOT_PASSWORD=Testpass1 mysql:8.4
+          - dbms: pgsql
+            options: -p 5432:5432 -e POSTGRES_PASSWORD=Testpass1 postgres:17-alpine
+          - dbms: mssql
+            options: -p 1433:1433 -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD=Testpass1 mcr.microsoft.com/mssql/server:2022-latest
+          - dbms: oracle
+            options: -p 1521:1521 -e ORACLE_PASSWORD=Testpass1 gvenzl/oracle-free:23-slim-faststart
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Start ${{ matrix.dbms }}
+        run: docker run -d ${{ matrix.options }}
+
+      - name: Install Oracle client
+        if: matrix.dbms == 'oracle'
+        run: python3 -m pip install -q --break-system-packages oracledb
+
+      - name: Run sqlmap against ${{ matrix.dbms }}
+        run: python3 tests/live.py ${{ matrix.dbms }}

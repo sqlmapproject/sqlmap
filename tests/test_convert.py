@@ -16,7 +16,7 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _testutils import bootstrap, set_dbms, reset_dbms
+from _testutils import bootstrap, cpuTime, reset_dbms, set_dbms
 bootstrap()
 
 from lib.core.convert import (decodeHex, encodeHex, decodeBase64, encodeBase64,
@@ -179,12 +179,11 @@ class TestGetUnicodePerformance(unittest.TestCase):
     def test_long_word(self):
         """Note: used to be quadratic (i.e. minutes of CPU) for (e.g.) hex encoded content in a single line response"""
 
-        import time
         from lib.core.convert import getUnicode
 
-        start = time.time()
+        start = cpuTime()
         self.assertEqual(getUnicode(b"41" * 15000), u"41" * 15000)
-        self.assertLess(time.time() - start, 0.5)
+        self.assertLess(cpuTime() - start, 0.5)
 
 
 if __name__ == "__main__":

@@ -43,8 +43,10 @@ from lib.core.settings import IS_WIN
 from lib.request.templates import getPageTemplate
 from thirdparty import six
 from thirdparty.six import unichr as _unichr
+from thirdparty.six.moves import BaseHTTPServer as _BaseHTTPServer
 from thirdparty.six.moves import http_client as _http_client
 from thirdparty.six.moves import http_cookiejar as _http_cookiejar
+from thirdparty.six.moves import socketserver as _socketserver
 
 _rand = 0
 
@@ -67,6 +69,13 @@ def dirtyPatches():
             self.__send_output(*args, **kwargs)
 
         _http_client.HTTPConnection._send_output = _send_output
+
+    # prevent (slow) reverse DNS lookup at the start of local HTTP servers (e.g. more than 30 seconds for REST API on macOS)
+    def _server_bind(self):
+        _socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+    _BaseHTTPServer.HTTPServer.server_bind = _server_bind
 
     # add support for inet_pton() on Windows OS
     if IS_WIN:

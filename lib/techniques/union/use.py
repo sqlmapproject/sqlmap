@@ -211,10 +211,12 @@ def _oneShotUnionUse(expression, unpack=True, limited=False):
                 )
 
             # Automatically patching last char trimming cases
-            if kb.chars.stop not in (page or "") and kb.chars.stop[:-1] in (page or ""):
+            # Note: value itself can look like it right after the leading marker (e.g. 'qpxkq' + 'xxx...' in case of 'qxxxq')
+            trimmedStop = r"(?<!%s)%s" % (kb.chars.start[:-1], kb.chars.stop[:-1])
+            if kb.chars.stop not in (page or "") and re.search(trimmedStop, page or ""):
                 warnMsg = "automatically patching output having last char trimmed"
                 singleTimeWarnMessage(warnMsg)
-                page = page.replace(kb.chars.stop[:-1], kb.chars.stop)
+                page = re.sub(trimmedStop, kb.chars.stop, page)
 
             retVal = _("(?P<result>%s.*%s)" % (kb.chars.start, kb.chars.stop))
 

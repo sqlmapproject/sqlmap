@@ -304,6 +304,13 @@ class TestUnionTable(_AccessCase):
 
 
 class TestTrimmedUnion(_AccessCase):
+    def test_entries_similar_to_trailing_marker(self):
+        saved, (kb.chars.start, kb.chars.stop) = (kb.chars.start, kb.chars.stop), ("qpxkq", "qxxxq")
+        try:
+            self.test_entries_longer_than_255()
+        finally:
+            kb.chars.start, kb.chars.stop = saved
+
     def test_entries_longer_than_255(self):
         import lib.techniques.union.use as union
 

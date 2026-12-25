@@ -649,15 +649,6 @@ XPATH_XML = """<?xml version="1.0" encoding="UTF-8"?>
       <location>Amsterdam</location>
       <phone>+1 555 0102</phone>
     </user>
-    <user id="3">
-      <username>wu</username>
-      <realname>Wu Ming</realname>
-      <email>wu@example.com</email>
-      <password>f5a2950eaa10f9e99896800eacbe8275</password>
-      <role>Network Administrator</role>
-      <location>Shanghai</location>
-      <phone>+86 21 555 0103</phone>
-    </user>
   </department>
   <department name="Engineering">
     <user id="4">
@@ -668,26 +659,6 @@ XPATH_XML = """<?xml version="1.0" encoding="UTF-8"?>
       <role>Kernel Developer</role>
       <location>Portland</location>
       <phone>+1 555 0200</phone>
-    </user>
-    <user id="5">
-      <username>ada</username>
-      <realname>Ada Lovelace</realname>
-      <email>ada@example.com</email>
-      <password>1a2b3c4d5e6f7081920a1b2c3d4e5f60</password>
-      <role>Algorithm Designer</role>
-      <location>London</location>
-      <phone>+44 20 555 0201</phone>
-    </user>
-  </department>
-  <department name="Management">
-    <user id="6">
-      <username>grace</username>
-      <realname>Grace Hopper</realname>
-      <email>grace@example.com</email>
-      <password>9e8d7c6b5a493827160e9d8c7b6a5948</password>
-      <role>CTO</role>
-      <location>New York</location>
-      <phone>+1 555 0300</phone>
     </user>
   </department>
 </directory>"""
@@ -1941,7 +1912,7 @@ def run_h2(address=LISTEN_ADDRESS, port=LISTEN_PORT + 1):
         f.write(cert.public_bytes(serialization.Encoding.PEM))
         f.write(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
 
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context = ssl.SSLContext(getattr(ssl, "PROTOCOL_TLS_SERVER", ssl.PROTOCOL_SSLv23))   # Note: not available in Python 2
     context.load_cert_chain(certFile)
     context.set_alpn_protocols(["h2"])
     local = threading.local()

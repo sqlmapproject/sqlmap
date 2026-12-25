@@ -26,11 +26,10 @@ stdlib unittest only (no pytest / no pip); works on Python 2.7 and 3.x.
 import os
 import re
 import sys
-import time
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _testutils import bootstrap
+from _testutils import bootstrap, cpuTime
 bootstrap()
 
 from lib.core.settings import GRAPHQL_ERROR_REGEX
@@ -245,9 +244,9 @@ class HeuristicSignatureTest(unittest.TestCase):
         page = ("<div class=\"x\">lorem ipsum dolor sit amet consectetur adipiscing elit</div>" + ''.join("%s " % _ for _ in ("xpath", "HQL", "ParseException", "NameError", "Entity x", "handlebars", "no such file", "Twig"))) * 2000
 
         for name, regex in ENGINES:
-            start = time.time()
+            start = cpuTime()
             re.search(regex, page)
-            elapsed = time.time() - start
+            elapsed = cpuTime() - start
             self.assertLess(elapsed, 2, msg="'--%s' signatures took %.1fs on a %dKB single-line response" % (name, elapsed, len(page) // 1024))
 
     def test_every_engine_is_covered(self):

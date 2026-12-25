@@ -1,0 +1,23 @@
+# Note: separate one, as it takes a while and covers only the switch '--audit'
+on:
+  push:
+    branches: [ master ]
+    paths: [ '**audit**' ]
+  pull_request:
+    branches: [ master ]
+    paths: [ '**audit**' ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - run: python3 -B tests/integration/audit/run.py

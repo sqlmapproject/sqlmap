@@ -476,6 +476,23 @@ class TestUnionPosition(unittest.TestCase):
         self.assertEqual(vector[0], 0)
         self.assertEqual(dbms, "SQLite")
 
+    def test_national_character_set_column(self):
+        # regular string can't be merged with (e.g.) NVARCHAR2 column on Oracle (i.e. ORA-12704)
+        def oracle(payload=None, place=None, content=False, raise404=True, **kwargs):
+            payload = re.sub(r"CHR\((\d+)\)", lambda match: "'%s'" % chr(int(match.group(1))), agent.adjustLateValues(agent.removePayloadDelimiters(payload)))
+            match = re.search(r"NULL,TO_NCHAR\((.+)\) FROM DUAL", payload)
+            return "".join(re.findall(r"'([^']+)'", match.group(1))) if match else "", None, 200
+
+        def position(*args):
+            retVal = []
+            for dbms in ("Oracle", "PostgreSQL"):
+                set_dbms(dbms)
+                kb.unionTemplate = None
+                retVal.append(((ut._unionPosition(*args)[1] or [None])[0], kb.unionTemplate))
+            return None, retVal
+
+        self.assertEqual(self._run(oracle, position, PAYLOAD.WHERE.NEGATIVE)[0], [(1, ["NULL", "TO_NCHAR(%s)"]), (None, None)])
+
     def test_single_row_in_random_order(self):
         # page shows only the first row, while DBMS (e.g. TiDB) returned the injected one before the original one by chance
         def oracle(payload=None, place=None, content=False, raise404=True, **kwargs):

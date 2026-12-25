@@ -821,11 +821,12 @@ def _calibrationConditions(dbms):
     fall back to '1=1'/'1=0': those are precisely the constant-foldable probes this function exists to
     avoid, so a missing template or a formatting mismatch would silently disable the main anti-corruption
     safeguard. No faithful probe means no calibration means no timeless on that DBMS."""
+    from lib.core.convert import getUnicode
     from lib.core.data import queries
 
     try:
         entry = queries[dbms]
-        template = entry.inference.query      # e.g. 'ASCII(SUBSTRING((%s)::text FROM %d FOR 1))>%d'
+        template = getUnicode(entry.inference.query)      # e.g. 'ASCII(SUBSTRING((%s)::text FROM %d FOR 1))>%d'
         banner = entry.banner.query           # e.g. 'VERSION()' / 'SELECT @@VERSION'
         # int value works for both '>%d' and quoted-char '>%c' templates (chr(1)/chr(255) stay in-range)
         return (template % (banner, 1, 1), template % (banner, 1, 255))

@@ -16,6 +16,7 @@ stdlib unittest only (no pytest / no pip); works on Python 2.7 and 3.x.
 import os
 import re
 import sys
+import time
 import warnings
 
 # Quieten import-time noise before any sqlmap/3rd-party module is imported by bootstrap():
@@ -24,6 +25,9 @@ warnings.filterwarnings("ignore", message=".*Python 2 is no longer supported.*")
 warnings.filterwarnings("ignore", category=DeprecationWarning)
 # sqlmap reconfigures stdout at startup; py3 emits a benign RuntimeWarning about line buffering
 warnings.filterwarnings("ignore", message=".*line buffering.*binary mode.*")
+
+# CPU time of a process (Note: unlike the elapsed time, not affected by other processes on a busy machine)
+cpuTime = getattr(time, "process_time", None) or time.clock
 
 _BOOTSTRAPPED = False
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

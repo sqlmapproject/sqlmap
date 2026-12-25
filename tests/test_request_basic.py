@@ -18,7 +18,7 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _testutils import bootstrap
+from _testutils import bootstrap, cpuTime
 bootstrap()
 
 from lib.core.data import conf, kb
@@ -1173,7 +1173,6 @@ class TestDeflate(unittest.TestCase):
 
 class TestCoolOffPage(unittest.TestCase):
     def test_unclosed_headings(self):
-        import time
         from lib.request.connect import Connect
 
         old = kb.get("originalPage")
@@ -1181,10 +1180,10 @@ class TestCoolOffPage(unittest.TestCase):
         try:
             self.assertTrue(Connect._isCoolOffPage("<html><title>x</title><h1 class='a'><b>Too many requests</b></h1></html>"))
             self.assertFalse(Connect._isCoolOffPage("<html><title>x</title><p>Too many requests</p></html>"))
-            start = time.time()
+            start = cpuTime()
             for page in ("<h1>" * 15000, "<h1 " * 15000 + "</h1>"):     # Note: used to be quadratic
                 self.assertFalse(Connect._isCoolOffPage(page))
-            self.assertLess(time.time() - start, 1)
+            self.assertLess(cpuTime() - start, 1)
         finally:
             kb.originalPage = old
 
@@ -1211,6 +1210,16 @@ class TestCoolOffPage(unittest.TestCase):
                 conf.delay = kb.rateLimitUntil = kb.rateLimitFloor = None
                 self.assertIn("foobar", Connect.getPage(url=conf.url)[0])
                 self.assertLess(sum(slept), 20)
+
+            # raised delay goes back to the one set by user (and not under it)
+            conf.proxyList, conf.delay, kb.rateLimitUntil, kb.rateLimitFloor = None, 0.2, None, None
+            Connect.getPage(url=conf.url)
+            self.assertEqual(kb.rateLimitFloor, 0.2)
+            body = b"<html>foobar</html>"
+            self.assertGreater(conf.delay, 0.2)
+            for _ in range(100):
+                Connect.getPage(url=conf.url)
+            self.assertEqual(conf.delay, 0.2)
         finally:
             Connect.getPage.__globals__["time"].sleep, kb.originalPage, conf.proxyList = sleep, original, proxyList
             env.tearDown()
@@ -1278,11 +1287,10 @@ class TestBareAmpersand(unittest.TestCase):
         self.assertEqual(self._decode(b"<a href='/?a=1&b=2'>x</a> &lt; &zeta;"), u"<a href='/?a=1&b=2'>x</a> < \u03b6")
 
     def test_performance(self):
-        import time
 
-        start = time.time()
+        start = cpuTime()
         self._decode(b"<a href='/?a=1&b=2'>x</a>\n" * 10000)       # Note: used to be quadratic (i.e. without a single ';')
-        self.assertLess(time.time() - start, 1)
+        self.assertLess(cpuTime() - start, 1)
 
 
 class TestEncodingDetectionCost(unittest.TestCase):

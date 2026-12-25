@@ -425,7 +425,7 @@ class Agent(object):
         for _ in set(re.findall(r"(?i)\[RANDNUM(?:\d+)?\]", payload)):
             value = _markerSafeRandom(randomInt)
             while value in used:    # Note: same numbers could turn the payload into always true one (e.g. [RANDNUM]=(... ELSE (SELECT [RANDNUM1] UNION SELECT [RANDNUM2]) END) on SQLite)
-                value = str(int(value) + 1)
+                value = _markerSafeRandom(randomInt)
             used.add(value)
             payload = payload.replace(_, value)
 
@@ -1045,7 +1045,7 @@ class Agent(object):
             if len(values) == count:
                 return ','.join(_.replace(CUSTOM_INJECTION_MARK_CHAR, value) for _ in values)
             elif template is not None:
-                return ','.join(value if _ == "%s" else _ for _ in template)
+                return ','.join(_.replace("%s", value) for _ in template)
             else:
                 return ','.join(value if _ == position else char for _ in xrange(count))
 
