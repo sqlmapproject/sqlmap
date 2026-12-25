@@ -367,9 +367,6 @@ def _gqlSend(endpoint, query, variables=None, errorBody=False):
     if variables:
         body["variables"] = variables
 
-    if conf.delay:
-        time.sleep(conf.delay)
-
     if conf.verbose >= 3:
         logger.log(CUSTOM_LOGGING.PAYLOAD, query[:200])
 

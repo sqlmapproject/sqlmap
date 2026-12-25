@@ -6,7 +6,6 @@ See the file 'LICENSE' for copying permission
 """
 
 import re
-import time
 
 from collections import namedtuple
 
@@ -171,9 +170,6 @@ def _send(place, parameter, value):
     skipUrlEncode = conf.skipUrlEncode
     conf.skipUrlEncode = True
 
-    if conf.delay:
-        time.sleep(conf.delay)
-
     try:
         kwargs = {"raise404": False, "silent": True}
         if place == PLACE.CUSTOM_POST:
@@ -259,11 +255,11 @@ def _boolean(truthy, falsy):
     """Return the reproducible true page when true/false probes diverge."""
 
     truePage = truthy()
-    if not truePage or _isError(truePage):
+    if truePage is None or _isError(truePage):
         return None
 
     falsePage = falsy()
-    if not falsePage or _isError(falsePage):
+    if falsePage is None or _isError(falsePage):
         return None
 
     truePage2 = truthy()
@@ -441,7 +437,7 @@ def _makeOracle(place, parameter, breakout, lead=None):
         # cache ONLY usable responses - a cached transient failure would freeze a wrong bit forever
         if payload not in cache:
             page = _send(place, parameter, payload)
-            if page and not _isError(page):
+            if page is not None and not _isError(page):
                 cache[payload] = page
             return page
         return cache[payload]
@@ -468,11 +464,11 @@ def _makeOracle(place, parameter, breakout, lead=None):
         # match and fabricated LDAP values one character at a time. A transport failure / error is
         # UNKNOWN (routed through resolveBit -> retry -> InconclusiveError), never a pre-decided False.
         page = request(payload)
-        usable = page if (page and not _isError(page)) else None
+        usable = page if (page is not None and not _isError(page)) else None
 
         def fresh():
             p = _send(place, parameter, payload)
-            return None if (not p or _isError(p)) else p
+            return None if (p is None or _isError(p)) else p
         return resolveBit(usable, trueModel, falseModel, fresh)
 
     def oracle(payload):

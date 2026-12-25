@@ -36,7 +36,6 @@ driven - a write is destructive and belongs to '--file-write'.
 """
 
 import re
-import time
 from collections import namedtuple
 
 from lib.core.common import beep
@@ -126,9 +125,6 @@ def _send(place, parameter, value):
     carries '&' - both as an XML entity (&amp;/&quot;, see _attr) and inside a command or path - and a
     raw '&' in a GET value is the parameter delimiter, which would split the request and deliver a
     truncated stylesheet."""
-
-    if conf.delay:
-        time.sleep(conf.delay)
 
     saved = conf.parameters.get(place, "")
     kwargs = {}

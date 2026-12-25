@@ -6,7 +6,6 @@ See the file 'LICENSE' for copying permission
 """
 
 import re
-import time
 
 from collections import namedtuple
 
@@ -133,9 +132,6 @@ def _send(place, parameter, value, errorBody=False):
     (URL construction, cookies, headers, encodings) is fully preserved.
     `errorBody` keeps a 5xx response body for parser-diagnostic probes while still
     rejecting it as a boolean-oracle sample."""
-
-    if conf.delay:
-        time.sleep(conf.delay)
 
     old_params = conf.parameters.get(place, "")
     kwargs = {}

@@ -268,9 +268,6 @@ def _send(place, parameter, value, errorBody=False):
     Temporarily mutates conf.parameters so sqlmap's normal request machinery
     (URL construction, cookies, headers, encodings) is fully preserved."""
 
-    if conf.delay:
-        time.sleep(conf.delay)
-
     old_params = conf.parameters.get(place, "")
     kwargs = {"raise404": False, "silent": True}
     if place == PLACE.CUSTOM_POST:

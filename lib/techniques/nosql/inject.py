@@ -358,9 +358,6 @@ def _send(place, parameter, segment=None, jsonValue=_UNSET):
     skipUrlEncode = conf.skipUrlEncode
     conf.skipUrlEncode = True
 
-    if conf.delay:
-        time.sleep(conf.delay)
-
     try:
         kwargs = {"raise404": False, "silent": True}
 

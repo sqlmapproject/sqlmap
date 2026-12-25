@@ -6,7 +6,6 @@ See the file 'LICENSE' for copying permission
 """
 
 import re
-import time
 
 from collections import namedtuple
 
@@ -159,9 +158,6 @@ def _send(place, parameter, value):
     """Issue a single HTTP request with the target parameter set to `value`.
     Temporarily mutates conf.parameters so sqlmap's normal request machinery
     (URL construction, cookies, headers, encodings) is fully preserved."""
-
-    if conf.delay:
-        time.sleep(conf.delay)
 
     old_params = conf.parameters.get(place, "")
     kwargs = {"raise404": False, "silent": True}
@@ -410,12 +406,6 @@ class _XPathPayloadBuilder(object):
 
     def attributeCount(self, path, count):
         return self._make("count(%s/@*)>=%d" % (path, count))
-
-    def attributeNameStartsWith(self, path, index, prefix):
-        return self._make("starts-with(name(%s/@*[%d]),%s)" % (path, index, _xpathQuote(prefix)))
-
-    def attributeValueStartsWith(self, path, index, prefix):
-        return self._make("starts-with(string(%s/@*[%d]),%s)" % (path, index, _xpathQuote(prefix)))
 
     def textStartsWith(self, path, prefix):
         return self._make("starts-with(string(%s),%s)" % (path, _xpathQuote(prefix)))

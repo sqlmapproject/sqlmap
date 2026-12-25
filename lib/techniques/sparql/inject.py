@@ -32,7 +32,6 @@ default graph via COUNT / ORDER BY / OFFSET sub-queries, so it needs no prior kn
 """
 
 import re
-import time
 
 from collections import namedtuple
 
@@ -166,9 +165,6 @@ def _send(place, parameter, value, raw=False):
     sees a truncated query, and '+' arrives as a space. That is not hypothetical - the character-scan
     probes emit both, and unencoded they made a lexicographic bisection answer the '&' comparison
     falsely and silently return the WRONG character ('A&x'/'A)x'/'A+x' all recovered as 'A%x')."""
-
-    if conf.delay:
-        time.sleep(conf.delay)
 
     saved = conf.parameters.get(place, "")
     kwargs = {}

@@ -97,9 +97,6 @@ def _send(token):
         # Note: a rejected token is commonly answered with HTTP 401/403 - that is an oracle answer here, not a connection problem
         conf.ignoreCode = list(ignoreCode or []) + [401, 403]
 
-        if conf.delay:
-            time.sleep(conf.delay)
-
         kwargs = {"raise404": False, "silent": True}
 
         if _PLACE == _HEADER_PLACE:

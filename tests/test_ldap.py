@@ -273,6 +273,10 @@ class TestBooleanDetection(unittest.TestCase):
         self.assertEqual(breakout, "*)")
         self.assertIn("*)(objectClass=*", bypass)
 
+    def test_empty_false_page(self):
+        self.assertEqual(ldap._boolean(lambda: "<li>John Smith</li>", lambda: ""), "<li>John Smith</li>")
+        self.assertIsNone(ldap._boolean(lambda: "<li>John Smith</li>", lambda: None))
+
     def test_ldap_breakout_uses_matched_false_filter(self):
         # the false control must share the true control's breakout+attribute+open-fragment shape,
         # differing ONLY in the assertion value: (attr=*) vs (attr=<sentinel>). It must NEVER be a

@@ -25,7 +25,6 @@ value the application cannot produce by itself.
 """
 
 import re
-import time
 
 from collections import namedtuple
 
@@ -171,9 +170,6 @@ def _send(place, parameter, value, raw=False):
     $filter arrives truncated, and '+' arrives as a space. That is not hypothetical - the character scan
     emits both as data, and unencoded the '&' probe returned a 400 whose InconclusiveError aborted the
     WHOLE property, so any value holding one of them dumped as '?'."""
-
-    if conf.delay:
-        time.sleep(conf.delay)
 
     saved = conf.parameters.get(place, "")
     kwargs = {}

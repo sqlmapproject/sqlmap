@@ -139,9 +139,6 @@ def _send(body):
     """Issue one request with a fully-crafted XML body, preserving sqlmap's normal
     request machinery (URL, cookies, headers, proxy, delay) for everything else."""
 
-    if conf.delay:
-        time.sleep(conf.delay)
-
     if _MARKER and not isinstance(body, bytes) and _MARKER in body:
         body = body.replace(_MARKER, "")   # strip any unreplaced placeholder before sending
 
