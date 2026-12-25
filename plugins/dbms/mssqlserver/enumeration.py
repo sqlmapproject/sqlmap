@@ -277,6 +277,10 @@ class Enumeration(GenericEnumeration):
                         query = agent.limitQuery(index, query, field, field)
                         foundTbl = inject.getValue(query, union=False, error=False)
                         kb.hintValue = foundTbl
+
+                        if isNoneValue(foundTbl):
+                            continue
+
                         foundTbls[db].append(safeSQLIdentificatorNaming(foundTbl, True))
 
         for db, tbls in list(foundTbls.items()):
@@ -439,6 +443,9 @@ class Enumeration(GenericEnumeration):
                         tbl = inject.getValue(query, union=False, error=False)
                         kb.hintValue = tbl
 
+                        if isNoneValue(tbl):
+                            continue
+
                         tbl = safeSQLIdentificatorNaming(tbl, True)
 
                         if tbl not in dbs[db]:
@@ -459,5 +466,10 @@ class Enumeration(GenericEnumeration):
 
                         foundCols[column][db].append(tbl)
 
-        conf.dumper.dbColumns(foundCols, colConsider, dbs)
-        self.dumpFoundColumn(dbs, foundCols, colConsider)
+        if any(dbs.values()):
+            conf.dumper.dbColumns(foundCols, colConsider, dbs)
+            self.dumpFoundColumn(dbs, foundCols, colConsider)
+        else:
+            warnMsg = "no databases have tables containing any of the "
+            warnMsg += "provided columns"
+            logger.warning(warnMsg)

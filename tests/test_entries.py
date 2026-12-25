@@ -642,6 +642,21 @@ class TestEntriesDumpTable(_GenericBase):
 
         return queries
 
+    def test_mssql_count_without_database(self):
+        saved, queries = kb.injection.data, []
+        set_dbms("Microsoft SQL Server")
+        emod.inject.getValue = lambda query, *a, **k: queries.append(query) or "0"
+        conf.db, conf.tbl, conf.col, conf.direct = "", "users", None, False
+        kb.injection.data = {emod.PAYLOAD.TECHNIQUE.BOOLEAN: {"title": "AND boolean-based blind"}}
+        entries = self._entries(db="", tbl="dbo.users")
+        entries.getCurrentDb = lambda: None
+        try:
+            entries.dumpTable()
+        finally:
+            kb.injection.data = saved
+        self.assertTrue(queries)
+        self.assertTrue(all("SELECT" in _ for _ in queries), queries)
+
     def test_mssql_error_empty_table(self):
         self._mssql_error_dump("0")
         self.assertEqual(conf.dumper.tableValues, [])

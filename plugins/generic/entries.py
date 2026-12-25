@@ -217,20 +217,18 @@ class Entries(object):
 
                 entriesCount = 0
 
+                orderColumns = []
+
                 def _dumpCountQuery():
                     if Backend.getIdentifiedDbms() in (DBMS.ORACLE, DBMS.DB2, DBMS.DERBY, DBMS.ALTIBASE, DBMS.MIMERSQL, DBMS.SNOWFLAKE, DBMS.MAXDB):
                         _ = rootQuery.blind.count % (tbl if not conf.db else ("%s.%s" % (conf.db, tbl)))
                     elif Backend.getIdentifiedDbms() in (DBMS.SQLITE, DBMS.ACCESS, DBMS.FIREBIRD, DBMS.MCKOI, DBMS.EXTREMEDB, DBMS.RAIMA):
                         _ = rootQuery.blind.count % tbl
                     elif Backend.getIdentifiedDbms() in (DBMS.SYBASE, DBMS.MSSQL):
-                        _ = rootQuery.blind.count % ("%s.%s" % (conf.db, tbl)) if conf.db else tbl
-                    elif Backend.isDbms(DBMS.INFORMIX):
-                        _ = rootQuery.blind.count % (conf.db, tbl)
+                        _ = rootQuery.blind.count % (("%s.%s" % (conf.db, tbl)) if conf.db else tbl)
                     else:
                         _ = rootQuery.blind.count % (conf.db, tbl)
                     return agent.whereQuery(_)
-
-                orderColumns = []
 
                 def _orderColumns(index):
                     """
@@ -439,27 +437,27 @@ class Entries(object):
 
                         entriesCount = len(entries)
 
-                        for index, column in enumerate(colList):
+                        for column in colList:
                             if column not in kb.data.dumpedTable:
                                 kb.data.dumpedTable[column] = {"length": len(decodeIdentificator(column)), "values": BigArray()}
 
-                            for entry in entries:
-                                # skip a missing/empty ROW container, but NOT an empty-string CELL value
-                                # (single-column dumps yield bare strings; len("")==0 must not drop the row)
-                                if entry is None or (isListLike(entry) and len(entry) == 0):
-                                    continue
+                        columns = [(index, kb.data.dumpedTable[column], getConsoleLength(decodeIdentificator(column))) for index, column in enumerate(colList)]
 
+                        # Note: row by row as entries can be stored on a disk (i.e. going through all of them for each column is slow)
+                        for entry in entries:
+                            # skip a missing/empty ROW container, but NOT an empty-string CELL value
+                            # (single-column dumps yield bare strings; len("")==0 must not drop the row)
+                            if entry is None or (isListLike(entry) and len(entry) == 0):
+                                continue
+
+                            for index, data, columnLen in columns:
                                 if isinstance(entry, six.string_types):
                                     colEntry = entry
                                 else:
                                     colEntry = unArrayizeValue(entry[index]) if index < len(entry) else u''
 
-                                maxLen = max(getConsoleLength(decodeIdentificator(column)), getConsoleLength(DUMP_REPLACEMENTS.get(getUnicode(colEntry), getUnicode(colEntry))))
-
-                                if maxLen > kb.data.dumpedTable[column]["length"]:
-                                    kb.data.dumpedTable[column]["length"] = maxLen
-
-                                kb.data.dumpedTable[column]["values"].append(colEntry)
+                                data["length"] = max(data["length"], columnLen, getConsoleLength(DUMP_REPLACEMENTS.get(getUnicode(colEntry), getUnicode(colEntry))))
+                                data["values"].append(colEntry)
 
                 if not kb.data.dumpedTable and isInferenceAvailable() and not conf.direct:
                     infoMsg = "fetching number of "
@@ -469,19 +467,7 @@ class Entries(object):
                     infoMsg += "in database '%s'" % unsafeSQLIdentificatorNaming(conf.db)
                     logger.info(infoMsg)
 
-                    if Backend.getIdentifiedDbms() in (DBMS.ORACLE, DBMS.DB2, DBMS.DERBY, DBMS.ALTIBASE, DBMS.MIMERSQL, DBMS.SNOWFLAKE, DBMS.MAXDB):
-                        query = rootQuery.blind.count % (tbl if not conf.db else ("%s.%s" % (conf.db, tbl)))
-                    elif Backend.getIdentifiedDbms() in (DBMS.SQLITE, DBMS.ACCESS, DBMS.FIREBIRD, DBMS.MCKOI, DBMS.EXTREMEDB, DBMS.RAIMA):
-                        query = rootQuery.blind.count % tbl
-                    elif Backend.getIdentifiedDbms() in (DBMS.SYBASE, DBMS.MSSQL):
-                        query = rootQuery.blind.count % ("%s.%s" % (conf.db, tbl)) if conf.db else tbl
-                    elif Backend.isDbms(DBMS.INFORMIX):
-                        query = rootQuery.blind.count % (conf.db, tbl)
-                    else:
-                        query = rootQuery.blind.count % (conf.db, tbl)
-
-                    query = agent.whereQuery(query)
-
+                    query = _dumpCountQuery()
                     count = inject.getValue(query, union=False, error=False, expected=EXPECTED.INT, charsetType=CHARSET_TYPE.DIGITS)
 
                     # keyset (seek) pagination: forced with --keyset, automatic for large tables, off with --no-keyset

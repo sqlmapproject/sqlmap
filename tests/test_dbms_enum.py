@@ -900,6 +900,24 @@ class TestMSSQLServerExtraEnum(_EnumBaseB):
         self.assertTrue(any("users" in t for t in flat))
 
 
+    def test_failed_name_retrieval(self):
+        found, saved = [], (conf.direct, kb.injection.data)
+        self.handler.dumpFoundColumn = lambda *args: found.append(args)
+        self.handler.dumpFoundTables = lambda *args: found.append(args)
+        conf.dumper = _NoOpDumper()
+        inject.getValue = lambda query, *args, **kwargs: "1" if kwargs.get("expected") else None
+        try:
+            conf.direct = False
+            kb.injection.data = {PAYLOAD.TECHNIQUE.BOOLEAN: {"title": "AND boolean-based blind"}}
+            conf.db, conf.tbl, conf.col = "testdb", None, "password"
+            self.handler.searchColumn()
+            conf.tbl, conf.col = "users", None
+            self.handler.searchTable()
+            self.assertEqual(found, [])
+        finally:
+            conf.direct, kb.injection.data = saved
+
+
 # ---------------------------------------------------------------------------
 # IBM DB2
 # ---------------------------------------------------------------------------

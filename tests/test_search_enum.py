@@ -529,6 +529,17 @@ class TestSearchInference(_SearchBase):
         s.searchDb()
         self.assertEqual(conf.dumper.listed[-1][1], [])
 
+    def test_failed_name_retrieval(self):
+        smod.inject.getValue = lambda query, *args, **kwargs: "1" if kwargs.get("expected") == EXPECTED.INT else None
+        for db in (None, "testdb"):
+            s = _TestSearchInf()
+            conf.db, conf.tbl, conf.col = db, "users", None
+            s.searchTable()
+            conf.db, conf.tbl, conf.col = db, None, "surname"
+            s.searchColumn()
+            self.assertNotIn(None, (conf.dumper.dbTablesArg or {}))
+            self.assertEqual(s.dumpFoundColumnCalls, [])
+
     def test_search_table_inference_grouped(self):
         # Blind searchTable, no conf.db: outer count of dbs holding the table, then
         # per-db a name, then per-db a count of matching tables, then table names.

@@ -511,6 +511,9 @@ class Users(object):
 
                                 privileges.add(privilege)
 
+                    if user is None:
+                        continue
+
                     if user in kb.data.cachedUsersPrivileges:
                         kb.data.cachedUsersPrivileges[user] = list(privileges.union(kb.data.cachedUsersPrivileges[user]))
                     else:

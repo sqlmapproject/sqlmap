@@ -270,6 +270,12 @@ class TestUsersEnum(unittest.TestCase):
         self.assertIn("root", areAdmins)
         self.assertNotIn("guest", areAdmins)
 
+    def test_get_privileges_failed_row(self):
+        umod.inject.getValue = lambda query, *a, **k: [None, ["root", "FILE"]]
+        kb.data.cachedUsersPrivileges = {}
+        privileges, _ = Users().getPrivileges()
+        self.assertEqual(privileges, {"root": ["FILE"]})
+
     def test_get_privileges_postgresql(self):
         set_dbms("PostgreSQL")
         from lib.core.dicts import PGSQL_PRIVS

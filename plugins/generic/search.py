@@ -256,6 +256,9 @@ class Search(object):
                             query = agent.limitQuery(index, query)
 
                             foundDb = unArrayizeValue(inject.getValue(query, union=False, error=False))
+                            if isNoneValue(foundDb):
+                                continue
+
                             foundDb = safeSQLIdentificatorNaming(foundDb)
 
                             if foundDb not in foundTbls:
@@ -513,6 +516,9 @@ class Search(object):
                         query = agent.limitQuery(index, query)
 
                         db = unArrayizeValue(inject.getValue(query, union=False, error=False))
+                        if isNoneValue(db):
+                            continue
+
                         db = safeSQLIdentificatorNaming(db)
 
                         if db not in dbs:
@@ -586,6 +592,9 @@ class Search(object):
 
                             tbl = unArrayizeValue(inject.getValue(query, union=False, error=False))
                             kb.hintValue = tbl
+
+                            if isNoneValue(tbl):
+                                continue
 
                             tbl = safeSQLIdentificatorNaming(tbl, True)
 
