@@ -163,6 +163,7 @@ from lib.core.settings import MIN_TIME_RESPONSES
 from lib.core.settings import MIN_VALID_DELAYED_RESPONSE
 from lib.core.settings import NETSCAPE_FORMAT_HEADER_COOKIES
 from lib.core.settings import NULL
+from lib.core.settings import OPENING_QUOTE_REGEX
 from lib.core.settings import PARAMETER_AMP_MARKER
 from lib.core.settings import PARAMETER_SEMICOLON_MARKER
 from lib.core.settings import PARAMETER_PERCENTAGE_MARKER
@@ -5866,10 +5867,28 @@ def splitOriginalValue(payload):
 
     match = re.search(r"(?i)\A[^'\"]*\s[^'\"]*(?=['\"]\)*(?:\s+[A-Z]{2,}\b|\|\||[;+#]|--|/\*))", payload or "")
 
+    if match and re.search(OPENING_QUOTE_REGEX, match.group(0)):   # Note: e.g. "1 AND a='#'"
+        match = None
+
     if not match and re.search(r"\w\s+\w", payload or "") and not re.search(r"[^\w\s.,]", payload) and not any(_.upper() in kb.keywords for _ in re.findall(r"\w+", payload)):  # Note: value without any SQL (i.e. page template)
         match = re.search(r"(?s)\A.*", payload)
 
     return (match.group(0), payload[match.end():]) if match else ("", payload)
+
+def closingQuotePrefix(payload, quotes="'"):
+    """
+    Returns the start of the payload up to (and including) the quote closing the string in the original statement
+    (e.g. 1' AND 'a'='a). Such quote must not be taken as an opening one by tamper scripts
+
+    >>> closingQuotePrefix("abc=' AND 'x'='x") == "abc='"
+    True
+    >>> closingQuotePrefix("1 AND a=' x'") == ''
+    True
+    """
+
+    match = re.search(r"\A[^%s]*[%s](?=[\s);|+])" % (quotes, quotes), payload)
+
+    return match.group(0) if match and not re.search(OPENING_QUOTE_REGEX, match.group(0)[:-1]) else ""
 
 def zeroDepthSearch(expression, value):
     """

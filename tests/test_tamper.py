@@ -20,6 +20,7 @@ from _testutils import bootstrap, ROOT
 bootstrap()
 
 from lib.core.common import Backend
+from lib.core.data import kb
 from lib.core.enums import DBMS
 from thirdparty import six
 
@@ -504,6 +505,31 @@ class TestPlusToConcatParentheses(unittest.TestCase):
         payload = "(SELECT a FROM b ORDER BY c+CHAR(46)+d)=(CHAR(100)+CHAR(98))"
         self.assertEqual(importlib.import_module("tamper.plus2concat").tamper(payload), "(SELECT a FROM b ORDER BY c+CHAR(46)+d)=(CONCAT(CHAR(100),CHAR(98)))")
         self.assertEqual(importlib.import_module("tamper.plus2fnconcat").tamper(payload), "(SELECT a FROM b ORDER BY c+CHAR(46)+d)=({fn CONCAT(CHAR(100),CHAR(98))})")
+
+
+class TestLiteralStartingLikeClosingQuote(unittest.TestCase):
+    def test_opening_quote(self):
+        for name, payload, expected in (
+            ("dollarquote", "1 AND COALESCE(a,' ')='x'", "1 AND COALESCE(a,$$ $$)=$$x$$"),
+            ("oraclequote", "1 AND COALESCE(a,' ')='x'", "1 AND COALESCE(a,q'[ ]')=q'[x]'"),
+            ("space2plus", "1 AND a='#' AND b=1", "1+AND+a='#'+AND+b=1"),
+            ("equaltolike", "1 AND a='+' AND b=1", "1 AND a LIKE '+' AND b LIKE 1"),
+        ):
+            self.assertEqual(importlib.import_module("tamper.%s" % name).tamper(payload), expected)
+
+    def test_closing_quote(self):
+        # value of the parameter can end like the SQL preceding an opening quote (e.g. base64 padding)
+        for value in ("abc=", "a(", "claw hammer ", "rock and roll"):
+            payload = "%s' AND 'x'='x" % value
+            self.assertEqual(importlib.import_module("tamper.dollarquote").tamper(payload), "%s' AND $$x$$='x" % value)
+
+    def test_blindbinary(self):
+        previous = Backend.getForcedDbms()
+        Backend.forceDbms(DBMS.PGSQL)
+        try:
+            self.assertEqual(importlib.import_module("tamper.blindbinary").tamper("1 AND COALESCE(x,' ')='a::b'"), "1 AND (CASE/*x*/WHEN x IS NOT NULL THEN x ELSE ' ' END)='a::b'")
+        finally:
+            kb.forcedDbms = previous
 
 
 if __name__ == "__main__":

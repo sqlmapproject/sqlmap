@@ -8,6 +8,7 @@ See the file 'LICENSE' for copying permission
 import re
 
 from lib.core.common import Backend
+from lib.core.common import closingQuotePrefix
 from lib.core.common import splitFields
 from lib.core.common import zeroDepthSearch
 from lib.core.enums import DBMS
@@ -232,7 +233,7 @@ def _pgTamper(payload):
         return "sqlmapliteral%dx" % (len(literals) - 1)
 
     # Note: first quote can be the one closing the string in the original statement (e.g. 1' AND 'a'='a)
-    prefix = (re.search(r"\A[^'\"]*['\"](?=[\s);|+])", payload) or re.search(r"\A", payload)).group(0)
+    prefix = closingQuotePrefix(payload, "'\"")
 
     retVal = re.sub(r"(?i)(?:\bU&|\bE)?'(?:''|[^'])*'|\"(?:\"\"|[^\"])*\"", lambda match: _mask(match.group(0)), payload[len(prefix):])
     retVal = re.sub(r"(?i)\bCHR\s*\(\s*(\d+)\s*\)", lambda match: _mask(_pgUnicodeLiteral(int(match.group(1)))) if _pgUnicodeLiteral(int(match.group(1))) else match.group(0), retVal)

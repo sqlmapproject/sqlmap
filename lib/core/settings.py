@@ -19,7 +19,7 @@ from lib.core.enums import OS
 from thirdparty import six
 
 # sqlmap version (<major>.<minor>.<month>.<monthly commit>)
-VERSION = "1.10.12.451"
+VERSION = "1.10.12.452"
 TYPE = "dev" if VERSION.count('.') > 2 and VERSION.split('.')[-1] != '0' else "stable"
 TYPE_COLORS = {"dev": 33, "stable": 90, "pip": 34}
 VERSION_STRING = "sqlmap/%s#%s" % ('.'.join(VERSION.split('.')[:-1]) if VERSION.count('.') > 2 and VERSION.split('.')[-1] == '0' else VERSION, TYPE)
@@ -715,6 +715,9 @@ ORACLE_LITMUS_CHECK_EVERY = 25
 
 # Number of consecutive TRUE answers in blind retrieval after which it is being checked whether the target still gives FALSE ones
 ORACLE_TRUE_STREAK = 16
+
+# Regular expression recognizing a quote (in tamper scripts) as an opening one, by the SQL preceding it
+OPENING_QUOTE_REGEX = r"(?i)\s[^'\"]*(?:[=(,<>]|\b(?:LIKE|SELECT|THEN|ELSE)\b)\s*(?=['\"]?\Z)"
 
 # Whole-value guessing only starts once some value has repeated (proof the column is low-cardinality), so
 # an all-unique column - primary key, hash, free text - never wastes a probe. Once armed, at most this

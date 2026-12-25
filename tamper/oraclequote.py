@@ -8,6 +8,7 @@ See the file 'LICENSE' for copying permission
 import os
 import re
 
+from lib.core.common import closingQuotePrefix
 from lib.core.common import singleTimeWarnMessage
 from lib.core.enums import DBMS
 from lib.core.enums import PRIORITY
@@ -49,7 +50,7 @@ def tamper(payload, **kwargs):
 
     if payload:
         # Note: first quote can be the one closing the string in the original statement (e.g. 1' AND 'a'='a)
-        prefix = (re.search(r"\A[^']*'(?=[\s);|+])", payload) or re.search(r"\A", payload)).group(0)
+        prefix = closingQuotePrefix(payload)
         retVal = prefix + re.sub(r"'((?:[^']|'')*)'", _quote, payload[len(prefix):])
 
     return retVal
