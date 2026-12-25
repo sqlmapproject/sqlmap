@@ -135,22 +135,19 @@ def tableExists(tableFile, regex=None):
                 else:
                     result = inject.checkBooleanExpression("%s" % safeStringFormat(BRUTE_TABLE_EXISTS_TEMPLATE, (randomInt(1), fullTableName)))
 
-                kb.locks.io.acquire()
+                with kb.locks.io:
+                    if result and table.lower() not in threadData.shared.unique:
+                        threadData.shared.files.append(table)
+                        threadData.shared.unique.add(table.lower())
 
-                if result and table.lower() not in threadData.shared.unique:
-                    threadData.shared.files.append(table)
-                    threadData.shared.unique.add(table.lower())
+                        if conf.verbose in (1, 2) and not conf.api:
+                            clearConsoleLine(True)
+                            infoMsg = "[%s] [INFO] retrieved: %s\n" % (time.strftime("%X"), unsafeSQLIdentificatorNaming(table))
+                            dataToStdout(infoMsg, True)
 
-                    if conf.verbose in (1, 2) and not conf.api:
-                        clearConsoleLine(True)
-                        infoMsg = "[%s] [INFO] retrieved: %s\n" % (time.strftime("%X"), unsafeSQLIdentificatorNaming(table))
-                        dataToStdout(infoMsg, True)
-
-                if conf.verbose in (1, 2):
-                    status = '%d/%d items (%d%%)' % (threadData.shared.count, threadData.shared.limit, round(100.0 * threadData.shared.count / threadData.shared.limit))
-                    dataToStdout("\r[%s] [INFO] tried %s" % (time.strftime("%X"), status), True)
-
-                kb.locks.io.release()
+                    if conf.verbose in (1, 2):
+                        status = '%d/%d items (%d%%)' % (threadData.shared.count, threadData.shared.limit, round(100.0 * threadData.shared.count / threadData.shared.limit))
+                        dataToStdout("\r[%s] [INFO] tried %s" % (time.strftime("%X"), status), True)
 
         try:
             runThreads(conf.threads, tableExistsThread, threadChoice=True)
@@ -266,21 +263,18 @@ def columnExists(columnFile, regex=None):
                 else:
                     result = inject.checkBooleanExpression(safeStringFormat(BRUTE_COLUMN_EXISTS_TEMPLATE, (column, table)))
 
-                kb.locks.io.acquire()
+                with kb.locks.io:
+                    if result:
+                        threadData.shared.files.append(column)
 
-                if result:
-                    threadData.shared.files.append(column)
+                        if conf.verbose in (1, 2) and not conf.api:
+                            clearConsoleLine(True)
+                            infoMsg = "[%s] [INFO] retrieved: %s\n" % (time.strftime("%X"), unsafeSQLIdentificatorNaming(column))
+                            dataToStdout(infoMsg, True)
 
-                    if conf.verbose in (1, 2) and not conf.api:
-                        clearConsoleLine(True)
-                        infoMsg = "[%s] [INFO] retrieved: %s\n" % (time.strftime("%X"), unsafeSQLIdentificatorNaming(column))
-                        dataToStdout(infoMsg, True)
-
-                if conf.verbose in (1, 2):
-                    status = "%d/%d items (%d%%)" % (threadData.shared.count, threadData.shared.limit, round(100.0 * threadData.shared.count / threadData.shared.limit))
-                    dataToStdout("\r[%s] [INFO] tried %s" % (time.strftime("%X"), status), True)
-
-                kb.locks.io.release()
+                    if conf.verbose in (1, 2):
+                        status = "%d/%d items (%d%%)" % (threadData.shared.count, threadData.shared.limit, round(100.0 * threadData.shared.count / threadData.shared.limit))
+                        dataToStdout("\r[%s] [INFO] tried %s" % (time.strftime("%X"), status), True)
 
         try:
             runThreads(conf.threads, columnExistsThread, threadChoice=True)
@@ -380,21 +374,18 @@ def fileExists(pathFile):
             except SqlmapNoneDataException:
                 result = None
 
-            kb.locks.io.acquire()
+            with kb.locks.io:
+                if not isNoneValue(result):
+                    threadData.shared.files.append(result)
 
-            if not isNoneValue(result):
-                threadData.shared.files.append(result)
+                    if not conf.api:
+                        clearConsoleLine(True)
+                        infoMsg = "[%s] [INFO] retrieved: '%s'\n" % (time.strftime("%X"), path)
+                        dataToStdout(infoMsg, True)
 
-                if not conf.api:
-                    clearConsoleLine(True)
-                    infoMsg = "[%s] [INFO] retrieved: '%s'\n" % (time.strftime("%X"), path)
-                    dataToStdout(infoMsg, True)
-
-            if conf.verbose in (1, 2):
-                status = '%d/%d items (%d%%)' % (threadData.shared.count, threadData.shared.limit, round(100.0 * threadData.shared.count / threadData.shared.limit))
-                dataToStdout("\r[%s] [INFO] tried %s" % (time.strftime("%X"), status), True)
-
-            kb.locks.io.release()
+                if conf.verbose in (1, 2):
+                    status = '%d/%d items (%d%%)' % (threadData.shared.count, threadData.shared.limit, round(100.0 * threadData.shared.count / threadData.shared.limit))
+                    dataToStdout("\r[%s] [INFO] tried %s" % (time.strftime("%X"), status), True)
 
     try:
         runThreads(conf.threads, fileExistsThread, threadChoice=True)
