@@ -357,7 +357,7 @@ class Connection(object):
         _send_message(self._sock, _PKT_NORMAL, token, self._chunk)
         try:
             return self._read_response()
-        except (struct.error, IndexError, ValueError, KeyError) as ex:
+        except (struct.error, IndexError, ValueError, KeyError, OverflowError) as ex:
             raise InterfaceError("malformed server response: %s" % ex)
 
     def _read_response(self, login=False):

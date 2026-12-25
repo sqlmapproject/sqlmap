@@ -1220,6 +1220,21 @@ class DecoderFixTest(unittest.TestCase):
             pass  # no server reply in the transcript, only the sent LOGIN7 matters
         self.assertEqual(struct.unpack("<H", bytes(sock.sent[8 + 36 + 8 + 2:8 + 36 + 8 + 4]))[0], 3)
 
+    def test_hostile_values_stay_inside_the_dbapi_hierarchy(self):
+        """An out-of-range date (timedelta) or odd bytea hex (Python 2 TypeError) escaped as a raw exception."""
+
+        def overflow(*args):
+            _tds._decode_datetime(struct.pack("<iI", 0x7fffffff, 0))
+
+        for module, cls, name in ((_tds, _tds.Connection, "_parse_tokens"), (_sybase, _sybase.Connection, "_read_response")):
+            connection = cls.__new__(cls)
+            connection._sock, connection._chunk, connection._codec = FakeSocket(), 4096, "utf-8"
+            owner = module if name == "_parse_tokens" else connection
+            self.addCleanup(setattr, owner, name, getattr(owner, name))
+            setattr(owner, name, overflow)
+            self.assertRaises(dbwire.InterfaceError, connection._query, "SELECT 1")
+        self.assertEqual(_postgres._decode_bytea(b"\\xzz"), u"\\xzz")
+
     def test_cubrid_collections_and_zero_dates(self):
         ints = b"\x08" + struct.pack(">i", 3) + b"".join(struct.pack(">ii", 4, _) for _ in (1, 2, 3))
         self.assertEqual(_cubrid._decode_collection(_cubrid._Reader(ints)), "{1, 2, 3}")

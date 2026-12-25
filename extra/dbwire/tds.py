@@ -600,7 +600,7 @@ class Connection(object):
         _send_message(self._sock, _PKT_SQL_BATCH, headers + query.encode("utf-16-le"))
         try:
             return _parse_tokens(self._sock)
-        except (struct.error, IndexError, ValueError, KeyError) as ex:
+        except (struct.error, IndexError, ValueError, KeyError, OverflowError) as ex:
             raise InterfaceError("malformed server response: %s" % ex)
 
 def connect(host=None, port=1433, user=None, password=None, database=None, connect_timeout=None, **kwargs):
