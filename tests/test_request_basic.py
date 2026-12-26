@@ -997,6 +997,36 @@ class TestPermanentRedirect(unittest.TestCase):
         self.assertEqual(result.redcode, 308)
 
 
+class TestRedirectBody(unittest.TestCase):
+    """A 3xx body without a "text/" Content-Type leaves decodePage() as bytes, while the page parser takes text."""
+
+    def test_non_text_body_is_parsed(self):
+        import io
+        from test_ntlm import _headers
+        from lib.core.common import wasLastResponseDBMSError
+        from lib.core.enums import REDIRECTION
+        from lib.core.threads import getCurrentThreadData
+        from lib.request.redirecthandler import SmartRedirectHandler
+        from thirdparty.six.moves import urllib as _urllib
+
+        original = _urllib.request.HTTPRedirectHandler.http_error_302
+        old = (kb.choices.redirect, conf.scope, conf.ignoreRedirects)
+        threadData = getCurrentThreadData()
+        oldErrorPage = threadData.lastErrorPage
+        _urllib.request.HTTPRedirectHandler.http_error_302 = lambda self, req, fp, code, msg, headers: fp
+        kb.choices.redirect, conf.scope, conf.ignoreRedirects = REDIRECTION.YES, None, False
+        threadData.lastErrorPage = None
+        try:
+            headers = _headers("Location: /landing\r\nContent-Type: application/json\r\n\r\n")
+            fp = _urllib.response.addinfourl(io.BytesIO(b'{"error": "You have an error in your SQL syntax"}'), headers, "http://example.test/", 302)
+            SmartRedirectHandler().http_error_302(_urllib.request.Request("http://example.test/"), fp, 302, "Found", headers)
+            self.assertTrue(wasLastResponseDBMSError())
+        finally:
+            _urllib.request.HTTPRedirectHandler.http_error_302 = original
+            kb.choices.redirect, conf.scope, conf.ignoreRedirects = old
+            threadData.lastErrorPage = oldErrorPage
+
+
 class TestKeepAliveTimeout(unittest.TestCase):
     def test_timed_out_request_is_not_repeated(self):
         import errno
