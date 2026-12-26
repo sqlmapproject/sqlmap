@@ -141,7 +141,7 @@ class SmartRedirectHandler(_urllib.request.HTTPRedirectHandler):
                 result = fp
 
         if redurl and (kb.choices.redirect == REDIRECTION.YES or forceRedirect):
-            parseResponse(content, headers)
+            parseResponse(getUnicode(content or ""), headers)
 
             req.headers[HTTP_HEADER.HOST] = getHostHeader(redurl)
             if headers and HTTP_HEADER.SET_COOKIE in headers:
