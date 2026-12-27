@@ -26,12 +26,18 @@ from lib.core.settings import OOB_NONCE_LENGTH
 # optional dependency (sqlmap already uses it opportunistically in lib/utils/hash.py);
 # without it the OOB tier is simply skipped rather than erroring.
 try:
-    from Crypto.Cipher import AES
-    from Crypto.Cipher import PKCS1_OAEP
-    from Crypto.Hash import SHA256
-    from Crypto.PublicKey import RSA
+    try:
+        from Cryptodome.Cipher import AES  # Note: name used by Debian/Kali packages (and 'pycryptodomex')
+        from Cryptodome.Cipher import PKCS1_OAEP
+        from Cryptodome.Hash import SHA256
+        from Cryptodome.PublicKey import RSA
+    except ImportError:
+        from Crypto.Cipher import AES
+        from Crypto.Cipher import PKCS1_OAEP
+        from Crypto.Hash import SHA256
+        from Crypto.PublicKey import RSA
     _HAS_CRYPTO = True
-except ImportError:
+except Exception:  # Note: not only ImportError (e.g. cffi.FFIError in case of 'Crypto' symlinked to 'Cryptodome') (#6218)
     _HAS_CRYPTO = False
 
 

@@ -871,5 +871,45 @@ class TestInteractshOwnServer(unittest.TestCase):
         self.assertIsNone(client.token)
 
 
+class TestInteractshCryptoImport(unittest.TestCase):
+    """Debian/Kali ship pycryptodome only as 'Cryptodome', while a broken installation must not crash the run (#6218)"""
+
+    def _hasCrypto(self, available, error):
+        import types
+        from lib.request import interactsh
+        from thirdparty.six.moves import builtins
+
+        original = builtins.__import__
+
+        def _import(name, *args, **kwargs):
+            root = name.split('.')[0]
+            if root in ("Crypto", "Cryptodome"):
+                if root != available:
+                    raise error
+                module = types.ModuleType("fake")
+                module.AES = module.PKCS1_OAEP = module.SHA256 = module.RSA = root
+                return module
+            return original(name, *args, **kwargs)
+
+        with open(interactsh.__file__.replace(".pyc", ".py"), "rb") as f:
+            code = compile(f.read(), "interactsh.py", "exec")
+
+        namespace = {"__name__": "interactsh_test"}
+        builtins.__import__ = _import
+        try:
+            exec(code, namespace)
+        finally:
+            builtins.__import__ = original
+        return namespace["hasCrypto"]()
+
+    def test_either_package_name(self):
+        self.assertTrue(self._hasCrypto("Cryptodome", ImportError()))
+        self.assertTrue(self._hasCrypto("Crypto", ImportError()))
+
+    def test_unusable_package(self):
+        self.assertFalse(self._hasCrypto(None, ImportError()))
+        self.assertFalse(self._hasCrypto(None, ValueError("multiple declarations of function SHA256_init")))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
