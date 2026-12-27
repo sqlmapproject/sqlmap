@@ -1135,6 +1135,10 @@ def cmdLineParser(argv=None):
             elif len(argv[i]) > 1 and u"\uff0c" in argv[i].split('=', 1)[-1]:
                 dataToStdout("[!] copy-pasting non-console comma characters from the Internet is not supported (%s)\n" % argv[i])
                 raise SystemExit
+            elif argv[i].startswith("-H") and len(argv[i]) > 2 and not argv[i].startswith("-H="):
+                # Note: attached form (e.g. -H'X-Foo: bar', as with curl) - dest 'header' is not read downstream,
+                # so it has to be collected here, same as the separated form below
+                extraHeaders.append(argv[i][2:])
             elif re.search(r"\A-\w=.+", argv[i]):
                 dataToStdout("[!] potentially miswritten (illegal '=') short option detected ('%s')\n" % argv[i])
                 raise SystemExit
@@ -1230,9 +1234,11 @@ def cmdLineParser(argv=None):
             args.headers += delimiter + delimiter.join(extraHeaders)
 
         # Expand given mnemonic options (e.g. -z "ign,flu,bat")
-        for i in xrange(len(argv) - 1):
-            if argv[i] == "-z":
+        for i in xrange(len(argv)):
+            if argv[i] == "-z" and i + 1 < len(argv):
                 expandMnemonics(argv[i + 1], parser, args)
+            elif argv[i].startswith("-z") and len(argv[i]) > 2:  # Note: attached form (e.g. -zbat)
+                expandMnemonics(argv[i][2:], parser, args)
 
         if args.dummy:
             args.url = args.url or DUMMY_URL

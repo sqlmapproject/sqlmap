@@ -2067,6 +2067,17 @@ class TestMistypedOption(unittest.TestCase):
                 sys.stderr, cmdline._input = saved
 
 
+class TestAttachedShortOptions(unittest.TestCase):
+    def test_attached_header_and_mnemonics_are_not_dropped(self):
+        from lib.parse.cmdline import cmdLineParser
+
+        args = cmdLineParser(["sqlmap.py", "-u", "http://a/?id=1", "-HX-Foo: bar", "-H", "X-Baz: qux", "-zbat"])
+
+        self.assertIn("X-Foo: bar", args.headers)
+        self.assertIn("X-Baz: qux", args.headers)
+        self.assertTrue(args.batch)
+
+
 class TestSocketPreConnect(unittest.TestCase):
     def test_closed_connection_is_not_used(self):
         # server can drop idle (i.e. made in advance) connections sooner than those get used
