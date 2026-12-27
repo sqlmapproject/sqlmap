@@ -219,6 +219,33 @@ class TestOpenApi(unittest.TestCase):
         self.assertEqual(len(targets), 60)
         self.assertEqual(json.loads(targets[0][2]).get("name"), "1")
 
+    def test_recursive_schema_does_not_truncate_other_bodies(self):
+        # User <-> Team is a cycle; the examples cut short while expanding it must not end up in the body of
+        # another operation (here "city" used to be "1" instead of an object once /users came first)
+        ref = lambda name: {"$ref": "#/components/schemas/%s" % name}
+        schemas = {
+            "User": {"type": "object", "properties": {"team": ref("Team")}},
+            "Team": {"type": "object", "properties": {"owner": ref("User"), "address": ref("Address")}},
+            "Address": {"type": "object", "properties": {"city": ref("City")}},
+            "City": {"type": "object", "properties": {"name": {"type": "string"}}}}
+        body = lambda name: {"post": {"requestBody": {"content": {"application/json": {"schema": ref(name)}}}}}
+        address = {"city": {"name": "1"}}
+        for names in (("User", "Address", "Team"), ("Team", "Address", "User")):
+            paths = ", ".join('"/%s": %s' % (_, json.dumps(body(_))) for _ in names)   # Note: as text, to keep the order
+            spec = '{"openapi": "3.0.0", "components": %s, "paths": {%s}}' % (json.dumps({"schemas": schemas}), paths)
+            m = _byMethodPath(_targets(spec))
+            self.assertEqual(json.loads(m["POST http://h/Address"][2]), address)
+            self.assertEqual(json.loads(m["POST http://h/User"][2]), {"team": {"owner": "1", "address": address}})
+            self.assertEqual(json.loads(m["POST http://h/Team"][2]), {"owner": {"team": "1"}, "address": address})
+
+    def test_self_referential_schema_body_stays_small(self):
+        # four references to itself used to give a 4 MB body
+        properties = dict(("child%d" % i, {"$ref": "#/components/schemas/Node"}) for i in range(4))
+        spec = {"openapi": "3.0.0", "components": {"schemas": {"Node": {"type": "object", "properties": properties}}},
+                "paths": {"/n": {"post": {"requestBody": {"content": {"application/json":
+                    {"schema": {"$ref": "#/components/schemas/Node"}}}}}}}}
+        self.assertEqual(json.loads(_targets(spec)[0][2]), dict((_, "1") for _ in properties))
+
     def test_swagger_v2_formdata_body(self):
         # in:"formData" params must become a urlencoded body (previously dropped -> empty POST)
         spec = {"swagger": "2.0", "host": "h", "paths": {"/l": {"post": {"parameters": [
