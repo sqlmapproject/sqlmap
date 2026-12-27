@@ -66,9 +66,10 @@ def _resolve(spec, node, seen=None, depth=0):
 EXAMPLE_MAX_DEPTH = 8   # request examples do not need deep nesting; caps runaway synthesis on large specs
 
 def _example(spec, schema, seen=None, depth=0, cache=None):
-    # 'cache' memoizes the synthesized example per $ref across the whole run - big real-world specs
-    # (Stripe/GitHub/k8s) reuse the same large schemas across thousands of operations, so without this
-    # the extraction is exponential. 'depth' caps recursion for deeply nested / self-referential schemas.
+    # 'cache' memoizes the synthesized example per $ref inside a single request - without it schemas referring
+    # to each other are expanded exponentially. It is not shared between requests, as an example cut short (at
+    # a $ref cycle or by the 'depth' cap) is only good for the place where it was cut. 'seen' holds the $refs
+    # being expanded, so a self-referential schema stops at its first repetition.
     seen = seen or set()
     if cache is None:
         cache = {}
@@ -77,10 +78,15 @@ def _example(spec, schema, seen=None, depth=0, cache=None):
     ref = schema.get("$ref") if isinstance(schema, dict) else None
     if not isinstance(ref, six.string_types):             # only a string $ref is a valid (hashable) cache key
         ref = None
-    if ref is not None and ref in cache:
-        return cache[ref]
+    if ref is not None:
+        if ref in seen:
+            return "1"
+        if ref in cache:
+            return cache[ref]
 
     schema = _resolve(spec, schema or {}, seen, depth)
+    if ref is not None:
+        seen = seen | set([ref])
     if not isinstance(schema, dict):
         return "1"
 
@@ -234,7 +240,6 @@ def openApiTargets(content, origin=None, tags=None):
         rootBase = origin.rstrip('/') if isinstance(origin, six.string_types) else ""
     isV2 = "swagger" in spec and "openapi" not in spec
     retVal = []
-    cache = {}   # $ref -> synthesized example, shared across all operations (large specs reuse schemas)
 
     for path, item in (spec.get("paths") or {}).items():
         item = _resolve(spec, item)                       # a Path Item object may itself be a $ref
@@ -285,7 +290,7 @@ def openApiTargets(content, origin=None, tags=None):
                         value = _scalar(explicit)
                     else:
                         schema = param.get("schema") or param   # OpenAPI 2.0: type/enum/default/format live on the parameter itself
-                        value = _scalar(_example(spec, schema, cache=cache))
+                        value = _scalar(_example(spec, schema))
                     if location == "path":
                         # mark the filled path segment as a (custom) URI injection point - path parameters are
                         # prime REST injection targets; the value is encoded first so its own chars add no mark
@@ -341,7 +346,7 @@ def openApiTargets(content, origin=None, tags=None):
                         mediaType = content_[picked] if isinstance(content_[picked], dict) else {}
                         example = _explicitExample(spec, mediaType)   # media-type-level example/examples wins over schema synthesis
                         if example is _NO_EXAMPLE:
-                            example = _example(spec, mediaType.get("schema") or {}, cache=cache)
+                            example = _example(spec, mediaType.get("schema") or {})
                         if "json" in picked:
                             data = _noMark(json.dumps(example, default=str))
                             headers.append((HTTP_HEADER.CONTENT_TYPE, "application/json"))
@@ -357,7 +362,7 @@ def openApiTargets(content, origin=None, tags=None):
                 elif isinstance(operation.get("parameters"), list) or isV2:
                     for param in params:                   # Swagger v2 in:"body"
                         if isinstance(param, dict) and param.get("in") == "body":
-                            example = _example(spec, param.get("schema") or {}, cache=cache)
+                            example = _example(spec, param.get("schema") or {})
                             data = _noMark(json.dumps(example, default=str))
                             headers.append((HTTP_HEADER.CONTENT_TYPE, "application/json"))
 
