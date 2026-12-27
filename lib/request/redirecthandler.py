@@ -98,7 +98,7 @@ class SmartRedirectHandler(_urllib.request.HTTPRedirectHandler):
         fp.fp = io.BytesIO(content)
         fp.read = fp.fp.read
 
-        content = decodePage(content, headers.get(HTTP_HEADER.CONTENT_ENCODING), headers.get(HTTP_HEADER.CONTENT_TYPE))
+        content = getUnicode(decodePage(content, headers.get(HTTP_HEADER.CONTENT_ENCODING), headers.get(HTTP_HEADER.CONTENT_TYPE)) or "")  # Note: non-textual body is being left as bytes
 
         threadData = getCurrentThreadData()
         threadData.lastRedirectMsg = (threadData.lastRequestUID, content)
