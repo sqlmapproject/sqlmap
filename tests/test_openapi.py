@@ -92,6 +92,33 @@ class TestOpenApi(unittest.TestCase):
         self.assertEqual(json.loads(m["POST http://h/all"][2]), {"x": "1", "y": 1})       # allOf merged
         self.assertEqual(json.loads(m["POST http://h/one"][2]), {"only": "1"})            # oneOf -> first
 
+    def test_properties_next_to_combinators(self):
+        # fields declared next to "allOf"/"oneOf"/"anyOf" used to be dropped from the body (thus, never tested)
+        ref = lambda name: {"$ref": "#/components/schemas/%s" % name}
+        obj = lambda **properties: {"type": "object", "properties": properties}
+        string, integer = {"type": "string"}, {"type": "integer"}
+        schemas = {"Base": obj(id=integer, kind=string), "Card": obj(card=string), "Bank": obj(iban=string)}
+        schemas["Pet"] = dict(obj(name=string, kind={"enum": ["pet"]}), allOf=[ref("Base")])
+        schemas["Node"] = dict(obj(name=string, parent=ref("Node")), allOf=[ref("Base"), ref("Node")])
+
+        cases = (
+            (dict(obj(own=string), allOf=[ref("Base"), ref("Card")]), {"id": 1, "kind": "1", "card": "1", "own": "1"}),
+            (dict(obj(own=string), oneOf=[ref("Card"), ref("Bank")]), {"card": "1", "own": "1"}),
+            (dict(obj(own=string), anyOf=[ref("Bank"), ref("Card")]), {"iban": "1", "own": "1"}),
+            (dict(obj(a=string, b=integer), required=["a"], anyOf=[{"required": ["a"]}, {"required": ["b"]}]), {"a": "1", "b": 1}),
+            ({"allOf": [ref("Base")], "oneOf": [ref("Card"), ref("Bank")]}, {"id": 1, "kind": "1", "card": "1"}),
+            (ref("Pet"), {"id": 1, "kind": "pet", "name": "1"}),                                      # own field wins over the inherited one
+            (dict(obj(state={"enum": ["new", "done"]}), oneOf=[obj(state={"enum": ["done"]}, result=string)]), {"state": "done", "result": "1"}),   # alternative narrows the own field
+            (obj(pet=ref("Pet"), pets={"type": "array", "items": ref("Pet")}), {"pet": {"id": 1, "kind": "pet", "name": "1"}, "pets": [{"id": 1, "kind": "pet", "name": "1"}]}),
+            (ref("Node"), {"id": 1, "kind": "1", "name": "1", "parent": "1"}),                        # cycle, both as a field and as a base
+            (dict(obj(own=string), allOf=[ref("Base")], example={"x": 5}), {"x": 5}),                 # explicit example still goes first
+            ({"oneOf": [string, integer]}, "1"),
+            (dict(obj(own=string), allOf={"a": 1}, oneOf=None, anyOf=[]), {"own": "1"}))              # malformed / empty combinators
+
+        for schema, expected in cases:
+            spec = {"openapi": "3.0.0", "components": {"schemas": schemas}, "paths": {"/x": {"post": {"requestBody": {"content": {"application/json": {"schema": schema}}}}}}}
+            self.assertEqual(json.loads(_targets(spec)[0][2]), expected)
+
     def test_ref_cycle_terminates(self):
         spec = {"openapi": "3.0.0",
                 "components": {"schemas": {"Node": {"type": "object", "properties": {
