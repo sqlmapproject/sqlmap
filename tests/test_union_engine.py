@@ -115,6 +115,20 @@ class TestOrderByColumnCount(unittest.TestCase):
         # > ORDER_BY_STEP (10): forces the expand-then-bisect branch
         self.assertEqual(self._detect(25), 25)
 
+    def test_detect_payload_length(self):
+        # number of digits must not be taken for a number of columns (e.g. error message with a cut off payload)
+        for length in (2, 3, 4):
+            def oracle(payload=None, place=None, content=False, raise404=True, **kwargs):
+                position = re.search(r"ORDER BY (\d+)", payload).group(1)
+                return (VALID_PAGE if len(position) < length else "<html>failed</html>", {}, 200)
+
+            Connect.queryPage = ut.Request.queryPage = staticmethod(oracle)
+            kb.orderByColumns, kb.futileUnion = None, True
+            self.assertIsNone(ut._findUnionCharCount("-- -", PLACE.GET, "id", "1", "", "", PAYLOAD.WHERE.ORIGINAL))
+
+        for count in (9, 99):
+            self.assertEqual(self._detect(count), count)
+
     def test_detect_custom_range_upper_bound(self):
         conf.uCols, conf.uColsStart, conf.uColsStop = "1-3", 1, 3
         self.assertEqual(self._detect(3), 3)

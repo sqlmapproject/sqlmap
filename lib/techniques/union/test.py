@@ -68,7 +68,7 @@ def _findUnionCharCount(comment, place, parameter, value, prefix, suffix, where=
     @stackedmethod
     def _orderByTechnique(lowerCount=None, upperCount=None):
         def _orderByProbe(cols):
-            query = agent.prefixQuery("ORDER BY %d" % cols, prefix=prefix)
+            query = agent.prefixQuery("ORDER BY %s" % cols, prefix=prefix)
             query = agent.suffixQuery(query, suffix=suffix, comment=comment)
             payload = agent.payload(newValue=query, place=place, parameter=parameter, where=where)
             page, headers, code = Request.queryPage(payload, place=place, content=True, raise404=False)
@@ -134,6 +134,10 @@ def _findUnionCharCount(comment, place, parameter, value, prefix, suffix, where=
                             highCols = mid
                         if (highCols - lowCols) < 2:
                             found = lowCols
+
+            # Note: page with a reflected payload can be changed by the length of a position itself (e.g. 1000 being longer than 999), hence checking with a valid one of the same length (e.g. 0001)
+            if found and len(str(found + 1)) > len(str(found)) and not _orderByTest("1".zfill(len(str(found + 1)))):
+                return None
 
             return found
 
