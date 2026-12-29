@@ -257,11 +257,12 @@ def crawl(target, post=None, cookie=None):
                     except ValueError:
                         pass
                 elif isinstance(content, six.text_type):
-                    # base for resolving links AND forms: the redirect target (if any), refined by <base href>
-                    # below; defined before the try so the 'finally' can rely on it even if parsing fails
-                    linkBase = current
+                    # base for resolving links: the redirect target (if any), refined by <base href> below
+                    # Note: findPageForms() needs the URL of the page itself, as it deals with <base href> on its own
+                    pageUrl = current
                     if threadData.lastRedirectURL and threadData.lastRedirectURL[0] == threadData.lastRequestUID:
-                        linkBase = threadData.lastRedirectURL[1]
+                        pageUrl = threadData.lastRedirectURL[1]
+                    linkBase = pageUrl
                     try:
                         tags = list(re.finditer(r'(?i)\s(?:href|src)\s*=\s*(["\'])(?P<href>(?:(?!\1)[^<>])+)', content))     # Note: the other quote can be a regular part of the value (e.g. "?name=O'Reilly&id=1")
                         tags += re.finditer(r'(?i)\s(?:href|src)\s*=\s*(?P<href>[^\s>"\']+)', content)     # Note: unquoted attribute values
@@ -275,7 +276,7 @@ def crawl(target, post=None, cookie=None):
                         tags += re.finditer(r'(?i)<object\b[^>]*?\sdata=["\'](?P<href>[^>"\']+)', content)
 
                         # honor <base href> for correct relative-URL resolution, but only if it stays in scope -
-                        # a cross-origin <base> must not become the resolution base for links or (via linkBase) forms
+                        # a cross-origin <base> must not become the resolution base for links
                         baseTag = re.search(r'(?i)<base[^>]+?href=["\'](?P<href>[^"\'>]+)', content)
                         if baseTag:
                             try:
@@ -332,7 +333,7 @@ def crawl(target, post=None, cookie=None):
                         pass
                     finally:
                         if conf.forms:
-                            threadData.shared.formsFound |= len(findPageForms(content, linkBase, False, True)) > 0
+                            threadData.shared.formsFound |= len(findPageForms(content, pageUrl, False, True)) > 0
 
                 if conf.verbose in (1, 2):
                     threadData.shared.count += 1

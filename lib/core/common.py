@@ -5483,9 +5483,17 @@ def findPageForms(content, url, raiseException=False, addToTargets=False):
                 target = (url, method, data, conf.cookie, None)
                 retVal.add(target)
 
+    base = response.geturl()
+    match = re.search(r'(?i)<base[^>]+?href=["\'](?P<href>[^"\'>]+)', content or "")
+    if match:
+        try:
+            base = _urllib.parse.urljoin(base, htmlUnescape(match.group("href")))
+        except ValueError:
+            pass
+
     for match in re.finditer(r"\.post\(['\"]([^'\"]*)['\"],\s*\{([^}]*)\}", content):
         try:
-            url = _urllib.parse.urljoin(response.geturl(), htmlUnescape(match.group(1)))
+            url = _urllib.parse.urljoin(base, htmlUnescape(match.group(1)))
         except ValueError:
             continue
 
@@ -5499,7 +5507,7 @@ def findPageForms(content, url, raiseException=False, addToTargets=False):
 
     for match in re.finditer(r"(?s)\b(\w+)\.open\(['\"]POST['\"],\s*['\"]([^'\"]+)['\"]\).*?\1\.send\(([^)]+)\)", content):
         try:
-            url = _urllib.parse.urljoin(response.geturl(), htmlUnescape(match.group(2)))
+            url = _urllib.parse.urljoin(base, htmlUnescape(match.group(2)))
         except ValueError:
             continue
 

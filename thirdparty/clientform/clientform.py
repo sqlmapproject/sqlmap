@@ -1112,8 +1112,10 @@ def _ParseFileEx(file, base_uri,
         if len(data) != CHUNK: break
     fp.close()
     if fp.base is not None:
-        # HTML BASE element takes precedence over document URI
-        base_uri = fp.base
+        # HTML BASE element takes precedence over document URI (Note: it can be relative to it)
+        document_uri, base_uri = base_uri, _urljoin(base_uri, fp.base)
+    else:
+        document_uri = base_uri
     labels = []  # Label(label) for label in fp.labels]
     id_to_labels = {}
     for l in fp.labels:
@@ -1127,8 +1129,8 @@ def _ParseFileEx(file, base_uri,
             coll.append(label)
     forms = []
     for (name, action, method, enctype), attrs, controls in fp.forms:
-        if action is None:
-            action = base_uri
+        if not action:
+            action = document_uri       # Note: BASE is not used for forms without an action
         else:
             action = six.text_type(action, "utf8") if action and isinstance(action, six.binary_type) else action
             action = _urljoin(base_uri, action)

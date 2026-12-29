@@ -1038,6 +1038,14 @@ class TestFindPageForms(unittest.TestCase):
         html = "".join('<form action="/%d.php" method="POST"><input name="id" value="1"></form>' % _ for _ in range(10))
         self.assertEqual([_[0] for _ in findPageForms(html, "http://www.site.com")], ["http://www.site.com/%d.php" % _ for _ in range(10)])
 
+    def test_base_href(self):
+        # <base> can be relative, also counts for requests made by scripts, but not for forms without an action
+        html = '<html><base href="%s"><form action="a.php" method="POST"><input name="id" value="1"></form><form method="POST"><input name="id" value="1"></form>'
+        html += "<script>$.post('b.php', {id: 1}); x.open('POST', 'c.php'); x.send('id=1')</script></html>"
+        for base, directory in (("/app/", "/app/"), ("sub/", "/dir/sub/"), ("/", "/"), ("http://www.site.com/app/", "/app/")):
+            self.assertEqual([_[0] for _ in findPageForms(html % base, "http://www.site.com/dir/page.php")],
+                             ["http://www.site.com" + _ for _ in (directory + "a.php", "/dir/page.php", directory + "b.php", directory + "c.php")])
+
     def test_get_form_discovered(self):
         html = ('<html><form action="/search" method="GET">'
                 '<input type="text" name="q" value="x">'

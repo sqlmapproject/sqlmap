@@ -214,6 +214,7 @@
 * Corrected the custom queries with PostgreSQL strings such as `$$a;b$$` and `E'it\'s'`.
 * Corrected the boolean-based blind detection for short pages that show DBMS errors. sqlmap sometimes rejected a real injection as a false positive.
 * Corrected the check for false positives. sqlmap skipped it when a blind technique was found together with a generic UNION query.
+* Corrected the switch `--forms` for pages with a relative `<base href>` (e.g. `/app/`). sqlmap did not find any form on them.
 * Corrected the start of the REST API server on macOS. It could take more than 30 seconds.
 
 ## Changed behavior

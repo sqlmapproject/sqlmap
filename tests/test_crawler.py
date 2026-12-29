@@ -140,6 +140,14 @@ class TestCrawlLinks(unittest.TestCase):
         crawl("http://www.target.com/")
         self.assertEqual(len([_ for _ in messages if "with depth" in _]), 2)
 
+    def test_forms_with_base_href(self):
+        url = "http://www.target.com/dir/page.php"
+        page = u"""<base href="sub/"><form action="a.php" method="POST"><input name="id" value="1"></form><script>$.post('b.php', {id: 1})</script>"""
+        Connect.getPage = staticmethod(lambda **kwargs: (page if kwargs.get("url") == url else "", None, 200))
+        conf.crawlDepth, conf.batch, conf.forms = 1, True, True
+        crawl(url)
+        self.assertEqual([_[0] for _ in kb.targets], ["http://www.target.com/dir/sub/a.php", "http://www.target.com/dir/sub/b.php"])
+
     def test_invalid_links(self):
         pages = {
             "http://www.target.com/": u"""<base href="http://["><a href="http://[bad/x">a</a><a href="/link.php?id=1">b</a><script src="/app.js"></script>""",
