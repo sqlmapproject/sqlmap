@@ -494,6 +494,14 @@ def forgeUserQuery(query, stable=True):
     if Backend.isDbms(DBMS.INFORMIX):   # Note: allowed only at the beginning in case of a derived table (e.g. 'SELECT FIRST 5 ...')
         query = re.sub(r"(?is)\A(SELECT)(\s.+)\s+LIMIT\s+(\d+)\Z", r"\g<1> FIRST \g<3>\g<2>", query)
 
+    total, offset = None, 0
+    if Backend.isDbms(DBMS.CACHE):      # Note: LIMIT can't be used along with ORDER BY inside of a derived table (i.e. 'TOP' is being used)
+        match = re.search(r"(?i)\sLIMIT\s+(?:(\d+)\s*,\s*)?(\d+)(?:\s+OFFSET\s+(\d+))?\Z", maskNested(query))
+        if match:
+            offset = int(match.group(1) or match.group(3) or 0)
+            total = offset + int(match.group(2))
+            query = query[:match.start()]
+
     forged, fields = _nameFields(query)
     if not fields:
         if Backend.isDbms(DBMS.PGSQL):      # Note: usage of a whole-row reference (e.g. for 'SELECT * FROM func()')
@@ -522,7 +530,7 @@ def forgeUserQuery(query, stable=True):
     unstable = Backend.isDbms(DBMS.PGSQL) and re.search(r"(?i)\(\s*SELECT\b|\bJOIN\b|\bFROM\s+[^()']+,", re.sub(r"'(?:[^']|'')*'", "''", query)) is not None
 
     # Note: plain column(s) of a plain table (i.e. nothing to be forged)
-    if not separated and not (stable and unstable) and not any((combined, top, limit, ordered, Backend.isDbms(DBMS.DERBY))) and re.search(r"(?i)\ASELECT (?!ALL\b|DISTINCT\b)", outer) and not re.search(r"(?i)\b(?:GROUP\s+BY|HAVING|CONNECT\s+BY)\b", outer):
+    if not separated and not (stable and unstable) and not any((combined, top, limit, total, ordered, Backend.isDbms(DBMS.DERBY))) and re.search(r"(?i)\ASELECT (?!ALL\b|DISTINCT\b)", outer) and not re.search(r"(?i)\b(?:GROUP\s+BY|HAVING|CONNECT\s+BY)\b", outer):
         if all(re.search(r"\A\w+\Z" if Backend.isDbms(DBMS.ORACLE) else r"\A[\w.]+\Z", expression) and name == expression.split('.')[-1] for expression, name in fields) and forged == query.replace(", ", ','):
             return query
 
@@ -585,8 +593,9 @@ def forgeUserQuery(query, stable=True):
                 forged = "%s TOP %d %s" % (forged[:index].rstrip(), MAX_TOP, forged[index:])
     elif dbms in (DBMS.MYSQL, DBMS.SQLITE) and not limit and (ordered or separated or parallel):
         forged = "%s LIMIT %d" % (forged, MAX_LIMIT)
-    elif Backend.isDbms(DBMS.CACHE) and ordered and not top:
-        forged = "SELECT TOP ALL %s FROM (%s) x%s" % ('*' if positional else ','.join(names), forged[:ordered.start()], forged[ordered.start():]) if combined else re.sub(r"(?i)\ASELECT((?:\s+DISTINCT\b)?)", r"SELECT\g<1> TOP ALL", forged)
+    elif Backend.isDbms(DBMS.CACHE) and (ordered or total) and not top:
+        index = ordered.start() if ordered else len(forged)
+        forged = "SELECT TOP %s %s FROM (%s) x%s" % (total or "ALL", '*' if positional else ','.join(names), forged[:index], forged[index:]) if combined else re.sub(r"(?i)\ASELECT((?:\s+DISTINCT\b)?)", r"SELECT\g<1> TOP %s" % (total or "ALL"), forged)
     elif dbms in DERIVED_ORDER_SUFFIX and ordered and not limit and not top:
         forged += DERIVED_ORDER_SUFFIX[dbms]
     elif Backend.isFork(FORK.OPENGAUSS) and ordered and not limit:
@@ -594,6 +603,9 @@ def forgeUserQuery(query, stable=True):
 
     if Backend.isDbms(DBMS.DERBY):
         forged = _castNumeric(forged, names)
+
+    if offset:
+        return "SELECT %s FROM (%s) x WHERE %%VID>%d" % (','.join(names), forged, offset)
 
     # Note: otherwise, the engine would order rows by itself
     return "SELECT %s FROM (%s) x%s" % (','.join(names), forged, " ORDER BY (SELECT NULL)" if (ordered or separated) and Backend.isDbms(DBMS.MSSQL) else "")
