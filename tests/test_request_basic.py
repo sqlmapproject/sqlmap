@@ -1073,6 +1073,9 @@ class TestKeepAliveTimeout(unittest.TestCase):
             def getresponse(self):
                 raise self.error
 
+            def connect(self):
+                pass
+
             def close(self):
                 pass
 

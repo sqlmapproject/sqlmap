@@ -10,6 +10,7 @@ import socket
 
 from lib.core.common import filterNone
 from lib.core.common import getSafeExString
+from lib.core.common import setSocketOption
 from lib.core.compat import LooseVersion
 from lib.core.compat import xrange
 from lib.core.data import conf
@@ -56,6 +57,7 @@ class HTTPSConnection(_http_client.HTTPSConnection):
     def connect(self):
         def create_sock():
             sock = socket.create_connection((self.host, self.port), self.timeout)
+            setSocketOption(sock, "TCP_NODELAY")        # Note: otherwise, body of a POST request (sent after the headers) waits for the (delayed) ACK
             if getattr(self, "_tunnel_host", None):
                 self.sock = sock
                 self._tunnel()
