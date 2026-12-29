@@ -10,6 +10,7 @@ from __future__ import print_function
 import re
 import sys
 
+from lib.core.common import applyFunctionRecursively
 from lib.core.common import Backend
 from lib.core.common import cleanStatement
 from lib.core.common import flattenValue
@@ -135,10 +136,15 @@ class Custom(object):
                     warnMsg += "query provided is valid (e.g. names of columns)"
                     logger.warning(warnMsg)
 
-                if sqlType and "SELECT" in sqlType and isListLike(output):
+                # Note: NULLs are represented with ' ' (cf. DUMP_REPLACEMENTS)
+                if isListLike(output):
                     for i in xrange(len(output)):
-                        if isListLike(output[i]):
+                        output[i] = applyFunctionRecursively(output[i], lambda _: NULL if _ == " " else _)
+
+                        if sqlType and "SELECT" in sqlType:
                             output[i] = joinValue(output[i])
+                elif output == " ":
+                    output = NULL
 
                 return output
             elif not isStackingAvailable() and not conf.direct and not inject.getGadget():

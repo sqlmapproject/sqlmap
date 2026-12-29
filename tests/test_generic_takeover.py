@@ -190,6 +190,12 @@ class TestCustomSqlQuery(_GenericBase):
         self.assertEqual(out, "42")
         self.assertTrue(captured["fromUser"])
 
+    def test_null_marker(self):
+        set_dbms("MySQL")
+        for output, expected in (([["5", " "], ["6", ""]], ["5,NULL", "6,"]), (["luther", " "], ["luther", "NULL"]), (" ", "NULL"), ("a b", "a b")):
+            cmod.inject.getValue = lambda query, **k: output
+            self.assertEqual(Custom().sqlQuery("SELECT id, name FROM users"), expected)
+
     def test_metadb_suffix_stripped(self):
         from lib.core.settings import METADB_SUFFIX
         set_dbms("MySQL")

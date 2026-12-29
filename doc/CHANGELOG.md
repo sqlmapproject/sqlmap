@@ -159,6 +159,7 @@
 * Corrected displaying of NULL values in dumped tables with switch `--no-cast`.
 * `--tables` (along with `--dump` and `--search`) now covers views on PostgreSQL, SQLite and Firebird.
 * Custom queries (`--sql-query`, `--sql-shell` and `--sql-file`) now work with multiple columns, `ORDER BY`, `GROUP BY` and `UNION` on H2, HSQLDB, Apache Derby, MonetDB, CrateDB, ClickHouse and Firebird too.
+* The results of custom queries (`--sql-query`, `--sql-shell`, and `--sql-file`) now show `NULL` for a NULL value. They used to show an empty line on most of the DBMSes.
 * Custom queries can now be typed carelessly: in lowercase, without spaces (e.g. `select*from users`), with quoted names (e.g. `` `it's` ``), comments, and more statements in one line. sqlmap now also tells you when a query probably failed.
 * Corrected the reading of request files: UTF-16 files (e.g. from Windows PowerShell), a response saved after the request, lowercase headers from HTTP/2, and HAR files with only the parsed parameters.
 * Corrected the targets from the standard input. A URL without `http://` and with a page name (e.g. `www.site.com/index.php?id=1`) was sent to a wrong host.
