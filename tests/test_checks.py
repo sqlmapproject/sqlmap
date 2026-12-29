@@ -654,6 +654,28 @@ class TestCheckFalsePositives(_ChecksTestBase):
         checks.checkBooleanExpression = lambda expression: responses.pop(0) if responses else False
         self.assertFalse(checks.checkFalsePositives(injection))
 
+    def test_low_match_ratio(self):
+        # match ratio comes from a page for some other (longer) error, hence, the one for an invalid statement looked like a True one
+        threadData, injection = getCurrentThreadData(), InjectionDict()
+        saved = threadData.lastComparisonRatio
+        injection.place, injection.parameter = PLACE.GET, "id"
+        ratios = {}
+
+        def _oracle(expression):
+            match = re.search(r"\A(\d+)=(\d+)\Z", expression)
+            threadData.lastComparisonRatio = ratios["invalid"] if ' ' in expression else float(match is not None and match.group(1) == match.group(2))
+            return threadData.lastComparisonRatio - injection.data[PAYLOAD.TECHNIQUE.BOOLEAN].matchRatio > 0.05
+
+        checks.checkBooleanExpression = _oracle
+        try:
+            conf.string = conf.notString = conf.regexp = conf.code = None
+            for ratios["invalid"], expected in ((0.12, True), (1.0, False)):    # Note: page for an invalid statement can't be the same as the original one
+                injection.data = {PAYLOAD.TECHNIQUE.BOOLEAN: AttribDict({"matchRatio": 0.052, "where": PAYLOAD.WHERE.ORIGINAL})}
+                self.assertEqual(checks.checkFalsePositives(injection), expected)
+                self.assertEqual(injection.data[PAYLOAD.TECHNIQUE.BOOLEAN].matchRatio, 0.12 if expected else 0.052)
+        finally:
+            threadData.lastComparisonRatio = saved
+
 
 class TestCheckInternet(_ChecksTestBase):
     def test_internet_available(self):

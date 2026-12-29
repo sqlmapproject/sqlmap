@@ -205,6 +205,8 @@
 * Corrected the switch `--timeless` on Python 2 with SQLite. It always went back to the usual time-based technique.
 * Corrected the non-SQL techniques (e.g. `--nosql`, `--ldap`) for targets with an empty page as the true or false response.
 * Corrected the replacing of values with quotes, comments or CDATA sections before the injection mark (`*`) in JSON and XML bodies.
+* Corrected the custom queries with PostgreSQL strings such as `$$a;b$$` and `E'it\'s'`.
+* Corrected the boolean-based blind detection for short pages that show DBMS errors. sqlmap sometimes rejected a real injection as a false positive.
 * Corrected the start of the REST API server on macOS. It could take more than 30 seconds.
 
 ## Changed behavior

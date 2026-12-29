@@ -1105,6 +1105,7 @@ def checkFalsePositives(injection):
     """
 
     retVal = True
+    invalidRatio = None
 
     if all(_ in (PAYLOAD.TECHNIQUE.BOOLEAN, PAYLOAD.TECHNIQUE.TIME, PAYLOAD.TECHNIQUE.STACKED) for _ in injection.data) or (len(injection.data) == 1 and PAYLOAD.TECHNIQUE.UNION in injection.data and "Generic" in injection.data[PAYLOAD.TECHNIQUE.UNION].title):
         pushValue(kb.injection)
@@ -1160,11 +1161,20 @@ def checkFalsePositives(injection):
 
             elif checkBooleanExpression("%d %d" % (randInt3, randInt2)):                                # this must not be evaluated to True (invalid statement)
                 retVal = False
+                invalidRatio = getCurrentThreadData().lastComparisonRatio
                 break
 
         kb.injection = popValue()
 
         if not retVal:
+            data = injection.data.get(PAYLOAD.TECHNIQUE.BOOLEAN)
+
+            # Note: match ratio comes from a page for some other error (i.e. of random length), hence, page for an invalid statement can be a bit more similar to the original one (while still being different)
+            if data and data.get("matchRatio") is not None and data.matchRatio < (invalidRatio or 0) <= UPPER_RATIO_BOUND and data.where != PAYLOAD.WHERE.NEGATIVE and not any((conf.string, conf.notString, conf.regexp, conf.code, conf.lengths, kb.nullConnection)):
+                data.matchRatio = invalidRatio
+                logger.debug("adjusting match ratio for current parameter to %.3f" % data.matchRatio)
+                return checkFalsePositives(injection)
+
             if PAYLOAD.TECHNIQUE.BOOLEAN in injection.data and len(injection.data) > 1:
                 debugMsg = "boolean-based blind is not usable. Rechecking without it"
                 logger.debug(debugMsg)
