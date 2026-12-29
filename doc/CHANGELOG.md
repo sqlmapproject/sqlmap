@@ -215,6 +215,7 @@
 * Corrected the boolean-based blind detection for short pages that show DBMS errors. sqlmap sometimes rejected a real injection as a false positive.
 * Corrected the check for false positives. sqlmap skipped it when a blind technique was found together with a generic UNION query.
 * Corrected the switch `--forms` for pages with a relative `<base href>` (e.g. `/app/`). sqlmap did not find any form on them.
+* Corrected a crash of the options `--os-shell` and `--os-cmd` on MySQL. It happened when sqlmap uploaded the file stager with a UNION query after a blind query.
 * Corrected the start of the REST API server on macOS. It could take more than 30 seconds.
 
 ## Changed behavior

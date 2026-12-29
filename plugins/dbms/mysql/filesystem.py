@@ -14,6 +14,7 @@ from lib.core.common import isTechniqueAvailable
 from lib.core.common import popValue
 from lib.core.common import pushValue
 from lib.core.common import randomStr
+from lib.core.common import setTechnique
 from lib.core.common import singleTimeWarnMessage
 from lib.core.compat import xrange
 from lib.core.data import conf
@@ -110,6 +111,7 @@ class Filesystem(GenericFilesystem):
         pushValue(kb.forceWhere)
         kb.forceWhere = PAYLOAD.WHERE.NEGATIVE
         sqlQuery = "CAST(%s AS BINARY) INTO DUMPFILE '%s'" % (fcEncodedStr, remoteFile)  # Note: prevents conversion to (character) type of the UNION column and truncation of larger (>64KB) files on MariaDB
+        setTechnique(PAYLOAD.TECHNIQUE.UNION)     # Note: otherwise, the one used by the last query (e.g. boolean-based blind)
         unionUse(sqlQuery, unpack=False)
         kb.forceWhere = popValue()
 

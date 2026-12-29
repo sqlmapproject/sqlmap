@@ -1020,6 +1020,29 @@ class TestMySQLUnionWriteFile(_FsBase):
 
         self.assertIn("CAST(0x4142 AS BINARY) INTO DUMPFILE '/tmp/out.bin'", seen["sql"])
 
+    # Regression (#6223): technique of the last query (e.g. boolean-based blind) was being used
+    def test_union_technique_used(self):
+        import plugins.dbms.mysql.filesystem as mod
+        from lib.core.common import getTechnique, setTechnique
+        from lib.core.enums import PAYLOAD
+
+        set_dbms("MySQL")
+        _origInjection = kb.get("injection")
+        self.addCleanup(lambda: kb.__setitem__("injection", _origInjection))
+        self.addCleanup(setTechnique, getTechnique())
+        kb.injection = type("I", (), {"place": "GET"})()
+
+        fs = mod.Filesystem()
+        self.patch(fs, "fileEncode", lambda localFile, enc, single: ["0x4142"])
+        seen = {}
+        self.patch(mod, "unionUse", lambda sql, **k: seen.setdefault("technique", getTechnique()))
+        self.patch(fs, "askCheckWrittenFile", lambda l, r, forceCheck=False: True)
+
+        setTechnique(PAYLOAD.TECHNIQUE.BOOLEAN)
+        fs.unionWriteFile("local", "/tmp/out.bin", "binary")
+
+        self.assertEqual(seen["technique"], PAYLOAD.TECHNIQUE.UNION)
+
 
 class TestMySQLStackedWrite(_FsBase):
     def test_packet_size_never_decreased(self):
