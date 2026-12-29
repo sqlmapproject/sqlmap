@@ -20,6 +20,7 @@ from lib.core.common import isStackingAvailable
 from lib.core.common import isTechniqueAvailable
 from lib.core.common import joinValue
 from lib.core.common import maskNested
+from lib.core.common import normalizeStrings
 from lib.core.common import popValue
 from lib.core.common import pushValue
 from lib.core.common import readCachedFileContent
@@ -57,7 +58,7 @@ class Custom(object):
     def sqlQuery(self, query):
         output = None
         sqlType = None
-        query = (cleanStatement(query) if not conf.direct else query).rstrip(';')
+        query = (cleanStatement(query) if not conf.direct else normalizeStrings(query)).rstrip(';')
         query = re.sub(r"(?i)\A(SELECT)(?=[*(\"'`\[])", r"\g<1> ", query)       # e.g. 'select*from users'
 
         try:
@@ -254,6 +255,7 @@ class Custom(object):
             # User SQL is not a bundled procedure template: preserve literals and percent tokens.
             snippet = readCachedFileContent(filename)
             snippet = "\n".join(_ for _ in snippet.split("\n") if not re.match(r"\s*(--|#)", _))  # Note: only whole comment lines (literals stay intact)
+            snippet = normalizeStrings(snippet)
 
             if zeroDepthSearch(cleanStatement("x\n%s\nx" % snippet), ';'):  # Note: comments can contain quotes, while the last ';' is being stripped
                 queries = splitFields(cleanStatement(snippet), delimiter=';')  # Note: comments can contain ';'

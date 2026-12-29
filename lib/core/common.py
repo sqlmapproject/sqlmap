@@ -6102,6 +6102,25 @@ def maskNested(expression):
 
     return "".join(retVal)
 
+def normalizeStrings(statement):
+    """
+    Rewrites PostgreSQL specific string literals (e.g. $$it's$$ and E'it\\'s') to the (same valued) ones where
+    a single quote is escaped only by doubling, so that the rest of the code doesn't have to know about them
+    """
+
+    if not Backend.isDbms(DBMS.PGSQL):
+        return statement
+
+    def _(match):
+        if match.group("tag"):
+            return "'%s'" % match.group("content").replace("'", "''")
+        elif match.group("escape"):
+            return re.sub(r"(?s)\\.", lambda match: "''" if match.group(0) == "\\'" else match.group(0), match.group(0))
+        else:
+            return match.group(0)
+
+    return re.sub(r"(?s)--[^\n]*|/\*.*?\*/|\"(?:[^\"]|\"\")*(?:\"|\Z)|(?P<escape>(?<![\w$])[Ee]'(?:''|\\.|[^'\\])*')|'(?:[^']|'')*(?:'|\Z)|(?<![\w$])(?P<tag>\$(?:[A-Za-z_]\w*)?\$)(?P<content>.*?)(?P=tag)", _, statement)
+
 def cleanStatement(statement):
     """
     Strips comments and collapses whitespace characters outside of the quoted parts of a SQL statement
@@ -6110,6 +6129,7 @@ def cleanStatement(statement):
     "SELECT a, b FROM c WHERE d='x  -- y'"
     """
 
+    statement = normalizeStrings(statement)
     comment = r"/\*(?!!).*?\*/|--[^\n]*"
     string = r"'(?:''|[^'])*'|\"(?:\"\"|[^\"])*\"|`[^`]*`"
 

@@ -455,9 +455,6 @@ def forgeUserQuery(query, stable=True):
     dbms = Backend.getIdentifiedDbms()
     query = cleanStatement(query)
 
-    if Backend.isDbms(DBMS.PGSQL):      # e.g. 'SELECT $$foo bar$$'
-        query = re.sub(r"(?s)'(?:[^']|'')*'|(\$(?:[A-Za-z_]\w*)?\$)(.*?)\1", lambda match: "'%s'" % match.group(2).replace("'", "''") if match.group(1) else match.group(0), query)
-
     query = _separateKeywords(query)
     query = _encodeIdentificators(query)
 

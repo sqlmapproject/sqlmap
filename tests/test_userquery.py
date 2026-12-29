@@ -33,6 +33,7 @@ from lib.core.settings import SQL_SCALAR_REGEX
 from lib.utils import userquery
 from lib.utils.userquery import MAX_LIMIT
 from lib.utils.userquery import forgeUserQuery
+from lib.utils.userquery import splitStatements
 
 ROWS = ((1, "ann", "it", 500), (2, "bob", "it", 300), (3, "cid", "hr", 300), (4, "dee", "hr", 700), (5, "eve", "ops", 100), (6, "fay", None, 100), (7, "o'neil, jr", "ops", 900))
 QUERIES = (
@@ -359,6 +360,32 @@ class TestForgeUserQuery(unittest.TestCase):
         set_dbms(DBMS.PGSQL)
         self.assertEqual(forgeUserQuery("select $$a b$$"), "(select 'a b')")
         self.assertEqual(forgeUserQuery("select $x$it's$x$"), "(select 'it''s')")
+        self.assertEqual(forgeUserQuery("select $tag$-- not a /* comment */$tag$"), "(select '-- not a /* comment */')")
+        self.assertEqual(forgeUserQuery("select '$$not a dollar quote$$'"), "(select '$$not a dollar quote$$')")
+        self.assertEqual(forgeUserQuery("select 1 -- $$not a dollar quote$$"), "(select 1)")
+
+        for query, expected in (
+            ("select $$a;b$$; select 1", ["select 'a;b'", "select 1"]),
+            ("select 1 -- $$comment$$\n; select $$x$$", ["select 1", "select 'x'"]),
+            ("select '$$a;b$$; select 1", ["select '$$a;b$$; select 1"]),
+            ("do $$ begin perform 1; perform 'a'; end $$; select 1", ["do ' begin perform 1; perform ''a''; end '", "select 1"]),
+        ):
+            self.assertEqual(splitStatements(query), expected, query)
+
+    def test_pgsql_escape_string(self):
+        from lib.core.unescaper import unescaper
+
+        set_dbms(DBMS.PGSQL)
+        for query, expected in (
+            (r"select E'it\'s;b'; select 1", ["select E'it''s;b'", "select 1"]),
+            (r"select E'a\\'; select 'b'", [r"select E'a\\'", "select 'b'"]),
+            (r"select e'a\\\'b;', 'c'; select 1", [r"select e'a\\''b;', 'c'", "select 1"]),
+            (r"select E'$$a;b$$';", [r"select E'$$a;b$$'"]),
+            (r"select name'a\'; select 1", [r"select name'a\'", "select 1"]),
+        ):
+            self.assertEqual(splitStatements(query), expected, query)
+
+        self.assertEqual(unescaper.escape(forgeUserQuery(r"select E'it\'s -- x'||'a'")), "(select E'it''s -- x'||(CHR(97)))")
 
     def test_mysql_double_quoted(self):
         set_dbms(DBMS.MYSQL)
