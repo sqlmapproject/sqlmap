@@ -102,24 +102,27 @@ def _example(spec, schema, seen=None, depth=0, cache=None):
     elif isinstance(schema.get("enum"), list) and schema["enum"]:
         value = schema["enum"][0]
     else:
-        combinator = next((_ for _ in ("allOf", "oneOf", "anyOf") if schema.get(_)), None)
-        if combinator:
-            if combinator == "allOf":
-                merged = {}
-                for sub in schema[combinator]:
-                    part = _example(spec, sub, seen, depth + 1, cache)
-                    if isinstance(part, dict):
-                        merged.update(part)
-                value = merged if merged else _example(spec, schema[combinator][0], seen, depth + 1, cache)
-            else:
-                value = _example(spec, schema[combinator][0], seen, depth + 1, cache)
+        properties = schema.get("properties")
+        fields = dict((name, _example(spec, sub, seen, depth + 1, cache)) for name, sub in (properties if isinstance(properties, dict) else {}).items())
+
+        # Note: combinators can stand next to each other and next to 'properties', where all of them describe the same
+        # object - from the most general ("allOf", e.g. a base schema) to the most specific (picked "oneOf"/"anyOf")
+        subs = lambda combinator: schema[combinator] if isinstance(schema.get(combinator), list) else []
+        bases = [_example(spec, sub, seen, depth + 1, cache) for sub in subs("allOf")]
+        picked = [_example(spec, sub, seen, depth + 1, cache) for sub in subs("oneOf")[:1] + subs("anyOf")[:1]]
+
+        if bases or picked:
+            merged = {}
+            for part in bases + [fields] + picked:
+                if isinstance(part, dict):
+                    merged.update(part)
+            value = merged if merged else (bases + picked)[0]
         else:
             _type = schema.get("type")
             if isinstance(_type, list):                    # OpenAPI 3.1 allows a list of types (e.g. ["string", "null"])
                 _type = next((_ for _ in _type if _ != "null"), None)
             if _type == "object" or ("properties" in schema and not _type):
-                properties = schema.get("properties")
-                value = dict((name, _example(spec, sub, seen, depth + 1, cache)) for name, sub in (properties if isinstance(properties, dict) else {}).items())
+                value = fields
             elif _type == "array":
                 value = [_example(spec, schema.get("items") or {}, seen, depth + 1, cache)]
             elif _type in ("integer", "number"):
