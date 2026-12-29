@@ -1039,8 +1039,6 @@ class TestFindPageForms(unittest.TestCase):
         self.assertEqual([_[0] for _ in findPageForms(html, "http://www.site.com")], ["http://www.site.com/%d.php" % _ for _ in range(10)])
 
     def test_relative_base_href(self):
-        # a relative <base href> must be resolved against the page URL (clientform used it as-is, leaving the
-        # action relative, so form.click() failed with 'unknown url type' and the form was dropped)
         for base, action, expected in (
             ("/app/", "login.php", "http://www.site.com/app/login.php"),
             ("sub/", "login.php", "http://www.site.com/dir/sub/login.php"),

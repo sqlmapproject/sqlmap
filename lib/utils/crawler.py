@@ -257,9 +257,8 @@ def crawl(target, post=None, cookie=None):
                     except ValueError:
                         pass
                 elif isinstance(content, six.text_type):
-                    # base for resolving links: the redirect target (if any), refined by <base href> below;
-                    # defined before the try so the 'finally' can rely on it even if parsing fails
-                    # Note: forms are resolved by findPageForms() itself, against the document URL (pageURL)
+                    # base for resolving links: the redirect target (if any), refined by <base href>
+                    # below; defined before the try so the 'finally' can rely on it even if parsing fails
                     pageURL = current
                     if threadData.lastRedirectURL and threadData.lastRedirectURL[0] == threadData.lastRequestUID:
                         pageURL = threadData.lastRedirectURL[1]
