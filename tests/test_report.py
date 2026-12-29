@@ -96,6 +96,44 @@ class TestMergeSemantics(_CollectorCase):
 
 
 class TestFingerprint(_CollectorCase):
+    def test_action_continues_without_data(self):
+        # failed enumeration step (e.g. missing rights for '--statements') must not stop the following ones
+        from lib.controller import action
+        from lib.core.exception import SqlmapNoneDataException
+
+        steps = []
+
+        def failing(name):
+            def _():
+                steps.append(name)
+                raise SqlmapNoneDataException("no rights")
+            return _
+
+        class Handler(object):
+            getUsers, getStatements, getProcedures = staticmethod(failing("users")), staticmethod(failing("statements")), staticmethod(failing("procs"))
+
+            def getFingerprint(self):
+                return "MySQL"
+
+            def getLinks(self):
+                raise StopIteration     # Note: rest of action() is not of interest here
+
+        names = ("dbmsHandler", "dumper", "getUsers", "getStatements", "getProcs", "getLinks")
+        saved = dict((_, conf.get(_)) for _ in names)
+        saved_handler, saved_dbms, saved_bypass = action.setHandler, kb.get("dbms"), kb.get("wafBypass")
+        try:
+            action.setHandler = lambda: None
+            kb.dbms, kb.wafBypass = "MySQL", None
+            conf.dbmsHandler = Handler()
+            conf.dumper = type("Dumper", (object,), dict((_, lambda *args: None) for _ in ("singleString", "users", "statements", "procedures", "links")))()
+            conf.getUsers = conf.getStatements = conf.getProcs = conf.getLinks = True
+            self.assertRaises(StopIteration, action.action)
+            self.assertEqual(steps, ["users", "statements", "procs"])
+        finally:
+            action.setHandler, kb.dbms, kb.wafBypass = saved_handler, saved_dbms, saved_bypass
+            for _ in names:
+                conf[_] = saved[_]
+
     def test_action_reports_fingerprint(self):
         # back-end DBMS was missing in the REST API results and --report-json
         from lib.controller import action

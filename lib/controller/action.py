@@ -139,13 +139,22 @@ def action():
         conf.dumper.dba(conf.dbmsHandler.isDba())
 
     if conf.getUsers:
-        conf.dumper.users(conf.dbmsHandler.getUsers())
+        try:
+            conf.dumper.users(conf.dbmsHandler.getUsers())
+        except SqlmapNoneDataException as ex:
+            logger.critical(ex)
 
     if conf.getStatements:
-        conf.dumper.statements(conf.dbmsHandler.getStatements())
+        try:
+            conf.dumper.statements(conf.dbmsHandler.getStatements())
+        except SqlmapNoneDataException as ex:
+            logger.critical(ex)
 
     if conf.getProcs:
-        conf.dumper.procedures(conf.dbmsHandler.getProcedures())
+        try:
+            conf.dumper.procedures(conf.dbmsHandler.getProcedures())
+        except SqlmapNoneDataException as ex:
+            logger.critical(ex)
 
     if conf.getLinks:
         try:

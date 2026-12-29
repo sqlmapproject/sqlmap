@@ -161,6 +161,7 @@
 * Custom queries (`--sql-query`, `--sql-shell` and `--sql-file`) now work with multiple columns, `ORDER BY`, `GROUP BY` and `UNION` on H2, HSQLDB, Apache Derby, MonetDB, CrateDB, ClickHouse and Firebird too.
 * The results of custom queries (`--sql-query`, `--sql-shell`, and `--sql-file`) now show `NULL` for a NULL value. They used to show an empty line on most of the DBMSes.
 * sqlmap no longer takes some error pages for a UNION query with 9, 99, or 999 columns. This happened on pages that print a part of the payload. The scan could then run for more than half an hour without a result.
+* A failed `--users`, `--statements`, or `--procs` (e.g. because of missing rights) no longer stops the rest of the run (e.g. with `-a`).
 * Custom queries with `LIMIT` and `OFFSET` now work on InterSystems IRIS and Cache together with `ORDER BY`, and also with the blind and error-based techniques.
 * Custom queries can now be typed carelessly: in lowercase, without spaces (e.g. `select*from users`), with quoted names (e.g. `` `it's` ``), comments, and more statements in one line. sqlmap now also tells you when a query probably failed.
 * Corrected the reading of request files: UTF-16 files (e.g. from Windows PowerShell), a response saved after the request, lowercase headers from HTTP/2, and HAR files with only the parsed parameters.
