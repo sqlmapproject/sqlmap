@@ -761,6 +761,41 @@ class TestCheckFalsePositivesFallback(_ChecksTestBase):
         finally:
             conf.level = savedLevel
 
+    def test_generic_union_along_with_blind(self):
+        def _evaluated(expression):
+            match = re.search(r"\A(\d+)(?:-(\d+))?=(\d+)\Z", expression)
+            return match is not None and int(match.group(1)) - int(match.group(2) or 0) == int(match.group(3))
+
+        def _injection(title, *techniques):
+            retVal = InjectionDict()
+            retVal.place, retVal.parameter = PLACE.GET, "q"
+            for technique in techniques:
+                retVal.data[technique] = AttribDict({"title": title if technique == PAYLOAD.TECHNIQUE.UNION else None})
+            return retVal
+
+        generic, specific = "Generic UNION query (NULL) - 1 column", "MySQL UNION query (NULL) - 1 column"
+        savedLevel, conf.level = conf.level, 1
+        try:
+            checks.checkBooleanExpression = lambda expression: False
+            injection = _injection(generic, PAYLOAD.TECHNIQUE.STACKED, PAYLOAD.TECHNIQUE.TIME, PAYLOAD.TECHNIQUE.UNION)
+            self.assertFalse(checks.checkFalsePositives(injection))
+
+            injection = _injection(specific, PAYLOAD.TECHNIQUE.TIME, PAYLOAD.TECHNIQUE.UNION)
+            self.assertTrue(checks.checkFalsePositives(injection))
+            self.assertEqual(sorted(injection.data), [PAYLOAD.TECHNIQUE.TIME, PAYLOAD.TECHNIQUE.UNION])
+
+            checks.checkBooleanExpression = lambda expression: PAYLOAD.TECHNIQUE.UNION not in kb.injection.data and _evaluated(expression)
+            injection = _injection(generic, PAYLOAD.TECHNIQUE.TIME, PAYLOAD.TECHNIQUE.UNION)
+            self.assertTrue(checks.checkFalsePositives(injection))
+            self.assertEqual(list(injection.data), [PAYLOAD.TECHNIQUE.TIME])
+
+            checks.checkBooleanExpression = _evaluated
+            injection = _injection(generic, PAYLOAD.TECHNIQUE.BOOLEAN, PAYLOAD.TECHNIQUE.UNION)
+            self.assertTrue(checks.checkFalsePositives(injection))
+            self.assertEqual(sorted(injection.data), [PAYLOAD.TECHNIQUE.BOOLEAN, PAYLOAD.TECHNIQUE.UNION])
+        finally:
+            conf.level = savedLevel
+
 
 class TestChooseMatchString(unittest.TestCase):
     def test_numbers_and_short_ones_are_the_last_resort(self):

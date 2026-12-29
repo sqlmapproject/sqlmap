@@ -1107,7 +1107,7 @@ def checkFalsePositives(injection):
     retVal = True
     invalidRatio = None
 
-    if all(_ in (PAYLOAD.TECHNIQUE.BOOLEAN, PAYLOAD.TECHNIQUE.TIME, PAYLOAD.TECHNIQUE.STACKED) for _ in injection.data) or (len(injection.data) == 1 and PAYLOAD.TECHNIQUE.UNION in injection.data and "Generic" in injection.data[PAYLOAD.TECHNIQUE.UNION].title):
+    if all(_ in (PAYLOAD.TECHNIQUE.BOOLEAN, PAYLOAD.TECHNIQUE.TIME, PAYLOAD.TECHNIQUE.STACKED) or (_ == PAYLOAD.TECHNIQUE.UNION and "Generic" in injection.data[_].title) for _ in injection.data):
         pushValue(kb.injection)
 
         infoMsg = "checking if the injection point on %s " % injection.place
@@ -1167,6 +1167,13 @@ def checkFalsePositives(injection):
         kb.injection = popValue()
 
         if not retVal:
+            if PAYLOAD.TECHNIQUE.UNION in injection.data and len(injection.data) > 1:
+                debugMsg = "UNION query is not usable. Rechecking without it"
+                logger.debug(debugMsg)
+
+                del injection.data[PAYLOAD.TECHNIQUE.UNION]
+                return checkFalsePositives(injection)
+
             data = injection.data.get(PAYLOAD.TECHNIQUE.BOOLEAN)
 
             # Note: match ratio comes from a page for some other error (i.e. of random length), hence, page for an invalid statement can be a bit more similar to the original one (while still being different)
