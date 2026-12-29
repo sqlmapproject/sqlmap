@@ -3057,6 +3057,16 @@ def wasLastResponseHTTPError():
     threadData = getCurrentThreadData()
     return threadData.lastHTTPError and threadData.lastHTTPError[0] == threadData.lastRequestUID
 
+def setSocketOption(sock, name):
+    """
+    Turns on a TCP option (e.g. TCP_NODELAY) if supported by the platform
+    """
+
+    try:
+        sock.setsockopt(socket.IPPROTO_TCP, getattr(socket, name), 1)
+    except (AttributeError, socket.error):
+        pass
+
 def stripTimeOutliers(values):
     """
     Returns L{values} with high (spike) outliers removed, using a robust median/MAD cutoff.
@@ -3071,6 +3081,8 @@ def stripTimeOutliers(values):
     16
     >>> len(stripTimeOutliers([0.1, 0.12] * 8))           # a clean model is left intact (no-op)
     16
+    >>> len(stripTimeOutliers([0.1, 0.12, 0.11, 1.1] * 8))   # each fourth response is slow (i.e. not an outlier)
+    32
     """
 
     if not values or len(values) < MIN_TIME_RESPONSES // 2:
@@ -3086,8 +3098,8 @@ def stripTimeOutliers(values):
     cutoff = median + TIME_OUTLIER_MAD_COEFF * 1.4826 * mad
     retVal = [_ for _ in values if _ <= cutoff]
 
-    # never trim away the bulk (guards a genuinely wide/bimodal model from being gutted)
-    return retVal if len(retVal) >= max(MIN_TIME_RESPONSES // 2, len(values) // 2) else values
+    # Note: more of them are the way how the target behaves (e.g. each fourth response being slow), hence, without them a slow response would be taken for a delay
+    return retVal if len(values) - len(retVal) <= max(1, len(values) // 10) else values
 
 def wasLastResponseDelayed():
     """
