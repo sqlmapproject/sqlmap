@@ -185,7 +185,7 @@ def _oneShotErrorUse(expression, field=None, chunkTest=False):
                         continue
 
                     # Note: message is being cut at the character it can't represent (e.g. emoji or NUL on MariaDB), hence value has to be re-fetched in its hexadecimal form
-                    if trimmed is not None and chunked and not any((conf.hexConvert, conf.noCast)):
+                    if trimmed is not None and chunked and not any((conf.hexConvert, conf.noCast)) and hasattr(queries[Backend.getIdentifiedDbms()], "hex"):
                         retVal = "%s\\xff" % (retVal or "")
                         break
 

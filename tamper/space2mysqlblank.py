@@ -54,7 +54,7 @@ def tamper(payload, **kwargs):
 
     if payload:
         retVal = ""
-        quote, doublequote, firstspace = False, False, False
+        quote, doublequote, firstspace = False, None, False
 
         for i in xrange(len(payload)):
             if not (quote or doublequote) and (payload[i] == '#' or payload[i:i + 3] == '-- '):
@@ -69,8 +69,8 @@ def tamper(payload, **kwargs):
             elif payload[i] == '\'' and not doublequote and (i == 0 or payload[i - 1] != '\\'):
                 quote = not quote
 
-            elif payload[i] in "\"`[]" and not quote and (i == 0 or payload[i - 1] != '\\'):
-                doublequote = not doublequote
+            elif payload[i] in (doublequote or "\"`[") and not quote and (i == 0 or payload[i - 1] != '\\'):
+                doublequote = None if doublequote else payload[i].replace('[', ']')
 
             elif payload[i] == " " and not doublequote and not quote:
                 retVal += random.choice(blanks)

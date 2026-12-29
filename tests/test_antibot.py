@@ -158,6 +158,15 @@ class TestAdoptCookies(unittest.TestCase):
         self.assertEqual(self._run([], _http_cookiejar.CookieJar(), {}, [("c", "v")])[0], None)    # Note: cookie jar takes care of it
         self.assertEqual(self._run([], None, {}, [("c", "v"), ("d", "w")])[0], "c=v; d=w")           # Note: '--drop-set-cookie' (i.e. no cookie jar)
 
+    def test_cookie_parameter_value_is_synced_to_param_dict(self):
+        # Agent.payload() inserts the payload using the original value from paramDict, hence a stale value made cookie injection fail
+        conf.httpHeaders, conf.cj, conf.cookieDel = [("Cookie", "sess=old; id=1")], None, None
+        conf.parameters = {PLACE.COOKIE: "sess=old; id=1"}
+        conf.paramDict = {PLACE.COOKIE: {"sess": "old", "id": "1"}}
+        antibot._adoptCookies([("sess", "new")])
+        self.assertEqual(conf.paramDict[PLACE.COOKIE], {"sess": "new", "id": "1"})
+        self.assertEqual(conf.parameters[PLACE.COOKIE], "sess=new; id=1")
+
     def test_lowercase_cookie_header_is_replaced_not_duplicated(self):
         conf.httpHeaders, conf.cj, conf.parameters, conf.cookieDel = [("cookie", "a=1; x-id=2")], None, {}, None
         antibot._adoptCookies([("a", "M"), ("id", "N")])

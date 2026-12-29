@@ -845,6 +845,38 @@ class TestOneShotErrorUseChunking(_ErrorCase):
         self.assertEqual(eu._oneShotErrorUse("SELECT data FROM t", field="data"), "x&yzabcdefghi")
 
 
+    def test_trimmed_chunk_without_hex_retains_content(self):
+        # Firebird/Access have no <hex> query, so the \xff sentinel could never trigger a refetch
+        set_dbms("Firebird")
+        kb.errorChunkLength = 1
+        secret = "abc"
+
+        def oracle(payload=None, content=False, raise404=False, **kwargs):
+            match = re.search(r"FROM\s+(\d+)\s+FOR\s+(\d+)", payload or "")
+            offset, length = int(match.group(1)), int(match.group(2))
+            chunk = secret[offset - 1:offset - 1 + length]
+            page = "<html>%s%s</html>" % (kb.chars.start, chunk) if offset == 1 else "%s%s%s" % (kb.chars.start, chunk, kb.chars.stop)
+            return (page, {}, 200) if content else None
+        Request.queryPage = staticmethod(oracle)
+        eu.Request.queryPage = staticmethod(oracle)
+
+        value = eu._oneShotErrorUse("SELECT data FROM t", field="data")
+        self.assertEqual(value, secret)
+        self.assertNotIn("\\xff", value)
+
+    def test_trimmed_chunk_with_hex_keeps_refetch_sentinel(self):
+        set_dbms("MySQL")
+        kb.errorChunkLength = 4
+        page = "<html>%s%s</html>" % (kb.chars.start, "abc")
+
+        def oracle(payload=None, content=False, raise404=False, **kwargs):
+            return (page, {}, 200) if content else None
+        Request.queryPage = staticmethod(oracle)
+        eu.Request.queryPage = staticmethod(oracle)
+
+        self.assertTrue(eu._oneShotErrorUse("SELECT data FROM t", field="data").endswith("\\xff"))
+
+
 class TestErrorFields(_ErrorCase):
     """_errorFields iterates the field list, recovering one value per column."""
 

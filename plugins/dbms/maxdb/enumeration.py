@@ -274,7 +274,9 @@ class Enumeration(GenericEnumeration):
 
         if not kb.data.cachedUsersRoles:
             for user, role in self._getRows(query, "grantee", "role"):
-                kb.data.cachedUsersRoles.setdefault(user, set()).add(role)
+                roles = kb.data.cachedUsersRoles.setdefault(user, [])
+                if role not in roles:
+                    roles.append(role)
 
         if not kb.data.cachedUsersRoles:
             errMsg = "unable to retrieve the roles "

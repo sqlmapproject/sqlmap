@@ -5985,7 +5985,7 @@ def splitOriginalValue(payload):
     True
     """
 
-    match = re.search(r"(?i)\A[^'\"]*\s[^'\"]*(?=['\"]\)*(?:\s+[A-Z]{2,}\b|\|\||[;+#]|--|/\*))", payload or "")
+    match = re.search(r"(?i)\A[^'\"]*\s[^'\"]*(?=['\"]\)*(?:\s+[A-Z]{2,}\b|\s*(?:\|\||[;+#]|--|/\*)))", payload or "")
 
     if match and re.search(OPENING_QUOTE_REGEX, match.group(0)):   # Note: e.g. "1 AND a='#'"
         match = None
@@ -6121,6 +6121,34 @@ def normalizeStrings(statement):
 
     return re.sub(r"(?s)--[^\n]*|/\*.*?\*/|\"(?:[^\"]|\"\")*(?:\"|\Z)|(?P<escape>(?<![\w$])[Ee]'(?:''|\\.|[^'\\])*')|'(?:[^']|'')*(?:'|\Z)|(?<![\w$])(?P<tag>\$(?:[A-Za-z_]\w*)?\$)(?P<content>.*?)(?P=tag)", _, statement)
 
+def _statementPatterns():
+    """
+    Returns regular expressions for comments and quoted parts of a SQL statement (depending on the identified DBMS)
+    """
+
+    comment = r"/\*(?!!).*?\*/|--[^\n]*"
+    string = r"'(?:''|[^'])*'|\"(?:\"\"|[^\"])*\"|`[^`]*`"
+
+    if Backend.getIdentifiedDbms() == DBMS.MYSQL:
+        comment = r"/\*(?!!).*?\*/|--(?=\s|\Z)[^\n]*|#[^\n]*"
+        string = r"'(?:''|\\.|[^'\\])*'|\"(?:\"\"|\\.|[^\"\\])*\"|`[^`]*`"
+    elif Backend.getIdentifiedDbms() in (DBMS.MSSQL, DBMS.SYBASE, DBMS.SQLITE, DBMS.ACCESS):
+        string += r"|\[[^\]]*\]"
+
+    return comment, string
+
+def stripCommentLines(statement):
+    """
+    Strips whole comment lines, except those being inside of the quoted parts (or other comments) of a SQL statement
+
+    >>> stripCommentLines("-- first\\nSELECT 'a\\n-- b'\\n  -- it's\\nFROM c")
+    "SELECT 'a\\n-- b'\\nFROM c"
+    """
+
+    line = "--" if Backend.getIdentifiedDbms() in (DBMS.MSSQL, DBMS.SYBASE) else "--|#"    # Note: e.g. #temp
+
+    return re.sub(r"(?ms)^[ \t]*(?:%s)[^\n]*(?:\n|\Z)|(%s|%s)" % ((line,) + _statementPatterns()), lambda match: match.group(1) or "", normalizeStrings(statement))
+
 def cleanStatement(statement):
     """
     Strips comments and collapses whitespace characters outside of the quoted parts of a SQL statement
@@ -6130,14 +6158,7 @@ def cleanStatement(statement):
     """
 
     statement = normalizeStrings(statement)
-    comment = r"/\*(?!!).*?\*/|--[^\n]*"
-    string = r"'(?:''|[^'])*'|\"(?:\"\"|[^\"])*\"|`[^`]*`"
-
-    if Backend.getIdentifiedDbms() == DBMS.MYSQL:
-        comment = r"/\*(?!!).*?\*/|--(?=\s|\Z)[^\n]*|#[^\n]*"
-        string = r"'(?:''|\\.|[^'\\])*'|\"(?:\"\"|\\.|[^\"\\])*\"|`[^`]*`"
-    elif Backend.getIdentifiedDbms() in (DBMS.MSSQL, DBMS.SYBASE, DBMS.SQLITE, DBMS.ACCESS):
-        string += r"|\[[^\]]*\]"
+    comment, string = _statementPatterns()
 
     def replace(match):
         retVal = match.group(1)

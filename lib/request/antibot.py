@@ -103,6 +103,9 @@ def _adoptCookies(cookies):
         if PLACE.COOKIE in conf.parameters:
             conf.parameters[PLACE.COOKIE] = _(conf.parameters[PLACE.COOKIE])
 
+            if name in (conf.paramDict or {}).get(PLACE.COOKIE, {}):    # Note: used as the original value (i.e. to be replaced) by the agent.payload()
+                conf.paramDict[PLACE.COOKIE][name] = value
+
 def isAnubisChallenge(page):
     return "anubis_challenge" in (page or "")
 

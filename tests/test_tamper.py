@@ -380,10 +380,10 @@ class TestSpaceInsideIdentifier(unittest.TestCase):
         for name in ("space2comment", "space2morecomment", "space2dash", "space2hash", "space2mssqlhash", "space2mysqldash", "space2morehash", "space2mssqlblank", "space2mysqlblank", "space2randomblank", "space2plus"):
             tamper = importlib.import_module("tamper.%s" % name).tamper
 
-            for identifier in ("`foo bar`", "[foo bar]", "\"foo bar\"", "[foo's bar]", "'[foo bar'"):
+            for identifier in ("`foo bar`", "[foo bar]", "\"foo bar\"", "[foo's bar]", "'[foo bar'", "\"a] b\"", "\"a [b c] d\"", "\"a ` b\""):
                 result = tamper("1 AND (SELECT id FROM %s WHERE 1=1)=1" % identifier)
                 self.assertTrue(identifier in result, "%s: %s" % (name, result))
-                self.assertEqual(result.count(' '), 1, "%s: %s" % (name, result))
+                self.assertEqual(result.count(' '), identifier.count(' '), "%s: %s" % (name, result))
 
 
 class TestKeywordInsideIdentifier(unittest.TestCase):
@@ -442,6 +442,10 @@ class TestSpaceInsideOriginalValue(unittest.TestCase):
                 self.assertTrue(result.startswith("claw hammer"), "%s: %s" % (name, result))
                 self.assertTrue(re.search(r"a b['\"]=['\"]a b\Z", result), "%s: %s" % (name, result))
                 self.assertEqual(result.count(' '), 3, "%s: %s" % (name, result))
+
+            for payload in ("claw hammer' || 1=1-- -", "claw hammer' -- x", "claw hammer' /*x*/ OR 1=1"):
+                result = tamper(payload)
+                self.assertTrue(result.startswith("claw hammer'"), "%s: %s" % (name, result))
 
             self.assertEqual(tamper("claw hammer"), "claw hammer", name)
             self.assertEqual(tamper("1 AND 'a b'='a c'").count(' '), 2, name)

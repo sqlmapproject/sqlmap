@@ -19,6 +19,7 @@ stdlib unittest only (no pytest / no pip); works on Python 2.7 and 3.x.
 """
 
 import importlib
+import json
 import os
 import re
 import sys
@@ -765,8 +766,9 @@ class TestMaxDBEnum(_EnumBaseB):
         conf.user = "app"
         self._pivot({"grantee": ["APP", "APP"], "role": ["WEBROLE", "R2"]})
         tables = self._pivotTables()
-        self.assertEqual(self.handler.getRoles(), ({"APP": set(["WEBROLE", "R2"])}, set()))
+        self.assertEqual(self.handler.getRoles(), ({"APP": ["WEBROLE", "R2"]}, set()))
         self.assertIn(" AND grantee IN ('APP')", tables[0])
+        self.assertEqual(json.loads(json.dumps(self.handler.getRoles()[0])), {"APP": ["WEBROLE", "R2"]})
 
     def _searchFor(self, method, **mapping):
         found = []

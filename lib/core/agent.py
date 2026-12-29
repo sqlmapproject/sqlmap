@@ -1228,15 +1228,19 @@ class Agent(object):
             names, parts = [], []
             for index, part in enumerate(fields):
                 name = part
-                if not re.search(r"\A([\w$#]+|\"[^\"]+\"|`[^`]+`|\*)\Z", part) and (not isinstance(field, six.string_types) or field == part):
+                if re.search(r"(?:\A|\.)\*\Z", part):  # Note: wildcard can't be aliased (e.g. 't.* AS x')
+                    name = "*"
+                elif not re.search(r"\A([\w$#]+|\"[^\"]+\"|`[^`]+`|\*)\Z", part):
                     match = re.search(r"(?is)\s+AS\s+(\w+|\"[^\"]+\")\Z", part)
                     name = match.group(1) if match else "sqlmap_c%d" % index
                     part = part if match else "%s AS %s" % (part, name)
-                    if isinstance(field, six.string_types):  # Note: the only one being used
-                        names, parts = [name], [part] + parts + fields[index + 1:]
-                        break
                 names.append(name)
                 parts.append(part)
+            if isinstance(field, six.string_types):  # Note: the only one being used
+                index = fields.index(field)
+                names = [names[index]]
+                if any(field in _ for _ in fields[:index]):     # Note: first occurrence is the one being replaced afterwards (e.g. "LOWER(a||b),a||b")
+                    parts.insert(0, parts.pop(index))
             outer, inner = "SELECT %s" % ','.join(names), "SELECT %s" % ','.join(parts)
 
         return outer, inner

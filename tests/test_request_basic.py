@@ -705,15 +705,16 @@ class TestCsrfTokenEncoding(unittest.TestCase):
         kb.postHint, kb.postUrlEncode, kb.postSpaceToPlus = None, True, False
 
         saved = conf.paramDel
-        conf.paramDel = ';'
         try:
-            conf.parameters = {PLACE.POST: "token=x;id=1"}
-            conf.paramDict = {PLACE.POST: {"token": "x", "id": "1"}}
-            Connect.queryPage(content=True)
+            for delimiter in (';', "\r\n", "||"):
+                conf.paramDel = delimiter
+                for body, expected in (("token=x%sid=1", "token=ab%2Bcd%2Fef%3D%3D%sid=1"), ("id=1%stoken=x", "id=1%stoken=ab%2Bcd%2Fef%3D%3D")):
+                    conf.parameters = {PLACE.POST: body.replace("%s", delimiter)}
+                    conf.paramDict = {PLACE.POST: {"token": "x", "id": "1"}}
+                    Connect.queryPage(content=True)
+                    self.assertEqual(self.sent[-1]["post"], expected.replace("%s", delimiter), msg=repr(delimiter))
         finally:
             conf.paramDel = saved
-
-        self.assertEqual(self.sent[-1]["post"], "token=ab%2Bcd%2Fef%3D%3D;id=1")
 
     def test_percent_inside_of_identificator(self):
         # '%Ad' of a column name is not an (already) URL encoded character, while the one from boundaries is
@@ -802,6 +803,37 @@ class TestRefreshCredentials(unittest.TestCase):
 
     def tearDown(self):
         self.env.tearDown()
+
+    def test_not_sent_to_downgraded_connection(self):
+        import io
+        from test_ntlm import _headers
+        from lib.core.convert import getText
+        from lib.request.connect import Connect
+        from thirdparty.six.moves import urllib as _urllib
+
+        visited = []
+
+        def urlopen(req, *args, **kwargs):
+            visited.append(dict((key.lower(), getText(value or "")) for key, value in req.header_items()))
+            return _urllib.response.addinfourl(io.BytesIO(b"ok"), _headers("Refresh: 0; url=http://127.0.0.1:%d/landing\r\n\r\n" % self.env.server.server_port if len(visited) == 1 else "X-Foo: bar\r\n\r\n"), req.get_full_url(), 200)
+
+        _urllib.request.urlopen = urlopen
+        saved = conf.url, conf.hostname, conf.scheme, conf.port, conf.httpHeaders, kb.get("authHeader")
+        try:
+            conf.url = "https://127.0.0.1:%d/test" % self.env.server.server_port
+            conf.hostname, conf.scheme, conf.port = "127.0.0.1", "https", self.env.server.server_port
+            conf.httpHeaders = [("Cookie", "session=secret"), ("Authorization", "Bearer secret"), ("X-API-Key", "secret"), ("X-Test", "ok")]
+            kb.authHeader = "Basic c2VjcmV0"
+            Connect.getPage(url=conf.url)
+            self.assertEqual(len(visited), 2)
+            self.assertIn("session=secret", visited[0].get("cookie", ""))
+            self.assertIn("authorization", visited[0])
+            for secret in ("session=secret", "Bearer secret", "Basic c2VjcmV0", "X-API-Key", "secret", "ok"):
+                self.assertNotIn(secret, " ".join(visited[1].values()))
+            self.assertNotIn("authorization", visited[1])
+            self.assertNotIn("x-api-key", visited[1])
+        finally:
+            conf.url, conf.hostname, conf.scheme, conf.port, conf.httpHeaders, kb.authHeader = saved
 
     def test_not_sent_to_other_host(self):
         import io

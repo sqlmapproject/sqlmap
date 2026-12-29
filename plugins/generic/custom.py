@@ -25,6 +25,7 @@ from lib.core.common import popValue
 from lib.core.common import pushValue
 from lib.core.common import readCachedFileContent
 from lib.core.common import splitFields
+from lib.core.common import stripCommentLines
 from lib.core.common import zeroDepthSearch
 from lib.core.compat import xrange
 from lib.core.convert import getUnicode
@@ -254,8 +255,7 @@ class Custom(object):
 
             # User SQL is not a bundled procedure template: preserve literals and percent tokens.
             snippet = readCachedFileContent(filename)
-            snippet = "\n".join(_ for _ in snippet.split("\n") if not re.match(r"\s*(--|#)", _))  # Note: only whole comment lines (literals stay intact)
-            snippet = normalizeStrings(snippet)
+            snippet = stripCommentLines(snippet)  # Note: also normalizes PostgreSQL specific string literals
 
             if zeroDepthSearch(cleanStatement("x\n%s\nx" % snippet), ';'):  # Note: comments can contain quotes, while the last ';' is being stripped
                 queries = splitFields(cleanStatement(snippet), delimiter=';')  # Note: comments can contain ';'

@@ -199,10 +199,12 @@ function refreshComposer() {
   paint($("under"), [S.parsed, S.error, [...S.params], S.manual, S.text === ""], showUnder);
   paint($("settings"), [S.depth, S.overview, S.manual, S.parsed && S.parsed.options], () => {
     const seg = (items, current, pick) => h("div", { class: "seg" }, items.map(([label, value]) => h("button", { "aria-pressed": String(value === current), onclick: () => pick(value) }, label)));
+    const level = Number(options.level || 1), risk = Number(options.risk || 1);
+    const activeDepth = DEPTHS.findIndex(_ => (_[1].level || 1) === level && (_[1].risk || 1) === risk);
     const custom = Object.keys(S.manual).filter(_ => S.manual[_] !== null && !["threads", "randomAgent", "tor", "forceSSL", "forms", "crawlDepth", "mineParams"].includes(_));
     return [
       h("div", {}, "How thorough"),
-      h("div", { class: "stack" }, h("div", {}, seg(DEPTHS.map((_, i) => [_[0], i]), S.depth, value => { S.depth = value; delete S.manual.level; delete S.manual.risk; refreshComposer(); })), h("span", { class: "small muted" }, DEPTHS[S.depth][2])),
+      h("div", { class: "stack" }, h("div", {}, seg(DEPTHS.map((_, i) => [_[0], i]), activeDepth, value => { S.depth = value; delete S.manual.level; delete S.manual.risk; if (S.parsed) { delete S.parsed.options.level; delete S.parsed.options.risk; } refreshComposer(); })), h("span", { class: "small muted" }, activeDepth >= 0 ? DEPTHS[activeDepth][2] : "Custom (level " + level + ", risk " + risk + ")")),
       h("div", {}, "How fast"),
       h("div", {}, seg([["Gentle", 1], ["Normal", 4], ["Fast", 10]], Number(options.threads || 1), value => setOption("threads", value === 1 ? "" : value))),
       h("div", {}, "Connection"),

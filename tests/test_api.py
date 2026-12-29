@@ -18,6 +18,7 @@ _sanitizeScanData / _cleanIdentifier / writeReportJson) are pinned separately in
 test_report.py; here we focus on what that file does not exercise.
 """
 
+import glob
 import io
 import json
 import os
@@ -41,7 +42,7 @@ from lib.core.data import conf
 from lib.core.data import kb
 from lib.core.convert import encodeBase64
 from lib.core.convert import stdoutEncode
-from lib.core.enums import CONTENT_STATUS, CONTENT_TYPE
+from lib.core.enums import CONTENT_STATUS, CONTENT_TYPE, MKSTEMP_PREFIX
 from lib.core.settings import CONSOLE_LOG_ENV
 from thirdparty.bottle.bottle import default_app
 
@@ -315,6 +316,23 @@ class TestTask(unittest.TestCase):
                     task.process.returncode = 0
                 getattr(task, finish)()
                 self.assertFalse(os.path.exists(path), finish)
+        finally:
+            api.Popen = original
+
+    def test_config_file_removed_on_spawn_failure(self):
+        original = api.Popen
+
+        def boom(*args, **kwargs):
+            raise OSError("spawn failed")
+
+        api.Popen = boom
+        pattern = os.path.join(tempfile.gettempdir(), MKSTEMP_PREFIX.CONFIG + "*")
+        before = set(glob.glob(pattern))
+        try:
+            task = api.Task("t1", "127.0.0.1")
+            self.assertRaises(OSError, task.engine_start)
+            self.assertIsNone(task.config_file)
+            self.assertEqual(set(glob.glob(pattern)) - before, set())
         finally:
             api.Popen = original
 

@@ -125,6 +125,12 @@ class TestQueriesXmlCoverage(unittest.TestCase):
         for query in queries:
             self.assertIn("objsubid=0", query)
 
+    def test_postgresql_listing_has_system_tables(self):
+        # Note: only views of system schemas are left out, while tables are there (as in 'pg_tables'), hence no parentheses around the OR
+        with open(os.path.join(ROOT, "data", "xml", "queries.xml")) as f:
+            content = f.read()
+        self.assertEqual(content.count("WHERE relkind IN ('r','p') OR relkind IN ('v','m','f') AND nspname NOT IN ('pg_catalog','information_schema')"), 14)
+
     def test_mysql_blind_statements_skip_idle_processes(self):
         # Idle processes (e.g. 'event_scheduler') have NULL in INFO. Those are not counted, hence they must not be paged either
         tree = ET.parse(os.path.join(ROOT, "data", "xml", "queries.xml"))

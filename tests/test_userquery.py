@@ -387,6 +387,27 @@ class TestForgeUserQuery(unittest.TestCase):
 
         self.assertEqual(unescaper.escape(forgeUserQuery(r"select E'it\'s -- x'||'a'")), "(select E'it''s -- x'||(CHR(97)))")
 
+    def test_comment_lines_inside_literals(self):
+        from lib.core.common import stripCommentLines
+
+        set_dbms(DBMS.PGSQL)
+        for query, expected in (
+            ("-- remove\nselect 1\n-- remove too\nselect 2", "select 1\nselect 2"),
+            ("select $$a\n-- inside\nb$$", "select 'a\n-- inside\nb'"),
+            ("select 'a\n-- inside'\n-- outside", "select 'a\n-- inside'\n"),
+            ("select E'a\\'\n-- inside'", "select E'a''\n-- inside'"),
+            ("select 1 /* block\n-- inside */\n-- outside", "select 1 /* block\n-- inside */\n"),
+        ):
+            self.assertEqual(stripCommentLines(query), expected, query)
+
+        set_dbms(DBMS.MYSQL)
+        self.assertEqual(stripCommentLines("select 'a\\' -- inside'\n-- outside"), "select 'a\\' -- inside'\n")
+        self.assertEqual(stripCommentLines("select 1--2\nselect 3"), "select 1--2\nselect 3")
+        self.assertEqual(stripCommentLines("select 1 -- it's\n-- outside\nfrom a"), "select 1 -- it's\nfrom a")
+
+        set_dbms(DBMS.MSSQL)
+        self.assertEqual(stripCommentLines("select * from\n#temp\n-- x"), "select * from\n#temp\n")
+
     def test_mysql_double_quoted(self):
         set_dbms(DBMS.MYSQL)
         self.assertEqual(cleanStatement("select \"it's\", \"a\""), "select 'it''s', \"a\"")

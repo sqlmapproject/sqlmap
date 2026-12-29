@@ -50,7 +50,7 @@ class TestLimitQuery(unittest.TestCase):
         # (outer) query can't reach into the expressions of a derived table (e.g. silently using the same named column from the vulnerable query)
         for dbms, counter, alias in ((DBMS.ORACLE, "ROWNUM", ""), (DBMS.DB2, "ROW_NUMBER() OVER ()", " AS qq")):
             set_dbms(dbms)
-            for field, outer, inner in (("UPPER(name)", "sqlmap_c1", "UPPER(name) AS sqlmap_c1,id"), ("id", "id,UPPER(name)", "id,UPPER(name)"), (["id", "UPPER(name)"], "id,sqlmap_c1", "id,UPPER(name) AS sqlmap_c1"), (None, "id,sqlmap_c1", "id,UPPER(name) AS sqlmap_c1")):
+            for field, outer, inner in (("UPPER(name)", "sqlmap_c1", "id,UPPER(name) AS sqlmap_c1"), ("id", "id", "id,UPPER(name) AS sqlmap_c1"), (["id", "UPPER(name)"], "id,sqlmap_c1", "id,UPPER(name) AS sqlmap_c1"), (None, "id,sqlmap_c1", "id,UPPER(name) AS sqlmap_c1")):
                 self.assertEqual(agent.limitQuery(0, "SELECT id,UPPER(name) FROM users", field), "SELECT %s FROM (SELECT %s,%s AS CAP FROM users)%s WHERE CAP=1" % (outer, inner, counter, alias))
             self.assertEqual(agent.limitQuery(0, "SELECT u.id,u.name AS \"n\" FROM users u"), "SELECT sqlmap_c0,\"n\" FROM (SELECT u.id AS sqlmap_c0,u.name AS \"n\",%s AS CAP FROM users u)%s WHERE CAP=1" % (counter, alias))
 
@@ -59,8 +59,28 @@ class TestLimitQuery(unittest.TestCase):
         for dbms, counter, alias in ((DBMS.ORACLE, "ROWNUM", ""), (DBMS.DB2, "ROW_NUMBER() OVER ()", " AS qq")):
             set_dbms(dbms)
             type_ = "RTRIM(coltype)||'('||length||')'"
-            for field, outer, inner in (("name", "name,%s" % type_, "name,%s" % type_), (type_, "sqlmap_c1", "%s AS sqlmap_c1,name" % type_), (None, "name,sqlmap_c1", "name,%s AS sqlmap_c1" % type_)):
+            for field, outer, inner in (("name", "name", "name,%s AS sqlmap_c1" % type_), (type_, "sqlmap_c1", "name,%s AS sqlmap_c1" % type_), (None, "name,sqlmap_c1", "name,%s AS sqlmap_c1" % type_)):
                 self.assertEqual(agent.limitQuery(0, "SELECT name,%s FROM c" % type_, field), "SELECT %s FROM (SELECT %s,%s AS CAP FROM c)%s WHERE CAP=1" % (outer, inner, counter, alias))
+
+    def test_positional_order_is_preserved(self):
+        # selected expression has to keep its position, so that ORDER BY <ordinal> still refers to the same column
+        for dbms, counter, alias in ((DBMS.ORACLE, "ROWNUM", ""), (DBMS.DB2, "ROW_NUMBER() OVER ()", " AS qq")):
+            set_dbms(dbms)
+            query = agent.limitQuery(1, "SELECT id,UPPER(name) FROM users ORDER BY 1", "UPPER(name)")
+            self.assertEqual(query, "SELECT sqlmap_c1 FROM (SELECT id,UPPER(name) AS sqlmap_c1,%s AS CAP FROM users ORDER BY 1)%s WHERE CAP=2" % (counter, alias), msg=str(dbms))
+
+    def test_replaced_is_the_selected_expression(self):
+        for dbms in (DBMS.ORACLE, DBMS.DB2, DBMS.CACHE):
+            set_dbms(dbms)
+            query = agent.replaceField(agent.limitQuery(1, "SELECT LOWER(a||b),a||b FROM t", "a||b"), "a||b", "X(a||b)")
+            self.assertIn("X(a||b) AS sqlmap_c1", query, msg=str(dbms))
+
+    def test_qualified_wildcard_is_not_aliased(self):
+        for dbms in (DBMS.ORACLE, DBMS.DB2, DBMS.CACHE):
+            set_dbms(dbms)
+            for query in (agent.limitQuery(1, "SELECT t.* FROM users t"), agent.limitQuery(1, "SELECT t.*,UPPER(name) FROM users t", "UPPER(name)")):
+                self.assertNotIn("t.* AS", query, msg=str(dbms))
+                self.assertIn("t.*", query, msg=str(dbms))
 
     def test_distinct_values_are_ordered(self):
         # otherwise, same row can't be reliably retrieved with multiple queries (e.g. blind --search on TiDB)

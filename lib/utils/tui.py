@@ -443,8 +443,25 @@ class Tui(object):
         def _cycle(name, count):
             return lambda step: setattr(self, name, (getattr(self, name) + step) % count)
 
+        def _number(dest):
+            return int(options.get(dest) or 1)
+
+        def _preset(name, presets, current, dests):
+            def _(step):
+                setattr(self, name, ((current if current is not None else getattr(self, name)) + step) % len(presets))
+                for dest in dests:                                         # Note: otherwise, those would have precedence
+                    self.manual.pop(dest, None)
+                    if self.parsed:
+                        self.parsed["options"].pop(dest, None)
+
+            return "< %s >" % (presets[current][0] if current is not None else "Custom"), _
+
         check = lambda value: "[x]" if value else "[ ]"
         options = self.options()
+        level, risk, threads = _number("level"), _number("risk"), _number("threads")
+        depth = next((i for i, _ in enumerate(DEPTHS) if (_[1].get("level", 1), _[1].get("risk", 1)) == (level, risk)), None)
+        depthLabel, depthAction = _preset("depth", DEPTHS, depth, ("level", "risk"))
+        speedLabel, speedAction = _preset("speed", SPEEDS, next((i for i, _ in enumerate(SPEEDS) if _[1] == threads), None), ("threads",))
         parameters = self.parsed["parameters"] if self.parsed else []
         rows = [("Target", None, None, None)]
 
@@ -454,8 +471,8 @@ class Tui(object):
             rows.append(("Find forms", check(options.get("forms")), "no parameters in here, test forms on the page instead", lambda step: _toggle("forms")))
 
         rows.extend((
-            ("Thoroughness", "< %s >" % DEPTHS[self.depth][0], DEPTHS[self.depth][2], _cycle("depth", len(DEPTHS))),
-            ("Speed", "< %s >" % SPEEDS[self.speed][0], "%d concurrent request%s" % (SPEEDS[self.speed][1], "s" if self.speed else ""), _cycle("speed", len(SPEEDS))),
+            ("Thoroughness", depthLabel, DEPTHS[depth][2] if depth is not None else "level %d, risk %d" % (level, risk), depthAction),
+            ("Speed", speedLabel, "%d concurrent request%s" % (threads, "s" if threads > 1 else ""), speedAction),
             ("As a browser", check(options.get("randomAgent")), "use User-Agent of a real browser", lambda step: _toggle("randomAgent")),
             ("Through Tor", check(options.get("tor")), "", lambda step: _toggle("tor")),
             ("Basic info", check(self.overview), "if vulnerable, get version, user and databases", lambda step: setattr(self, "overview", not self.overview)),
@@ -995,7 +1012,7 @@ class Tui(object):
             elif not nodes:
                 return False
             elif key == "c":
-                self.workspace.action("count", db=db)
+                self.workspace.action("count", db=db, table=name)
                 return True
             elif key == curses.KEY_RIGHT and name and self.table == (db, name):
                 self.focus = "grid"

@@ -194,12 +194,24 @@ class TestParseTarget(unittest.TestCase):
             ("--data-urlencode 'a=b c&d'", {"data": "a=b%20c%26d"}),
             ("--json '{}'", {"data": "{}", "headers": "Content-Type: application/json"}),
             ("--data-raw $'\\x41\\u0042\\n\\\\C'", {"data": "AB\n\\C"}),
+            ("--data=a=1", {"data": "a=1"}),
+            ("--data-raw=a=1", {"data": "a=1"}),
+            ("--data-urlencode=a=b", {"data": "a=b"}),
+            ("--json={}", {"data": "{}", "headers": "Content-Type: application/json"}),
+            ("--cookie=a=1", {"cookie": "a=1"}),
+            ("--user-agent=UA", {"agent": "UA"}),
+            ("--referer=http://r/", {"referer": "http://r/"}),
+            ("--user=a:b", {"headers": "Authorization: Basic YTpi"}),
+            ("--proxy=socks5://p:1", {"proxy": "socks5://p:1"}),
+            ("--request=POST", {"method": "POST"}),
+            ("--no-such-option=foo", {}),
             ("-I", {"method": "HEAD"}),
             ("-u a:b --proxy socks5://p:1", {"headers": "Authorization: Basic YTpi", "proxy": "socks5://p:1"}),
         ):
             self.assertEqual(ui.parseTarget("curl 'http://t/?id=1' %s" % text)["options"], dict(base, **expected), text)
         self.assertEqual(ui.parseTarget("$ curl t -G -d a=1 -d b=2")["options"], {"url": "http://t?a=1&b=2"})
         self.assertEqual(ui.parseTarget("curl --url http://t/?id=1 --get -d a=1")["options"], {"url": "http://t/?id=1&a=1"})
+        self.assertEqual(ui.parseTarget("curl --url=http://t/?id=1 --get --data=a=1")["options"], {"url": "http://t/?id=1&a=1"})
         for text in ("curl http://t/ -X", "curl http://t/ http://u/", "curl -s", "curl http://t/ -F a=1", "curl http://t/ -d @a"):
             self.assertRaises(ui.UIException, ui.parseTarget, text)
 
@@ -721,6 +733,9 @@ class TestJobs(unittest.TestCase):
         self.assertEqual((job.status, workspace.running, len(job.log())), ("failed", False, 1))
         self.assertIsNone(workspace.current())
         self.assertIn("no such file", workspace.model()["warnings"][-1]["message"])
+        self.assertIsNone(job.configFile)
+        self.assertIsNone(job.output)
+        self.assertEqual([_ for _ in os.listdir(self.engine.directory) if _.startswith(ui.MKSTEMP_PREFIX.CONFIG)], [])
 
     def test_stop(self):
         workspace = self._workspace(url="http://t/?id=1")
@@ -837,6 +852,64 @@ class TestTerminalKeys(unittest.TestCase):
         # Note: zero used to be presented as an empty value, hence lost on confirmation
         self.assertEqual(tui.Field(0).value, "0")
         self.assertEqual(tui.Field(None).value, "")
+
+    @unittest.skipIf(tui.curses is None, "missing 'curses'")
+    def test_new_scan_presets_match_options(self):
+        instance = tui.Tui.__new__(tui.Tui)
+        instance.resetNew("sqlmap -u http://t/?id=1 --level=3 --risk=2 --threads=8")
+        instance.engine = _Engine()
+        instance.parse()
+        self.assertEqual((instance.options().get("level"), instance.options().get("risk"), instance.options().get("threads")), (3, 2, 8))
+        rows = dict((label, (value, hint, action)) for label, value, hint, action in instance.rowsNew())
+        self.assertIn("Deep", rows["Thoroughness"][0])
+        self.assertIn("Custom", rows["Speed"][0])
+
+        rows["Thoroughness"][2](1)      # Everything
+        self.assertEqual((instance.options().get("level"), instance.options().get("risk")), (5, 3))
+        rows = dict((label, (value, hint, action)) for label, value, hint, action in instance.rowsNew())
+        rows["Thoroughness"][2](1)      # Quick
+        self.assertEqual((instance.options().get("level", 1), instance.options().get("risk", 1)), (1, 1))
+        rows = dict((label, (value, hint, action)) for label, value, hint, action in instance.rowsNew())
+        self.assertIn("Quick", rows["Thoroughness"][0])
+
+        rows["Speed"][2](1)             # Normal
+        self.assertEqual(instance.options().get("threads"), 4)
+        rows = dict((label, (value, hint, action)) for label, value, hint, action in instance.rowsNew())
+        rows["Speed"][2](-1)            # Gentle
+        self.assertEqual(instance.options().get("threads", 1), 1)
+        rows = dict((label, (value, hint, action)) for label, value, hint, action in instance.rowsNew())
+        self.assertIn("Gentle", rows["Speed"][0])
+
+        # Note: presets of a replaced target must not stay behind
+        instance.resetNew("sqlmap -u http://t/?id=1 --level=3 --risk=2")
+        instance.parse()
+        instance.target.value = "http://t/?id=1"
+        instance.parse()
+        self.assertEqual(instance.options().get("level"), None)
+
+    @unittest.skipIf(tui.curses is None, "missing 'curses'")
+    def test_tree_count_uses_selected_table(self):
+        calls = []
+
+        class _Workspace(object):
+            multiple = False
+
+            def model(self):
+                return {"targets": [{"injections": [{}]}], "dbs": ["shop"], "tables": {"shop": {"users": {"count": None, "columns": {}, "loaded": 0}}}}
+
+            def action(self, *args, **kwargs):
+                calls.append((args, kwargs))
+
+            def rows(self, *args, **kwargs):
+                return None
+
+        instance = tui.Tui.__new__(tui.Tui)
+        instance.resetWork()
+        instance.workspace = _Workspace()
+        instance.open = {"shop"}
+        instance.node = 1
+        self.assertTrue(instance.keyData("char", "c"))
+        self.assertEqual(calls, [(("count",), {"db": "shop", "table": "users"})])
 
     @unittest.skipIf(tui.curses is None, "missing 'curses'")
     def test_keys_are_ignored_in_too_small_terminal(self):

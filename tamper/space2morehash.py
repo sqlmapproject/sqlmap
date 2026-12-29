@@ -61,13 +61,13 @@ def tamper(payload, **kwargs):
     if payload:
         payload = re.sub(r"(?:^|(?<=[^\w@]))(?P<word>[A-Za-z_]+)(?=[^\w(]|\Z)(?!(?:[\w $@.-]*\w)?%?[`\"'\]])", process, payload)
 
-        quote, doublequote, firstspace = False, False, False
+        quote, doublequote, firstspace = False, None, False
 
         for i in xrange(len(payload)):
             if firstspace and payload[i] == '\'' and not doublequote and (i == 0 or payload[i - 1] != '\\'):
                 quote = not quote
-            elif firstspace and payload[i] in "\"`[]" and not quote and (i == 0 or payload[i - 1] != '\\'):
-                doublequote = not doublequote
+            elif firstspace and payload[i] in (doublequote or "\"`[") and not quote and (i == 0 or payload[i - 1] != '\\'):
+                doublequote = None if doublequote else payload[i].replace('[', ']')
 
             if not quote and not doublequote:
                 if payload[i].isspace():

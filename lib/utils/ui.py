@@ -364,7 +364,9 @@ def _parseCurl(text):
 
         name, value = arguments[i], None
 
-        if re.search(r"\A-[XHdbAeuxF].", name):                             # Note: glued value (e.g. -XPOST)
+        if name.startswith("--") and "=" in name:                          # Note: --option=value
+            name, value = name.split("=", 1)
+        elif re.search(r"\A-[XHdbAeuxF].", name):                           # Note: glued value (e.g. -XPOST)
             name, value = name[:2], name[2:]
 
         if name in ("-X", "--request", "-H", "--header", "-d", "--data", "--data-raw", "--data-binary", "--data-ascii", "--data-urlencode", "--json", "-b", "--cookie", "-A", "--user-agent", "-e", "--referer", "-u", "--user", "-x", "--proxy", "-U", "--proxy-user", "--url", "-F", "--form", "-T", "--upload-file") + CURL_IGNORED_VALUES and value is None:
@@ -709,6 +711,18 @@ class Job(Task):
             return "stopped" if self.started is None else "stopping"
         return "queued" if self.started is None else "running"
 
+    def cleanup(self):
+        if self.configFile:
+            try:
+                os.remove(self.configFile)                                 # Note: potentially containing credentials
+            except OSError:
+                pass
+
+        if self.output:
+            self.output.close()
+
+        self.configFile = self.output = None
+
     def engine_start(self):
         handle, self.configFile = tempfile.mkstemp(prefix=MKSTEMP_PREFIX.CONFIG, dir=self.workspace.engine.directory, text=True)
         os.close(handle)
@@ -728,18 +742,13 @@ class Job(Task):
     def finish(self):
         self.ended = time.time()
 
-        try:
-            os.remove(self.configFile)                                     # Note: potentially containing credentials
-        except OSError:
-            pass
-
         if not DataStore.current_db.execute("SELECT id FROM logs WHERE taskid = ? LIMIT 1", (self.taskid,)):
             self.output.seek(0)
             message = getUnicode(self.output.read()).strip()
             if message and not self.stopped:
                 DataStore.current_db.execute("INSERT INTO logs VALUES(NULL, ?, ?, ?, ?)", (self.taskid, time.strftime("%X"), "CRITICAL", message))
 
-        self.output.close()
+        self.cleanup()
 
     def signature(self):
         return DataStore.current_db.execute("SELECT COUNT(*), MAX(id), SUM(LENGTH(value)) FROM data WHERE taskid = ? OR taskid LIKE ?", (self.taskid, "%s-%%" % self.taskid))[0]
@@ -943,6 +952,7 @@ class Workspace(object):
                 try:
                     job.engine_start()
                 except Exception as ex:
+                    job.cleanup()
                     job.started = job.ended = time.time()
                     DataStore.current_db.execute("INSERT INTO logs VALUES(NULL, ?, ?, ?, ?)", (job.taskid, time.strftime("%X"), "CRITICAL", "unable to start sqlmap (%s)" % getSafeExString(ex)))
 

@@ -590,7 +590,7 @@ class Connect(object):
             url = _urllib.parse.urljoin(conf.url, url)
 
         # flag to know if we are dealing with the same target host
-        target = checkSameHost(url, conf.url)
+        target = checkSameHost(url, conf.url) and not kwargs.get("downgraded", False)
 
         if not retrying:
             # Reset the number of connection retries
@@ -1029,7 +1029,8 @@ class Connect(object):
                         kwargs["post"] = None
 
                         # Note: same rule as for HTTP redirects (credentials are not to be forwarded to a different host or over a downgraded connection)
-                        if not checkSameHost(origin, url) or origin.lower().startswith("https://") and url.lower().startswith("http://"):
+                        kwargs["downgraded"] = url.lower().startswith("http://") and (origin.lower().startswith("https://") or kwargs.get("downgraded", False))
+                        if not checkSameHost(origin, url) or kwargs["downgraded"]:
                             kwargs["cookie"] = kwargs["host"] = kwargs["auxHeaders"] = None
 
                         try:
@@ -1667,8 +1668,8 @@ class Connect(object):
                 # 'token' does not match inside a longer name like 'csrf_token'/'user_token' and rewrite
                 # the wrong parameter (which broke anti-CSRF token injection); the value span has to
                 # stop at that same delimiter or a following parameter gets swallowed and dropped
-                delimiter = (conf.paramDel or DEFAULT_GET_POST_DELIMITER)[0]
-                match = re.search(r"(?i)(?:\A|(?<=%s))%s=[^%s]*" % (re.escape(delimiter), re.escape(parameter), re.escape(delimiter)), paramString)
+                delimiter = conf.paramDel or DEFAULT_GET_POST_DELIMITER
+                match = re.search(r"(?is)(?:\A|(?<=%s))%s=.*?(?=%s|\Z)" % (re.escape(delimiter), re.escape(parameter), re.escape(delimiter)), paramString)
                 if match:
                     retVal = "%s%s=%s%s" % (paramString[:match.start()], parameter, newValue, paramString[match.end():])
                 else:
