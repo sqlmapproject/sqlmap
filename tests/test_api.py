@@ -326,7 +326,11 @@ class TestTask(unittest.TestCase):
             raise OSError("spawn failed")
 
         api.Popen = boom
-        pattern = os.path.join(tempfile.gettempdir(), MKSTEMP_PREFIX.CONFIG + "*")
+        directory = tempfile.mkdtemp()      # own directory, as other (e.g. parallel) runs put the same files into the common one
+        self.addCleanup(shutil.rmtree, directory, True)
+        self.addCleanup(setattr, tempfile, "tempdir", tempfile.tempdir)
+        tempfile.tempdir = directory
+        pattern = os.path.join(directory, MKSTEMP_PREFIX.CONFIG + "*")
         before = set(glob.glob(pattern))
         try:
             task = api.Task("t1", "127.0.0.1")

@@ -309,6 +309,14 @@ class TestAttackDumpedTable(_CrackBase):
 
 
 class TestStoreHashesToFile(_CrackBase):
+    def setUp(self):
+        super(TestStoreHashesToFile, self).setUp()
+        # own directory, as other (e.g. parallel) runs put the same files into the common one
+        directory = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, directory, True)
+        self.addCleanup(setattr, tempfile, "tempdir", tempfile.tempdir)
+        tempfile.tempdir = directory
+
     def _hash_tempfiles(self):
         pattern = os.path.join(tempfile.gettempdir(), MKSTEMP_PREFIX.HASHES + "*")
         return set(glob.glob(pattern))
