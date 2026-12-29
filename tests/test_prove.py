@@ -374,6 +374,17 @@ class TestProveFlow(unittest.TestCase):
         expected += ["id=1';SELECT IF((%s=%s),SLEEP(%d),1)#" % (n, n, _) for _ in (0, 5, 10)]
         self.assertEqual(payloads, expected)
 
+    def test_time_control_restores_previous_technique(self):
+        original = self.threadData.technique
+        try:
+            setTechnique(PAYLOAD.TECHNIQUE.UNION)
+            kb.injection = self._injection(PAYLOAD.TECHNIQUE.TIME, PAYLOAD.TECHNIQUE.STACKED)
+            for technique in (PAYLOAD.TECHNIQUE.TIME, PAYLOAD.TECHNIQUE.STACKED):
+                prove._timeControl(kb.injection, technique)
+                self.assertEqual(self.threadData.technique, PAYLOAD.TECHNIQUE.UNION)
+        finally:
+            setTechnique(original)
+
     def test_datum_query(self):
         self.assertEqual(prove._datumQuery(PAYLOAD.TECHNIQUE.UNION), ("VERSION()", "back-end DBMS banner"))
         self.assertEqual(prove._datumQuery(PAYLOAD.TECHNIQUE.TIME), ("MID((VERSION()),1,12)", "back-end DBMS banner (first 12 characters)"))

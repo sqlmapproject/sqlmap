@@ -493,6 +493,25 @@ class TestUnionPosition(unittest.TestCase):
 
         self.assertEqual(self._run(oracle, position, PAYLOAD.WHERE.NEGATIVE)[0], [(1, ["NULL", "TO_NCHAR(%s)"]), (None, None)])
 
+    def test_template_of_continued_search(self):
+        # template has to stay the one of the found column, even if the search goes on (because of a DBMS error inside of the response)
+        def oracle(payload=None, place=None, content=False, raise404=True, **kwargs):
+            payload = re.sub(r"CHR\((\d+)\)", lambda match: "'%s'" % chr(int(match.group(1))), agent.adjustLateValues(agent.removePayloadDelimiters(payload)))
+            match = re.search(r"NULL,TO_NCHAR\((.+)\) FROM DUAL", payload)
+            return "".join(re.findall(r"'([^']+)'", match.group(1))) if match else "", None, 200
+
+        def position(*args):
+            set_dbms("Oracle")
+            kb.errorIsNone = True
+            return None, (ut._unionPosition(*args)[1][0], kb.unionTemplate)
+
+        saved = ut.wasLastResponseDBMSError, ut.random.shuffle
+        ut.wasLastResponseDBMSError, ut.random.shuffle = lambda: True, lambda values: values.reverse()
+        try:
+            self.assertEqual(self._run(oracle, position, PAYLOAD.WHERE.NEGATIVE)[0], (1, ["NULL", "TO_NCHAR(%s)"]))
+        finally:
+            ut.wasLastResponseDBMSError, ut.random.shuffle = saved
+
     def test_single_row_in_random_order(self):
         # page shows only the first row, while DBMS (e.g. TiDB) returned the injected one before the original one by chance
         def oracle(payload=None, place=None, content=False, raise404=True, **kwargs):

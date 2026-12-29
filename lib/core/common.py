@@ -1933,6 +1933,55 @@ def escapeJsonValue(value):
 
     return retVal
 
+def xmlValueStart(prefix):
+    """
+    Returns the start offset of the XML text/attribute value that ends at the end of the given prefix
+    (e.g. the request body cut at the injection mark). Quotes or '>' inside of the value are data and
+    must not truncate it
+
+    >>> prefix = "<!-- it's --><n>O'Brien"
+    >>> prefix[xmlValueStart(prefix):] == "O'Brien"
+    True
+    """
+
+    retVal = 0
+    markup = r"(?s)<!--.*?-->|<!\[CDATA\[.*?\]\]>|<(?!!--|!\[CDATA\[)(?:[^<>\"']|\"[^\"]*\"|'[^']*')*>"
+
+    for match in re.finditer(markup, prefix):
+        retVal = match.end()
+
+    match = re.search(r"(?s)<!\[CDATA\[|<[^<>\"']*(?:(?:\"[^\"]*\"|'[^']*')[^<>\"']*)*([\"']|\Z)", prefix[retVal:])      # Note: value inside of an unfinished CDATA section or tag
+    return retVal + match.end() if match else retVal
+
+def jsonValueParts(prefix, jsonLike=False):
+    """
+    Splits the JSON value ending at the end of the given prefix (e.g. the request body cut at the injection
+    mark), returning (raw, decoded, bare) where 'bare' denotes a value outside of a string (e.g. a number,
+    boolean or null)
+
+    >>> jsonValueParts('{"id":1.5') == ("1.5", "1.5", True)
+    True
+    >>> jsonValueParts('{"name":"a","id":"foo') == ("foo", "foo", False)
+    True
+    """
+
+    start = None
+    for match in re.finditer(r"(?s)([\"'])(?:(?!\1)[^\\]|\\(?:.|\Z))*(\1|\Z)", prefix):
+        start = match.end(1) if not match.group(2) else None
+
+    if start is None:
+        raw = extractRegexResult(r"(?P<result>[^\s\[\]{},:]*)\Z", prefix) or ""
+        return raw, raw, True
+
+    raw = decoded = prefix[start:]
+    if prefix[start - 1] == '"' and not jsonLike and '\\' in raw:
+        try:
+            decoded = json.loads('"%s"' % raw)
+        except ValueError:
+            pass
+
+    return raw, decoded, False
+
 def escapePostHintValue(value):
     """
     Escapes a value injected into a custom POST body of the detected (kb.postHint) syntax
@@ -3983,6 +4032,7 @@ def saveConfig(conf, filename):
             if isinstance(value, six.string_types):
                 # Note: value must not be able to introduce new options/sections (all of these are treated as line boundaries while reading)
                 value = re.sub(u"\r\n|[\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029]", "\n ", getUnicode(value))
+                value = value.replace(CONFIG_LINE_MARKER, CONFIG_LINE_MARKER * 2)        # Note: escape literal marker occurrences, so they survive getConfigValue()
                 value = re.sub(r"\n (?=[\s#;]|\Z)", "\n %s" % CONFIG_LINE_MARKER, value)
 
                 # Note: surrounding whitespace (e.g. --suffix=" -- ") would be stripped while reading
@@ -6014,12 +6064,21 @@ def maskNested(expression):
     depth = 0
     quote = None
     index = 0
+    backslashEscapes = Backend.getIdentifiedDbms() == DBMS.MYSQL
 
     while index < len(expression):
         char = expression[index]
 
         if quote:
-            if char == quote:
+            if backslashEscapes and quote in ('"', "'") and char == "\\":  # Note: MySQL backslash-escaped char inside of a string literal
+                if index + 1 < len(expression):
+                    retVal.append("__")
+                    index += 2
+                else:
+                    retVal.append("_")
+                    index += 1
+                continue
+            elif char == quote:
                 if expression[index + 1:index + 2] == quote:  # escaped quote (e.g. '')
                     retVal.append("__")
                     index += 2

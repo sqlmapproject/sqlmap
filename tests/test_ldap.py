@@ -277,6 +277,16 @@ class TestBooleanDetection(unittest.TestCase):
         self.assertEqual(ldap._boolean(lambda: "<li>John Smith</li>", lambda: ""), "<li>John Smith</li>")
         self.assertIsNone(ldap._boolean(lambda: "<li>John Smith</li>", lambda: None))
 
+    def test_empty_true_page(self):
+        self.assertEqual(ldap._boolean(lambda: "", lambda: "<li>No such user</li>"), "")
+        calls = []
+
+        def once():
+            calls.append(1)
+            return "" if len(calls) == 1 else None
+
+        self.assertIsNone(ldap._boolean(once, lambda: "<li>No such user</li>"))
+
     def test_ldap_breakout_uses_matched_false_filter(self):
         # the false control must share the true control's breakout+attribute+open-fragment shape,
         # differing ONLY in the assertion value: (attr=*) vs (attr=<sentinel>). It must NEVER be a
@@ -504,6 +514,13 @@ class TestAuthBypassRestriction(unittest.TestCase):
         self.assertFalse(ldap._isPasswordParam("query"))
         self.assertFalse(ldap._isPasswordParam("username"))
         self.assertFalse(ldap._isPasswordParam("id"))
+
+    def test_auth_bypass_empty_failure_page(self):
+        self.addCleanup(setattr, ldap, "_send", ldap._send)
+        ldap._send = lambda place, parameter, value: "Welcome" if value == "*" else ""
+        self.assertEqual(ldap._detectAuthBypass("POST", "password"), "*")
+        ldap._send = lambda place, parameter, value: "Welcome" if value == "*" else None
+        self.assertIsNone(ldap._detectAuthBypass("POST", "password"))
 
 
 class TestCookiePlace(unittest.TestCase):

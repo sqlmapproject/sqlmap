@@ -302,6 +302,37 @@ class TestBooleanDetection(unittest.TestCase):
         template = ssti._detectBoolean("GET", "q", engine)
         self.assertIsNotNone(template)
 
+    def test_empty_false_page_is_valid_boolean(self):
+        # e.g. Twig renders {{ false }} as an empty string, hence a page that only carries the
+        # rendered boolean has an empty FALSE page (which is a valid sample, not a transport failure)
+        engine = [_ for _ in ssti._ENGINE_TABLE if _.name == "Twig"][0]
+
+        def mock(place, parameter, value, errorBody=False):
+            if engine.booleanTrue in value:
+                return engine.trueRendered
+            if engine.booleanFalse in value:
+                return ""
+            return "baseline"
+
+        ssti._send = mock
+        self.assertEqual(ssti._detectBoolean("GET", "q", engine), engine.trueRendered)
+
+    def test_failed_boolean_reproduction_rejected(self):
+        # an empty false page is valid, but a failed re-send (None) must not pass as its reproduction
+        engine = [_ for _ in ssti._ENGINE_TABLE if _.name == "Twig"][0]
+        counts = {"false": 0}
+
+        def mock(place, parameter, value, errorBody=False):
+            if engine.booleanTrue in value:
+                return engine.trueRendered
+            if engine.booleanFalse in value:
+                counts["false"] += 1
+                return "" if counts["false"] == 1 else None
+            return "baseline"
+
+        ssti._send = mock
+        self.assertIsNone(ssti._detectBoolean("GET", "q", engine))
+
     def test_handlebars_without_operators(self):
         engine = [_ for _ in ssti._ENGINE_TABLE if _.name == "Handlebars"][0]
 

@@ -49,7 +49,9 @@ def getConfigValue(config, section, option):
     Returns (string) value as it was prior to the saving (i.e. reverse of the changes made in saveConfig())
     """
 
-    retVal = (config.get(section, option) or "").replace(PARAMETER_SEMICOLON_MARKER, ';').replace(CONFIG_LINE_MARKER, "")
+    retVal = (config.get(section, option) or "").replace(PARAMETER_SEMICOLON_MARKER, ';')
+    # Note: each single marker was inserted by saveConfig(), while literal ones were doubled there
+    retVal = re.sub(r"(?:%s)+" % re.escape(CONFIG_LINE_MARKER), lambda match: CONFIG_LINE_MARKER * (len(match.group(0)) // len(CONFIG_LINE_MARKER) // 2), retVal)
     return extractRegexResult(QUOTED_CONFIG_VALUE_REGEX, retVal) or retVal
 
 def configFileProxy(section, option, datatype):

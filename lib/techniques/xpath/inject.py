@@ -223,12 +223,14 @@ def _probeBackendByParserError(place, parameter):
 
     original = _originalValue(place, parameter) or "x"
     normal = _send(place, parameter, original)
+    if normal is None:
+        return None, None
 
     for suffix in ("'", '"', "')", '")', "]", "|"):
         payload = original + suffix
         broken = _send(place, parameter, payload)
 
-        if not normal or _ratio(normal, broken) >= UPPER_RATIO_BOUND:
+        if broken is None or _ratio(normal, broken) >= UPPER_RATIO_BOUND:
             continue
 
         backend = _backendFromError(broken)
@@ -247,7 +249,7 @@ def _boolean(truthy, falsy):
         return None
 
     truePage2 = truthy()
-    if _ratio(truePage, truePage2) < UPPER_RATIO_BOUND:
+    if truePage2 is None or _isError(truePage2) or _ratio(truePage, truePage2) < UPPER_RATIO_BOUND:
         return None
 
     falsePage = falsy()
@@ -255,7 +257,7 @@ def _boolean(truthy, falsy):
         return None
 
     falsePage2 = falsy()
-    if _ratio(falsePage, falsePage2) < UPPER_RATIO_BOUND:
+    if falsePage2 is None or _isError(falsePage2) or _ratio(falsePage, falsePage2) < UPPER_RATIO_BOUND:
         return None
 
     # honor an explicit user oracle (--string/--not-string/--regexp) over raw similarity
@@ -330,7 +332,7 @@ def _detectBoolean(place, parameter):
         falseSpecific = original + falseVariant
         template = _boolean(lambda p=truePayload: _send(place, parameter, p),
                             lambda p=falseSpecific: _send(place, parameter, p))
-        if template:
+        if template is not None:
             boundary = _BREAKOUT_BOUNDARY.get(breakout)
             # an extractable (boundary-carrying) break-out shares its syntax with SQL injection;
             # require an XPath-specific confirm before accepting it, else keep looking
@@ -458,9 +460,11 @@ def _makeOracle(place, parameter, boundary, base):
     # both models must be present, non-error, independently reproducible, and separable
     if trueModel is None or falseModel is None or _isError(trueModel) or _isError(falseModel):
         return None
-    if _ratio(trueModel, _send(place, parameter, truePayload)) < UPPER_RATIO_BOUND:
+    trueAgain = _send(place, parameter, truePayload)
+    if trueAgain is None or _isError(trueAgain) or _ratio(trueModel, trueAgain) < UPPER_RATIO_BOUND:
         return None
-    if _ratio(falseModel, _send(place, parameter, falsePayload)) < UPPER_RATIO_BOUND:
+    falseAgain = _send(place, parameter, falsePayload)
+    if falseAgain is None or _isError(falseAgain) or _ratio(falseModel, falseAgain) < UPPER_RATIO_BOUND:
         return None
     if _ratio(trueModel, falseModel) >= UPPER_RATIO_BOUND:      # indistinguishable -> can't extract
         return None
@@ -847,7 +851,7 @@ def xpathScan():
 
             # Phase 2: Establish a boolean oracle (authoritative)
             template, payload, boundary = _detectBoolean(place, parameter)
-            if template:
+            if template is not None:
                 if boundary and boundary.extractable:
                     backend = backendHint or "Generic XPath"
                     original = _originalValue(place, parameter) or ""

@@ -257,6 +257,25 @@ class TestConfigValues(unittest.TestCase):
             conf.update(backup)
             os.remove(path)
 
+    def test_literal_config_line_marker_roundtrip(self):
+        from lib.core.common import saveConfig
+        from lib.core.data import conf
+        from lib.parse.configfile import configFileParser
+
+        handle, path = tempfile.mkstemp()
+        os.close(handle)
+        backup = dict(conf)
+        try:
+            for value in ("x __CONFIG_LINE__ y", "__CONFIG_LINE__", "a\n__CONFIG_LINE__ b", "a\n__CONFIG_LINE____CONFIG_LINE__\n# __CONFIG_LINE__"):
+                saveConfig({"url": "http://www.target.com/?id=1", "data": value}, path)
+                conf.data = None
+                configFileParser(path)
+                self.assertEqual(conf.data, value)
+        finally:
+            conf.clear()
+            conf.update(backup)
+            os.remove(path)
+
     def test_paste_into_user_interface(self):
         """Saved configuration has to mean the same for '-c' and for --gui/--tui"""
 

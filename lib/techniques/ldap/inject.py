@@ -234,6 +234,8 @@ def _probeBackendByParserError(place, parameter):
 
     original = _originalValue(place, parameter) or "x"
     normal = _send(place, parameter, original)
+    if normal is None:
+        return None, None
 
     # Use LDAP filter syntax breakers, not apostrophes. Apostrophes are not LDAP
     # filter metacharacters and only detect broken LDAP emulators backed by SQL.
@@ -241,7 +243,7 @@ def _probeBackendByParserError(place, parameter):
         payload = original + suffix
         broken = _send(place, parameter, payload)
 
-        if not normal or _ratio(normal, broken) >= UPPER_RATIO_BOUND:
+        if broken is None or _ratio(normal, broken) >= UPPER_RATIO_BOUND:
             continue
 
         backend = _backendFromError(broken)
@@ -263,9 +265,10 @@ def _boolean(truthy, falsy):
         return None
 
     truePage2 = truthy()
-    if _ratio(truePage, truePage2) < UPPER_RATIO_BOUND:     # the TRUE side must independently reproduce
+    if truePage2 is None or _isError(truePage2) or _ratio(truePage, truePage2) < UPPER_RATIO_BOUND:     # the TRUE side must independently reproduce
         return None
-    if _ratio(falsePage, falsy()) < UPPER_RATIO_BOUND:      # the FALSE side must independently reproduce too
+    falsePage2 = falsy()
+    if falsePage2 is None or _isError(falsePage2) or _ratio(falsePage, falsePage2) < UPPER_RATIO_BOUND:      # the FALSE side must independently reproduce too
         return None
 
     # honor an explicit user oracle (--string/--not-string/--regexp) over raw similarity
@@ -305,7 +308,7 @@ def _detectBoolean(place, parameter):
         def twin(base=lead + breakout, attr=attr):
             value = randomStr(10, lowercase=True)
             return _send(place, parameter, "%s(!(%s=%s))(objectClass=*" % (base, attr, value)), _send(place, parameter, "%s(!(objectClass=*))(%s=%s" % (base, attr, value))
-        if template and evaluated(template, _send(place, parameter, falsePayload) or "", twin, _isError):
+        if template is not None and evaluated(template, _send(place, parameter, falsePayload) or "", twin, _isError):
             return template, truePayload, breakout
 
     # NOTE: no bare `*`-vs-sentinel fallback. A wildcard returning more records is normal search
@@ -325,9 +328,13 @@ def _detectAuthBypass(place, parameter):
 
     # Note: one more plain character shows if the page differs anyway (e.g. nonces or a length validation), while
     # both characters are left out everywhere as _send() replaces the (e.g. reflected) value inside its own page only
-    starPage, plainPage, sentinelPage = (re.sub(r"%s|[*0]" % REFLECTED_VALUE_MARKER, "", _send(place, parameter, _) or "") for _ in ("*", "0", SENTINEL))
+    def pageFor(value):
+        page = _send(place, parameter, value)
+        return None if page is None else re.sub(r"%s|[*0]" % REFLECTED_VALUE_MARKER, "", page)
 
-    if starPage and sentinelPage and _ratio(starPage, sentinelPage) < UPPER_RATIO_BOUND <= _ratio(plainPage, sentinelPage):
+    starPage, plainPage, sentinelPage = (pageFor(_) for _ in ("*", "0", SENTINEL))
+
+    if None not in (starPage, plainPage, sentinelPage) and _ratio(starPage, sentinelPage) < UPPER_RATIO_BOUND <= _ratio(plainPage, sentinelPage):
         return "*"
 
     return None
@@ -450,9 +457,11 @@ def _makeOracle(place, parameter, breakout, lead=None):
 
     if trueModel is None or falseModel is None or _isError(trueModel) or _isError(falseModel):
         return None
-    if _ratio(trueModel, _send(place, parameter, truePayload)) < UPPER_RATIO_BOUND:      # reproduce true
+    trueAgain = _send(place, parameter, truePayload)
+    if trueAgain is None or _isError(trueAgain) or _ratio(trueModel, trueAgain) < UPPER_RATIO_BOUND:      # reproduce true
         return None
-    if _ratio(falseModel, _send(place, parameter, falsePayload)) < UPPER_RATIO_BOUND:    # reproduce false
+    falseAgain = _send(place, parameter, falsePayload)
+    if falseAgain is None or _isError(falseAgain) or _ratio(falseModel, falseAgain) < UPPER_RATIO_BOUND:    # reproduce false
         return None
     if _ratio(trueModel, falseModel) >= UPPER_RATIO_BOUND:      # not separable -> can't extract reliably
         return None
@@ -791,7 +800,7 @@ def ldapScan():
 
             # Phase 2: establish a boolean oracle (authoritative).
             template, payload, breakout = _detectBoolean(place, parameter)
-            if template and breakout:
+            if template is not None and breakout:
                 found += 1
                 backend = backendHint or None
                 if conf.beep:

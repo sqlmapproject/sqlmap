@@ -203,6 +203,8 @@
 * Corrected rare wrong values with the UNION query technique. sqlmap could take the start of a value (e.g. `xxx`) for its own cut-off marker.
 * Corrected the switch `--browser` on macOS (the browser could wait for the system keychain) and on Linux without a desktop session.
 * Corrected the switch `--timeless` on Python 2 with SQLite. It always went back to the usual time-based technique.
+* Corrected the non-SQL techniques (e.g. `--nosql`, `--ldap`) for targets with an empty page as the true or false response.
+* Corrected the replacing of values with quotes, comments or CDATA sections before the injection mark (`*`) in JSON and XML bodies.
 * Corrected the start of the REST API server on macOS. It could take more than 30 seconds.
 
 ## Changed behavior

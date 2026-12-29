@@ -324,7 +324,7 @@ def _boolean(truthy, falsy):
         return None
 
     truePage2 = truthy()
-    if _ratio(truePage, truePage2) < UPPER_RATIO_BOUND:
+    if truePage2 is None or _ratio(truePage, truePage2) < UPPER_RATIO_BOUND:
         return None
 
     falsePage = falsy()
@@ -332,7 +332,7 @@ def _boolean(truthy, falsy):
         return None
 
     falsePage2 = falsy()
-    if _ratio(falsePage, falsePage2) < UPPER_RATIO_BOUND:
+    if falsePage2 is None or _ratio(falsePage, falsePage2) < UPPER_RATIO_BOUND:
         return None
 
     if _ratio(truePage, falsePage) < UPPER_RATIO_BOUND:
@@ -503,7 +503,7 @@ def _detectBoolean(place, parameter, engine):
 
     truePage = _send(place, parameter, truePayload)
     falsePage = _send(place, parameter, falsePayload)
-    if not truePage or not falsePage:
+    if truePage is None or falsePage is None:
         return None
 
     trueText, falseText = getUnicode(truePage), getUnicode(falsePage)
@@ -534,7 +534,8 @@ def _detectBoolean(place, parameter, engine):
             conditions = (str(a), "0") if engine.name == "Handlebars" else ("(%d==%d)" % (a, a), "(%d==%d)" % (a + b, a))     # Note: Handlebars doesn't have operators
             for condition, expected in zip(conditions, (True, False)):
                 payload = re.sub(r"\b(?:%s)\b" % ("[Tt]rue" if expected else "[Ff]alse"), condition, engine.booleanTrue if expected else engine.booleanFalse)
-                if (engine.trueRendered in getUnicode(_send(place, parameter, original + payload) or "")) != expected:
+                page = _send(place, parameter, original + payload)
+                if page is None or (engine.trueRendered in getUnicode(page)) != expected:
                     return None
 
     return _boolean(lambda p=truePayload: _send(place, parameter, p),
@@ -589,7 +590,7 @@ def _fingerprint(place, parameter):
             score += 3
 
         # Phase 2: Boolean oracle
-        if _detectBoolean(place, parameter, engine):
+        if _detectBoolean(place, parameter, engine) is not None:
             evidence["boolean"] = True
             score += 2
 

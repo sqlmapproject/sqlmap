@@ -386,19 +386,23 @@ def _timeControl(injection, stype):
 
     base = conf.timeSec or 5
     measurements = []
+    savedTechnique = getCurrentThreadData().technique
     setTechnique(stype)     # Note: payload is made as defined (e.g. comment) for the current technique, which is the last one used otherwise
 
-    for k in (0, base, 2 * base):
-        pushValue(conf.timeSec)
-        conf.timeSec = k
-        try:
-            query = agent.suffixQuery(agent.prefixQuery(vector.replace(INFERENCE_MARKER, "%d=%d" % (n, n))))
-            Request.queryPage(agent.payload(newValue=query), timeBasedCompare=True, raise404=False, silent=True)
-            measurements.append((k, getCurrentThreadData().lastQueryDuration))
-        except Exception:
-            measurements.append((k, None))
-        finally:
-            conf.timeSec = popValue()
+    try:
+        for k in (0, base, 2 * base):
+            pushValue(conf.timeSec)
+            conf.timeSec = k
+            try:
+                query = agent.suffixQuery(agent.prefixQuery(vector.replace(INFERENCE_MARKER, "%d=%d" % (n, n))))
+                Request.queryPage(agent.payload(newValue=query), timeBasedCompare=True, raise404=False, silent=True)
+                measurements.append((k, getCurrentThreadData().lastQueryDuration))
+            except Exception:
+                measurements.append((k, None))
+            finally:
+                conf.timeSec = popValue()
+    finally:
+        setTechnique(savedTechnique)
 
     rows.extend(["injected delay of %ds" % k, "%.2fs" % d if d is not None else "no response"] for k, d in measurements)
 

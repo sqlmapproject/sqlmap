@@ -5,7 +5,6 @@ Copyright (c) 2006-2026 sqlmap developers (https://sqlmap.org)
 See the file 'LICENSE' for copying permission
 """
 
-import json
 import re
 
 from lib.core.common import Backend
@@ -19,6 +18,7 @@ from lib.core.common import hashDBRetrieve
 from lib.core.common import isDBMSVersionAtLeast
 from lib.core.common import isNumber
 from lib.core.common import isTechniqueAvailable
+from lib.core.common import jsonValueParts
 from lib.core.common import maskNested
 from lib.core.common import randomInt
 from lib.core.common import randomStr
@@ -28,6 +28,7 @@ from lib.core.common import singleTimeWarnMessage
 from lib.core.common import splitFields
 from lib.core.common import unArrayizeValue
 from lib.core.common import urlencode
+from lib.core.common import xmlValueStart
 from lib.core.common import zeroDepthSearch
 from lib.core.compat import xrange
 from lib.core.convert import encodeBase64
@@ -168,20 +169,11 @@ class Agent(object):
             origValue = origValue.split(kb.customInjectionMark)[0]
             # Note: original value is taken in its raw (decoded) form, as the whole payload (including it) gets (re)encoded later on (connect.py)
             if kb.postHint in (POST_HINT.SOAP, POST_HINT.XML):
-                origValue = re.split(r"['\">]", origValue)[-1]
+                origValue = origValue[xmlValueStart(origValue):]
                 lookupValue = origValue
                 origValue = htmlUnescape(origValue) if '&' in origValue else origValue
             elif kb.postHint in (POST_HINT.JSON, POST_HINT.JSON_LIKE, POST_HINT.GRPC_WEB):
-                match = re.search(r"['\"]", re.sub(r"(?s)([\"'])(?:(?!\1)[^\\]|\\.)*\1", "", origValue))
-                quote = match.group(0) if match else '"'
-                bareValue = match is None  # Note: e.g. number, boolean or null (i.e. not inside of a string)
-                origValue = extractRegexResult(r"(?P<result>[^\s\[\]{},:]*)\Z" if bareValue else r"(?P<result>[^%s]*)\Z" % quote, origValue)
-                lookupValue = origValue
-                if quote == '"' and kb.postHint != POST_HINT.JSON_LIKE and '\\' in (origValue or ""):
-                    try:
-                        origValue = json.loads('"%s"' % origValue)
-                    except ValueError:
-                        pass
+                lookupValue, origValue, bareValue = jsonValueParts(origValue, kb.postHint == POST_HINT.JSON_LIKE)
             else:
                 _ = extractRegexResult(r"(?s)(?P<result>[^\s<>{}();'\"&]+\Z)", origValue) or ""
                 origValue = _.split('=', 1)[1] if '=' in _ else _

@@ -198,7 +198,7 @@ def _probeError(place, parameter):
 
     for suffix in ("'", '"', "'||", " and", ")"):
         broken = _send(place, parameter, original + suffix, errorBody=True)
-        if not broken or _ratio(normal, broken) >= UPPER_RATIO_BOUND:
+        if broken is None or _ratio(normal, broken) >= UPPER_RATIO_BOUND:
             continue
         backend = _backendFromError(broken)
         if backend and not _isError(normal):
@@ -214,13 +214,15 @@ def _boolean(truthy, falsy):
     truePage = truthy()
     if truePage is None or _isError(truePage):
         return None
-    if _ratio(truePage, truthy()) < UPPER_RATIO_BOUND:
+    truePage2 = truthy()
+    if truePage2 is None or _isError(truePage2) or _ratio(truePage, truePage2) < UPPER_RATIO_BOUND:
         return None
 
     falsePage = falsy()
     if falsePage is None or _isError(falsePage):
         return None
-    if _ratio(falsePage, falsy()) < UPPER_RATIO_BOUND:
+    falsePage2 = falsy()
+    if falsePage2 is None or _isError(falsePage2) or _ratio(falsePage, falsePage2) < UPPER_RATIO_BOUND:
         return None
 
     # honor an explicit user oracle (--string/--not-string/--regexp) over raw similarity
@@ -254,7 +256,7 @@ def _detectBoolean(place, parameter):
         template = _boolean(lambda p=truePayload: _send(place, parameter, p),
                             lambda p=falsePayload: _send(place, parameter, p))
         boundary = Boundary(prefix, suffix, sentinel)
-        if template and _evaluated(place, parameter, template, falsePayload, lambda _: _wrap(_base(boundary, original), boundary, _)):
+        if template is not None and _evaluated(place, parameter, template, falsePayload, lambda _: _wrap(_base(boundary, original), boundary, _)):
             return template, truePayload, boundary
 
     return None, None, None
@@ -300,7 +302,7 @@ def _confirmHql(place, parameter, boundary, original):
     base = _base(boundary, original)
     for truePred, falsePred in _HQL_PREDICATES:
         if _boolean(lambda p=_wrap(base, boundary, truePred): _send(place, parameter, p),
-                    lambda p=_wrap(base, boundary, falsePred): _send(place, parameter, p)):
+                    lambda p=_wrap(base, boundary, falsePred): _send(place, parameter, p)) is not None:
             return True
     return False
 
@@ -332,9 +334,11 @@ def _makeOracle(place, parameter, boundary, original):
 
     if trueTemplate is None or falseTemplate is None or _isError(trueTemplate) or _isError(falseTemplate):
         return None
-    if _ratio(trueTemplate, _send(place, parameter, truePayload)) < UPPER_RATIO_BOUND:      # reproduce true
+    trueAgain = _send(place, parameter, truePayload)
+    if trueAgain is None or _isError(trueAgain) or _ratio(trueTemplate, trueAgain) < UPPER_RATIO_BOUND:      # reproduce true
         return None
-    if _ratio(falseTemplate, _send(place, parameter, falsePayload)) < UPPER_RATIO_BOUND:    # reproduce false
+    falseAgain = _send(place, parameter, falsePayload)
+    if falseAgain is None or _isError(falseAgain) or _ratio(falseTemplate, falseAgain) < UPPER_RATIO_BOUND:    # reproduce false
         return None
     if _ratio(trueTemplate, falseTemplate) >= UPPER_RATIO_BOUND:      # not separable -> can't extract
         return None
@@ -601,7 +605,7 @@ def hqlScan():
                 logger.info("%s parameter '%s' reaches an ORM query parser (back-end: '%s')" % (place, parameter, backendHint))
 
             template, payload, boundary = _detectBoolean(place, parameter)
-            if not template:
+            if template is None:
                 if backendHint:
                     logger.info("%s parameter '%s' triggers ORM parser errors, but no boolean-based blind injection could be established" % (place, parameter))
                 continue

@@ -213,9 +213,11 @@ def _probeError(place, parameter):
 
     original = _originalValue(place, parameter) or "1"
     normal = _send(place, parameter, original, raw=True)
+    if normal is None:
+        return None, None
     for suffix in ("'", '"', ")", " eq "):
         broken = _send(place, parameter, original + suffix, raw=True)
-        if not broken or _ratio(normal, broken) >= UPPER_RATIO_BOUND:
+        if broken is None or _ratio(normal, broken) >= UPPER_RATIO_BOUND:
             continue
         backend = _backendFromError(broken)
         if backend and not _isError(normal):
@@ -227,12 +229,14 @@ def _boolean(truthy, falsy):
     truePage = truthy()
     if truePage is None or _isError(truePage):
         return None
-    if _ratio(truePage, truthy()) < UPPER_RATIO_BOUND:
+    truePage2 = truthy()
+    if truePage2 is None or _isError(truePage2) or _ratio(truePage, truePage2) < UPPER_RATIO_BOUND:
         return None
     falsePage = falsy()
     if falsePage is None or _isError(falsePage):
         return None
-    if _ratio(falsePage, falsy()) < UPPER_RATIO_BOUND:
+    falsePage2 = falsy()
+    if falsePage2 is None or _isError(falsePage2) or _ratio(falsePage, falsePage2) < UPPER_RATIO_BOUND:
         return None
     if userOracleActive():
         return truePage if (userDecision(truePage) is True and userDecision(falsePage) is False) else None
@@ -258,7 +262,7 @@ def _detectBoolean(place, parameter):
         template = _boolean(lambda p=truePayload: _send(place, parameter, p),
                             lambda p=falsePayload: _send(place, parameter, p))
         boundary = Boundary(prefix, suffix)
-        if template and _evaluated(place, parameter, template, falsePayload, lambda _: _wrap(boundary, _)):
+        if template is not None and _evaluated(place, parameter, template, falsePayload, lambda _: _wrap(boundary, _)):
             return template, truePayload, boundary
     return None, None, None
 
@@ -279,7 +283,7 @@ _ODATA_PREDICATES = (
 def _confirmOData(place, parameter, boundary):
     for truePred, falsePred in _ODATA_PREDICATES:
         if _boolean(lambda p=_wrap(boundary, truePred): _send(place, parameter, p),
-                    lambda p=_wrap(boundary, falsePred): _send(place, parameter, p)):
+                    lambda p=_wrap(boundary, falsePred): _send(place, parameter, p)) is not None:
             return True
     return False
 
@@ -325,9 +329,11 @@ def _makeOracle(place, parameter, boundary, truePredicate="(1 eq 1)"):
 
     if trueTemplate is None or falseTemplate is None or _isError(trueTemplate) or _isError(falseTemplate):
         return None
-    if _ratio(trueTemplate, _send(place, parameter, truePayload)) < UPPER_RATIO_BOUND:
+    trueAgain = _send(place, parameter, truePayload)
+    if trueAgain is None or _isError(trueAgain) or _ratio(trueTemplate, trueAgain) < UPPER_RATIO_BOUND:
         return None
-    if _ratio(falseTemplate, _send(place, parameter, falsePayload)) < UPPER_RATIO_BOUND:
+    falseAgain = _send(place, parameter, falsePayload)
+    if falseAgain is None or _isError(falseAgain) or _ratio(falseTemplate, falseAgain) < UPPER_RATIO_BOUND:
         return None
     if _ratio(trueTemplate, falseTemplate) >= UPPER_RATIO_BOUND:
         return None
@@ -620,7 +626,7 @@ def odataScan():
                 logger.info("%s parameter '%s' reaches an OData service (framework: '%s')" % (place, parameter, backendHint))
 
             template, payload, boundary = _detectBoolean(place, parameter)
-            if not template:
+            if template is None:
                 continue
 
             isOData = _confirmOData(place, parameter, boundary) or bool(backendHint)

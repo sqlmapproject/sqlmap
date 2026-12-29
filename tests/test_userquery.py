@@ -364,6 +364,14 @@ class TestForgeUserQuery(unittest.TestCase):
         set_dbms(DBMS.MYSQL)
         self.assertEqual(cleanStatement("select \"it's\", \"a\""), "select 'it''s', \"a\"")
 
+    def test_mysql_backslash_escaped_quotes(self):
+        set_dbms(DBMS.MYSQL)
+        for query, expected in (
+            ("select 'it\\'s ORDER BY x' from t order by y", "select '________________' from t order by y"),
+            ("select 'C:\\\\' from t order by y", "select '____' from t order by y"),
+        ):
+            self.assertEqual(maskNested(query), expected)
+
     def test_mssql_bracketed_names(self):
         set_dbms(DBMS.MSSQL)
         self.assertEqual(cleanStatement("select [a  --b] ,\n c -- d"), "select [a  --b] , c")

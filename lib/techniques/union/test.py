@@ -401,8 +401,8 @@ def _unionPosition(comment, place, parameter, prefix, suffix, count, where=PAYLO
             if vector:
                 Backend.setDbms(dbms)
 
-        if wrapper and not vector:
-            kb.unionTemplate = None
+        if wrapper:
+            kb.unionTemplate = vector[-1] if vector else None     # Note: search could have continued after the found one
 
     return validPayload, vector
 

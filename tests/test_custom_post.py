@@ -82,6 +82,30 @@ class TestCustomPostHelpers(unittest.TestCase):
             self.assertEqual(nonsql.customPostPayload(PLACE.CUSTOM_POST, parameter, expectedOriginal + "X"),
                              expectedPayload, body)
 
+    def test_json_bare_values_are_quoted_on_replacement(self):
+        for body, parameter, original, expected in (
+            ('{"id":1.5*}', "JSON id", "1.5", '{"id":"PAYLOAD"}'),
+            ('{"id":true*}', "JSON id", "true", '{"id":"PAYLOAD"}'),
+            ('{"id":null*}', "JSON id", "null", '{"id":"PAYLOAD"}'),
+            ('{"x":1,"id":2.5*}', "JSON id", "2.5", '{"x":1,"id":"PAYLOAD"}'),
+            ("{'id':1.5*}", "JSON-like id", "1.5", "{'id':'PAYLOAD'}"),
+        ):
+            hint = POST_HINT.JSON_LIKE if parameter.startswith("JSON-like") else POST_HINT.JSON
+            self._set(body, parameter, hint)
+            self.assertEqual(nonsql.customPostOriginalValue(PLACE.CUSTOM_POST, parameter), original, body)
+            self.assertEqual(nonsql.customPostPayload(PLACE.CUSTOM_POST, parameter, "PAYLOAD"), expected, body)
+
+    def test_json_bare_number_replacement(self):
+        self._set('{"id":1.5*}', "JSON id", POST_HINT.JSON)
+        self.assertEqual(nonsql.customPostPayload(PLACE.CUSTOM_POST, "JSON id", "2.5"), '{"id":2.5}')
+
+    def test_json_escaped_quote_value_replaced_whole(self):
+        body = '{"name":"O\\"Brien*","role":"user"}'
+        self._set(body, "JSON name", POST_HINT.JSON)
+        self.assertEqual(nonsql.customPostOriginalValue(PLACE.CUSTOM_POST, "JSON name"), 'O"Brien')
+        self.assertEqual(nonsql.customPostPayload(PLACE.CUSTOM_POST, "JSON name", 'O"BrienX'),
+                         '{"name":"O\\"BrienX","role":"user"}')
+
 
 class TestJsonBareValues(unittest.TestCase):
     """SQLi payload for a value outside of a string (e.g. number, boolean, null) has to be sent as a string (otherwise malformed)"""
@@ -121,6 +145,30 @@ class TestJsonBareValues(unittest.TestCase):
                 conf.parameters, conf.paramDict = {PLACE.CUSTOM_POST: body}, {PLACE.CUSTOM_POST: {"JSON-like b": body}}
                 self.assertEqual(agent.removePayloadDelimiters(agent.payload(PLACE.CUSTOM_POST, "JSON-like b", newValue=" AND 3=3", where=1)), expected % ("%s AND 3=3" % original))
                 self.assertEqual(agent.removePayloadDelimiters(agent.payload(PLACE.CUSTOM_POST, "JSON-like b", newValue="7 AND 3=3", where=3)), expected % "7 AND 3=3")
+        finally:
+            conf.parameters, conf.paramDict, kb.customInjectionMark, kb.postHint, kb.injection.place, kb.injection.parameter = saved
+
+    def test_full_replacement_uses_whole_original_value(self):
+        from lib.core.agent import agent
+        from lib.core.enums import PAYLOAD
+
+        saved = (conf.get("parameters"), conf.get("paramDict"), kb.get("customInjectionMark"), kb.get("postHint"), kb.injection.place, kb.injection.parameter)
+        kb.customInjectionMark, kb.injection.place, kb.injection.parameter = "*", None, None
+        try:
+            for hint, body, expected in (
+                (POST_HINT.XML, "<root><n>O'Brien*</n></root>", "<root><n>7</n></root>"),
+                (POST_HINT.XML, '<root><n>a>b*</n></root>', "<root><n>7</n></root>"),
+                (POST_HINT.XML, "<root><item id='say \"hi\"*'/></root>", "<root><item id='7'/></root>"),
+                (POST_HINT.XML, "<root><!-- it's --><n>x*</n></root>", "<root><!-- it's --><n>7</n></root>"),
+                (POST_HINT.XML, "<root><a><![CDATA[it's]]></a><n>x*</n></root>", "<root><a><![CDATA[it's]]></a><n>7</n></root>"),
+                (POST_HINT.XML, "<root><n><![CDATA[it's*]]></n></root>", "<root><n><![CDATA[7]]></n></root>"),
+                (POST_HINT.XML, "<?xml version='1.0'?><n>x*</n>", "<?xml version='1.0'?><n>7</n>"),
+                (POST_HINT.JSON, '{"id":"O\\"Brien*"}', '{"id":"7"}'),
+                (POST_HINT.JSON, '{"id":"a\\\\*"}', '{"id":"7"}'),
+            ):
+                kb.postHint = hint
+                conf.parameters, conf.paramDict = {PLACE.CUSTOM_POST: body}, {PLACE.CUSTOM_POST: {"X": body}}
+                self.assertEqual(agent.removePayloadDelimiters(agent.payload(PLACE.CUSTOM_POST, "X", "", "7", PAYLOAD.WHERE.REPLACE)), expected, body)
         finally:
             conf.parameters, conf.paramDict, kb.customInjectionMark, kb.postHint, kb.injection.place, kb.injection.parameter = saved
 
