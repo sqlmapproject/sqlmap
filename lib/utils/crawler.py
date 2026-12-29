@@ -257,11 +257,13 @@ def crawl(target, post=None, cookie=None):
                     except ValueError:
                         pass
                 elif isinstance(content, six.text_type):
-                    # base for resolving links AND forms: the redirect target (if any), refined by <base href>
-                    # below; defined before the try so the 'finally' can rely on it even if parsing fails
-                    linkBase = current
+                    # base for resolving links: the redirect target (if any), refined by <base href> below;
+                    # defined before the try so the 'finally' can rely on it even if parsing fails
+                    # Note: forms are resolved by findPageForms() itself, against the document URL (pageURL)
+                    pageURL = current
                     if threadData.lastRedirectURL and threadData.lastRedirectURL[0] == threadData.lastRequestUID:
-                        linkBase = threadData.lastRedirectURL[1]
+                        pageURL = threadData.lastRedirectURL[1]
+                    linkBase = pageURL
                     try:
                         tags = list(re.finditer(r'(?i)\s(?:href|src)\s*=\s*(["\'])(?P<href>(?:(?!\1)[^<>])+)', content))     # Note: the other quote can be a regular part of the value (e.g. "?name=O'Reilly&id=1")
                         tags += re.finditer(r'(?i)\s(?:href|src)\s*=\s*(?P<href>[^\s>"\']+)', content)     # Note: unquoted attribute values
@@ -332,7 +334,7 @@ def crawl(target, post=None, cookie=None):
                         pass
                     finally:
                         if conf.forms:
-                            threadData.shared.formsFound |= len(findPageForms(content, linkBase, False, True)) > 0
+                            threadData.shared.formsFound |= len(findPageForms(content, pageURL, False, True)) > 0
 
                 if conf.verbose in (1, 2):
                     threadData.shared.count += 1

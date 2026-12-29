@@ -5434,6 +5434,11 @@ def findPageForms(content, url, raiseException=False, addToTargets=False):
 
     for form in forms or []:
         try:
+            # Note: relative <base href> (e.g. '/app/') is used as-is by clientform, leaving form.action
+            # relative (Request() then raises 'unknown url type'), so resolve it against the document URL
+            if form.action:
+                form.action = _urllib.parse.urljoin(response.geturl(), form.action)
+
             for control in form.controls:
                 if hasattr(control, "items") and not any((control.disabled, control.readonly)):
                     # if control has selectable items select first non-disabled

@@ -1038,6 +1038,19 @@ class TestFindPageForms(unittest.TestCase):
         html = "".join('<form action="/%d.php" method="POST"><input name="id" value="1"></form>' % _ for _ in range(10))
         self.assertEqual([_[0] for _ in findPageForms(html, "http://www.site.com")], ["http://www.site.com/%d.php" % _ for _ in range(10)])
 
+    def test_relative_base_href(self):
+        # a relative <base href> must be resolved against the page URL (clientform used it as-is, leaving the
+        # action relative, so form.click() failed with 'unknown url type' and the form was dropped)
+        for base, action, expected in (
+            ("/app/", "login.php", "http://www.site.com/app/login.php"),
+            ("sub/", "login.php", "http://www.site.com/dir/sub/login.php"),
+            ("/app/", "", "http://www.site.com/app/"),
+        ):
+            html = ('<html><head><base href="%s"></head><body><form action="%s" method="POST">'
+                    '<input name="user" value="1"></form></body></html>' % (base, action))
+            forms = findPageForms(html, "http://www.site.com/dir/page.php", True)
+            self.assertEqual(forms, set([(expected, "POST", "user=1", None, None)]))
+
     def test_get_form_discovered(self):
         html = ('<html><form action="/search" method="GET">'
                 '<input type="text" name="q" value="x">'
