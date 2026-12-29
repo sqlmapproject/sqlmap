@@ -85,6 +85,7 @@ from lib.core.settings import PARTIAL_HEX_VALUE_MARKER
 from lib.core.settings import PARTIAL_VALUE_MARKER
 from lib.core.settings import PAYLOAD_DELIMITER
 from lib.core.settings import RANDOM_INTEGER_MARKER
+from lib.core.settings import UNREACHABLE_POSITION
 from lib.core.settings import VALID_TIME_CHARS_RUN_THRESHOLD
 from lib.core.threads import _SequenceMatcher
 from lib.core.threads import getCurrentThreadData
@@ -102,6 +103,9 @@ from thirdparty import six
 _HUFFMAN_FALLBACK = object()
 
 class _LowCardHit(Exception):
+    pass
+
+class _FailingQuery(Exception):
     pass
 
 # Cache of character-level Markov priors keyed by (order, scale, dbms); built once per process
@@ -1057,6 +1061,12 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
                     hits, tries = kb.dumpMatch["accuracy"].get(accuracyKey, (1, 2))
                     kb.dumpMatch["accuracy"][accuracyKey] = (hits + (actual == predicted), tries + 1)
 
+        def endPayload(idx):
+            if charOperand is not None:
+                return _charEndPayload(payload, charOperand, expressionUnescaped, idx)
+            else:
+                return safeStringFormat(payload, (expressionUnescaped, idx, 0))
+
         def queryMembership(forgedPayload):
             """
             Note: Huffman retrieval has no per-character validation, hence a transient response resembling neither
@@ -1075,8 +1085,13 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
             else:
                 kb.trueTemplate = kb.falseTemplate = None   # Note: models are not representative (e.g. dynamic page)
 
-            if kb.trueAnswers >= ORACLE_TRUE_STREAK and not _checkOracle(timeBasedCompare):
-                recovered.append(True)  # Note: everything retrieved in the meantime could be junk
+            if kb.trueAnswers >= ORACLE_TRUE_STREAK:
+                if not _checkOracle(timeBasedCompare):
+                    recovered.append(True)  # Note: everything retrieved in the meantime could be junk
+                elif length is None:
+                    incrementCounter(getTechnique())
+                    if Request.queryPage(endPayload(UNREACHABLE_POSITION), timeBasedCompare=timeBasedCompare, raise404=False):
+                        raise _FailingQuery()   # Note: response to the query itself (e.g. DBMS error) looks like TRUE
 
             return result
 
@@ -1086,12 +1101,7 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
             i.e. length >= idx for the '%c' character-comparison templates)
             """
 
-            if charOperand is not None:
-                forgedPayload = _charEndPayload(payload, charOperand, expressionUnescaped, idx)
-            else:
-                forgedPayload = safeStringFormat(payload, (expressionUnescaped, idx, 0))
-
-            return queryMembership(forgedPayload)
+            return queryMembership(endPayload(idx))
 
         def huffmanChar(idx):
             """
@@ -1821,6 +1831,8 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
 
     except _LowCardHit:
         pass
+    except _FailingQuery:
+        finalValue, partialValue = None, ""     # Note: not to be stored
     except KeyboardInterrupt:
         abortedFlag = True
     finally:

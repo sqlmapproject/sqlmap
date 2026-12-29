@@ -2077,6 +2077,15 @@ class TestAttachedShortOptions(unittest.TestCase):
         self.assertIn("X-Baz: qux", args.headers)
         self.assertTrue(args.batch)
 
+    def test_value_of_previous_option(self):
+        from lib.parse.cmdline import cmdLineParser
+
+        args = cmdLineParser(["sqlmap.py", "-u", "http://a/?id=1", "--prefix", "-Hello", "--suffix", "-zbat"])
+
+        self.assertEqual((args.prefix, args.suffix), ("-Hello", "-zbat"))
+        self.assertFalse(args.headers)
+        self.assertFalse(args.batch)
+
 
 class TestSocketPreConnect(unittest.TestCase):
     def test_closed_connection_is_not_used(self):

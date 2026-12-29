@@ -121,9 +121,9 @@ class Fingerprint(GenericFingerprint):
                 fork = FORK.DORIS
             elif inject.checkBooleanExpression("@@VERSION_COMMENT LIKE '%StarRocks%'"):
                 fork = FORK.STARROCKS
-            elif inject.checkBooleanExpression("GEOGRAPHY_AREA(NULL) IS NULL"):         # Note: GEOGRAPHY_AREA() is MemSQL specific
+            elif inject.checkBooleanExpression("GEOGRAPHY_AREA(NULL) IS NULL") and not inject.checkBooleanExpression("GEOGRAPHY_AREA(NULL) IS NOT NULL"):         # Note: GEOGRAPHY_AREA() is MemSQL specific
                 fork = FORK.MEMSQL
-            elif inject.checkBooleanExpression("AURORA_VERSION() LIKE '%'"):            # Reference: https://aws.amazon.com/premiumsupport/knowledge-center/aurora-version-number/
+            elif inject.checkBooleanExpression("AURORA_VERSION() LIKE '%'") and not inject.checkBooleanExpression("AURORA_VERSION() IS NULL"):            # Reference: https://aws.amazon.com/premiumsupport/knowledge-center/aurora-version-number/
                 fork = FORK.AURORA
             else:
                 fork = ""

@@ -1118,6 +1118,10 @@ def cmdLineParser(argv=None):
         longOptions = set(re.findall(r"\-\-([^= ]+?)=", parser.format_help()))
         longSwitches = set(re.findall(r"\-\-([^= ]+?)\s", parser.format_help()))
 
+        # Returns the attached value (e.g. -H'X-Foo: bar'), if it's not a value of the previous option (e.g. --data -Hello=1)
+        def attachedValue(i, option):
+            return argv[i][2:] if argv[i].startswith(option) and not (i > 0 and argv[i - 1].startswith("--") and argv[i - 1][2:] in longOptions) else ""
+
         for i in xrange(len(argv)):
             # Reference: https://en.wiktionary.org/wiki/-
             argv[i] = re.sub(u"\\A(\u2010|\u2013|\u2212|\u2014|\u4e00|\u1680|\uFE63|\uFF0D)+", lambda match: '-' * len(match.group(0)), argv[i])
@@ -1135,10 +1139,10 @@ def cmdLineParser(argv=None):
             elif len(argv[i]) > 1 and u"\uff0c" in argv[i].split('=', 1)[-1]:
                 dataToStdout("[!] copy-pasting non-console comma characters from the Internet is not supported (%s)\n" % argv[i])
                 raise SystemExit
-            elif argv[i].startswith("-H") and len(argv[i]) > 2 and not argv[i].startswith("-H="):
+            elif attachedValue(i, "-H") and not argv[i].startswith("-H="):
                 # Note: attached form (e.g. -H'X-Foo: bar', as with curl) - dest 'header' is not read downstream,
                 # so it has to be collected here, same as the separated form below
-                extraHeaders.append(argv[i][2:])
+                extraHeaders.append(attachedValue(i, "-H"))
             elif re.search(r"\A-\w=.+", argv[i]):
                 dataToStdout("[!] potentially miswritten (illegal '=') short option detected ('%s')\n" % argv[i])
                 raise SystemExit
@@ -1237,8 +1241,8 @@ def cmdLineParser(argv=None):
         for i in xrange(len(argv)):
             if argv[i] == "-z" and i + 1 < len(argv):
                 expandMnemonics(argv[i + 1], parser, args)
-            elif argv[i].startswith("-z") and len(argv[i]) > 2:  # Note: attached form (e.g. -zbat)
-                expandMnemonics(argv[i][2:], parser, args)
+            elif attachedValue(i, "-z"):  # Note: attached form (e.g. -zbat)
+                expandMnemonics(attachedValue(i, "-z"), parser, args)
 
         if args.dummy:
             args.url = args.url or DUMMY_URL

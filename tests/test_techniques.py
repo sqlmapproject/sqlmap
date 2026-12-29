@@ -2367,6 +2367,14 @@ class TestValueParallelVerification(unittest.TestCase):
         for key in self._savedConf:
             conf[key] = self._savedConf[key]
 
+    def test_derived_table(self):
+        saved, kb.derivedTables = kb.derivedTables, {"users": True}
+        try:
+            self.assertEqual(inject._threadedInferenceValues(lambda index: "SELECT id FROM users LIMIT %d,1" % index, [0], dump=True), ["cat"])
+            self.assertEqual(self.requests[0], "SELECT id FROM (SELECT * FROM users HAVING 1)users LIMIT 0,1")
+        finally:
+            kb.derivedTables = saved
+
     def test_corrupted_value_is_extracted_anew(self):
         self.assertEqual(inject._threadedInferenceValues(lambda index: "q%d" % index, [0]), ["cat"])
         self.assertEqual(len(self.requests), 2)
@@ -2478,6 +2486,7 @@ class TestInferenceProxy(unittest.TestCase):
         # time-based costs (at least) a whole '--time-sec' for each empty value
         saved = save_attrs(inject, "_goInferenceProxy", "isTechniqueAvailable")
         savedAnswers, savedTechnique, used = kb.knownAnswers, inject.getTechnique(), []
+        savedTables, kb.derivedTables = kb.derivedTables, {"users": False}
         set_dbms("MySQL")
         try:
             inject.isTechniqueAvailable = lambda technique: technique in (PAYLOAD.TECHNIQUE.BOOLEAN, PAYLOAD.TECHNIQUE.TIME)
@@ -2488,7 +2497,39 @@ class TestInferenceProxy(unittest.TestCase):
                 self.assertIsNone(inject.getValue("SELECT name FROM users LIMIT 0,1", dump=True))
                 self.assertEqual(used, expected)
         finally:
-            kb.knownAnswers = savedAnswers
+            kb.knownAnswers, kb.derivedTables = savedAnswers, savedTables
+            inject.setTechnique(savedTechnique)
+            restore_attrs(saved)
+
+    def test_table_changed_by_vulnerable_statement(self):
+        # MySQL: "You can't specify target table 'users' for update in FROM clause"
+        saved = save_attrs(inject, "_goInferenceProxy", "isTechniqueAvailable")
+        savedTechnique, savedTables, used = inject.getTechnique(), kb.derivedTables, []
+        set_dbms("MySQL")
+        try:
+            kb.derivedTables = {}
+            inject.isTechniqueAvailable = lambda technique: technique == PAYLOAD.TECHNIQUE.BOOLEAN
+
+            def _(query, *args):
+                used.append(query)
+                return "13" if "FROM (SELECT * FROM db.users HAVING 1)users" in query else None
+
+            inject._goInferenceProxy = _
+            self.assertEqual(inject.getValue("SELECT COUNT(*) FROM db.users"), "13")
+            self.assertEqual(inject.getValue("SELECT COUNT(*) FROM db.users WHERE id>1"), "13")
+            self.assertEqual(len(used), 3)
+
+            del used[:]
+            for i in range(2):      # Note: other (e.g. empty) tables are tried only once
+                self.assertIsNone(inject.getValue("SELECT name FROM db.empty LIMIT 0,1"))
+            self.assertEqual([_.count("HAVING 1") for _ in used], [0, 1, 0])
+
+            for query in ("SELECT table_name FROM INFORMATION_SCHEMA.TABLES", "SELECT 1 FROM DUAL", "SELECT a.id FROM db.foo a,db.bar b"):
+                del used[:]
+                self.assertIsNone(inject.getValue(query))
+                self.assertEqual(len(used), 1)
+        finally:
+            kb.derivedTables = savedTables
             inject.setTechnique(savedTechnique)
             restore_attrs(saved)
 

@@ -63,6 +63,7 @@ from lib.core.exception import SqlmapConnectionException
 from lib.core.exception import SqlmapDataException
 from lib.core.exception import SqlmapNotVulnerableException
 from lib.core.exception import SqlmapUserQuitException
+from lib.core.settings import DERIVABLE_TABLE_REGEX
 from lib.core.settings import GET_VALUE_UPPERCASE_KEYWORDS
 from lib.core.settings import IS_TTY
 from lib.core.settings import INFERENCE_MARKER
@@ -526,7 +527,7 @@ def _threadedInferenceValues(exprBuilder, indices, context=None, charsetType=Non
                 except StopIteration:
                     break
 
-            expression = exprBuilder(indices[slot])
+            expression = agent.deriveTables(exprBuilder(indices[slot]))
             try:
                 count, value = bisection(payload, expression, length=None, charsetType=charsetType, dump=dump)
                 # Self-verify each value: sustained concurrent boolean load on a flaky/WAF'd target can flip
@@ -715,7 +716,11 @@ def getValue(expression, blind=True, union=True, error=True, time=True, fromUser
 
         elif any(isTechniqueAvailable(_) for _ in getPublicTypeMembers(PAYLOAD.TECHNIQUE, onlyValues=True)):
             query = cleanQuery(expression)
-            query = expandAsteriskForColumns(query)
+            query = agent.deriveTables(expandAsteriskForColumns(query))
+
+            if expected == EXPECTED.BOOL:
+                booleanExpression, forgeCaseExpression = agent.deriveTables(booleanExpression), agent.deriveTables(forgeCaseExpression)
+
             value = None
             found = False
             count = 0
@@ -851,6 +856,16 @@ def getValue(expression, blind=True, union=True, error=True, time=True, fromUser
             getCurrentThreadData().disableStdOut = popValue()
 
     kb.safeCharEncode = False
+
+    if value is None and Backend.isDbms(DBMS.MYSQL) and not any((conf.direct, conf.offline, kb.testMode, expectingNone, expected == EXPECTED.BOOL)):
+        # Note: table could be the one that is being changed by the vulnerable statement (i.e. "You can't specify target table ... for update in FROM clause")
+        tables = [_.group("table") for _ in re.finditer(DERIVABLE_TABLE_REGEX, cleanQuery(expression)) if _.group("table") not in kb.derivedTables]
+        if tables:
+            kb.derivedTables.update((_, True) for _ in tables)
+            value = getValue(expression, blind, union, error, time, fromUser, expected, batch, unpack, resumeValue, charsetType, firstChar, lastChar, dump, suppressOutput, expectingNone, safeCharEncode)
+            if value is None:
+                kb.derivedTables.update((_, False) for _ in tables)
+            return value
 
     if not any((kb.testMode, conf.dummy, conf.offline, conf.noCast, conf.hexConvert)) and value is None and Backend.getDbms() and conf.dbmsHandler and kb.fingerprinted:
         if conf.abortOnEmpty:

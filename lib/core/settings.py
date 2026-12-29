@@ -19,7 +19,7 @@ from lib.core.enums import OS
 from thirdparty import six
 
 # sqlmap version (<major>.<minor>.<month>.<monthly commit>)
-VERSION = "1.10.12.463"
+VERSION = "1.10.12.464"
 TYPE = "dev" if VERSION.count('.') > 2 and VERSION.split('.')[-1] != '0' else "stable"
 TYPE_COLORS = {"dev": 33, "stable": 90, "pip": 34}
 VERSION_STRING = "sqlmap/%s#%s" % ('.'.join(VERSION.split('.')[:-1]) if VERSION.count('.') > 2 and VERSION.split('.')[-1] == '0' else VERSION, TYPE)
@@ -715,8 +715,11 @@ ORACLE_LITMUS_CHECK_EVERY = 25
 # Number of consecutive TRUE answers in blind retrieval after which it is being checked whether the target still gives FALSE ones
 ORACLE_TRUE_STREAK = 16
 
+# Character position (in blind retrieval) that no value can have, used for recognition of failing queries (Note: has to fit into a 32-bit integer)
+UNREACHABLE_POSITION = 10 ** 9
+
 # Regular expression recognizing a quote (in tamper scripts) as an opening one, by the SQL preceding it
-OPENING_QUOTE_REGEX = r"(?i)\s[^'\"]*(?:[=(,<>]|\b(?:LIKE|SELECT|THEN|ELSE)\b)\s*(?=['\"]?\Z)"
+OPENING_QUOTE_REGEX = r"(?i)\s[^'\"]*(?:[=(,<>]|(?:;|\b(?:AND|OR|UNION|CASE|WHERE|HAVING|SELECT)\b)[^'\"]*\b(?:LIKE|SELECT|THEN|ELSE)\b)\s*(?=['\"]?\Z)"
 
 # Whole-value guessing only starts once some value has repeated (proof the column is low-cardinality), so
 # an all-unique column - primary key, hash, free text - never wastes a probe. Once armed, at most this
@@ -1698,6 +1701,9 @@ MAX_CONNECTION_TOTAL_SIZE = 100 * 1024 * 1024
 
 # Maximum number of requests served over a single persistent (Keep-Alive) connection before it is recycled
 KEEPALIVE_MAX_REQUESTS = 1000
+
+# Regular expression used for recognition of (non-system) MySQL tables which can be replaced with derived ones (Note: without an alias)
+DERIVABLE_TABLE_REGEX = r"(?i)\bFROM (?P<table>(?!`?(?:INFORMATION_SCHEMA|PERFORMANCE_SCHEMA|mysql|sys)`?\.|DUAL\b)(?:(?:`[^`]+`|[\w$]+)\.)?(?P<name>`[^`]+`|[\w$]+))(?=\Z|\)| (?:WHERE|ORDER|GROUP|HAVING|LIMIT)\b)"
 
 # Maximum idle time (in seconds) a pooled persistent (Keep-Alive) connection is considered reusable before being recycled
 KEEPALIVE_IDLE_TIMEOUT = 30

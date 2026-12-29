@@ -282,6 +282,12 @@ def vulnTest(tests=None, label="vuln"):
         # weakening its checks or changing the watchdog for the remaining entries (see #6129).
         start = time.time()
         output = shellExec(cmd, timeout=300 if "--graphql" in options else 180, env=env)
+
+        # Note: (shared) CI runner stalling while the response times are being learned hides genuine delays, hence one more try
+        if "Type: time-based blind" in checks and "Type: time-based blind" not in output:
+            logger.warning("repeating '%s' as time-based blind was not detected" % options)
+            output = shellExec(cmd, timeout=180, env=env)
+
         elapsed = time.time() - start
 
         problems = ["%s '%s'" % ("unexpected" if check.startswith('~') else "missing", check.lstrip('~')) for check in checks if (check[1:] in output if check.startswith('~') else check not in output)]

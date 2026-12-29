@@ -523,7 +523,7 @@ class TestLiteralStartingLikeClosingQuote(unittest.TestCase):
 
     def test_closing_quote(self):
         # value of the parameter can end like the SQL preceding an opening quote (e.g. base64 padding)
-        for value in ("abc=", "a(", "claw hammer ", "rock and roll"):
+        for value in ("abc=", "a(", "claw hammer ", "rock and roll", "someone else", "I would like"):
             payload = "%s' AND 'x'='x" % value
             self.assertEqual(importlib.import_module("tamper.dollarquote").tamper(payload), "%s' AND $$x$$='x" % value)
 

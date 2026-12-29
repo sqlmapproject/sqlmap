@@ -53,6 +53,7 @@ from lib.core.settings import BOUNDED_INJECTION_MARKER
 from lib.core.settings import CUSTOM_INJECTION_MARK_CHAR
 from lib.core.settings import DEFAULT_COOKIE_DELIMITER
 from lib.core.settings import DEFAULT_GET_POST_DELIMITER
+from lib.core.settings import DERIVABLE_TABLE_REGEX
 from lib.core.settings import GENERIC_SQL_COMMENT
 from lib.core.settings import GENERIC_SQL_COMMENT_MARKER
 from lib.core.settings import INFERENCE_MARKER
@@ -1517,6 +1518,22 @@ class Agent(object):
 
         match = re.search(r"(?<![\w$])%s(?![\w$])" % re.escape(field), expression)
         return "%s%s%s" % (expression[:match.start()], value, expression[match.end():]) if match else expression.replace(field, value, 1)
+
+    def deriveTables(self, expression):
+        """
+        Replaces tables (from kb.derivedTables) with derived ones, as MySQL refuses to read (directly) from the table being changed by the vulnerable statement (e.g. UPDATE)
+
+        >>> kb.derivedTables = {"`db`.users": True}
+        >>> agent.deriveTables("SELECT id FROM `db`.users WHERE id>1")
+        'SELECT id FROM (SELECT * FROM `db`.users HAVING 1)users WHERE id>1'
+        >>> kb.derivedTables = {}
+        """
+
+        def _(match):
+            table = match.group("table")
+            return "FROM (SELECT * FROM %s HAVING 1)%s" % (table, match.group("name")) if kb.derivedTables.get(table) else match.group(0)
+
+        return re.sub(DERIVABLE_TABLE_REGEX, _, expression) if kb.derivedTables else expression
 
     def replaceFields(self, expression, fields, field):
         """

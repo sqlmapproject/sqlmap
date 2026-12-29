@@ -372,6 +372,15 @@ class TestCharComparisonHuffman(unittest.TestCase):
         self.assertLess(count, 10)
         self.assertEqual(self._extract("105", length=None, charsetType=CHARSET_TYPE.DIGITS)[0], "105")
 
+    def test_failing_query(self):
+        # e.g. DBMS error for the query itself (while everything else works) being recognized as TRUE
+        value, count, _ = self._extract("luther", length=None, outage=lambda: True, answer=True)
+        self.assertFalse(value)
+        self.assertLess(count, 50)
+
+        # long value consisting of (almost) only TRUE answers
+        self.assertEqual(self._extract("a" * 300, length=None)[0], "a" * 300)
+
     def test_lost_target(self):
         # e.g. expired session: everything is FALSE from some point on (i.e. looking like the end of the value), or TRUE (i.e. endless junk)
         from lib.core.exception import SqlmapConnectionException

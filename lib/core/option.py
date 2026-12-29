@@ -2389,6 +2389,7 @@ def _setKnowledgeBaseAttributes(flushAll=True):
     kb.forkNote = None
     kb.futileUnion = None
     kb.fuzzUnionTest = None
+    kb.derivedTables = {}
     kb.gadget = None
     kb.heavilyDynamic = False
     kb.headersFile = None
