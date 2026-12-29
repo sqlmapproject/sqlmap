@@ -42,6 +42,7 @@ from lib.core.enums import NULLCONNECTION
 from lib.core.enums import PAYLOAD
 from lib.core.enums import PLACE
 from lib.core.settings import SINGLE_QUOTE_MARKER
+from lib.core.common import Backend
 from lib.core.common import getCurrentThreadData
 from lib.core.common import removeDynamicContent
 from lib.parse.html import htmlParser
@@ -795,6 +796,28 @@ class TestCheckFalsePositivesFallback(_ChecksTestBase):
             self.assertEqual(sorted(injection.data), [PAYLOAD.TECHNIQUE.BOOLEAN, PAYLOAD.TECHNIQUE.UNION])
         finally:
             conf.level = savedLevel
+
+    def test_union_is_checked_with_guessed_dbms(self):
+        # UNION query was tested as if the DBMS was unknown (e.g. CONCAT() without FROM on Apache Derby), hence, a usable one was dropped
+        injection = InjectionDict()
+        injection.place, injection.parameter = PLACE.GET, "id"
+        for technique in (PAYLOAD.TECHNIQUE.BOOLEAN, PAYLOAD.TECHNIQUE.UNION):
+            injection.data[technique] = AttribDict({"title": "Generic UNION query (NULL) - 3 columns"})
+
+        def _check(expression):
+            match = re.search(r"\A(\d+)(?:-(\d+))?=(\d+)\Z", expression)
+            usable = PAYLOAD.TECHNIQUE.UNION not in kb.injection.data or Backend.getIdentifiedDbms() == DBMS.DERBY
+            return usable and match is not None and int(match.group(1)) - int(match.group(2) or 0) == int(match.group(3))
+
+        saved = conf.level, kb.dbms, kb.forcedDbms, kb.stickyDBMS, kb.heuristicDbms, kb.heuristicExtendedDbms
+        conf.level, kb.dbms, kb.forcedDbms, kb.stickyDBMS, kb.heuristicDbms, kb.heuristicExtendedDbms = 1, None, None, False, None, DBMS.DERBY
+        checks.checkBooleanExpression = _check
+        try:
+            self.assertTrue(checks.checkFalsePositives(injection))
+            self.assertEqual(sorted(injection.data), [PAYLOAD.TECHNIQUE.BOOLEAN, PAYLOAD.TECHNIQUE.UNION])
+            self.assertIsNone(kb.forcedDbms)
+        finally:
+            conf.level, kb.dbms, kb.forcedDbms, kb.stickyDBMS, kb.heuristicDbms, kb.heuristicExtendedDbms = saved
 
 
 class TestChooseMatchString(unittest.TestCase):

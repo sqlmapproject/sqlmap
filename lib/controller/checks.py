@@ -1123,6 +1123,10 @@ def checkFalsePositives(injection):
 
         kb.injection = injection
 
+        # Note: same as in detection (i.e. UNION query made for a wrong DBMS would fail)
+        if PAYLOAD.TECHNIQUE.UNION in injection.data and not Backend.getIdentifiedDbms():
+            Backend.forceDbms(kb.heuristicDbms or kb.heuristicExtendedDbms)
+
         # Note: page with a random content (e.g. A/B testing) passes a single round in 1 out of 64 cases
         for level in xrange(max(conf.level, 2 if PAYLOAD.TECHNIQUE.BOOLEAN in injection.data else 1)):
             while True:
@@ -1169,6 +1173,7 @@ def checkFalsePositives(injection):
                 break
 
         kb.injection = popValue()
+        Backend.flushForcedDbms()
 
         if not retVal:
             if PAYLOAD.TECHNIQUE.UNION in injection.data and len(injection.data) > 1:
