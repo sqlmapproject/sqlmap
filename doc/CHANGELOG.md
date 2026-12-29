@@ -132,6 +132,7 @@
 * Corrected `--file-write` on MySQL and MariaDB (binary files were damaged, and large ones were cut), and the output of `--os-cmd` and `--os-shell` (e.g. nothing came back on PostgreSQL with the blind techniques).
 * Corrected the time-based technique on CockroachDB, and `--passwords` on Sybase and on MySQL before version 5.7.
 * Corrected the retrieval from the MySQL table that the vulnerable statement itself changes (e.g. an injection in `UPDATE users`). MySQL refuses to read such a table directly, so nothing was retrieved.
+* Corrected the detection for text parameters whose value is also printed on the page. sqlmap could pick that same value as the string that marks a true response, and then it rejected a real injection.
 * Corrected more than 360 smaller issues. They were in the request handling (cookies, anti-CSRF tokens, `--param-del`, `-p`, HTTP/2, proxies), in the handling of the SQL queries (`--sql-query` with LIMIT and OFFSET, MIN() and MAX(), string literals), and in the dumps (`--dump-format`, `--start` and `--stop`, `--count`).
 * sqlmap now recognizes a target that blocks only its default User-Agent, and it offers to get around that. It also uses the tamper scripts that it chose on its own when it resumes a session.
 * Corrected more than 15 tamper scripts. The payloads with quoted names, values with spaces, or more than one UNION were damaged (e.g. by `between`, `space2comment`, and `modsecurityversioned`).
