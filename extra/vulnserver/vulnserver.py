@@ -663,6 +663,12 @@ XPATH_XML = """<?xml version="1.0" encoding="UTF-8"?>
   </department>
 </directory>"""
 
+def _quiet_etree():
+    """lxml's etree with libxml2's own messages kept off stderr (lxml does that by itself only for the thread that imported it)."""
+    from lxml import etree
+    etree.RelaxNG(etree.XML('<element name="_" xmlns="http://relaxng.org/ns/structure/1.0"><empty/></element>'))   # NOTE: side effect needed - turns the messages off for the current thread
+    return etree
+
 def _xpath_element_to_dict(el):
     """Convert an lxml element to a dict for JSON serialization."""
     retVal = dict(el.attrib)
@@ -1375,7 +1381,7 @@ class ReqHandler(BaseHTTPRequestHandler):
 
             body = getattr(self, "data", "") or ""
             try:
-                from lxml import etree
+                etree = _quiet_etree()
                 # VULNERABLE: a parser configured to load DTDs and resolve entities (incl.
                 # external file:// general entities) - the textbook XXE misconfiguration.
                 parser = etree.XMLParser(resolve_entities=True, load_dtd=True, no_network=True)
@@ -1614,7 +1620,7 @@ class ReqHandler(BaseHTTPRequestHandler):
             element = self.url.endswith("element")
             source = self.params.get("tpl" if element else "sort", "" if element else "name")
             try:
-                from lxml import etree
+                etree = _quiet_etree()
                 sheet = (XSLT_ELEMENT_SHEET if element else XSLT_VALUE_SHEET) % source
                 transform = etree.XSLT(etree.fromstring(sheet.encode("utf-8")))
                 output = str(transform(etree.fromstring(XSLT_DOC.encode("utf-8"))))
@@ -1642,7 +1648,7 @@ class ReqHandler(BaseHTTPRequestHandler):
 
             if q:
                 try:
-                    from lxml import etree
+                    etree = _quiet_etree()
                     root = etree.fromstring(XPATH_XML.encode("utf-8"))
                     # VULNERABLE: unsanitized user input directly interpolated into XPath
                     xpath_expr = "/directory/department/user[contains(username,'%s') or contains(realname,'%s')]" % (q, q)
@@ -1668,7 +1674,7 @@ class ReqHandler(BaseHTTPRequestHandler):
 
             if username and password:
                 try:
-                    from lxml import etree
+                    etree = _quiet_etree()
                     root = etree.fromstring(XPATH_XML.encode("utf-8"))
                     # VULNERABLE: unsanitized interpolation into XPath login expression
                     xpath_expr = "/directory/department/user[username='%s' and password='%s']" % (username, password)
