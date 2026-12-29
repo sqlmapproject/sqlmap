@@ -1254,7 +1254,7 @@ class TestMssqlOutputLength(unittest.TestCase):
     def test_non_character_types(self):
         # "Conversion failed when converting the varchar value '.' to data type int"
         set_dbms("Microsoft SQL Server")
-        self.assertIn("LEN(CAST(id AS NVARCHAR(MAX))+", agent.forgeQueryOutputLength("SELECT id FROM users"))
+        self.assertIn("LEN(ISNULL(CAST(id AS NVARCHAR(MAX)),", agent.forgeQueryOutputLength("SELECT id FROM users"))
 
 
 if __name__ == "__main__":

@@ -2126,6 +2126,16 @@ class TestQueryOutputLength(_InferenceCase):
         self._reset_thread()
         self.assertEqual(int(inf.queryOutputLength("SELECT data", TEMPLATE)), 7)
 
+    def test_query_output_length_of_null(self):
+        # NULL (i.e. blank) must not be taken for an empty string (i.e. length 0)
+        saved = inf.bisection
+        try:
+            for value, expected in ((" ", None), ("0", "0")):
+                inf.bisection = lambda *args, **kwargs: (5, value)
+                self.assertEqual(inf.queryOutputLength("SELECT data", "x"), expected)
+        finally:
+            inf.bisection = saved
+
     def test_digits_charset_extracts_number(self):
         # direct bisection with the DIGITS charset (queryOutputLength's inner call)
         _, value = self._bisect("2026", charsetType=CHARSET_TYPE.DIGITS)

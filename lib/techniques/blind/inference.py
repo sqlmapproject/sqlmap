@@ -1918,6 +1918,6 @@ def queryOutputLength(expression, payload):
     logger.debug(debugMsg)
 
     if isinstance(length, six.string_types) and length.isspace():
-        length = 0
+        length = None   # Note: NULL has to be retrieved (as a blank), as otherwise it would look like an empty string
 
     return length
