@@ -16,6 +16,7 @@ import time
 from lib.core.common import Backend
 from lib.core.common import getSafeExString
 from lib.core.common import hashDBRetrieve
+from lib.core.common import hashDBWrite
 from lib.core.common import intersect
 from lib.core.common import isNumPosStrValue
 from lib.core.common import normalizeUnicode
@@ -44,6 +45,7 @@ from lib.core.enums import HTTPMETHOD
 from lib.core.enums import MKSTEMP_PREFIX
 from lib.core.enums import PLACE
 from lib.core.enums import POST_HINT
+from lib.core.exception import SqlmapConnectionException
 from lib.core.exception import SqlmapFilePathException
 from lib.core.exception import SqlmapGenericException
 from lib.core.exception import SqlmapMissingPrivileges
@@ -510,7 +512,24 @@ def _setHashDB():
         errMsg = "directory of the provided session file '%s' does not exist" % conf.sessionFile
         raise SqlmapFilePathException(errMsg)
 
-    if conf.flushSession:
+    if conf.flushSession and conf.api:                                      # Note: session file is shared between all targets from the same host, hence only data of the current one gets abandoned
+        conf.hashDB = HashDB(conf.hashDBFile)
+        target = (conf.hashDBFile, conf.hostname, conf.path, conf.port, conf.get("dbmsDb"))
+
+        try:
+            if target not in kb.flushed:
+                logger.info("flushing session data of the current target")
+                hashDBWrite(HASHDB_KEYS.MILESTONE, randomStr())
+                conf.hashDB.flush()
+                kb.flushed.add(target)
+            conf.hashDB.milestone = hashDBRetrieve(HASHDB_KEYS.MILESTONE)
+            return
+        except SqlmapConnectionException:                                   # Note: unusable session file
+            conf.hashDB = None
+
+    if conf.flushSession and conf.hashDBFile not in kb.flushed:
+        kb.flushed.add(conf.hashDBFile)
+
         if os.path.exists(conf.hashDBFile):
             if conf.hashDB:
                 conf.hashDB.closeAll()
@@ -531,6 +550,7 @@ def _setHashDB():
                     pass
 
     conf.hashDB = HashDB(conf.hashDBFile)
+    conf.hashDB.milestone = hashDBRetrieve(HASHDB_KEYS.MILESTONE)
 
 def _resumeHashDBValues():
     """

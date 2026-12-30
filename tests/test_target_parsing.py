@@ -40,6 +40,7 @@ from lib.core.data import kb
 from lib.core.data import mergedOptions
 from lib.core.data import paths
 from lib.core.common import Backend
+from lib.core.common import hashDBRetrieve
 from lib.core.common import hashDBWrite
 from lib.core.common import randomStr
 from lib.core.datatype import AttribDict
@@ -674,6 +675,62 @@ class TestSetHashDB(_TargetTestBase):
         conf.hashDB = None
         _setHashDB()
         self.assertEqual(conf.hashDBFile, sess)
+
+    def _flush(self, api):
+        # two pages of the same host, where the first one is scanned again from scratch
+        saved = dict((_, conf.get(_)) for _ in ("api", "hostname", "path", "port"))
+        out = self._outdir("hdb_flush_%s" % api)
+        os.makedirs(out)
+        retVal = []
+
+        def _open(path, flushSession):
+            if conf.hashDB:
+                conf.hashDB.closeAll()
+            getCurrentThreadData().hashDBCursor = conf.hashDBFile = None
+            conf.path, conf.flushSession = path, flushSession
+            _setHashDB()
+
+        try:
+            conf.hashDB = conf.sessionFile = None
+            conf.api, conf.hostname, conf.port, conf.outputPath = api, "t", 80, out
+            for path in ("/a", "/b"):
+                _open(path, False)
+                hashDBWrite("foo", path)
+            kb.flushed = set()
+            for path, flushSession in (("/a", True), ("/a", False), ("/b", False)):
+                _open(path, flushSession)
+                retVal.append(hashDBRetrieve("foo"))
+            hashDBWrite("foo", "new")
+            kb.flushed = set()
+            for path, flushSession in (("/b", True), ("/a", True), ("/b", True)):       # Note: multiple targets in the same run
+                _open(path, flushSession)
+                retVal.append(hashDBRetrieve("foo"))
+                hashDBWrite("foo", "again")
+            conf.hashDB.closeAll()
+            getCurrentThreadData().hashDBCursor = None
+            conf.hashDB = None
+            for suffix in ("-wal", "-shm"):
+                if os.path.exists(conf.hashDBFile + suffix):
+                    os.remove(conf.hashDBFile + suffix)
+            with open(conf.hashDBFile, "wb") as f:
+                f.write(b"garbage" * 1000)
+            kb.flushed = set()
+            _open("/a", True)
+            hashDBWrite("foo", "usable")
+            _open("/a", False)
+            retVal.append(hashDBRetrieve("foo"))
+        finally:
+            if conf.hashDB:
+                conf.hashDB.closeAll()
+            getCurrentThreadData().hashDBCursor = conf.hashDB = None
+            conf.update(saved)
+        return retVal
+
+    def test_flush_of_a_single_target(self):
+        self.assertEqual(self._flush(True), [None, None, "/b", None, None, "again", "usable"])
+
+    def test_flush_of_a_host(self):
+        self.assertEqual(self._flush(False), [None, None, None, None, None, "again", "usable"])
 
 
 class TestCreateDirs(_TargetTestBase):

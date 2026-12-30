@@ -940,7 +940,7 @@ def _getRemembered():
     except (IOError, OSError, ValueError, KeyError, TypeError, SqlmapBaseException):      # Note: openFile() raises its own exception
         return []
 
-def rememberTargets(workspace, limit=500):
+def rememberTargets(workspace):
     """
     Stores targets of the finished runs, as the output directory (i.e. target.txt) has only the last one for each of the hosts
     """
@@ -992,12 +992,27 @@ def rememberTargets(workspace, limit=500):
             remembered.remove(old)
         remembered.insert(0, entry)
 
-    with openFile(os.path.join(paths.SQLMAP_OUTPUT_PATH, HISTORY_FILE), "w+") as f:
-        f.write(getUnicode(json.dumps(remembered[:limit])))
+    _storeRemembered(remembered)
 
-def getHistory(limit=500):
+def _storeRemembered(entries, limit=500):
     """
-    Returns previously scanned targets (most recent first)
+    Stores remembered targets (Note: at once, as otherwise everything could be lost in case of an interruption)
+    """
+
+    handle, filename = tempfile.mkstemp(prefix=HISTORY_FILE, dir=paths.SQLMAP_OUTPUT_PATH)
+    os.close(handle)
+
+    try:
+        with openFile(filename, "w+") as f:
+            f.write(getUnicode(json.dumps(entries[:limit])))
+        getattr(os, "replace", os.rename)(filename, os.path.join(paths.SQLMAP_OUTPUT_PATH, HISTORY_FILE))
+    except Exception:
+        os.remove(filename)
+        raise
+
+def _getKnown():
+    """
+    Returns everything known about the previously scanned targets (most recent first)
     """
 
     retVal = []
@@ -1020,6 +1035,7 @@ def getHistory(limit=500):
                 flaw = re.search(FLAW_REGEX, log)
                 sql = re.search(HISTORY_REGEX, log)
                 retVal.append({
+                    "directory": os.path.basename(directory),
                     "url": match.group(1),
                     "data": content.split("\n\n", 1)[1] if match.group(2) != HTTPMETHOD.GET and "\n\n" in content else None,
                     "method": match.group(2),
@@ -1034,7 +1050,6 @@ def getHistory(limit=500):
             pass
 
     for entry in remembered:
-        entry.pop("directory")
         same = next((_ for _ in retVal if all(_[key] == entry[key] for key in ("url", "data", "method"))), None)
         if same and same["time"] > entry["time"] + 2:                      # Note: scanned from the command line in the meantime
             continue
@@ -1042,7 +1057,14 @@ def getHistory(limit=500):
             retVal.remove(same)
         retVal.append(entry)
 
-    return sorted(retVal, key=lambda _: _["time"], reverse=True)[:limit]
+    return sorted(retVal, key=lambda _: _["time"], reverse=True)
+
+def getHistory(limit=500):
+    """
+    Returns previously scanned targets (most recent first)
+    """
+
+    return [dict((key, _[key]) for key in _ if key != "directory") for _ in _getKnown()[:limit]]
 
 # --- running ---
 
@@ -3180,6 +3202,14 @@ class Engine(object):
         options = dict((_, options[_]) for _ in options if _ not in NONSQL_TECHNIQUES)
         if looks[0] != SQL and not options.get("direct"):
             options[looks[0]] = True
+
+        if not any(_.running for _ in self.workspaces):                    # Note: those scanned from the command line are otherwise forgotten with the next target from the same host
+            try:
+                known = _getKnown()
+                if known:
+                    _storeRemembered(known)
+            except (IOError, OSError, SqlmapBaseException) as ex:
+                logger.debug("unable to remember the previous targets ('%s')" % getSafeExString(ex))
 
         workspace = Workspace(self, options)
         base = dict(options)

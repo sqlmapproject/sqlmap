@@ -1425,6 +1425,7 @@ class TestJobs(unittest.TestCase):
             mixed._model["targets"] = [{"url": "http://t/%s" % _, "data": None, "injections": [{"engine": _}], "info": {}} for _ in ("sql", "ldap")]
             ui.rememberTargets(mixed)
             self.assertEqual(sorted((_["url"], _["looks"], _["flaw"]) for _ in ui.getHistory() if _["url"].endswith("p") or _["url"].endswith("l")), [("http://t/ldap", ["ldap"], "LDAP injection"), ("http://t/sql", ["sql"], "SQL injection")])
+            self.assertEqual([_ for _ in os.listdir(paths.SQLMAP_OUTPUT_PATH) if _ != "t"], [ui.HISTORY_FILE])
             result = dict((_["url"], (_["vulnerable"], _["dbms"], _["dumps"])) for _ in ui.getHistory() if "?" in _["url"])
             self.assertEqual(result, {"http://t/a?id=1": (True, "MySQL", 1), "http://t/b?id=1": (False, None, 0)})
 
@@ -1434,6 +1435,24 @@ class TestJobs(unittest.TestCase):
                 self.assertEqual(ui.getHistory(), [])
         finally:
             paths.SQLMAP_OUTPUT_PATH = saved
+
+    def test_forgotten(self):
+        # target scanned from the command line has to stay known after another page of the same host gets scanned
+        saved, start = paths.SQLMAP_OUTPUT_PATH, ui.Workspace.add
+        try:
+            ui.Workspace.add = lambda *args, **kwargs: None
+            paths.SQLMAP_OUTPUT_PATH = os.path.join(self.engine.directory, "cli")
+            os.makedirs(os.path.join(paths.SQLMAP_OUTPUT_PATH, "t"))
+            for name, content in (("target.txt", "http://t/a?id=1 (GET)  # sqlmap.py"), ("log", "sqlmap identified the following injection point(s)\n")):
+                with open(os.path.join(paths.SQLMAP_OUTPUT_PATH, "t", name), "w") as f:
+                    f.write(content)
+            self.engine.groups = [{"options": [{"dest": "url", "flag": "--url", "type": "string", "default": None}]}]
+            self.engine.scan({"url": "http://t/b?id=1"})
+            with open(os.path.join(paths.SQLMAP_OUTPUT_PATH, "t", "target.txt"), "w") as f:
+                f.write("http://t/b?id=1 (GET)  # sqlmap.py")
+            self.assertEqual(sorted((_["url"], _["flaw"]) for _ in ui.getHistory())[0], ("http://t/a?id=1", "SQL injection"))
+        finally:
+            paths.SQLMAP_OUTPUT_PATH, ui.Workspace.add = saved, start
 
     def test_history(self):
         saved = paths.SQLMAP_OUTPUT_PATH

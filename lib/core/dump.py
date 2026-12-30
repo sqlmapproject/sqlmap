@@ -155,7 +155,8 @@ class Dump(object):
 
         self._outputFile = os.path.join(conf.outputPath, "log")
         try:
-            self._outputFP = openFile(self._outputFile, 'a' if not conf.flushSession else 'w')
+            self._outputFP = openFile(self._outputFile, 'w' if conf.flushSession and not conf.api and self._outputFile not in kb.flushed else 'a')  # Note: shared between all targets from the same host
+            kb.flushed.add(self._outputFile)
         except IOError as ex:
             errMsg = "error occurred while opening log file ('%s')" % getSafeExString(ex)
             raise SqlmapGenericException(errMsg)

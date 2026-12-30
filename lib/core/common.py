@@ -5837,13 +5837,20 @@ def extractExpectedValue(value, expected):
 
     return value
 
+def _getHashDBKey(key):
+    """
+    Returns full key (i.e. unique for the current target) used for storing session data into HashDB
+    """
+
+    return '|'.join((str(_) if not isinstance(_, six.string_types) else _) for _ in (conf.hostname, "%s%s" % (conf.path.strip('/'), ":%s" % conf.port if conf.port not in (None, 80, 443) else "") if conf.path is not None else ("%s:%s" % (conf.port, conf.dbmsDb) if conf.direct else conf.port), key, getattr(conf.hashDB, "milestone", None) or HASHDB_MILESTONE_VALUE))  # Note: in case of direct connection, database (e.g. SQLite file) is part of the key (likewise the non-default port of the web server)
+
 def hashDBWrite(key, value, serialize=False):
     """
     Helper function for writing session data to HashDB
     """
 
     if conf.hashDB:
-        _ = '|'.join((str(_) if not isinstance(_, six.string_types) else _) for _ in (conf.hostname, "%s%s" % (conf.path.strip('/'), ":%s" % conf.port if conf.port not in (None, 80, 443) else "") if conf.path is not None else ("%s:%s" % (conf.port, conf.dbmsDb) if conf.direct else conf.port), key, HASHDB_MILESTONE_VALUE))  # Note: in case of direct connection, database (e.g. SQLite file) is part of the key (likewise the non-default port of the web server)
+        _ = _getHashDBKey(key)
         conf.hashDB.write(_, value, serialize)
 
 def hashDBRetrieve(key, unserialize=False, checkConf=False):
@@ -5854,7 +5861,7 @@ def hashDBRetrieve(key, unserialize=False, checkConf=False):
     retVal = None
 
     if conf.hashDB:
-        _ = '|'.join((str(_) if not isinstance(_, six.string_types) else _) for _ in (conf.hostname, "%s%s" % (conf.path.strip('/'), ":%s" % conf.port if conf.port not in (None, 80, 443) else "") if conf.path is not None else ("%s:%s" % (conf.port, conf.dbmsDb) if conf.direct else conf.port), key, HASHDB_MILESTONE_VALUE))  # Note: in case of direct connection, database (e.g. SQLite file) is part of the key (likewise the non-default port of the web server)
+        _ = _getHashDBKey(key)
         retVal = conf.hashDB.retrieve(_, unserialize) if kb.resumeValues and not (checkConf and any((conf.flushSession, conf.freshQueries))) else None
 
         if not kb.inferenceMode and not kb.fileReadMode and isinstance(retVal, six.string_types) and any(_ in retVal for _ in (PARTIAL_VALUE_MARKER, PARTIAL_HEX_VALUE_MARKER)):
