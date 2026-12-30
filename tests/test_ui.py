@@ -706,9 +706,25 @@ class TestRemedy(unittest.TestCase):
             self.assertEqual(model["retest"]["state"], state)
             self.assertEqual(len(model["targets"][0]["injections"]), 1)
 
-    def test_not_available(self):
+    def test_multiple_targets(self):
         jobs = self._jobs("id=1", "id", "id=1 AND 1=1") + self._jobs("id=2", "id", "id=2 AND 1=1", url="http://t/b.php")
-        self.assertIsNone(ui.buildModel(jobs)[0]["remedy"])
+        remedy = ui.buildModel(jobs)[0]["remedy"]
+        self.assertEqual([_["url"].split("?")[0] for _ in remedy["flaws"]], ["http://t/product.php", "http://t/b.php"])
+        rules = [_["code"] for _ in remedy["steps"] if _["title"].startswith("Block it")]
+        self.assertEqual(len(rules), 1)
+        self.assertEqual(len(set(re.findall(r"id:(\d+)", rules[0]))), 2)
+        self.assertEqual(len(set(_["title"] for _ in remedy["steps"])), len(remedy["steps"]))
+        self.assertIn("in `http://t/b.php", renderRemedy(remedy))
+        jobs[0].values["logFile"] = "t.har"
+        retest = self._jobs("id=2", "id", "id=2 AND 1=1", url="http://t:80/b.php")[0]
+        retest.kind = "retest"
+        self.assertEqual(ui.buildModel(jobs + [retest])[0]["retest"]["still"], ["http://t/b.php?id=2"])
+        two = self._jobs("id=1&b=1", "id", "id=1 AND 1=1&b=1")
+        two[0]._data[1]["value"].append(dict(two[0]._data[1]["value"][0], parameter="b"))
+        codes = "".join(_["code"] or "" for _ in ui.buildModel(two)[0]["remedy"]["steps"])
+        self.assertEqual(re.findall(r"id:(\d+)", codes), ["1008901", "1008902"])
+        remedy = ui.buildModel(jobs + [TestFlaws("test_all")._job("ldap")])[0]["remedy"]
+        self.assertEqual(sorted(_.get("engine") or "" for _ in remedy["flaws"]), ["", "", "ldap"])
 
 
 class TestFlaws(unittest.TestCase):
@@ -1263,6 +1279,15 @@ class TestJobs(unittest.TestCase):
         first.process.returncode = 1
         workspace.tick()
         self.assertEqual(self._status(workspace), ["stopped", "running"])
+
+    def test_retest_of_multiple_targets(self):
+        workspace = self._workspace(url=None, logFile="t.har", scope="target")
+        workspace.model = lambda: {"sources": {}, "sql": True, "abilities": {}, "info": {}, "targets": [{"url": "http://t:80/a?id=1", "injections": [{"parameter": "id"}]}, {"url": "http://t/b?id=1", "injections": []}, {"url": "http://t/c?id=1", "injections": [{"parameter": "id"}]}]}
+        options = workspace.action("retest").values
+        self.assertNotIn("testParameter", options)
+        self.assertEqual(options["answers"], "skip further tests=N")
+        for url, expected in (("http://t/a?id=1", True), ("http://t:80/a?id=1", True), ("http://t:80/c?id=1", True), ("http://t/b?id=1", False), ("http://t/a?id=10", False)):
+            self.assertEqual(re.search(options["scope"], url) is not None, expected, msg=url)
 
     def test_background(self):
         # basic information is retrieved after the scan and gives way to everything else

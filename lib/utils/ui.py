@@ -1304,7 +1304,7 @@ class Workspace(object):
         Queues retrieval of the given kind
         """
 
-        if self.multiple:
+        if self.multiple and kind != "retest":
             raise UIException("please pick one of the found targets first")
 
         if db in self.model()["sources"]:
@@ -1332,12 +1332,18 @@ class Workspace(object):
             # Note: everything already known is left out, while (real) session file stays as it is
             directory, job = tempfile.mkdtemp(prefix="retest", dir=self.engine.directory), None
             found = [_ for target in model["targets"] for _ in target["injections"]]
+            scope = None
+            if self.options.get("logFile") or self.options.get("bulkFile"): # Note: there is no need for testing the others again
+                urls = [re.sub(r"\A(\w+://[^/?]+?):(?:80|443)(?=[/?]|\Z)", r"\g<1>", _["url"]) for _ in model["targets"] if _["injections"]]
+                scope = "|".join(r"\A%s(?::(?:80|443))?%s\Z" % tuple(re.escape(_) for _ in re.search(r"\A(\w+://[^/?]+)?(.*)", url, re.S).groups("")) for url in urls)
             for engine in [_ for _ in FLAWS if any((injection.get("engine") or SQL) == _ for injection in found)]:
                 names = [_.get("parameter") for _ in found if (_.get("engine") or SQL) == engine]
-                options = {"outputDir": directory}
+                options = dict(self.skipNone(), outputDir=directory)
+                if scope:
+                    options["scope"] = scope
                 if engine != SQL:
                     options[engine] = True
-                if engine not in ("graphql", "jwt", "xxe") and all(re.search(r"\A[\w.-]+\Z", _ or "") for _ in names):
+                if engine not in ("graphql", "jwt", "xxe") and not self.multiple and all(re.search(r"\A[\w.-]+\Z", _ or "") for _ in names):
                     options["testParameter"] = ",".join(sorted(set(names)))
                 job = self.add(kind, "Checking if it is fixed", options)
             if job is None:
@@ -1747,24 +1753,50 @@ def _getRemedies(model, target, options, rows, language):
     detected = getLanguage(model["info"], target["url"], getUnicode(options.get("cookie") or ""))
     parts = [getFlawRemedy(_, target, options, model["info"], detected, language, [name for source in model["sources"] for name in model["tables"].get(source, {})]) for _ in others]
     detected = detected or next((_["detected"] for _ in parts if _["detected"]), None)
-    retVal = None
-
-    if len(others) != len(target["injections"]):
-        retVal = getRemedy(model, dict(target, injections=[_ for _ in target["injections"] if not _.get("engine")]), options, dict((_, rows[_]) for _ in rows if _[0] not in model["sources"]), language or detected)
-        retVal["detected"] = detected
 
     for part in parts:
         part["flaw"]["language"] = part["language"]
-        if retVal is None:
-            retVal = {"language": part["language"], "detected": part["detected"], "languages": [], "flaws": [], "steps": []}
+        part["flaws"] = [part["flaw"]]
+
+    if len(others) != len(target["injections"]):
+        parts.insert(0, getRemedy(model, dict(target, injections=[_ for _ in target["injections"] if not _.get("engine")]), options, dict((_, rows[_]) for _ in rows if _[0] not in model["sources"]), language or detected))
+        parts[0]["detected"] = detected
+
+    return _joinRemedies(parts)
+
+def _getPage(url):
+    """
+    >>> _getPage("http://www.target.com:80/a?id=1") == "http://www.target.com/a"
+    True
+    """
+
+    return re.sub(r"\A(http://[^/?]+):80(?=[/?]|\Z)|\A(https://[^/?]+):443(?=[/?]|\Z)", lambda _: _.group(1) or _.group(2), re.sub(r"[?#].*", "", url or ""))
+
+def _joinRemedies(parts):
+    """
+    Merges given remedies into a single one, as most of the steps are the same
+    """
+
+    retVal = {"language": parts[0]["language"], "detected": parts[0]["detected"], "languages": [], "flaws": [], "steps": []}
+
+    for part in parts:
         retVal["languages"] = [_ for _ in LANGUAGES if _ in retVal["languages"] or _ in part["languages"]]
-        retVal["flaws"].append(part["flaw"])
+        retVal["flaws"].extend(part["flaws"])
         for step in part["steps"]:
             same = next((_ for _ in retVal["steps"] if _["title"] == step["title"]), None)
             if same is None:
-                retVal["steps"].append(step)
+                last = [i for i, _ in enumerate(retVal["steps"]) if _["title"].startswith("Block it")] if step["title"].startswith("Block it") else []
+                retVal["steps"].insert(last[-1] + 1 if last else len(retVal["steps"]), step)
             elif step["code"] and same["code"] and step["code"] not in same["code"]:
                 same["code"] = "%s\n\n%s" % (same["code"], step["code"])
+
+    count = 1008900
+    for step in retVal["steps"]:                                           # Note: ModSecurity refuses to start in case of two rules with the same identifier
+        if (step["code"] or "").startswith("SecRule "):
+            for old in re.findall(r"\"id:\d+,", step["code"]):
+                count += 1
+                step["code"] = step["code"].replace(old, "\"id:#%d," % count, 1)
+            step["code"] = step["code"].replace("\"id:#", "\"id:")
 
     return retVal
 
@@ -1884,9 +1916,9 @@ def buildModel(jobs, login=None, language=None):
 
         if job.kind == "retest":                                           # Note: has nothing to do with the results of other runs
             found = any(_["type_name"] == "TECHNIQUES" and _["value"] or _["type_name"] == "FINDINGS" and isFlaw(_["value"]) for _ in job.data())
-            outcome = getOutcome([job], {"targets": [], "scope": []})
+            outcome = getOutcome([job], {"targets": [], "scope": [_ for _ in getScope(job, job.log(limit=100000), []) if _["status"] != "untested"] if multiple else []})
             state = "vulnerable" if found else {"clean": "fixed", "running": "running", "stopped": "stopped"}.get(outcome["state"], "inconclusive")
-            retests.setdefault(job.values.get("outputDir"), []).append({"state": state, "reason": outcome["reason"] if state == "inconclusive" else None, "time": int(job.ended or 0)})
+            retests.setdefault(job.values.get("outputDir"), []).append({"state": state, "reason": outcome["reason"] if state == "inconclusive" else None, "time": int(job.ended or 0), "still": [_["value"].get("url") if _["type_name"] == "TARGET" else (_["value"].get("target") or {}).get("url") for _ in job.data() if _["type_name"] == "TARGET" or _["type_name"] == "FINDINGS" and isFlaw(_["value"])] if multiple else []})
             continue
 
         if job.kind in ("sql", "os", "file"):
@@ -2024,7 +2056,9 @@ def buildModel(jobs, login=None, language=None):
 
     if retests:                                                            # Note: there is a run for each of the found kinds, while only the last round counts
         last = list(retests.values())[-1]
-        model["retest"] = next(_ for state in ("vulnerable", "running", "inconclusive", "stopped", "fixed") for _ in last if _["state"] == state)
+        model["retest"] = next(_ for state in ("running", "vulnerable", "inconclusive", "stopped", "fixed") for _ in last if _["state"] == state)
+        still = set(_getPage(url) for _ in last for url in _["still"])
+        model["retest"]["still"] = [maskSecrets(_["url"]) for _ in model["targets"] if _["injections"] and _getPage(_["url"]) in still]
 
     model["hints"] = [_ for _ in model["hints"] if not any(look["engine"] == _["engine"] for look in model["looks"])]
     model["sql"] = bool(jobs and jobs[0].values.get("direct")) or any(not _.get("engine") for target in model["targets"] for _ in target["injections"])
@@ -2100,6 +2134,8 @@ def buildModel(jobs, login=None, language=None):
                 model["info"]["BACKEND"] = ", ".join(backends)
             model["behind"] = {"label": FLAWS[engines[0]]["back"], "name": ", ".join(backends) or FLAWS[engines[0]].get("does") or FLAWS[engines[0]]["label"], "reach": _getReach(model)}
 
+    technology = model["info"].get("TECHNOLOGY") if len(set(_urllib.parse.urlsplit(_["url"]).netloc for _ in model["targets"])) == 1 else None
+
     if len(model["targets"]) > 1:                                          # Note: otherwise details of different targets would be mixed up
         model["info"], model["dbs"] = {}, []
     elif jobs and not any(jobs[0].values.get(_) for _ in MULTI_TARGET_DESTS):
@@ -2117,9 +2153,21 @@ def buildModel(jobs, login=None, language=None):
     for (db, name), result in rows.items():
         _table(db, name).update({"loaded": len(result["rows"]), "next": None if result["complete"] else result["first"] + len(result["rows"]), "first": result["first"], "cracked": result["cracked"], "selected": result["selected"], "where": result["where"]})
 
-    if len(model["targets"]) == 1 and vulnerable and not jobs[0].values.get("direct"):
+    if vulnerable and not jobs[0].values.get("direct"):
         try:
-            model["remedy"] = _getRemedies(model, vulnerable[0], settings[vulnerable[0]["url"]], rows, language)
+            if len(model["targets"]) == 1:
+                model["remedy"] = _getRemedies(model, vulnerable[0], settings[vulnerable[0]["url"]], rows, language)
+            else:
+                parts = []
+                for target in vulnerable:
+                    dbms = target["info"].get("DBMS_FINGERPRINT")
+                    info = dict(target["info"], DBMS=dbms, TECHNOLOGY=technology, NO_USERS=re.search(r"(?i)\bsqlite\b", dbms or "") is not None)
+                    if info["NO_USERS"]:
+                        info.pop("IS_DBA", None)
+                    parts.append(_getRemedies(dict(model, info=info, tables={}, sources={}, statement=None), target, settings[target["url"]], {}, language))
+                    for flaw in parts[-1]["flaws"]:
+                        flaw["url"] = target["shown"]["url"]
+                model["remedy"] = _joinRemedies(parts)
         except Exception as ex:                                            # Note: made out of the untrusted data, while everything else must stay available
             logger.debug("unable to make the advice ('%s')" % getSafeExString(ex))
 
@@ -2890,10 +2938,13 @@ def createReport(workspace):
         remedy, retest = model["remedy"], model["retest"]
 
         if retest and retest["state"] in ("fixed", "vulnerable"):
-            _add('<div class="seal%%s">%s<div><b>%%s</b><span>%%s</span></div></div>' % _icon("proof" if retest["state"] == "fixed" else "alert", 44), "" if retest["state"] == "fixed" else " bad", "Fixed" if retest["state"] == "fixed" else "Not fixed yet", "Scanned again from scratch on %s, and sqlmap %s." % (time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(retest["time"])), "can't find it anymore" if retest["state"] == "fixed" else "still finds it"))
+            _add('<div class="seal%%s">%s<div><b>%%s</b><span>%%s</span></div></div>' % _icon("proof" if retest["state"] == "fixed" else "alert", 44), "" if retest["state"] == "fixed" else " bad", "Fixed" if retest["state"] == "fixed" else "Not fixed yet", "Scanned again from scratch on %s, and sqlmap %s." % (time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(retest["time"])), "can't find it anymore" if retest["state"] == "fixed" else "still finds it%s" % (" in: %s" % ", ".join(retest["still"]) if retest.get("still") else "")))
 
         for item in (remedy or {}).get("flaws", ()):
-            _add("<h3>%s</h3><p><b>%s.</b> %s</p>", item["parameter"] if item.get("engine") in ("xxe", "jwt", "graphql") else "Parameter %s" % item["parameter"], item["title"], item["why"])
+            if item.get("url"):
+                _add('<h3>%s</h3><p class="muted"><code>%s</code></p><p><b>%s.</b> %s</p>', item["parameter"] if item.get("engine") in ("xxe", "jwt", "graphql") else "Parameter %s" % item["parameter"], item["url"], item["title"], item["why"])
+            else:
+                _add("<h3>%s</h3><p><b>%s.</b> %s</p>", item["parameter"] if item.get("engine") in ("xxe", "jwt", "graphql") else "Parameter %s" % item["parameter"], item["title"], item["why"])
             out.append('<table class="statements">')
             for label, key in (({"xxe": "Document", "jwt": "Token"}.get(item.get("engine"), "Statement"), "normal"), ("Under attack", "attack"), ("Fixed", "fixed")):
                 _add('<tr class="%%s"><th>%%s</th><td><code>%s</code></td></tr>' % "".join("<mark>%s</mark>" if kind else "%s" for kind, _ in item[key]), key, label, *[_[1] for _ in item[key]])

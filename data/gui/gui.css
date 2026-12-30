@@ -309,6 +309,7 @@ aside { position: sticky; top: 24px; }
 .fix .verdict .icon { margin: 0; flex: none; }
 .flaw { padding: 16px; display: grid; gap: 10px; border-bottom: 1px solid var(--line); }
 .flaw h3 { font-size: 15.5px; }
+details.flaw { display: block; } details.flaw > :not(summary) { margin-top: 10px; } .flaw summary h3 { display: inline; } .flaw summary div { margin-top: 3px; font-weight: 400; overflow-wrap: anywhere; }
 .statements { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .statements > div { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 12px; padding: 9px 12px; align-items: baseline; }
 .statements > div + div { border-top: 1px solid var(--line); }

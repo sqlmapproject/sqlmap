@@ -608,7 +608,7 @@ def renderRemedy(remedy, command=None):
 
     for flaw in remedy["flaws"]:
         language, kind = flaw.get("language") or remedy["language"], "" if flaw.get("engine") else "sql"
-        out.extend(("### Fix for %s`%s`" % ("" if flaw.get("engine") in ("xxe", "jwt", "graphql") else "parameter ", flaw["parameter"]), "", "%s. %s" % (flaw["title"], flaw["why"]), ""))
+        out.extend(("### Fix for %s`%s`%s" % ("" if flaw.get("engine") in ("xxe", "jwt", "graphql") else "parameter ", flaw["parameter"], " in `%s`" % flaw["url"] if flaw.get("url") else ""), "", "%s. %s" % (flaw["title"], flaw["why"]), ""))
         out.extend(("%s%s:" % ({"xxe": "Usual document", "jwt": "Usual token"}.get(flaw.get("engine"), "Statement of the application"), "" if flaw["exact"] else " (inferred, so the names can be different)"), ""))
         out.extend(_code("".join(_[1] for _ in flaw["normal"]), kind))
         out.extend(("The same one under attack:", ""))

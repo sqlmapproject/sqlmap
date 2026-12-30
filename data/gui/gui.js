@@ -870,14 +870,20 @@ function finding(target, injection, model) {
 }
 
 // Everything needed for the flaw to be gone (NOTE: made by the server, out of what is known about the target)
+// Only the first one is opened in case of multiple targets, as there can be a lot of them
+function folded(flaw, i, ...content) {
+  const key = flaw.url + " " + flaw.parameter + " " + flaw.engine;
+  return !flaw.url ? h("div", { class: "flaw" }, content) : h("details", { class: "flaw", open: key in S.steps ? S.steps[key] : !i, ontoggle: e => { S.steps[key] = e.target.open; } }, h("summary", {}, h("h3", {}, h("code", {}, flaw.parameter), " ", flaw.title), h("div", { class: "small mono muted" }, flaw.url)), content);
+}
+
 function fixCard(model, options, checking) {
   const { remedy, retest } = model, code = (text, name) => h("div", { class: "snippet" }, h("pre", {}, text), h("button", { class: "small", title: "Copy", "aria-label": "Copy " + name, onclick: () => copy(text, name) }, icon("copy", 13)));
   const line = (engine, label, kind, parts) => h("div", { class: kind }, h("span", { class: "small" }, label), h("code", {}, parts.map(([mark, text]) => mark ? h("mark", {}, text) : engine ? text : sql(text))));
-  const verdict = retest && { fixed: ["good", "proof", "Fixed. sqlmap can't find it anymore", "Scanned again from scratch " + ago(retest.time) + "."], vulnerable: ["bad", "bug", "Not fixed yet. sqlmap still finds it", "Scanned again from scratch " + ago(retest.time) + "."], inconclusive: ["warn", "alert", "Couldn't tell if it is fixed", retest.reason] }[retest.state];
+  const verdict = retest && { fixed: ["good", "proof", "Fixed. sqlmap can't find it anymore", "Scanned again from scratch " + ago(retest.time) + "."], vulnerable: ["bad", "bug", "Not fixed yet. sqlmap still finds it" + ((retest.still || []).length ? " in " + retest.still.length + " of " + plural(model.targets.filter(_ => _.injections.length).length, "target") : ""), [(retest.still || []).map(_ => h("div", { class: "mono" }, _)), "Scanned again from scratch " + ago(retest.time) + "."]], inconclusive: ["warn", "alert", "Couldn't tell if it is fixed", retest.reason] }[retest.state];
   return h("section", { class: "card fix", id: "fix" },
     h("header", {}, h("span", { class: "mark" }, icon("proof", 18)), h("h2", { class: "grow" }, "How to fix it"), h("label", { class: "row nowrap small muted" }, remedy.detected && remedy.detected === remedy.language ? "Recognized as" : "Show it in", h("select", { "aria-label": "Programming language", onchange: guard(async e => { await api(S.view + "/language", { value: e.target.value }); await poll(); }) }, remedy.languages.map(_ => h("option", { value: _, selected: _ === remedy.language }, _))))),
-    remedy.flaws.map((flaw, i, all) => h("div", { class: "flaw" },
-      h("h3", {}, remedy.flaws.length > 1 && [h("code", {}, flaw.parameter), " "], flaw.title), !(i && all[i - 1].why === flaw.why) && h("p", { class: "muted" }, flaw.why),
+    remedy.flaws.map((flaw, i, all) => folded(flaw, i,
+      !flaw.url && h("h3", {}, remedy.flaws.length > 1 && [h("code", {}, flaw.parameter), " "], flaw.title), !(i && all[i - 1].why === flaw.why) && h("p", { class: "muted" }, flaw.why),
       h("div", { class: "statements" }, line(flaw.engine, { jwt: "Token", xxe: "Document" }[flaw.engine] || "Statement", "normal", flaw.normal), line(flaw.engine, "Under attack", "attack", flaw.attack), line(flaw.engine, "Fixed", "fixed", flaw.fixed)),
       !(i && all[i - 1].exact === flaw.exact && all[i - 1].engine === flaw.engine) && h("p", { class: "small muted" }, flaw.exact ? "This is the real statement of the application, as reported by the database itself." : flaw.engine ? "Inferred from the payload that works and from the names, so the names in your code can be different." : "The statement is inferred from the payload that works and from the names, so the names can be different."),
       h("div", { class: "change" }, h("div", { class: "old" }, h("b", { class: "small" }, icon("clear", 13), "Vulnerable" + (flaw.language && flaw.language !== remedy.language ? " (" + flaw.language + ")" : "")), code(flaw.before, "Vulnerable code")), h("div", { class: "new" }, h("b", { class: "small" }, icon("check", 13), "Fixed"), code(flaw.after, "Fixed code"))))),
