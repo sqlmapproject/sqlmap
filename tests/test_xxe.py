@@ -187,6 +187,22 @@ class TestGuards(unittest.TestCase):
         self.assertIsNone(xxe._confirmRead("NAME=\"Ubuntu\"", pattern, baseline="NAME=\"Ubuntu\""))
 
 
+class TestLocalDtdPayloads(unittest.TestCase):
+    def test_shapes(self):
+        path = "file:///x/fonts.dtd"
+        for xml in ("<r>1</r>", '<?xml version="1.0"?><r>1</r>', "<!DOCTYPE r><r>1</r>", '<!DOCTYPE r SYSTEM "r.dtd"><r>1</r>'):
+            payloads = list(xxe._localDtdPayloads(xml, "r", path, "constant", "CONTENT"))
+            self.assertEqual(len(payloads), 2)
+            for payload, reference in payloads:
+                self.assertEqual(payload.count("<!DOCTYPE"), 1)
+                self.assertIn("'aaa)>CONTENT<!ELEMENT aa (bb'", payload)
+                self.assertIn(reference, payload)
+            self.assertIn('<!DOCTYPE r SYSTEM "%s" [' % path, payloads[1][0])
+
+        # Note: declarations of the document itself have to stay
+        self.assertEqual(len(list(xxe._localDtdPayloads("<!DOCTYPE r [<!ENTITY a 'b'>]><r>&a;</r>", "r", path, "ISOamso", "CONTENT"))), 1)
+
+
 class TestOobToggle(unittest.TestCase):
     def test_oob_enabled_default(self):
         conf.oobServer = None

@@ -633,7 +633,7 @@ def checkSqlInjection(place, parameter, value):
                                 kb.trueLength = threadData.lastComparisonPageLength if kb.nullConnection else len(truePage)
                                 trueResult = True
 
-                            if trueResult and not (truePage == falsePage and trueCode == falseCode and not any((kb.nullConnection, conf.code))):
+                            if trueResult and not (truePage == falsePage and trueCode == falseCode and not any((kb.nullConnection, conf.code, conf.string, conf.notString, conf.regexp))):
                                 # Perform the test's False request
                                 falseResult = Request.queryPage(genCmpPayload(), place, raise404=False)
 

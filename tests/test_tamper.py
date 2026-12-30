@@ -143,6 +143,39 @@ class TestKnownTransforms(unittest.TestCase):
             self.assertEqual(mod.tamper(inp), expected, msg="tamper '%s'(%r)" % (name, inp))
 
 
+class TestBodyPadding(unittest.TestCase):
+    """The junk must keep the body valid, or the target rejects each of the requests"""
+
+    def tearDown(self):
+        kb.postHint = None
+
+    def test_bodies(self):
+        import json
+        import xml.dom.minidom
+
+        from lib.core.common import padPostBody
+        from lib.core.enums import POST_HINT
+
+        padding = "abc=%s" % ("a" * 100)
+
+        kb.postHint = POST_HINT.JSON
+        self.assertEqual(json.loads(padPostBody(' {"id": "1"}', padding, '&')), {"abc": "a" * 100, "id": "1"})
+        for body in ("{}", "[1]"):
+            self.assertEqual(padPostBody(body, padding, '&'), body)
+
+        kb.postHint = POST_HINT.JSON_LIKE
+        self.assertTrue(padPostBody("{'id': 1}", padding, '&').startswith("{'abc': 'aaa"))
+
+        kb.postHint = POST_HINT.XML
+        for body in ("<a>1</a>", '<?xml version="1.0"?>\n<a>1</a>'):
+            result = padPostBody(body, padding, '&')
+            self.assertEqual(xml.dom.minidom.parseString(result).documentElement.toxml(), "<a>1</a>")
+            self.assertGreater(len(result), 100)
+
+        kb.postHint = POST_HINT.MULTIPART
+        self.assertEqual(padPostBody("--x", padding, '&'), "--x")
+
+
 class TestLuanginxmoreCached(unittest.TestCase):
     """luanginxmore's 4.2M-parameter padding is arbitrary and identical every request, so it must be
     built once and reused - not regenerated per request (that cost ~11s + 16MB per HTTP request,

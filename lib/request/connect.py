@@ -50,6 +50,7 @@ from lib.core.common import isDigit
 from lib.core.common import listToStrValue
 from lib.core.common import logHTTPTraffic
 from lib.core.common import openFile
+from lib.core.common import padPostBody
 from lib.core.common import popValue
 from lib.core.common import parseJson
 from lib.core.common import pushValue
@@ -1538,6 +1539,9 @@ class Connect(object):
                                 value = value.replace(match.group(0), "%s%s%s" % (hints[HINT.PREPEND], delimiter, match.group(0)))
                         else:
                             value = "%s%s%s" % (hints[HINT.PREPEND], delimiter, value)
+
+                    if HINT.PADDING in hints and place in (PLACE.POST, PLACE.CUSTOM_POST):
+                        value = padPostBody(value, hints[HINT.PADDING], delimiter)
 
             logger.log(CUSTOM_LOGGING.PAYLOAD, safecharencode(payload.replace('\\', BOUNDARY_BACKSLASH_MARKER)).replace(BOUNDARY_BACKSLASH_MARKER, '\\'))
 

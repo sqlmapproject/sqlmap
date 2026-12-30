@@ -482,6 +482,7 @@ class TIMEOUT_STATE(object):
 class HINT(object):
     PREPEND = 0
     APPEND = 1
+    PADDING = 2
 
 class FUZZ_UNION_COLUMN:
     STRING = "<string>"

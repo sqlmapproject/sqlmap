@@ -242,10 +242,13 @@ class TestDistinguishingProbes(unittest.TestCase):
     def tearDown(self):
         ssti._send = self.original_send
 
-    def test_jinja2_no_distinguishing_probe(self):
-        engine = ssti._ENGINE_TABLE[0]  # Jinja2
-        self.assertFalse(engine.distinguishingProbe,
-            "Jinja2 uses trueRendered/falseRendered for disambiguation, not a separate probe")
+    def test_same_signature_has_own_probe(self):
+        """Engines that can't be told apart by the rendered booleans need a probe of their own"""
+        for engine in ssti._ENGINE_TABLE:
+            if not ssti._booleanUniquelyIdentifies(engine):
+                probes = [_.distinguishingProbe for _ in ssti._ENGINE_TABLE if _.delimiter == engine.delimiter]
+                self.assertTrue(engine.distinguishingProbe, engine.name)
+                self.assertEqual(probes.count(engine.distinguishingProbe), 1, engine.name)
 
     def test_no_distinguishing_without_probe(self):
         engine = [e for e in ssti._ENGINE_TABLE if e.name == "Pug/Jade"][0]
@@ -479,9 +482,9 @@ class TestBooleanUniqueness(unittest.TestCase):
     def tearDown(self):
         ssti._send = self.original_send
 
-    def test_jinja2_boolean_unique_among_curlies(self):
-        jinja2 = ssti._ENGINE_TABLE[0]
-        self.assertTrue(ssti._booleanUniquelyIdentifies(jinja2))
+    def test_twig_boolean_unique_among_curlies(self):
+        twig = [e for e in ssti._ENGINE_TABLE if e.name == "Twig"][0]
+        self.assertTrue(ssti._booleanUniquelyIdentifies(twig))
 
     def test_freemarker_boolean_unique_with_computer_format(self):
         freemarker = [e for e in ssti._ENGINE_TABLE if e.name == "Freemarker"][0]
@@ -491,8 +494,8 @@ class TestBooleanUniqueness(unittest.TestCase):
         spring = [e for e in ssti._ENGINE_TABLE if "Spring" in e.name][0]
         self.assertTrue(ssti._booleanUniquelyIdentifies(spring))
 
-    def test_jinja2_with_arithmetic_and_boolean_is_exact(self):
-        """Arithmetic + boolean (unique) should produce exact engine name,
+    def test_jinja2_with_filter_is_exact(self):
+        """Arithmetic + (unique) filter should produce exact engine name,
         not a family/probable guess."""
         import re
 
@@ -501,6 +504,8 @@ class TestBooleanUniqueness(unittest.TestCase):
             m = re.search(r"\{\{ (\d+)\*(\d+)", value)
             if m:
                 return "Hello %d" % (int(m.group(1)) * int(m.group(2)))
+            if "|float" in value:
+                return "Hello 98765.0"
             if "True" in value:
                 return "Hello True"
             if "False" in value:
@@ -510,7 +515,7 @@ class TestBooleanUniqueness(unittest.TestCase):
         ssti._send = mock
         engine, evidence = ssti._fingerprint("GET", "q")
         self.assertIsNotNone(engine)
-        # Boolean is unique -> should NOT be marked "(probable"
+        # Filter is unique -> should NOT be marked "(probable"
         self.assertNotIn("(probable", engine.name)
         self.assertIn("Jinja2", engine.name)
 
@@ -712,6 +717,20 @@ class TestExecuteCommand(unittest.TestCase):
         self.assertTrue(any("config" in c for c in calls),
             "Should have tried the second payload after error skip")
 
+    def test_unproven_execution_is_not_claimed(self):
+        """In EJS `id` is just a text, hence its appearance on the page doesn't prove the execution"""
+        engine = [e for e in ssti._ENGINE_TABLE if e.name == "ERB"][0]
+        ssti._send = lambda place, parameter, value, errorBody=False: "Hello id" if "`id`" in value else "Hello"
+        messages, warning = [], ssti.logger.warning
+        ssti.logger.warning = messages.append
+        try:
+            ssti._executeCommand("GET", "q", engine, "id")
+            ssti._executeCommand("GET", "q", engine, "id", True)
+        finally:
+            ssti.logger.warning = warning
+        self.assertIn("could not be confirmed", messages[0])
+        self.assertIn("execution confirmed", messages[1])
+
     def test_all_error_pages_produce_warning(self):
         """When all RCE payloads produce template errors, no success is reported. _executeCommand sends
         a baseline, then TWO passes over the payloads: a reflection-proof boundary-marker capture pass
@@ -764,6 +783,13 @@ class TestEngineMatrix(unittest.TestCase):
         "Velocity": "org.apache.velocity.runtime.parser.ParseErrorException: encountered eof",
         "Spring EL / Thymeleaf": "org.springframework.expression.spel.SpelParseException: bad node",
         "ERB": "(erb): syntax error, unexpected end-of-input",
+        "Tornado": "tornado.template.ParseError: Missing end expression",
+        "Smarty": "SmartyCompilerException: unexpected token",
+        "EJS": "Could not find matching close tag for",
+        "Eta": "EtaParseError: unclosed tag",
+        "Lodash/Underscore": "at node_modules/lodash/lodash.js",
+        "doT": "at node_modules/dot/doT.js",
+        "Nunjucks": "Template render error: unexpected token",
         "Pug/Jade": "pug: unexpected token in template",
         "Handlebars": "Handlebars: Parse error on line one",
     }
@@ -822,6 +848,27 @@ class TestEngineMatrix(unittest.TestCase):
             self.assertIsNotNone(result, "engine '%s' was not detected at all" % engine.name)
             self.assertIn(engine.name, result.name,
                 "server running '%s' was identified as '%s'" % (engine.name, result.name))
+
+    def test_value_inside_of_expression(self):
+        """Value being a part of an expression, i.e. {{ "Hello " + "VALUE" }}, has to close it first"""
+        inner = self._make_server(ssti._ENGINE_TABLE[0], self._ERRORS)
+
+        def server(place, parameter, value, errorBody=False):
+            head, close, tail = value.partition('"}}')
+            return inner(place, parameter, tail) if close else "Hello"
+
+        ssti._send = server
+        try:
+            self.assertIsNone(ssti._fingerprint("GET", "q")[0])
+            self.assertEqual(ssti._breakOut("GET", "q")[0].name, "Jinja2")
+            self.assertTrue(ssti._originalValue("GET", "q").endswith('"}}'))
+
+            ssti._breakouts.clear()
+            ssti._send = lambda place, parameter, value, errorBody=False: "Hello " + value
+            self.assertIsNone(ssti._breakOut("GET", "q")[0])
+            self.assertFalse(ssti._breakouts)
+        finally:
+            ssti._breakouts.clear()
 
     def test_family_probe_confirms_language(self):
         # S2: the divide-by-zero probe must confirm the backend family for every

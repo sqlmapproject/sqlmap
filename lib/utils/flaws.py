@@ -227,7 +227,7 @@ _SIBLINGS = {
     "graphql": r"(resolve|=>|Query).*(select|where) .*([\"'] *[+.]|\$\{|%s)|(select|where) .*[\"'] *\+ *(args|username|id)",
     "ldap": r"\((uid|cn|sn|mail|samaccountname|memberof)=[^)]*[\"'] *[+.%&]",
     "xpath": r"(xpath|evaluate|selectnodes|selectsinglenode).*[\"'] *[+.%]",
-    "ssti": r"render_template_string|from_string\(|createTemplate\(|new Template\(|Velocity\.evaluate|ERB\.new|(pug|jade)\.(render|compile)\(|Handlebars\.compile\(|parseExpression\(",
+    "ssti": r"render_template_string|from_string\(|createTemplate\(|new Template\(|Velocity\.evaluate|ERB\.new|(pug|jade|ejs)\.(render|compile)\(|renderString\(|(_|doT)\.template\(|Handlebars\.compile\(|parseExpression\(",
     "xxe": r"DocumentBuilderFactory|SAXParserFactory|XMLInputFactory|XmlTextReader|XmlUrlResolver|LIBXML_NOENT|resolve_entities|noent|simplexml_load_string|loadXML\(",
     "xslt": r"XSLTProcessor|TransformerFactory|XslCompiledTransform|etree\.XSLT|Nokogiri::XSLT|importStylesheet",
     "hql": r"create(Query|SQLQuery|NativeQuery)\(.*\" *\+",
@@ -239,13 +239,20 @@ _SIBLINGS = {
 # Names of languages the template engines are used from
 _TEMPLATES = (
     ("Jinja2", "Python", 'return render_template_string("Hello " + @VAR@)', 'return render_template_string("Hello {{ value }}", value=@VAR@)', "Hello ", "{{ value }}"),
+    ("Tornado", "Python", 'return Template("Hello " + @VAR@).generate()', 'return Template("Hello {{ value }}").generate(value=@VAR@)', "Hello ", "{{ value }}"),
     ("Mako", "Python", 'return Template("Hello " + @VAR@).render()', 'return Template("Hello ${value | h}").render(value=@VAR@)', "Hello ", "${value | h}"),
     ("Twig", "PHP", 'echo $twig->createTemplate("Hello " . @VAR@)->render();', 'echo $twig->createTemplate("Hello {{ value }}")->render(["value" => @VAR@]);', "Hello ", "{{ value }}"),
+    ("Smarty", "PHP", '$smarty->display("string:Hello " . @VAR@);', '$smarty->assign("value", @VAR@);\n$smarty->display("string:Hello {$value|escape}");', "Hello ", "{$value|escape}"),
     ("Freemarker", "Java", 'Template page = new Template("page", "Hello " + @VAR@, configuration);\npage.process(Map.of(), writer);', 'Template page = new Template("page", "Hello ${value?html}", configuration);\npage.process(Map.of("value", @VAR@), writer);', "Hello ", "${value?html}"),
     ("Velocity", "Java", 'Velocity.evaluate(context, writer, "page", "Hello " + @VAR@);', 'context.put("value", @VAR@);\nVelocity.evaluate(context, writer, "page", "Hello $value");', "Hello ", "$value"),
     ("Spring", "Java", 'Object result = new SpelExpressionParser().parseExpression(@VAR@).getValue();', '// Value is only shown, and never run as an expression\nmodel.addAttribute("value", @VAR@);\nreturn "page";\n\n<!-- page.html -->\n<p th:text="${value}"></p>', "", "th:text=\"${value}\""),
     ("Struts", "Java", None, None, "", ""),
     ("ERB", "Ruby", 'page = ERB.new("Hello " + @VAR@).result', 'page = ERB.new("Hello <%= ERB::Util.h(value) %>").result_with_hash(value: @VAR@)', "Hello ", "<%= ERB::Util.h(value) %>"),
+    ("EJS", "Node.js", 'res.send(ejs.render("Hello " + @VAR@));', 'res.send(ejs.render("Hello <%= value %>", { value: @VAR@ }));', "Hello ", "<%= value %>"),
+    ("Eta", "Node.js", 'res.send(eta.renderString("Hello " + @VAR@, {}));', 'res.send(eta.renderString("Hello <%= it.value %>", { value: @VAR@ }));', "Hello ", "<%= it.value %>"),
+    ("Lodash", "Node.js", 'res.send(_.template("Hello " + @VAR@)({}));', 'res.send(_.template("Hello <%- value %>")({ value: @VAR@ }));', "Hello ", "<%- value %>"),
+    ("doT", "Node.js", 'res.send(doT.template("Hello " + @VAR@)({}));', 'res.send(doT.template("Hello {{! it.value }}")({ value: @VAR@ }));', "Hello ", "{{! it.value }}"),
+    ("Nunjucks", "Node.js", 'res.send(nunjucks.renderString("Hello " + @VAR@, {}));', 'res.send(nunjucks.renderString("Hello {{ value }}", { value: @VAR@ }));', "Hello ", "{{ value }}"),
     ("Pug", "Node.js", 'res.send(pug.render("p Hello " + @VAR@));', 'res.send(pug.render("p Hello #{value}", { value: @VAR@ }));', "p Hello ", "#{value}"),
     ("Handlebars", "Node.js", 'res.send(Handlebars.compile("Hello " + @VAR@)({}));', 'res.send(Handlebars.compile("Hello {{value}}")({ value: @VAR@ }));', "Hello ", "{{value}}"),
 )
@@ -615,10 +622,11 @@ def getFlawRemedy(injection, target, options, info, detected=None, language=None
         title, why = "The value is pasted into the XPath expression as it came", "A quote inside of the value ends the text early, and the rest of the value becomes a part of the expression."
 
     elif engine == "ssti":
+        backend = re.sub(r"\A.+\(probable (.+)\)\Z", r"\1", backend)
         template = next((_ for _ in _TEMPLATES if _[0].lower() in backend.lower()), _TEMPLATES[0])
         codes = {template[1]: template[2:4]}
         normal, attack, fixed = (template[4], value, ""), (template[4], payload, ""), (template[4], template[5], "")
-        title, why = "The template is made out of the value", "Whatever the value has inside of %s is run by the server. A value passed to the template as data is only shown." % {"Freemarker": "${...}", "Mako": "${...}", "Spring": "${...}", "Struts": "%{...}", "ERB": "<%= ... %>", "Pug": "#{...}", "Velocity": "#set(...) and similar"}.get(template[0], "{{ ... }}")
+        title, why = "The template is made out of the value", "Whatever the value has inside of %s is run by the server. A value passed to the template as data is only shown." % {"Freemarker": "${...}", "Mako": "${...}", "Spring": "${...}", "Struts": "%{...}", "ERB": "<%= ... %>", "EJS": "<%= ... %>", "Eta": "<%= ... %>", "Lodash": "<%= ... %>", "doT": "{{= ... }}", "Smarty": "{...}", "Pug": "#{...}", "Velocity": "#set(...) and similar"}.get(template[0], "{{ ... }}")
         if template[0] == "Struts":
             codes = {"Java": ("<!-- pom.xml -->\n<dependency>\n    <groupId>org.apache.struts</groupId>\n    <artifactId>struts2-core</artifactId>\n    <version>2.3.31</version>\n</dependency>", "<!-- pom.xml (take the newest one from https://struts.apache.org) -->\n<dependency>\n    <groupId>org.apache.struts</groupId>\n    <artifactId>struts2-core</artifactId>\n    <version>6.7.4</version>\n</dependency>")}
             normal, attack, fixed = ("Content-Type: ", "multipart/form-data", ""), ("Content-Type: ", payload, ""), ("Content-Type: ", "(refused)", "")

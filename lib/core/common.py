@@ -2004,6 +2004,33 @@ def escapePostHintValue(value):
 
     return value
 
+def padPostBody(body, padding, delimiter):
+    """
+    Puts the padding (i.e. 'name=value') at the start of a POST body, in its detected (kb.postHint) syntax
+
+    >>> padPostBody("id=1", "a=b", '&')
+    'a=b&id=1'
+    >>> kb.postHint = POST_HINT.JSON; padPostBody('{"id": 1}', "a=b", '&') == '{"a": "b", "id": 1}'; kb.postHint = None
+    True
+    """
+
+    name, value = padding.split('=', 1)
+
+    if not kb.postHint or kb.postHint == POST_HINT.ARRAY_LIKE:
+        retVal = "%s%s%s" % (padding, delimiter, body)
+    elif kb.postHint in (POST_HINT.JSON, POST_HINT.JSON_LIKE):
+        quote = '"' if kb.postHint == POST_HINT.JSON else "'"
+        retVal = re.sub(r"\A(\s*\{)(?=\s*[^\s}])", lambda match: "%s%s%s%s: %s%s%s, " % (match.group(1), quote, name, quote, quote, value, quote), body)
+    elif kb.postHint in (POST_HINT.SOAP, POST_HINT.XML):
+        retVal = re.sub(r"\A(\s*(?:<\?xml.*?\?>)?)", lambda match: "%s<!--%s-->" % (match.group(1), value), body, flags=re.S)
+    else:
+        retVal = body
+
+    if retVal == body:
+        singleTimeWarnMessage("sqlmap can't put the junk data into this kind of a request body")
+
+    return retVal
+
 def expandAsteriskForColumns(expression):
     """
     If the user provided an asterisk rather than the column(s)
