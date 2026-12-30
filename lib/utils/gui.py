@@ -190,6 +190,7 @@ def createApp(engine, tokens):
                 "id": workspace.id,
                 "title": workspace.title,
                 "path": workspace.path,
+                "url": workspace.options.get("url"),
                 "busy": any(_.ended is None and not (_.stopped and _.started is None) for _ in workspace.jobs),
                 "queued": workspace.jobs[0].status == "queued",
                 "vulnerable": any(_["injections"] for _ in model["targets"]),

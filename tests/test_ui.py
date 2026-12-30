@@ -245,6 +245,8 @@ class TestParseTarget(unittest.TestCase):
             self.assertEqual(ui.quoteArgument("http://t/a,b=%20+c@d:1"), "http://t/a,b=%20+c@d:1")
             groups = [{"options": [{"dest": "url", "flag": "-u", "type": "string", "default": None}, {"dest": "tor", "flag": "--tor", "type": "bool", "default": None}]}]
             self.assertEqual(ui.buildCommand(groups, {"tor": True, "url": "http://t/?a&b"}), "./sqlmap.py -u 'http://t/?a&b' --tor --batch")
+            groups = [{"options": [{"dest": "headers", "flag": "--headers", "type": "string", "default": None}]}]
+            self.assertEqual(ui.buildCommand(groups, {"headers": "A: 1\r\nB: 2\n"}), r"./sqlmap.py --headers 'A: 1\nB: 2' --batch")
         finally:
             ui.IS_WIN = saved
 
@@ -897,9 +899,12 @@ class TestJobs(unittest.TestCase):
                 with open(filename, "wb") as f:     # Note: no newline translation (i.e. as written by sqlmap)
                     f.write(content.encode("utf-8"))
                 os.utime(filename, (1000 + i, 1000 + i))
+            for name, content in (("a", ""), ("b", "sqlmap identified the following injection point(s) with a total of 5 HTTP(s) requests:\n---\nback-end DBMS: MySQL >= 5.6 (x)\n")):
+                with open(os.path.join(paths.SQLMAP_OUTPUT_PATH, name, "log"), "w") as f:
+                    f.write(content)
             os.mkdir(os.path.join(paths.SQLMAP_OUTPUT_PATH, "e"))
             os.mkdir(os.path.join(paths.SQLMAP_OUTPUT_PATH, "e", "target.txt"))     # Note: something that can't be read
-            expected = [{"url": "http://d/", "data": None, "method": "PUT", "time": 1003, "dumps": 1}, {"url": "http://b/", "data": "id=1\n\nx", "method": "POST", "time": 1001, "dumps": 1}, {"url": "http://a/?id=1", "data": None, "method": "GET", "time": 1000, "dumps": 1}]
+            expected = [{"url": "http://d/", "data": None, "method": "PUT", "vulnerable": False, "dbms": None, "time": 1003, "dumps": 1}, {"url": "http://b/", "data": "id=1\n\nx", "method": "POST", "vulnerable": True, "dbms": "MySQL", "time": 1001, "dumps": 1}, {"url": "http://a/?id=1", "data": None, "method": "GET", "vulnerable": False, "dbms": None, "time": 1000, "dumps": 1}]
             if hasattr(ui.glob, "escape"):      # Note: missing in Python 2
                 self.assertEqual(ui.getHistory(), expected)
                 self.assertEqual(ui.getHistory(1), expected[:1])

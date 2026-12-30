@@ -113,6 +113,9 @@ AUDIT_REGEXES = (
     ("skipped", r"\A(?:skipping|ignoring) (?:randomizing |static |anti-CSRF token )?(?:(?!previously processed)(.+?) )?parameter '(.+)'\Z"),
 )
 
+# Mark of a found injection inside of the log file (Note: second one is for those made by the user interfaces of some earlier revisions)
+HISTORY_REGEX = r"(?m)^sqlmap (?:identified|resumed) the following injection point|^\[?\{.*'place': "
+
 # Outcome of the scan for each of the targets (in case of multiple ones)
 SCOPE_REGEX = r"\A\[\d+/(\d+|\?)\] (?:URL|Form):\n(\S+) (\S+)"
 
@@ -361,7 +364,9 @@ def buildCommand(groups, options):
             if option["dest"] in options:
                 parts.append(option["flag"])
                 if option["type"] != "bool":
-                    parts.append(quoteArgument(options[option["dest"]]))
+                    value = getUnicode(options[option["dest"]])
+                    # Note: new line inside of an argument is not portable (e.g. it ends the command in case of Windows)
+                    parts.append(quoteArgument(re.sub(r"\r?\n", r"\\n", value.strip()) if option["dest"] == "headers" else value))
 
     parts.append(u"--batch")
 
@@ -712,7 +717,7 @@ def parseTarget(text, directory=None, extra=None):
         "local": getLocalCode(options),
     }
 
-def getHistory(limit=30):
+def getHistory(limit=500):
     """
     Returns previously scanned targets (most recent first)
     """
@@ -728,11 +733,18 @@ def getHistory(limit=30):
             match = re.search(r"\A(\S+) \(([A-Z]+)\)", content)
             if match:
                 directory = os.path.dirname(filename)
+                log = ""
+                if os.path.isfile(os.path.join(directory, "log")):
+                    with openFile(os.path.join(directory, "log"), "r") as f:
+                        log = getUnicode(f.read(256 * 1024))
+                dbms = re.search(r"(?m)^back-end DBMS: (\w[\w ]*\w)", log)
                 retVal.append({
                     "url": match.group(1),
                     "data": content.split("\n\n", 1)[1] if match.group(2) != HTTPMETHOD.GET and "\n\n" in content else None,
                     "method": match.group(2),
                     "time": int(os.path.getmtime(filename)),
+                    "vulnerable": re.search(HISTORY_REGEX, log) is not None,
+                    "dbms": dbms.group(1) if dbms else None,
                     "dumps": len(glob.glob(os.path.join(escape(directory), "dump", "*", "*"))),
                 })
         except (IOError, OSError, SqlmapBaseException):                    # Note: openFile() raises its own exception
