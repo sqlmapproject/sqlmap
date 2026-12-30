@@ -793,6 +793,9 @@ def _createTargetDirs():
 
     conf.outputPath = getUnicode(conf.outputPath)
 
+    if conf.get("dumper"):
+        conf.dumper.flush()                                                 # Note: findings of the previous target have to be older than the 'target.txt' of the current one
+
     try:
         with openFile(os.path.join(conf.outputPath, "target.txt"), "w+") as f:
             f.write(getUnicode(kb.originalUrls.get(conf.url) or conf.url or conf.hostname))

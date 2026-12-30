@@ -975,6 +975,7 @@ def rememberTargets(workspace):
             "time": int(time.time()),
             "vulnerable": target is not None,
             "looks": engines if workspace.multiple and engines else [_["engine"] for _ in model["looks"]],
+            "engines": engines,
             "flaw": mergeAdvisory(engines)["name"] if engines else None,
             "severity": dict((_, target["severity"][_]) for _ in ("score", "rating")) if target is not None and target.get("severity") else None,
             "dbms": None,
@@ -986,8 +987,21 @@ def rememberTargets(workspace):
             match = re.search(r"\w[\w ]*\w", (target["info"].get("DBMS_FINGERPRINT") if len(model["targets"]) > 1 else model["info"].get("DBMS")) or "")
             entry["dbms"] = match.group(0) if match else model["info"].get("BACKEND") or (old["dbms"] if old else None)
             entry["dumps"] = max(sum(1 for tables in model["tables"].values() for _ in tables.values() if _["loaded"]), old["dumps"] if old else 0)
-        elif old and model["outcome"]["state"] != "clean":                 # Note: unfinished scan doesn't change what was known before
-            entry.update((_, old.get(_)) for _ in ("vulnerable", "dbms", "dumps", "flaw", "severity"))
+        if old and old["vulnerable"]:                                      # Note: what was known before is changed only by a finished search for the very same kind of flaw
+            looked = [_["engine"] for _ in model["looks"] if _["status"] == "done"] if target is not None or model["outcome"]["state"] == "clean" else []
+            kept = [_ for _ in old.get("engines") or [_ for _ in FLAWS if FLAWS[_]["name"] == old.get("flaw")] or [SQL] if _ not in looked and _ not in engines]
+            if kept:
+                engines = [_ for _ in FLAWS if _ in kept or _ in engines]
+                severities = [_ for _ in (entry["severity"], old.get("severity")) if _]
+                entry.update({
+                    "vulnerable": True,
+                    "looks": [_ for _ in FLAWS if _ in kept or _ in entry["looks"]],
+                    "engines": engines,
+                    "flaw": mergeAdvisory(engines)["name"],
+                    "severity": max(severities, key=lambda _: float(_["score"])) if severities else None,
+                    "dbms": old["dbms"] if SQL in kept else entry["dbms"] or old["dbms"],
+                    "dumps": max(entry["dumps"], old["dumps"]),
+                })
         if old:
             remembered.remove(old)
         remembered.insert(0, entry)
@@ -1028,9 +1042,11 @@ def _getKnown():
             if match:
                 directory = os.path.dirname(filename)
                 log = ""
-                if os.path.isfile(os.path.join(directory, "log")):
+                if os.path.isfile(os.path.join(directory, "log")) and os.path.getmtime(os.path.join(directory, "log")) > os.path.getmtime(filename):      # Note: otherwise nothing was found in the last run, while everything inside belongs to other pages of the same host
                     with openFile(os.path.join(directory, "log"), "r") as f:
-                        log = getUnicode(f.read(256 * 1024))
+                        log = getUnicode(f.read())
+                    start = max([0] + [_.start() for regex in (HISTORY_REGEX, FLAW_REGEX) for _ in re.finditer(regex, log)])
+                    log = log[start:]                                      # Note: the last one found
                 dbms = re.search(r"(?m)^back-end DBMS: (\w[\w ]*\w)", log)
                 flaw = re.search(FLAW_REGEX, log)
                 sql = re.search(HISTORY_REGEX, log)
@@ -1051,13 +1067,22 @@ def _getKnown():
 
     for entry in remembered:
         same = next((_ for _ in retVal if all(_[key] == entry[key] for key in ("url", "data", "method"))), None)
-        if same and same["time"] > entry["time"] + 2:                      # Note: scanned from the command line in the meantime
+        if same and same["time"] > entry["time"] + 2 and (same["vulnerable"] or not entry["vulnerable"]):     # Note: scanned from the command line in the meantime
             continue
         elif same:
             retVal.remove(same)
         retVal.append(entry)
 
-    return sorted(retVal, key=lambda _: _["time"], reverse=True)
+    retVal = sorted(retVal, key=lambda _: _["time"], reverse=True)
+
+    known = [_ for _ in retVal if _["vulnerable"] or _ in remembered]
+    if any(_ not in remembered for _ in known):
+        try:
+            _storeRemembered(known)                                       # Note: those found from the command line are otherwise forgotten with the next target from the same host
+        except (IOError, OSError, SqlmapBaseException) as ex:
+            logger.debug("unable to remember the previous targets ('%s')" % getSafeExString(ex))
+
+    return retVal
 
 def getHistory(limit=500):
     """
@@ -1166,7 +1191,7 @@ class Job(Task):
         signature = self.signature()
 
         if signature != self._signature:
-            self._data = dejsonize(scan_data(self.taskid))["data"]
+            self._data = dejsonize(scan_data(self.taskid)).get("data", self._data)      # Note: target could be closed in the meantime
             self._signature = signature
 
         return self._data
@@ -3202,14 +3227,9 @@ class Engine(object):
         options = dict((_, options[_]) for _ in options if _ not in NONSQL_TECHNIQUES)
         if looks[0] != SQL and not options.get("direct"):
             options[looks[0]] = True
+            options.pop("flushSession", None)                              # Note: used only by the SQL injection, hence something found before would be lost for nothing
 
-        if not any(_.running for _ in self.workspaces):                    # Note: those scanned from the command line are otherwise forgotten with the next target from the same host
-            try:
-                known = _getKnown()
-                if known:
-                    _storeRemembered(known)
-            except (IOError, OSError, SqlmapBaseException) as ex:
-                logger.debug("unable to remember the previous targets ('%s')" % getSafeExString(ex))
+        _getKnown()                                                        # Note: target from the last run in the same output directory is about to be overwritten
 
         workspace = Workspace(self, options)
         base = dict(options)

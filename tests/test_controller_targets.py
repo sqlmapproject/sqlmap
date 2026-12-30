@@ -51,7 +51,9 @@ class TestMultipleTargets(unittest.TestCase):
         def _parse():
             _ = urlsplit(conf.url)
             conf.hostname, conf.port, conf.path = _.hostname, _.port or 80, _.path
-            conf.parameters, conf.paramDict = {PLACE.GET: _.query}, {PLACE.GET: dict([_.query.split('=')])}
+            place, value = (PLACE.POST, conf.data) if conf.data else (PLACE.GET, _.query)
+            conf.parameters, conf.paramDict = {place: value}, {place: dict([value.split('=')])}
+            kb.injection, kb.injections = InjectionDict(), []
 
         for name in self.STUBS:
             setattr(controller, name, lambda *args, **kwargs: True)
@@ -104,6 +106,32 @@ class TestMultipleTargets(unittest.TestCase):
 
     def test_same_target_once(self):
         self.assertEqual(self._run("http://t:81/?id=1", "http://t:81/?id=2"), ["http://t:81/?id=1"])
+
+    def test_forms_of_the_vulnerable_page(self):
+        # injection found in one of the requests doesn't say anything about the others for the same page
+        names = ("checkSqlInjection", "action", "_showInjections", "_saveToHashDB", "_saveToResultsFile", "heuristicCheckSqlInjection")
+        saved, known = dict((_, getattr(controller, _)) for _ in names), dict((_, kb.get(_)) for _ in ("injection", "skipVulnHost"))
+        saved["readInput"], seen = controller.readInput, []
+
+        def _check(place, parameter, value):
+            seen.append((conf.method, conf.data))
+            retVal = InjectionDict()
+            retVal.place, retVal.parameter = place, parameter
+            retVal.data[1] = {}
+            return retVal
+
+        try:
+            for name in names[1:-1]:
+                setattr(controller, name, lambda *args, **kwargs: None)
+            controller.checkSqlInjection = _check
+            controller.readInput = lambda message, *args, **kwargs: 'Y' if "want to test this URL" in message else False
+            url = "http://t:81/?id=1"
+            self._run(*[(url, method, data, None, None) for method, data in ((None, None), ("POST", "id=1"), ("POST", "id=2"), ("POST", "name=1"))], smart=False)
+            self.assertEqual(seen, [(None, None), ("POST", "id=1"), ("POST", "name=1")])
+        finally:
+            for name, value in saved.items():
+                setattr(controller, name, value)
+            kb.update(known)
 
     def test_fill_blank_fields(self):
         batch, conf.batch = conf.batch, True

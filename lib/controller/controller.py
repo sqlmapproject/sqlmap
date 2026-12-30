@@ -460,6 +460,7 @@ def start():
             parseTargetUrl()
 
             testSqlInj = False
+            requestKey = (conf.hostname, conf.port, conf.path, conf.method or (HTTPMETHOD.POST if conf.data else HTTPMETHOD.GET), tuple(re.findall(r"([^=&]+)=", conf.data or "")) or conf.data)  # Note: same page can have a number of different forms
 
             if PLACE.GET in conf.parameters and not any((conf.data, conf.testParameter)):
                 for parameter in re.findall(r"([^=]+)=([^%s]+%s?|\Z)" % (re.escape(conf.paramDel or "") or DEFAULT_GET_POST_DELIMITER, re.escape(conf.paramDel or "") or DEFAULT_GET_POST_DELIMITER), conf.parameters[PLACE.GET]):
@@ -469,8 +470,7 @@ def start():
                         testSqlInj = True
                         break
             else:
-                paramKey = (conf.hostname, conf.port, conf.path, None, None)
-                if paramKey not in kb.testedParams:
+                if requestKey not in kb.testedParams:
                     testSqlInj = True
 
             if testSqlInj and conf.hostname in kb.vulnHosts:
@@ -837,8 +837,7 @@ def start():
 
                                         if not readInput(msg, default='N', boolean=True):
                                             proceed = False
-                                            paramKey = (conf.hostname, conf.port, conf.path, None, None)
-                                            kb.testedParams.add(paramKey)
+                                            kb.testedParams.add(requestKey)
 
                                 if not injectable:
                                     warnMsg = "%sparameter '%s' does not seem to be injectable" % ("%s " % paramType if paramType != parameter else "", parameter)

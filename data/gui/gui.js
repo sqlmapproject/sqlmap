@@ -14,7 +14,7 @@ const S = {
   text: "", parsed: null, done: "", error: "", params: new Set(), manual: {}, overview: true, depth: 0,
   db: null, table: null, open: {}, filter: "", columns: {}, where: {}, page: 0,
   job: null, follow: true, lines: [], sql: "", os: "", file: "", busy: {}, finished: "",
-  tampers: [], sort: {}, find: {}, files: {}, hashes: {}, opened: {}, progress: {}, needle: "", problems: false, pane: "", technique: {}, host: "", kept: null, wide: {}, seen: {}, fails: 0, fresh: true, recall: "", onlyBad: false, recalled: "", steps: {}, lookup: "", looks: new Set(["sql"]),
+  cache: {}, tampers: [], sort: {}, find: {}, files: {}, hashes: {}, opened: {}, progress: {}, needle: "", problems: false, pane: "", technique: {}, host: "", kept: null, wide: {}, seen: {}, fails: 0, fresh: true, recall: "", onlyBad: false, recalled: "", steps: {}, lookup: "", looks: new Set(["sql"]),
 };
 
 function h(tag, props, ...children) {
@@ -691,6 +691,7 @@ function openOptions(text) {
 function closeOptions() {
   $("drawer").hidden = true;
   $("content").inert = $("top").inert = false;
+  if (!$("settings")) return;                                                  // Note: page was changed in the meantime
   $("fields")._key = $("settings")._key = null;
   parseNow();
   const target = opener && (opener.isConnected ? opener : [...$("settings").querySelectorAll("button")].find(_ => _.textContent === opener.textContent));
@@ -752,7 +753,7 @@ const TABS = [["findings", "Findings", "alert"], ["data", "Data", "data"], ["sql
 
 // Only what makes sense for the found flaw (Note: as long as there is nothing found, that can't be known)
 // Data of the flaws other than SQL injection comes on its own, and there can be more of it until the end of the run
-const incoming = ({ jobs, model }) => jobs.some(job => ["scan", "check"].includes(job.kind) && ["running", "stopping"].includes(job.status) && model.looks.some(look => look.id === job.id && look.engine !== "sql" && model.targets.some(target => target.injections.some(_ => _.engine === look.engine))));
+const incoming = active => !!active && active.jobs.some(job => ["scan", "check"].includes(job.kind) && ["running", "stopping"].includes(job.status) && active.model.looks.some(look => look.id === job.id && look.engine !== "sql" && active.model.targets.some(target => target.injections.some(_ => _.engine === look.engine))));
 
 function tabsOf(active) {
   if (!active || !active.model.targets.some(_ => _.injections.length)) return active && !active.options.direct && !active.model.looks.some(_ => _.engine === "sql") ? TABS.filter(_ => ["findings", "log"].includes(_[0])) : TABS;
@@ -1449,7 +1450,7 @@ window.addEventListener("popstate", e => {
 });
 
 function show(id, back) {
-  if (id !== S.view) { S.db = S.table = null; S.open = {}; S.job = null; S.active = null; S.filter = ""; }
+  if (id !== S.view) { S.db = S.table = null; S.open = {}; S.job = null; S.active = S.cache[id] || null; S.filter = ""; }
   if (id !== S.view) $("toast").classList.remove("on");
   if (!id || id === TARGETS) S.fresh = true;
   S.view = id;
@@ -1457,7 +1458,7 @@ function show(id, back) {
   remember();
   $("view").replaceChildren(id === null ? composer() : id === TARGETS ? targetsView() : workspace());
   if (id === null) { S.active = null; refreshComposer(); } else if (id === TARGETS) updateTargets(); else updateWorkspace();
-  drawTop();
+  drawTop(); drawStatus();
   poll();
 }
 
@@ -1487,6 +1488,7 @@ async function poll() {
     if (S.fails) { S.fails = 0; toast("Connected again"); }
     if (state.history) { S.history = state.history; }
     S.state = state; S.active = state.active || null;
+    if (S.active) S.cache[S.active.id] = Object.assign({}, S.active, { log: Object.assign({}, S.active.log, { lines: [] }) });      // Note: shown right away once opened again (log has only the last lines)
     drawTop(); drawStatus();
     if (opened() && !S.active) return show(null);
     if (opened()) updateWorkspace(); else if (S.view === TARGETS) updateTargets();

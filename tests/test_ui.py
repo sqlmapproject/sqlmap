@@ -1393,6 +1393,9 @@ class TestJobs(unittest.TestCase):
         self.assertEqual([(_.kind, _.values) for _ in workspace.jobs], [("scan", {"url": "http://t/"})])
         self.assertEqual(workspace.overview, ["getDbs"])
         self.assertIs(self.engine.get(workspace.id), workspace)
+        self.engine.groups[0]["options"].append({"dest": "flushSession", "flag": "--flush-session", "type": "bool", "default": None})
+        for looks, expected in ((["sql", "ldap"], True), (["ldap"], None)):    # Note: SQL injection known from before must survive looking for something else
+            self.assertEqual(self.engine.scan({"url": "http://t/", "flushSession": True}, looks).options.get("flushSession"), expected)
         self.assertRaises(ui.UIException, self.engine.get, "foo")
 
     def test_remembered(self):
@@ -1419,6 +1422,18 @@ class TestJobs(unittest.TestCase):
             ui.rememberTargets(_Workspace("http://gone/?id=1", False, "clean"))
             ui.rememberTargets(_Workspace("http://t/a?id=1", False, "stopped"))
             self.assertEqual(ui.getHistory()[0]["severity"]["score"], "7.5")
+            other = _Workspace("http://t/a?id=1", False, "clean")
+            other._model["looks"] = [{"engine": "ldap", "status": "done"}]
+            ui.rememberTargets(other)                                      # Note: looking for something else doesn't change what was found before
+            self.assertEqual([(_["flaw"], _["looks"], _["severity"]["score"]) for _ in ui.getHistory()[:1]], [("SQL injection", ["sql", "ldap"], "7.5")])
+            other._model["targets"] = [{"url": "http://t/a?id=1", "data": None, "injections": [{"engine": "ldap"}], "info": {}}]
+            ui.rememberTargets(other)
+            self.assertEqual(ui.getHistory()[0]["flaw"], "SQL injection and LDAP injection")
+            fixed = _Workspace("http://t/z?id=1", True, "vulnerable")
+            ui.rememberTargets(fixed)
+            fixed._model.update({"targets": [], "looks": [{"engine": "sql", "status": "done"}], "outcome": {"state": "clean"}})
+            ui.rememberTargets(fixed)
+            self.assertEqual([_["vulnerable"] for _ in ui.getHistory() if "/z" in _["url"]], [False])
             mixed = _Workspace("http://t/d", True, "vulnerable")
             mixed.multiple = True
             mixed._model["looks"].append({"engine": "ldap"})
@@ -1427,7 +1442,7 @@ class TestJobs(unittest.TestCase):
             self.assertEqual(sorted((_["url"], _["looks"], _["flaw"]) for _ in ui.getHistory() if _["url"].endswith("p") or _["url"].endswith("l")), [("http://t/ldap", ["ldap"], "LDAP injection"), ("http://t/sql", ["sql"], "SQL injection")])
             self.assertEqual([_ for _ in os.listdir(paths.SQLMAP_OUTPUT_PATH) if _ != "t"], [ui.HISTORY_FILE])
             result = dict((_["url"], (_["vulnerable"], _["dbms"], _["dumps"])) for _ in ui.getHistory() if "?" in _["url"])
-            self.assertEqual(result, {"http://t/a?id=1": (True, "MySQL", 1), "http://t/b?id=1": (False, None, 0)})
+            self.assertEqual(result, {"http://t/a?id=1": (True, "MySQL", 1), "http://t/b?id=1": (False, None, 0), "http://t/z?id=1": (False, None, 0)})
 
             for content in ("", "{", "[1]", '[{"url": "x"}]'):
                 with open(os.path.join(paths.SQLMAP_OUTPUT_PATH, ui.HISTORY_FILE), "w") as f:
@@ -1447,10 +1462,12 @@ class TestJobs(unittest.TestCase):
                 with open(os.path.join(paths.SQLMAP_OUTPUT_PATH, "t", name), "w") as f:
                     f.write(content)
             self.engine.groups = [{"options": [{"dest": "url", "flag": "--url", "type": "string", "default": None}]}]
+            os.utime(os.path.join(paths.SQLMAP_OUTPUT_PATH, "t", "target.txt"), (1000, 1000))
             self.engine.scan({"url": "http://t/b?id=1"})
             with open(os.path.join(paths.SQLMAP_OUTPUT_PATH, "t", "target.txt"), "w") as f:
                 f.write("http://t/b?id=1 (GET)  # sqlmap.py")
-            self.assertEqual(sorted((_["url"], _["flaw"]) for _ in ui.getHistory())[0], ("http://t/a?id=1", "SQL injection"))
+            os.utime(os.path.join(paths.SQLMAP_OUTPUT_PATH, "t", "log"), (2000, 2000))
+            self.assertEqual(dict((_["url"], _["flaw"]) for _ in ui.getHistory()), {"http://t/a?id=1": "SQL injection", "http://t/b?id=1": None})     # Note: log is older, hence it is not about the last one
         finally:
             paths.SQLMAP_OUTPUT_PATH, ui.Workspace.add = saved, start
 
