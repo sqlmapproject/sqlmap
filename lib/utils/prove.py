@@ -29,6 +29,7 @@ from lib.core.enums import HTTPMETHOD
 from lib.core.enums import PAYLOAD
 from lib.core.enums import PLACE
 from lib.core.settings import INFERENCE_MARKER
+from lib.core.settings import SITE
 from lib.core.settings import SLEEP_TIME_MARKER
 from lib.core.settings import VERSION_STRING
 
@@ -47,6 +48,9 @@ _PLACE_HEADERS = {PLACE.COOKIE: HTTP_HEADER.COOKIE, PLACE.USER_AGENT: HTTP_HEADE
 
 # maximum length of a quoted request part (e.g. a body with a file upload)
 _MAX_QUOTED_LENGTH = 1024
+
+# number of characters quoted on each side of the answer found inside of the response
+_EXCERPT_LENGTH = 80
 
 # comparison knobs that decide true/false at request time (lib/request/comparison.py reads these globals,
 # not injection.conf); they must be re-pointed at the injection being proven or the oracle returns None
@@ -175,6 +179,22 @@ def _exchange():
     return lines, threadData.lastCode, len(threadData.lastPage or ""), threadData.lastQueryDuration
 
 
+def _excerpt(value):
+    """
+    Returns part of the last response around the given value, for the reader to see the answer itself (None if
+    it's not there in a readable form)
+    """
+
+    page = getUnicode(getCurrentThreadData().lastPage or "")
+    index = page.find(value)
+
+    if index < 0:
+        return None
+
+    start, end = max(0, index - _EXCERPT_LENGTH), index + len(value) + _EXCERPT_LENGTH
+    return "%s%s%s" % ("..." if start else "", " ".join(re.sub(r"[\x00-\x1f]", " ", page[start:end]).split()), "..." if end < len(page) else "")
+
+
 # header of columns made by _facts()
 _FACTS = ["HTTP", "Length", "Time"]
 
@@ -209,7 +229,7 @@ def _challenge(injection, a, b):
     Running it per technique is the point of the report: on a filtered target it shows exactly which
     channels the protection closed and which one still carries data.
 
-    Returns list of (technique, outcome, table rows, request lines) values.
+    Returns list of (technique, outcome, table rows, request lines, response excerpt) values.
     """
 
     from lib.request import inject
@@ -219,12 +239,13 @@ def _challenge(injection, a, b):
 
     for stype in _techniques(injection):
         gate = _GATES[stype]
-        rejected = None
+        rejected = excerpt = None
         try:
             if stype in _INBAND:
                 value = inject.getValue("%d*%d" % (a, b), expected=EXPECTED.INT, charsetType=CHARSET_TYPE.DIGITS, resumeValue=False, suppressOutput=True, **gate)
                 exchange = _exchange()
                 ok = value is not None and ("%s" % value).strip() == str(expected)
+                excerpt = _excerpt(str(expected)) if ok else None
                 detail = "returned %s" % _code(value) if value is not None else "no value returned"
             else:
                 hit = inject.getValue("%d*%d=%d" % (a, b, expected), expected=EXPECTED.BOOL, charsetType=CHARSET_TYPE.BINARY, resumeValue=False, suppressOutput=True, expectingNone=True, **gate)
@@ -234,9 +255,9 @@ def _challenge(injection, a, b):
                 detail = "%s `%d`" % ("confirmed" if hit else "did not confirm", expected)
                 rejected = ["", "", "%s `%d`" % ("rejected" if miss is False else "did not reject", expected + 1)] + _facts(_exchange())
             rows = [[_name(stype), "PASS" if ok else "FAIL", detail] + _facts(exchange)]
-            retVal.append((stype, ok, rows + ([rejected] if rejected else []), exchange[0]))
+            retVal.append((stype, ok, rows + ([rejected] if rejected else []), exchange[0], excerpt))
         except Exception as ex:
-            retVal.append((stype, False, [[_name(stype), "FAIL", _code(getSafeExString(ex)), "-", "-", "-"]], []))
+            retVal.append((stype, False, [[_name(stype), "FAIL", _code(getSafeExString(ex)), "-", "-", "-"]], [], None))
 
     return retVal
 
@@ -458,7 +479,7 @@ def _proveInjection(injection):
         rows = _challenge(injection, a, b)
         blocked = None
         controls = []
-        failed = [stype for stype, ok, _, _ in rows if not ok]
+        failed = [stype for stype, ok, _, _, _ in rows if not ok]
 
         if PAYLOAD.TECHNIQUE.BOOLEAN in injection.data:
             blocks, holds, blocked = _booleanControl(injection)
@@ -473,7 +494,7 @@ def _proveInjection(injection):
                 if not holds and stype not in failed:
                     failed.append(stype)
 
-        passing = [stype for stype, _, _, _ in rows if stype not in failed]
+        passing = [stype for stype, _, _, _, _ in rows if stype not in failed]
 
         readback = _datum(passing)
     finally:
@@ -507,11 +528,13 @@ def _proveInjection(injection):
 
     retVal = ["## Parameter %s (%s)" % (_code(injection.parameter), paramType), verdict, "\n".join("- %s" % _ for _ in details)]
     retVal.extend(["### Challenge", "\n\n".join((challenge[0], "\n".join(challenge[1:])))])
-    retVal.append(_table(["Technique", "Result", "Answer"] + _FACTS, [row for _, _, values, _ in rows for row in values]))
+    retVal.append(_table(["Technique", "Result", "Answer"] + _FACTS, [row for _, _, values, _, _ in rows for row in values]))
 
-    for stype, _, _, request in rows:
+    for stype, _, _, request, excerpt in rows:
         if request:
             retVal.extend(["#### Request (%s)" % _name(stype), _fence(request)])
+        if excerpt:
+            retVal.extend(["Response, with the result (`%d`) computed by the database:" % (a * b), _fence([excerpt], "html")])
 
     retVal.extend(readback)
 
@@ -548,7 +571,7 @@ def proveExploitation():
         summary.append("- Data: %s" % _code(conf.parameters[PLACE.POST]))
     if Backend.getIdentifiedDbms():
         summary.append("- Back-end: %s" % Backend.getIdentifiedDbms())
-    summary.append("- Verified: %s UTC (%s)" % (time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime()), VERSION_STRING))
+    summary.append("- Verified: %s UTC by %s (%s)" % (time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime()), VERSION_STRING, SITE))
     summary.append("- Note: requests below are URL-decoded for readability (except for characters with a special meaning)")
 
     blocks = ["\n".join(summary)]

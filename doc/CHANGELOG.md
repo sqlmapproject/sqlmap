@@ -36,7 +36,7 @@
 
 * Added the option `--openapi`. It makes the list of targets from an OpenAPI or Swagger document. The options `--openapi-base` and `--openapi-tags` limit that list.
 * Added the switch `--mine-params`. It finds hidden GET parameters.
-* Added the switch `--proof`. It proves the exploitation of each injection point that it finds. It also writes the proof to the file `proof.md`, in Markdown.
+* Added the switch `--proof`. It proves the exploitation of each injection point that it finds. It also writes the proof to the file `proof.md`, in Markdown. It quotes the requests, and the part of the response with the answer of the database.
 * Added the option `--report-json`. It writes the results of the run to a JSON file.
 * Added the switch `--procs`. It retrieves the stored procedures and their source code.
 * Added the switch `--links`. It enumerates the database links (Microsoft SQL Server linked servers and Oracle database links).

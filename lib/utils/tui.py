@@ -818,7 +818,7 @@ class Tui(object):
             self.workspace.action("proof")
             return True
         elif key == "s" and self.scan().ended is not None:
-            self.ask("Save report to", "%s.html" % re.sub(r"[^\w.-]+", "_", self.workspace.title), self.saveReport)
+            self.ask("Save report to", "sqlmap-report-%s-%s.html" % (re.sub(r"[^\w.-]+", "_", self.workspace.title), time.strftime("%Y-%m-%d")), self.saveReport)
             return True
         elif key == "r" and (self.failed() or self.scan().status == "stopped"):
             options = dict(self.workspace.options)
