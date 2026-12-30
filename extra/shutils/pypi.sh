@@ -2,14 +2,11 @@
 set -euo pipefail
 IFS=$'\n\t'
 
-if [ ! -f ~/.pypirc ]; then
-    echo "File ~/.pypirc is missing"
-    exit 1
-fi
+# Builds PyPI package from the last commit (e.g. ./extra/shutils/pypi.sh /tmp/dist). Upload is being done by .github/workflows/release.yml
 
-declare -x SCRIPTPATH="${0}"
-SETTINGS="${SCRIPTPATH%/*}/../../lib/core/settings.py"
-VERSION=$(cat $SETTINGS | grep -E "^VERSION =" | cut -d '"' -f 2 | cut -d '.' -f 1-3)
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+OUTPUT="$(mkdir -p "$1" && cd "$1" && pwd)"
+VERSION=$(git -C "$ROOT" show HEAD:lib/core/settings.py | grep -E "^VERSION =" | cut -d '"' -f 2)
 TYPE=pip
 TMP_DIR="$(mktemp -d -t pypi.XXXXXXXX)"
 cleanup() { rm -rf -- "${TMP_DIR:?}"; }
@@ -63,14 +60,7 @@ setup(
     },
 )
 EOF
-cat > "$TMP_DIR/setup.cfg" << "EOF"
-[bdist_wheel]
-universal = 1
-EOF
-wget "https://github.com/sqlmapproject/sqlmap/archive/$VERSION.zip" -O sqlmap.zip
-unzip sqlmap.zip
-rm sqlmap.zip
-mv "sqlmap-$VERSION" sqlmap
+git -C "$ROOT" archive --prefix=sqlmap/ HEAD | tar x
 cat > sqlmap/__init__.py << EOF
 #!/usr/bin/env python
 
@@ -194,7 +184,6 @@ Links
 .. pandoc --from=markdown --to=rst --output=README.rst sqlmap/README.md
 .. https://web.archive.org/web/20151231145306/http://rst.ninjs.org/
 EOF
-sed -i "s/^VERSION =.*/VERSION = \"$VERSION\"/g" sqlmap/lib/core/settings.py
 sed -i "s/^TYPE =.*/TYPE = \"$TYPE\"/g" sqlmap/lib/core/settings.py
 : > MANIFEST.in
 while IFS= read -r -d '' file; do
@@ -203,7 +192,6 @@ while IFS= read -r -d '' file; do
     esac
     echo "include $file" >> MANIFEST.in
 done < <(find sqlmap -type f -print0)
-python setup.py sdist bdist_wheel
-twine check dist/*
-twine upload --config-file=~/.pypirc dist/*
-rm -rf "$TMP_DIR"
+python3 setup.py -q sdist bdist_wheel --python-tag py2.py3
+twine check --strict dist/*
+cp dist/* "$OUTPUT"

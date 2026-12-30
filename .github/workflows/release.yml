@@ -1,0 +1,126 @@
+# Note: release (tag, GitHub release and PyPI package). It is being skipped if there is nothing new since the last one
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: release
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.repository == 'sqlmapproject/sqlmap' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1     # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Get version
+        id: version
+        # Note: version without the last number (e.g. manually set 3.0) is being released as is
+        run: |
+          if [ -n "$(git tag --points-at HEAD)" ]; then
+            echo "nothing new since the last release"
+            exit 0
+          fi
+          version=$(grep -oP '^VERSION = "\K[0-9.]+' lib/core/settings.py | awk -F . '{print $1 "." (NF > 2 ? $2 + 1 : $2)}')
+          if git rev-parse -q --verify "refs/tags/$version"; then
+            echo "version $version already exists"
+            exit 1
+          fi
+          echo "version=$version" | tee -a "$GITHUB_OUTPUT"
+
+      - name: Check that tests have passed
+        if: steps.version.outputs.version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          result=$(gh run list -w tests.yml -c "$GITHUB_SHA" -L 1 --json conclusion -q '.[].conclusion')
+          echo "tests: ${result:-missing or not finished}"
+          [ "$result" = success ]
+
+      - name: Build package
+        if: steps.version.outputs.version
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          python3 -m venv /tmp/build
+          /tmp/build/bin/pip install -q setuptools wheel twine
+          sed -i "s/^VERSION = .*/VERSION = \"$VERSION\"/" lib/core/settings.py
+          git -c user.name=build -c user.email=build@localhost commit -qam "$VERSION"
+          PATH="/tmp/build/bin:$PATH" bash extra/shutils/pypi.sh dist
+          ls -l dist
+
+      - name: Test package
+        if: steps.version.outputs.version
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          python3 extra/vulnserver/vulnserver.py 127.0.0.1 8440 > /dev/null 2>&1 &
+          cd /tmp
+          for package in "$GITHUB_WORKSPACE"/dist/*; do
+            python3 -m venv --clear test
+            test/bin/pip install -q "$package"
+            test/bin/sqlmap --version | tee version.txt
+            grep -qx "$VERSION#pip" version.txt
+            test/bin/sqlmap -u "http://127.0.0.1:8440/?id=1" --batch --flush-session --technique=BU --dump -T users | tee output.txt
+            grep -q luther output.txt
+          done
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9     # v7.0.2
+        if: steps.version.outputs.version
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  tag:
+    needs: build
+    if: needs.build.outputs.version
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1     # v7.0.1
+
+      - name: Tag and release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        # Note: refused if there was a push in the meantime (i.e. nothing is being released)
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          sed -i "s/^VERSION = .*/VERSION = \"$VERSION\"/" lib/core/settings.py
+          git commit -qam "Release $VERSION" --allow-empty
+          git tag -m "$VERSION" "$VERSION"
+          git push --atomic origin HEAD:master "$VERSION"
+          gh release create "$VERSION" --verify-tag --title "$VERSION" --notes "Stable version $VERSION ([changes](https://github.com/$GITHUB_REPOSITORY/blob/$VERSION/doc/CHANGELOG.md))"
+
+  pypi:
+    needs: [ build, tag ]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: pypi
+    permissions:
+      id-token: write     # Note: used (instead of a password) for uploading to PyPI
+
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333     # v8.0.2
+        with:
+          name: dist
+          path: dist/
+
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086     # v1.14.3
