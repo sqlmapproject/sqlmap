@@ -33,7 +33,7 @@ from lib.utils.ui import AUDIT_LABELS
 from lib.utils.ui import createReport
 from lib.utils.ui import DEFAULT_LIMIT
 from lib.utils.ui import Engine
-from lib.utils.ui import FACTS
+from lib.utils.ui import getFacts
 from lib.utils.ui import getHistory
 from lib.utils.ui import OVERVIEW_OPTIONS
 from lib.utils.ui import UIException
@@ -745,7 +745,7 @@ class Tui(object):
                     names.append(name)
             title = "%s is injectable" % ", ".join(names)
         else:
-            title = "Looking for a way in..." if busy else "Stopped" if scan.stopped else "Connected" if self.usable(model) else "Nothing found"
+            title = "Looking for a way in..." if busy else "Stopped" if scan.stopped else "Connected" if self.usable(model) else {"failed": "Not tested", "inconclusive": "Inconclusive"}.get(model["outcome"]["state"], "Nothing found")
 
         lines.append([(title, "title")])
 
@@ -754,10 +754,8 @@ class Tui(object):
 
         lines.append([])
 
-        for label, name in FACTS:
-            if name in info:
-                value = {True: "yes", False: "no"}.get(info[name], info[name]) if isinstance(info[name], bool) else info[name]
-                lines.append([("%-15s" % label, "muted"), (value, "bold")])
+        for label, value in getFacts(model):
+            lines.append([("%-15s" % label, "muted"), (value, "bold")])
 
         if info:
             lines.append([])
@@ -799,8 +797,8 @@ class Tui(object):
         elif scan.stopped:
             lines.append([("Press r to continue the scan", "good")])
         else:
-            reason = [_["message"] for _ in model["warnings"] if _["id"] == scan.jobid]
-            lines.extend([[(_, None)] for _ in wrapText(reason[0] if reason else "None of the tested parameters looks injectable", width - 4)])
+            reason = model["outcome"]["reason"] or next((_["message"] for _ in model["warnings"] if _["id"] == scan.jobid), None)
+            lines.extend([[(_, None)] for _ in wrapText(reason or "None of the tested parameters looks injectable", width - 4)])
             lines.extend([[], [("Press r to scan deeper, or Esc to change the options", "good")]])
 
         self.drawLines(lines, top, bottom)
@@ -1085,8 +1083,7 @@ class Tui(object):
             lines.append([({"sql": "SQL> ", "os": "OS> ", "file": "FILE> "}[item["kind"]], "accent"), (item["input"], "bold")])
             output = item["output"]
             if not output:
-                reason = [_["message"] for _ in model["warnings"] if _["id"] == item["id"]]
-                text = {"queued": "waiting...", "running": "running..."}.get(item["status"]) or (reason[0] if reason else "no output")
+                text = {"queued": "waiting...", "running": "running..."}.get(item["status"]) or item["message"] or "no output"
                 lines.extend([[("  %s" % _, "muted")] for _ in wrapText(text, width - 6)])
             else:
                 for value in output if isinstance(output, list) else [output]:

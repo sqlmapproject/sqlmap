@@ -181,8 +181,21 @@ def createApp(engine, tokens):
 
         retVal = {"workspaces": []}
 
+        if body.get("history"):
+            retVal["history"] = getHistory()
+
         for workspace in list(engine.workspaces):
-            retVal["workspaces"].append({"id": workspace.id, "title": workspace.title, "path": workspace.path, "busy": any(_.ended is None and not (_.stopped and _.started is None) for _ in workspace.jobs), "vulnerable": any(_["injections"] for _ in workspace.model()["targets"])})
+            model = workspace.model()
+            retVal["workspaces"].append({
+                "id": workspace.id,
+                "title": workspace.title,
+                "path": workspace.path,
+                "busy": any(_.ended is None and not (_.stopped and _.started is None) for _ in workspace.jobs),
+                "queued": workspace.jobs[0].status == "queued",
+                "vulnerable": any(_["injections"] for _ in model["targets"]),
+                "state": model["outcome"]["state"],
+                "retrieved": any(_["loaded"] for tables in model["tables"].values() for _ in tables.values()),
+            })
 
             if workspace.id == body.get("id"):
                 jobs = [_ for _ in workspace.jobs if _.jobid == body.get("job")] or workspace.jobs[-1:]

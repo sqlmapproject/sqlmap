@@ -776,7 +776,7 @@ def _createTargetDirs():
     try:
         with openFile(os.path.join(conf.outputPath, "target.txt"), "w+") as f:
             f.write(getUnicode(kb.originalUrls.get(conf.url) or conf.url or conf.hostname))
-            f.write(" (%s)" % (HTTPMETHOD.POST if conf.data else HTTPMETHOD.GET))
+            f.write(" (%s)" % (conf.method or (HTTPMETHOD.POST if conf.data else HTTPMETHOD.GET)))
             f.write("  # %s" % getUnicode(subprocess.list2cmdline(sys.argv), encoding=sys.stdin.encoding))
             if conf.data:
                 f.write("\n\n%s" % getUnicode(conf.data))

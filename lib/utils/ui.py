@@ -27,6 +27,7 @@ from lib.core.common import openFile
 from lib.core.common import parseRequestFile
 from lib.core.common import saveConfig
 from lib.core.common import unArrayizeValue
+from lib.core.common import urldecode
 from lib.core.compat import xrange
 from lib.core.convert import dejsonize
 from lib.core.convert import encodeBase64
@@ -112,6 +113,18 @@ AUDIT_REGEXES = (
     ("skipped", r"\A(?:skipping|ignoring) (?:randomizing |static |anti-CSRF token )?(?:(?!previously processed)(.+?) )?parameter '(.+)'\Z"),
 )
 
+# Outcome of the scan for each of the targets (in case of multiple ones)
+SCOPE_REGEX = r"\A\[\d+/(\d+|\?)\] (?:URL|Form):\n(\S+) (\S+)"
+
+# Names of parameters and headers whose values have no place in a report
+SECRET_REGEX = r"(?i)\A(pass|key|sid|pin)\Z|auth|token|secret|passw|pwd|session|sess_?id|jwt|csrf|xsrf|credential|signature|(api|access|private|secret|app)[-_]?key"
+
+# Replacement for the secrets
+MASK = u"\u2022" * 4
+
+# Options changing the request further on its way to the target (i.e. it can't be shown, nor replayed as is)
+REQUEST_CHANGING_OPTIONS = (("tamper", "--tamper"), ("csrfToken", "--csrf-token"), ("evalCode", "--eval"), ("randomize", "--randomize"), ("hpp", "--hpp"), ("chunked", "--chunked"), ("base64Parameter", "--base64"), ("preprocess", "--preprocess"))
+
 # Explanation of the finding (used both in the interface and report)
 ADVISORY = {
     "classification": ("CWE-89", "OWASP A05:2025 Injection"),
@@ -139,17 +152,21 @@ h1{font-size:28px;line-height:1.25;margin:0}h2{font-size:20px;margin:36px 0 10px
 code,pre{font:13px/1.6 ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}
 pre{white-space:pre-wrap;background:#161a24;color:#dfe4ee;padding:14px 16px;border-radius:8px}
 table{border-collapse:separate;border-spacing:0;width:100%;background:#fff;border:1px solid #dfe2e9;border-radius:8px;margin:8px 0}
-th,td{text-align:left;vertical-align:top;padding:8px 14px;border-top:1px solid #dfe2e9}tr:first-child>*{border-top:0}
+th,td{text-align:left;vertical-align:top;padding:8px 14px;border-top:1px solid #dfe2e9}tr:first-child>*{border-top:0}thead+tbody>tr:first-child>*{border-top:1px solid #dfe2e9}
 th{color:#5b6272;font-weight:600}
 .payload{display:block;margin-top:6px;background:#161a24;color:#ffd766;padding:8px 12px;border-radius:6px}
 .badge{display:inline-block;font-size:13px;font-weight:600;background:#e6e9ef;border-radius:4px;padding:2px 9px;margin-right:6px}
 .severity{background:#e5173f;color:#fff}
+.proven{background:#0b7a4b;color:#fff}
+mark{background:#ffd766;color:#1c1300;border-radius:3px;padding:1px 3px}
+.http{color:#8fb7ff}
 .injectable{color:#d0103a;font-weight:600}.clean{color:#0b7a4b}
 .muted{color:#5b6272}
-@media print{body{background:#fff}h2,h3{break-after:avoid}h4,h5,h6,tr{break-inside:avoid}}
+@page{margin:15mm}
+@media print{body{background:#fff;font-size:13px}main{padding:0}header{margin-bottom:20px}h2,h3,h4,h5,h6{break-after:avoid}pre,tr{break-inside:avoid}thead{display:table-header-group}}
 """
 
-AUDIT_LABELS = {"injectable": "injectable", "clean": "not injectable", "skipped": "skipped", "incomplete": "not finished", "untested": "not tested"}
+AUDIT_LABELS = {"injectable": "injectable", "clean": "not injectable", "skipped": "skipped", "incomplete": "not finished", "untested": "not tested", "failed": "could not be tested", "inconclusive": "inconclusive"}
 
 # Known facts about the target (label, name inside of the model)
 FACTS = (("DBMS", "DBMS"), ("Version", "BANNER"), ("User", "CURRENT_USER"), ("Administrator", "IS_DBA"), ("Database", "CURRENT_DB"), ("Host name", "HOSTNAME"), ("OS", "OS"), ("Technology", "TECHNOLOGY"), ("WAF/IPS", "WAF"))
@@ -271,7 +288,7 @@ def getTampers():
 
     for filename in sorted(glob.glob(os.path.join(getattr(glob, "escape", lambda _: _)(paths.SQLMAP_TAMPER_PATH), "*.py"))):
         with openFile(filename, "r") as f:
-            match = re.search(r'(?s)__priority__.+?"""(.+?)(?:\n\s*\n|""")', getUnicode(f.read()))
+            match = re.search(r'(?s)\ndef tamper\(.+?"""(.+?)(?:\n\s*\n|""")', getUnicode(f.read()))
         if match:
             retVal.append({"name": os.path.splitext(os.path.basename(filename))[0], "help": re.sub(r"\s+", " ", match.group(1)).strip()})
 
@@ -399,7 +416,7 @@ def _parseCurl(text):
 
     arguments = _split(re.sub(r"(?<=\s)\$'((?:\\.|[^'\\])*)'", _, text))[1:]
 
-    retVal, headers, data = {}, [], []
+    retVal, headers, data, form = {}, [], [], []
     method, asQuery = None, False
     i = 0
 
@@ -429,7 +446,9 @@ def _parseCurl(text):
         elif name in ("-T", "--upload-file"):
             raise UIException("cURL command takes the body from a file. Please paste the raw HTTP request instead")
         elif name in ("-F", "--form"):
-            raise UIException("cURL's multipart form data is not supported. Please paste the raw HTTP request instead")
+            if '=' not in value or value.split('=', 1)[1][:1] in ('@', '<'):
+                raise UIException("cURL command takes a part of the form from a file ('%s'). Please paste the raw HTTP request instead" % value)
+            form.append(value.split('=', 1))
         elif name.startswith("--data") or name in ("-d", "--json"):
             if value.startswith('@') and name != "--data-raw":
                 raise UIException("cURL command takes the body from a file ('%s'). Please paste the raw HTTP request instead" % value[1:])
@@ -467,7 +486,11 @@ def _parseCurl(text):
     if "://" not in retVal["url"]:
         retVal["url"] = "http://%s" % retVal["url"]
 
-    if data and asQuery:
+    if form:
+        boundary = "----sqlmap%s" % encodeHex(os.urandom(8), binary=False)
+        headers = [_ for _ in headers if _[0].upper() != HTTP_HEADER.CONTENT_TYPE.upper()] + [[HTTP_HEADER.CONTENT_TYPE, "multipart/form-data; boundary=%s" % boundary]]
+        retVal["data"] = "%s--%s--" % ("".join("--%s\nContent-Disposition: form-data; name=\"%s\"\n\n%s\n" % (boundary, name, value) for name, value in form), boundary)
+    elif data and asQuery:
         retVal["url"] += "%s%s" % ('&' if '?' in retVal["url"] else '?', '&'.join(data))
     elif data:
         retVal["data"] = '&'.join(data)
@@ -511,12 +534,6 @@ def _parseRequest(text, directory):
 
     url = re.sub(r"\A(http://[^/]+):80(?=/|\Z)", r"\1", url)
     url = re.sub(r"\A(https://[^/]+):443(?=/|\Z)", r"\1", url)
-
-    if data and re.search(r"[\r\n]", data):                                # Note: multi-line body (e.g. multipart) has to be left intact
-        retVal = {"requestFile": filename}
-        if url.startswith("https://"):
-            retVal["forceSSL"] = True
-        return retVal, url, data
 
     os.remove(filename)
 
@@ -641,6 +658,7 @@ def parseTarget(text, directory=None, extra=None):
 
     text = getUnicode(text or "").strip()
     lines = [_.strip() for _ in text.splitlines() if _.strip()]
+    pieces = text.split()
     url = data = None
     ignored = []
     isUrl = re.search(r"\A(https?|wss?)://\S", text, re.I) is not None
@@ -649,7 +667,7 @@ def parseTarget(text, directory=None, extra=None):
         raise UIException("nothing to parse")
     elif re.search(r"\A(\$\s+)?curl(\.exe)?\s", text):
         kind, options = "curl", _parseCurl(re.sub(r"\A\$\s+", "", text))
-    elif isUrl and len(lines) == 1:                                        # Note: has to precede the others as it can come from the target itself (e.g. crawled 'http://.../sqlmap --eval=...')
+    elif isUrl and len(lines) == 1 and not (len(pieces) > 1 and all(re.search(r"\A(https?|wss?)://\S", _, re.I) for _ in pieces)):                                        # Note: has to precede the others as it can come from the target itself (e.g. crawled 'http://.../sqlmap --eval=...')
         kind, options = "url", {"url": text}
     elif re.search(r"\A[A-Z]+ \S.* HTTP/[\d.]+\s*$", lines[0]):
         kind = "request"
@@ -658,8 +676,9 @@ def parseTarget(text, directory=None, extra=None):
         kind, options = "config", _parseConfig(text)
     elif not isUrl and re.search(r"\A-{1,2}\w|\A(\$\s+)?\S*(python[\d.]*(\.exe)?\s+(-\w\s+)*\S*)?sqlmap(\.py)?\s+-", text):
         kind, options = "command", _parseCommand(text)
-    elif len(lines) > 1 and all(re.search(r"\A(https?|wss?)://\S+\Z", _, re.I) for _ in lines):
+    elif len(pieces) > 1 and all(re.search(r"(?i)\A((https?|wss?)://\S+|[a-z0-9-]+(\.[a-z0-9-]+)*\.([a-z][a-z0-9-]+|\d+)(:\d+)?([/?]\S*)?)\Z", _) for _ in pieces):
         kind = "list"
+        lines = [_ if "://" in _ else "http://%s" % _ for _ in pieces]
         handle, filename = tempfile.mkstemp(prefix=MKSTEMP_PREFIX.REQUEST, dir=directory)
         os.close(handle)
         with openFile(filename, "w+") as f:
@@ -706,12 +725,13 @@ def getHistory(limit=30):
         try:
             with openFile(filename, "r") as f:
                 content = getUnicode(f.read(64 * 1024))
-            match = re.search(r"\A(\S+) \((GET|POST)\)", content)
+            match = re.search(r"\A(\S+) \(([A-Z]+)\)", content)
             if match:
                 directory = os.path.dirname(filename)
                 retVal.append({
                     "url": match.group(1),
-                    "data": content.split("\n\n", 1)[1] if match.group(2) == HTTPMETHOD.POST and "\n\n" in content else None,
+                    "data": content.split("\n\n", 1)[1] if match.group(2) != HTTPMETHOD.GET and "\n\n" in content else None,
+                    "method": match.group(2),
                     "time": int(os.path.getmtime(filename)),
                     "dumps": len(glob.glob(os.path.join(escape(directory), "dump", "*", "*"))),
                 })
@@ -853,9 +873,21 @@ class Workspace(object):
                     targets = self.model()["targets"]
                     return _urllib.parse.urlsplit(targets[0]["url"]).netloc if targets else "HTTP request"
                 elif os.path.basename(value).startswith(MKSTEMP_PREFIX.REQUEST):
-                    return "list of targets"
+                    return "%d targets" % self.count if self.count else "list of targets"
                 return "%s" % (value if dest == "googleDork" else os.path.basename(value))
         return "scan"
+
+    @property
+    def count(self):
+        """
+        Number of targets inside of the list
+        """
+
+        try:
+            with openFile(self.options["bulkFile"], "r") as f:
+                return len([_ for _ in f.read().splitlines() if _.strip()])
+        except (KeyError, IOError, OSError, SqlmapBaseException):          # Note: openFile() raises its own exception
+            return None
 
     @property
     def path(self):
@@ -1062,6 +1094,9 @@ class Workspace(object):
         with self._lock:
             signature = [(_.status, _.signature()) for _ in self.jobs]
 
+            if self.multiple:                                              # Note: what is being tested is known only from the log
+                signature.append(DataStore.current_db.execute("SELECT MAX(id) FROM logs WHERE taskid = ? AND (message LIKE '[%] URL:%' OR message LIKE '[%] Form:%' OR message LIKE '%skipping %')", (self.jobs[0].taskid,)))
+
             if signature != self._signature:
                 self._model, self._rows = buildModel(self.jobs)
                 self._signature = signature
@@ -1133,8 +1168,9 @@ def buildModel(jobs):
     Merges results of all runs into a single structure
     """
 
-    model = {"targets": [], "info": {}, "dbs": [], "tables": {}, "listed": [], "found": None, "proof": None, "audit": [], "lists": {}, "history": [], "warnings": []}
+    model = {"targets": [], "info": {}, "dbs": [], "tables": {}, "listed": [], "found": None, "proof": None, "url": None, "outcome": None, "scope": [], "audit": [], "lists": {}, "history": [], "warnings": []}
     rows = {}
+    scan = None                                                            # Note: log of the initial run
 
     def _table(db, name):
         return model["tables"].setdefault(_dbName(db), {}).setdefault(name, {"count": None, "columns": {}, "loaded": 0})
@@ -1152,9 +1188,13 @@ def buildModel(jobs):
     for job in jobs:
         entry = None
         target = None
+        log = job.log(limit=100000)
+
+        if scan is None:
+            scan = log
 
         if job.kind in ("sql", "os", "file"):
-            entry = {"id": job.jobid, "kind": job.kind, "input": job.label, "status": job.status, "output": None}
+            entry = {"id": job.jobid, "kind": job.kind, "input": job.label, "status": job.status, "output": None, "message": None, "warnings": 0}
             model["history"].append(entry)
 
         elif job.kind == "search":
@@ -1177,7 +1217,9 @@ def buildModel(jobs):
                     target = {"url": job.values.get("url") or job.values.get("direct") or "", "data": job.values.get("data"), "injections": []}
                     model["targets"].append(target)
                 target["injections"] = value
+                target["options"] = job.values
                 for injection in value:
+                    injection["parameter"] = _parameterName(injection.get("place"), injection.get("parameter"))
                     for technique in injection.get("data") or []:
                         if isinstance(technique, dict) and technique.get("payload"):
                             technique["payload"] = technique["payload"].replace(SLEEP_TIME_MARKER, str(job.values.get("timeSec") or defaults.timeSec))
@@ -1216,13 +1258,14 @@ def buildModel(jobs):
                 model["lists"][name or "OTHER"] = value
 
         if job.kind == "proof" or job.values.get("proof"):
-            for _ in job.log(limit=100000):
+            for _ in log:
                 match = re.search(PROOF_REGEX, _["message"]) if _["level"] == CONSOLE_LOG_LEVEL else None
                 if match:
-                    model["proof"] = {"text": "# %s\n\n%s" % match.groups(), "proven": re.search(r"(?m)^\*\*NOT PROVEN\*\*", match.group(2)) is None}
+                    keep = [injection.get("parameter") for target in model["targets"] for injection in target["injections"]]
+                    model["proof"] = {"text": maskSecrets("# %s\n\n%s" % match.groups(), keep, True), "proven": re.search(r"(?m)^\*\*NOT PROVEN\*\*", match.group(2)) is None}
 
         if not model["info"].get("DBMS") or job.kind == "scan":
-            text = "\n".join(_["message"] for _ in job.log(limit=100000) if _["level"] in (CONSOLE_LOG_LEVEL, "INFO"))
+            text = "\n".join(_["message"] for _ in log if _["level"] in (CONSOLE_LOG_LEVEL, "INFO"))
             text = "%s\n%s" % (model["info"].pop("DBMS_FINGERPRINT", ""), text)
 
             for label, regex in FINGERPRINT_REGEXES:
@@ -1230,31 +1273,391 @@ def buildModel(jobs):
                 if match:
                     model["info"][label] = match.group(1).strip()
 
-        critical = [_["message"] for _ in job.log(limit=200) if _["level"] in ("CRITICAL", "ERROR")]
+        critical = [_["message"] for _ in log if _["level"] in ("CRITICAL", "ERROR")]
         if any("is protected by some kind of WAF" in _ for _ in critical):
             model["info"]["WAF"] = True
             critical = [_ for _ in critical if "is protected by some kind of WAF" not in _]
         if critical and job.status in ("done", "failed"):
             model["warnings"].append({"id": job.jobid, "label": job.label, "message": critical[-1]})
 
+        if entry and job.status in ("done", "failed"):
+            warnings = [_["message"] for _ in log if _["level"] == "WARNING"]
+            entry["warnings"] = len(warnings)
+            entry["message"] = critical[-1] if critical else (warnings[-1] if warnings and not entry["output"] else None)
+
         if job.kind == "search":
             model["found"]["message"] = critical[-1] if critical and job.status in ("done", "failed") else None
         elif job.kind == "rows" and job.values.get("tbl"):                 # Note: otherwise rows of some previous run would look like the outcome of this one
-            failed = job.status in ("done", "failed") and not any(_["type_name"] == "DUMP_TABLE" for _ in job.data())
+            failed = job.status in ("done", "failed") and not any(_["type_name"] == "DUMP_TABLE" and _["status"] for _ in job.data())
             _table(job.values.get("db"), job.values["tbl"])["message"] = (critical[-1] if critical else "unable to retrieve the rows%s. See the log for details" % (" where %s" % job.values["dumpWhere"] if job.values.get("dumpWhere") else "")) if failed else None
+
+    if re.search(r"(?i)\bsqlite\b", model["info"].get("DBMS") or ""):     # Note: there are no users, hence it says nothing about the privileges
+        model["info"].pop("IS_DBA", None)
+        model["info"]["NO_USERS"] = True
+    elif model["info"].get("WAF") and model["info"].get("IS_DBA") is False and not any(_.values.get("tamper") for _ in jobs):
+        model["info"]["IS_DBA"] = None                                     # Note: blocked request looks the same as a negative answer
+
+    if jobs and any(jobs[0].values.get(_) for _ in MULTI_TARGET_DESTS):
+        model["scope"] = getScope(jobs[0], scan, model["targets"])
+
+    if jobs:
+        model["url"] = maskSecrets(jobs[0].values["url"]) if jobs[0].values.get("url") else None
+        model["outcome"] = getOutcome(jobs[0], scan, model)
+
+    for target in model["targets"]:
+        names = [_.get("parameter") for _ in target["injections"]]
+        target["shown"] = {"url": maskSecrets(target["url"], names), "data": maskSecrets(target["data"], names) if target["data"] else None}
+        values = target.pop("options", {})
+        for injection in target["injections"]:
+            for technique in injection.get("data") or []:
+                if isinstance(technique, dict) and technique.get("payload"):
+                    technique["request"] = describeRequest(target, injection, technique["payload"], values)
 
     if len(model["targets"]) > 1:                                          # Note: otherwise details of different targets would be mixed up
         model["info"] = {}
     elif jobs and not any(jobs[0].values.get(_) for _ in MULTI_TARGET_DESTS):
         # Note: target is reported only in case of a finding
-        model["audit"] = getAudit(jobs[0], model["targets"][0] if model["targets"] else {"url": jobs[0].values.get("url"), "data": jobs[0].values.get("data"), "injections": []})
+        model["audit"] = getAudit(scan, model["targets"][0] if model["targets"] else {"url": jobs[0].values.get("url"), "data": jobs[0].values.get("data"), "injections": []})
 
     for (db, name), result in rows.items():
         _table(db, name).update({"loaded": len(result["rows"]), "next": None if result["complete"] else result["first"] + len(result["rows"]), "selected": result["selected"], "where": result["where"]})
 
     return model, rows
 
-def getAudit(job, target):
+def _parameterName(place, name):
+    """
+    Returns name of the parameter without the internal mark of the custom injection point
+
+    >>> _parameterName("(custom) HEADER", "User-Agent #1*")
+    'User-Agent'
+    >>> _parameterName("URI", "#1*")
+    'URL path'
+    """
+
+    if re.search(r"#\d+\*\Z", name or ""):
+        return re.sub(r"\s*#\d+\*\Z", "", name) or {"URI": "URL path"}.get(place, "marked value")
+
+    return name
+
+def maskSecrets(text, keep=(), document=False):
+    """
+    Hides values of passwords, tokens, etc. (except for the parameters to keep). In case of a (Markdown) document
+    headers inside of the quoted HTTP requests are processed too
+
+    >>> maskSecrets("/?id=1&token=abc", ["id"]) == "/?id=1&token=%s" % MASK
+    True
+    >>> maskSecrets('{"password": "a", "name": "b"}') == '{"password": "%s", "name": "b"}' % MASK
+    True
+    """
+
+    text = getUnicode(text)
+    keep = set(getUnicode(_).split(" ")[-1] for _ in keep if _)             # Note: e.g. 'JSON name'
+
+    def _(match):
+        name = match.group("name")
+        return match.group(0) if name in keep or not re.search(SECRET_REGEX, name) else match.group("head") + MASK + match.group("tail")
+
+    if document:
+        def _header(match):
+            return _maskHeader(match.group(1), match.group(2), keep)
+
+        text = re.sub(r"(?s)(?<=```http\n).+?(?=\n```)", lambda block: re.sub(r"(?m)^([\w-]+): (.+)$", lambda match: "%s: %s" % (match.group(1), _header(match)), block.group(0)), text)
+
+    text = re.sub(r"(?P<head>(?:(?<=[?&;\s`])|\A)(?P<name>[\w.\[\]-]+)=)[^&;\r\n`]+?(?P<tail>)(?= HTTP/\d|[&;\r\n`]|\Z)", _, text)
+    text = re.sub(r"(?P<head>\"(?P<name>[^\"\\]+)\"\s*:\s*\")(?:[^\"\\]|\\.)+(?P<tail>\")", _, text)
+    text = re.sub(r"(?P<head><(?P<name>[\w:.-]+)(?: [^<>]*)?>)[^<>]+(?P<tail></(?P=name)>)", _, text)
+
+    return re.sub(r"(?P<head>\bname=\"(?P<name>[^\"]+)\"\r?\n(?:[\w-]+: .*\r?\n)*\r?\n)(?!--)[^\r\n]+(?P<tail>)", _, text)
+
+def _maskHeader(name, value, keep=()):
+    if name.lower() == HTTP_HEADER.COOKIE.lower():
+        return re.sub(r"([^=;\s]+)=([^;]*)", lambda _: _.group(0) if _.group(1) in keep else "%s=%s" % (_.group(1), MASK), value)
+    elif name not in keep and re.search(SECRET_REGEX, name):
+        return MASK
+    return maskSecrets(value, keep)
+
+def describeRequest(target, injection, payload, options):
+    """
+    Returns HTTP request carrying the given payload: lines consisting of the (kind, text) pairs, to be shown (i.e. readable
+    and without secrets), along with the cURL command for sending it (None if it can't be repeated that way)
+
+    >>> target = {"url": "http://www.target.com/?id=1&token=a", "data": None}
+    >>> result = describeRequest(target, {"place": "GET", "parameter": "id"}, "id=1 AND 1=1&token=b", {})
+    >>> [text for kind, text in result["lines"][0] if kind == "mark"] == [" AND 1=1"]
+    True
+    >>> result["curl"] == "curl 'http://www.target.com/?id=1%20AND%201=1&token=a'"
+    True
+    """
+
+    place, name = injection.get("place") or "", injection.get("parameter") or ""
+    payload, data = getUnicode(payload), getUnicode(target.get("data") or "")
+    form = data and re.search(r"\A\s*[\[{<]|[\r\n]", data) is None
+
+    try:
+        parts = _urllib.parse.urlsplit(getUnicode(target["url"]))
+    except ValueError:
+        return None
+
+    if not parts.netloc:                                                   # Note: e.g. direct connection
+        return None
+
+    raw = {"path": parts.path or "/", "query": parts.query, "body": data, "cookie": getUnicode(options.get("cookie") or "")}
+    header = None
+
+    if place == "GET":
+        part = "query"
+    elif place == "URI":
+        part = "path"
+        raw["path"] += "?%s" % parts.query if parts.query else ""
+        raw["query"] = ""
+        payload = re.sub(r"\A\w+://[^/?]+", "", payload)
+    elif place == "Cookie":
+        part = "cookie"
+    elif place in ("User-Agent", "Referer", "Host") or place.endswith("HEADER"):
+        part = "header"
+        header, payload = [_.strip() for _ in payload.split(",", 1)] if place.endswith("HEADER") and "," in payload else (place, payload)
+    elif place.endswith("POST") or re.search(r"\A[A-Z]+\Z", place):
+        part = "body"
+    else:
+        return None
+
+    headers = [[_.strip() for _ in line.split(":", 1)] for line in re.split(r"\\n|\r?\n", getUnicode(options.get("headers") or "")) if ":" in line]
+    for dest, title in (("host", "Host"), ("agent", "User-Agent"), ("referer", "Referer")):
+        if options.get(dest):
+            headers.append([title, getUnicode(options[dest])])
+
+    if header:
+        raw["header"] = next((_[1].replace("*", "") for _ in headers if _[0].lower() == header.lower()), "")
+        headers = [_ for _ in headers if _[0].lower() != header.lower()]
+
+    def _readable(value):
+        return urldecode(value, convall=True) if part in ("query", "path") or part == "body" and form else value
+
+    # Note: payload could be coming from the stored session, while the rest of the request is different this time
+    original, before, after = raw[part].replace("*", "") if part in ("path", "body") else raw[part], "", ""
+    replaced = False
+    separator = {"query": "&", "body": "&" if form else None, "cookie": ";"}.get(part)
+
+    if separator:
+        regex = r"(?s)(?:\A|%s\s*)%s=(.*?)(?=%s\s*[^=%s\s]+=|\Z)" % (separator, re.escape(name), separator, separator)
+        old, new = re.search(regex, original), re.search(regex, payload)
+        if old and new:
+            before, original, after = original[:old.start(1)], old.group(1), original[old.end(1):]
+            payload = new.group(1)
+            replaced = True
+
+    original = _readable(original)
+    limit = min(len(original), len(payload))
+    head = next((i for i in xrange(limit) if original[i] != payload[i]), limit)
+    tail = next((i for i in xrange(limit - head) if original[-1 - i] != payload[-1 - i]), limit - head)
+    segments = (payload[:head], payload[head:len(payload) - tail], payload[len(payload) - tail:])
+
+    # Request to be shown
+
+    def _masked(value):
+        return _maskHeader(header or HTTP_HEADER.COOKIE, value, (name, header)) if part in ("cookie", "header") else maskSecrets(value, (name,))
+
+    def _marked():
+        return [_ for _ in (("", _readable(_masked(before)) + _masked(segments[0])), ("mark", segments[1]), ("", _masked(segments[2]) + _readable(_masked(after)))) if _[1]]
+
+    if options.get("method"):
+        method = getUnicode(options["method"]).upper()
+    else:
+        method = HTTPMETHOD.POST if data else HTTPMETHOD.GET
+
+    contentType = None if not data or any(_[0].lower() == "content-type" for _ in headers) else ("application/json" if re.search(r"\A\s*[\[{]", data) else ("application/xml" if re.search(r"\A\s*<", data) else "application/x-www-form-urlencoded"))
+    credentials, authType = getUnicode(options.get("authCred") or ""), getUnicode(options.get("authType") or "Basic")
+
+    line = [("verb", method), ("", " ")]
+    line.extend(_marked() if part == "path" else [("", raw["path"])])
+    if part == "query":
+        line.extend([("", "?")] + _marked())
+    elif raw["query"]:
+        line.append(("", "?%s" % maskSecrets(raw["query"])))
+    lines = [line + [("header", " HTTP/1.1")]]
+
+    if not any(_[0].lower() == "host" for _ in headers) and (header or "").lower() != "host":
+        lines.append([("header", "Host: "), ("", parts.netloc.split("@")[-1])])
+    for title, value in headers:
+        lines.append([("header", "%s: " % title), ("", _maskHeader(title, value))])
+    if header:
+        lines.append([("header", "%s: " % header)] + _marked())
+    if options.get("randomAgent") and (header or "").lower() != "user-agent" and not options.get("agent"):
+        lines.append([("header", "User-Agent: "), ("", "(of a random browser)")])
+    if part == "cookie" or raw["cookie"]:
+        lines.append([("header", "Cookie: ")] + (_marked() if part == "cookie" else [("", _maskHeader(HTTP_HEADER.COOKIE, raw["cookie"]))]))
+    if credentials:
+        lines.append([("header", "Authorization: "), ("", "%s %s" % (authType, MASK))])
+    if contentType:
+        lines.append([("header", "Content-Type: "), ("", contentType)])
+    if data:
+        lines.extend([[("", "")], _marked() if part == "body" else [("", maskSecrets(data))]])
+
+    changed = [flag for dest, flag in REQUEST_CHANGING_OPTIONS if options.get(dest)]
+    if changed:
+        value = " %s" % getUnicode(options["tamper"]) if changed[0] == "--tamper" else ""
+        return {"lines": lines, "curl": None, "note": "Shown as it was before being changed by %s%s" % (", ".join(changed), value)}
+
+    # The same thing, but ready to be run
+
+    def _quote(value):
+        return "'%s'" % value.replace("'", "'\\''")
+
+    def _encode(value, extra=""):
+        return getUnicode(_urllib.parse.quote(getBytes(value), safe="/,?:@=$-_.!~*()%s" % extra))
+
+    if part == "cookie":
+        sent = before + segments[0] + _encode(segments[1]) + segments[2] + after
+    elif part in ("query", "path") or part == "body" and form:
+        extra = "" if replaced else "&"                                    # Note: otherwise it is a whole (i.e. having other parameters too)
+        sent = before + _encode(segments[0], extra) + _encode(segments[1]) + _encode(segments[2], extra) + after
+    else:
+        sent = before + "".join(segments) + after
+
+    values = dict(raw)
+    values[part] = sent
+    address = "%s://%s%s%s" % (parts.scheme, parts.netloc, values["path"], "?%s" % values["query"] if values["query"] else "")
+    command = ["curl"]
+
+    if re.search(r"[\[\]{}]", address):
+        command.append("-g")
+    command.append(_quote(address))
+    if method != (HTTPMETHOD.POST if data else HTTPMETHOD.GET):
+        command.append("-X %s" % _quote(method))
+    for title, value in headers + ([[header, sent]] if header else []):
+        command.append("-H %s" % _quote("%s: %s" % (title, value)))
+    if options.get("randomAgent") and (header or "").lower() != "user-agent" and not options.get("agent"):
+        command.append("-A 'Mozilla/5.0'")
+    if values["cookie"]:
+        command.append("-b %s" % _quote(values["cookie"]))
+    if credentials and authType.lower() == "bearer":
+        command.append("-H %s" % _quote("Authorization: Bearer %s" % credentials))
+    elif credentials:
+        command.append("%s-u %s" % ({"digest": "--digest ", "ntlm": "--ntlm "}.get(authType.lower(), ""), _quote(credentials)))
+    if contentType and not form:
+        command.append("-H %s" % _quote("Content-Type: %s" % contentType))
+    if data:
+        command.append("--data-raw %s" % _quote(values["body"]))
+
+    return {"lines": lines, "curl": " ".join(command), "note": None}
+
+def _getDoubt(log, url, method=None):
+    """
+    Returns reason because of which a negative result doesn't mean much (None if there isn't any)
+    """
+
+    for message in log:
+        match = re.search(r"\Agot a (\d+) redirect to '([^']+)'", message)
+        if match and _splitUrl(match.group(2)).path.rstrip("/") != _splitUrl(url).path.rstrip("/") and (method in (None, HTTPMETHOD.GET) or re.search(r"(?i)log-?(in|on)|sign-?in|auth|sso", match.group(2))):
+            return {"kind": "redirect", "message": "Every request ended up at '%s', so what was tested is probably not the page you had in mind. If it needs a login, add the cookies of a logged in user." % maskSecrets(match.group(2))}
+
+        match = re.search(r"\Athe web server responded with an HTTP error code \((\d+)\)", message)
+        if match:
+            return {"kind": "error", "message": "The target responded with an HTTP error %s to a perfectly normal request. Such a page says little about its parameters, so check that it works in your browser first." % match.group(1)}
+
+        if "detected that the target is protected by some kind of WAF" in message:
+            return {"kind": "waf", "message": "Requests were blocked by some kind of WAF/IPS, so there could be more to it. Try again with the payloads disguised."}
+
+    return None
+
+def getScope(job, log, targets):
+    """
+    Returns outcome of the scan for each of the targets
+    """
+
+    retVal, messages = [], []
+    pending = None
+
+    def _finish():
+        if retVal and not retVal[-1]["message"] and retVal[-1]["status"] == "clean":
+            doubt = _getDoubt(messages, retVal[-1]["url"], retVal[-1]["method"])
+            if doubt:
+                retVal[-1].update({"status": "inconclusive", "message": doubt["message"]})
+
+    for item in log:
+        message = item["message"]
+        match = re.search(SCOPE_REGEX, message)
+        skipped = re.search(r"\Askipping '(.+)'\Z", message)
+        if match or skipped:
+            _finish()
+            messages = []
+            pending = {"url": match.group(3) if match else skipped.group(1), "method": match.group(2) if match else None, "status": "incomplete" if match else "skipped", "message": None, "index": None}
+            retVal.append(pending)
+        elif pending:
+            messages.append(message)
+            if message.startswith("all tested parameters do not appear"):
+                pending["status"] = "clean"
+            elif re.search(r"\A(.+ is vulnerable\. Do you want|sqlmap resumed the following injection)", message):
+                pending["status"] = "injectable"
+            elif pending["status"] == "incomplete" and item["level"] in ("ERROR", "CRITICAL") and re.search(r", skipping to the next (target|URL|form)", message):
+                pending.update({"status": "failed", "message": re.sub(r", skipping to the next.*", "", message)})
+
+    _finish()
+
+    normalize = lambda url: re.sub(r"\A(http://[^/?]+):80(?=[/?]|\Z)|\A(https://[^/?]+):443(?=[/?]|\Z)", lambda _: _.group(1) or _.group(2), url or "")
+
+    for i, target in enumerate(targets):
+        entry = next((_ for _ in retVal if _["index"] is None and normalize(_["url"]) == normalize(target["url"])), None)
+        if entry and target["injections"]:
+            entry.update({"status": "injectable", "message": None, "index": i})
+
+    if job.values.get("bulkFile") and job.status in ("stopped", "failed", "done"):
+        try:
+            with openFile(job.values["bulkFile"], "r") as f:
+                for line in getUnicode(f.read()).splitlines():
+                    if line.strip() and not any(normalize(_["url"]) == normalize(line.strip()) for _ in retVal):
+                        retVal.append({"url": line.strip(), "method": None, "status": "untested", "message": None if re.search(r"[?*]", line) else "There are no parameters in this URL.", "index": None})
+        except (IOError, OSError, SqlmapBaseException):                    # Note: openFile() raises its own exception
+            pass
+
+    for entry in retVal:
+        entry["url"] = maskSecrets(entry["url"])
+
+    return retVal
+
+def getOutcome(job, log, model):
+    """
+    Returns the way how the scan ended, along with the explanation (if there is any)
+    """
+
+    critical = [_["message"] for _ in log if _["level"] == "CRITICAL" and not re.search(r"\Aall tested parameters|is protected by some kind of WAF", _["message"])]
+    scope = set(_["status"] for _ in model["scope"])
+    reason = kind = None
+
+    if any(_["injections"] for _ in model["targets"]):
+        state = "vulnerable"
+    elif job.status in ("queued", "running", "stopping"):
+        state = "running"
+    elif job.status == "stopped":
+        state = "stopped"
+    elif job.values.get("direct"):
+        state = "failed" if job.status == "failed" or critical else "connected"
+    elif scope:
+        state = "clean" if scope <= set(("clean", "skipped")) else ("failed" if scope == set(("failed",)) else "inconclusive")
+        reason = "Some of the targets could not be properly tested. See the reasons below." if state == "inconclusive" else None
+    elif job.status == "failed" or critical:
+        state = "failed"
+    else:
+        doubt = _getDoubt([_["message"] for _ in log], job.values.get("url") or (model["targets"][0]["url"] if model["targets"] else ""), job.values.get("method") or (HTTPMETHOD.POST if job.values.get("data") else HTTPMETHOD.GET))
+        state = "inconclusive" if doubt else "clean"
+        reason, kind = (doubt["message"], doubt["kind"]) if doubt else (None, None)
+
+    if state == "failed" and not reason:
+        reason = critical[-1] if critical else "The scan ended unexpectedly. See the log for details."
+
+    return {"state": state, "reason": reason, "kind": kind}
+
+def getFacts(model):
+    """
+    Returns known facts about the target as (label, value) pairs
+
+    >>> getFacts({"info": {"IS_DBA": None, "BANNER": "8.0"}})
+    [('Version', '8.0'), ('Administrator', 'unknown (the check was blocked)')]
+    """
+
+    return [(label, {True: "yes", False: "no", None: "unknown (the check was blocked)"}[model["info"][name]] if name in ("IS_DBA", "WAF") else model["info"][name]) for label, name in FACTS if name in model["info"]]
+
+def getAudit(log, target):
     """
     Returns outcome of the scan for each of the parameters
     """
@@ -1262,6 +1665,7 @@ def getAudit(job, target):
     retVal = []
 
     def _set(place, name, status):
+        name = _parameterName(place, name)
         entry = next((_ for _ in retVal if _["name"] == name and _["place"] == place), None)
         if entry is None and status == "injectable":                       # Note: HTTP method is used as a place in case of e.g. PUT
             entry = next((_ for _ in retVal if _["name"] == name and _["status"] == "incomplete"), None)
@@ -1270,14 +1674,14 @@ def getAudit(job, target):
         elif status != "skipped":                                          # Note: e.g. skipping previously tested ones
             entry["status"] = status
 
-    for item in job.log(limit=100000):
+    for item in log:
         for status, regex in AUDIT_REGEXES:
             match = re.search(regex, item["message"])
             if match:
                 _set(match.group(1) or match.group(2), match.group(2), status)
                 break
 
-    if retVal:                                                             # Note: otherwise everything was resumed from the session
+    if retVal or target["injections"]:
         for injection in target["injections"]:
             _set(injection.get("place"), injection.get("parameter"), "injectable")
 
@@ -1346,13 +1750,14 @@ def createReport(workspace):
     model = workspace.model()
     scan = workspace.jobs[0]
     found = [_ for _ in model["targets"] if _["injections"]]
+    outcome = model["outcome"] or {"state": "clean", "reason": None}
     out = []
 
     def _add(template, *args):                                             # Note: everything originating from the target is untrusted
         out.append(template % tuple(getUnicode(htmlEscape(getUnicode(_))) for _ in args))
 
     def _table(header, rows):
-        out.append("<table><tr>%s</tr>" % "".join("<th>%s</th>" % _ for _ in header))
+        out.append("<table>%s" % ("<thead><tr>%s</tr></thead>" % "".join("<th>%s</th>" % _ for _ in header) if any(header) else ""))
         for row in rows:
             _add("<tr>%s</tr>" % ("<td>%s</td>" * len(row)), *row)
         out.append("</table>")
@@ -1361,32 +1766,41 @@ def createReport(workspace):
     out.append("<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\"><style>%s</style></head><body>" % REPORT_STYLE)
     out.append("<header%s><div>" % (' class="vulnerable"' if found else ""))
     _add("<h1>SQL injection report</h1><p><code>%s</code></p>", workspace.title)
-    _add('<p class="muted">Scanned on %s with sqlmap %s</p></div></header><main>', time.strftime("%Y-%m-%d %H:%M", time.localtime(scan.started or time.time())), VERSION_STRING.split('/')[-1])
+    _add('<p class="muted">Scanned on %s with sqlmap %s</p></div></header><main>', time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(scan.started or time.time())), VERSION_STRING.split('/')[-1])
 
     out.append("<h2>Summary</h2>")
     if found:
-        _add('<p><span class="badge severity">%s</span>%s</p>' % ("%s", '<span class="badge">%s</span>' * len(ADVISORY["classification"])), "Critical" if model["info"].get("IS_DBA") else "High", *ADVISORY["classification"])
+        proven = '<span class="badge proven">Proven</span>' if model["proof"] and model["proof"]["proven"] else ""
+        _add('<p><span class="badge severity">%s</span>%s%s</p>' % ("%s", proven, '<span class="badge">%s</span>' * len(ADVISORY["classification"])), "Critical" if model["info"].get("IS_DBA") else "High", *ADVISORY["classification"])
         _add("<p><b>%s</b></p><p>%s</p>", "SQL injection was found in %s." % ", ".join(sorted(set("'%s'" % (injection.get("parameter") or injection.get("place")) for target in found for injection in target["injections"]))), " ".join(ADVISORY[_] for _ in ("impact", "admin") if _ == "impact" or model["info"].get("IS_DBA")))
+        _add('<p class="muted">Rated %s, because the attacker gets %s.</p>', "critical" if model["info"].get("IS_DBA") else "high", "the privileges of a database administrator" if model["info"].get("IS_DBA") else "access to the data behind the application")
     elif workspace.options.get("direct"):
         out.append("<p>Direct connection to the database. No web application was tested.</p>")
     else:
-        _add("<p>%s</p>", "The scan was stopped before it finished." if scan.stopped else "No SQL injection was found with the used settings. That is not a guarantee that there is none.")
+        verdict = {"failed": "The target was not tested.", "stopped": "The scan was stopped before it finished, so this says nothing about the target.", "running": "The scan is still running.", "inconclusive": "The result is inconclusive: no SQL injection was found, but the test was not a fair one."}
+        _add("<p><b>%s</b></p><p>%s</p>", verdict.get(outcome["state"], "No SQL injection was found with the used settings."), outcome["reason"] or ("That is not a guarantee that there is none." if outcome["state"] == "clean" else ""))
 
-    facts = [(label, {True: "yes", False: "no"}.get(model["info"][name], model["info"][name]) if isinstance(model["info"][name], bool) else model["info"][name]) for label, name in FACTS if name in model["info"]]
+    facts = getFacts(model)
     if facts:
-        _table(("Back-end", ""), facts)
+        out.append("<h2>Back-end</h2>")
+        _table(("", ""), facts)
 
     if found:
         out.append("<h2>Findings</h2>")
     for target in found:
-        _add("<h3>%s</h3>", target["url"])
-        if target["data"]:
-            _add("<p>Request body: <code>%s</code></p>", target["data"])
+        _add("<h3>%s</h3>", target["shown"]["url"])
         for injection in target["injections"]:
-            _add("<p>Parameter <b>%s</b> (%s)</p>", injection.get("parameter") or "-", injection.get("place") or "-")
-            out.append("<table><tr><th>Technique</th><th>Payload</th></tr>")
-            for _ in injection.get("data") or []:
-                _add('<tr><td>%s</td><td>%s<code class="payload">%s</code></td></tr>', _.get("technique") or "", _.get("title") or "", _.get("payload") or "")
+            _add("<h4>Parameter %s (%s)</h4>", injection.get("parameter") or "-", (injection.get("place") or "-").replace("(custom) ", ""))
+            ways = [_ for _ in injection.get("data") or [] if isinstance(_, dict)]
+            shown = next((_ for _ in ways if _.get("request")), None)
+            if shown:
+                out.append("<pre>%s</pre>" % "\n".join("".join({"mark": "<mark>%s</mark>", "header": '<span class="http">%s</span>', "verb": "<b>%s</b>"}.get(kind, "%s") % getUnicode(htmlEscape(text)) for kind, text in line) for line in shown["request"]["lines"]))
+                _add('<p class="muted">Marked part is what sqlmap has added%s. Values are shown decoded, and the secrets masked.</p>', " (%s)" % shown["technique"] if shown.get("technique") else "")
+                if shown["request"]["note"]:
+                    _add('<p class="muted">%s.</p>', shown["request"]["note"])
+            out.append("<table><thead><tr><th>Technique</th><th>Payload</th></tr></thead>")
+            for _ in ways:
+                _add('<tr><td>%s</td><td>%s<code class="payload">%s</code></td></tr>', _.get("technique") or "", _.get("title") or "", maskSecrets(_.get("payload") or "", (injection.get("parameter"),)))
             out.append("</table>")
 
     if model["proof"]:
@@ -1402,6 +1816,21 @@ def createReport(workspace):
     if model["audit"]:
         out.append("<h2>What was tested</h2>")
         _table(("Parameter", "Place", "Result"), [(_["name"], _["place"], AUDIT_LABELS[_["status"]]) for _ in model["audit"]])
+
+    if model["scope"]:
+        out.append("<h2>What was tested</h2>")
+        _table(("Target", "Result"), [(_["url"], "%s%s" % (AUDIT_LABELS[_["status"]], ". %s" % _["message"] if _["message"] else "")) for _ in model["scope"]])
+
+    if not workspace.options.get("direct"):
+        settings = [("Started", time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(scan.started or time.time())))]
+        if scan.started and scan.ended:
+            settings.append(("Took", "%d:%02d minutes" % divmod(int(scan.ended - scan.started), 60)))
+        settings.append(("Level and risk", "%s of 5, %s of 3" % (workspace.options.get("level") or defaults.level, workspace.options.get("risk") or defaults.risk)))
+        settings.extend((label, workspace.options[dest]) for label, dest in (("Only parameters", "testParameter"), ("Techniques", "technique"), ("Tamper scripts", "tamper")) if workspace.options.get(dest))
+        if workspace.options.get("cookie") or workspace.options.get("authCred"):
+            settings.append(("Logged in", "yes"))
+        out.append("<h2>How it was tested</h2>")
+        _table(("", ""), settings)
 
     tables = [("%s%s" % ("%s." % db if db else "", name), "" if info["count"] is None else info["count"], info["loaded"] or "") for db, names in sorted(model["tables"].items()) for name, info in sorted(names.items())]
     if tables or model["dbs"]:
@@ -1507,7 +1936,9 @@ class Engine(object):
         _splitUrl(options.get("url"))                                      # Note: otherwise state of all workspaces would become unavailable
 
         workspace = Workspace(self, options)
-        workspace.add("scan", "Scan", {}, base=options)
+        # Note: by default, all other URLs of the same host would be skipped after the first injectable one
+        answers = {"answers": ",".join(_ for _ in (options.get("answers"), "skip further tests=N") if _)} if options.get("bulkFile") else {}
+        workspace.add("scan", "Scan", answers, base=options)
         self.workspaces.append(workspace)
 
         return workspace

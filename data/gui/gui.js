@@ -14,7 +14,7 @@ const S = {
   text: "", parsed: null, done: "", error: "", params: new Set(), manual: {}, overview: true, depth: 0,
   db: null, table: null, open: {}, filter: "", columns: {}, where: {}, page: 0,
   job: null, follow: true, lines: [], sql: "", os: "", file: "", busy: {}, finished: "",
-  tampers: [], sort: {}, find: {}, files: {}, opened: {}, progress: {}, needle: "", problems: false, pane: "", technique: {},
+  tampers: [], sort: {}, find: {}, files: {}, opened: {}, progress: {}, needle: "", problems: false, pane: "", technique: {}, host: "", kept: null, wide: {}, seen: {}, fails: 0, fresh: true,
 };
 
 function h(tag, props, ...children) {
@@ -141,12 +141,20 @@ function markdown(text) {
   return out;
 }
 
-// Redraws the element only when something changed (i.e. keeps the scroll position, selection and focus)
+// Redraws the element only when something changed, while keeping the focus (along with the caret) and the scroll position
 function paint(el, key, draw) {
   key = JSON.stringify(key);
   if (!el || el._key === key) return;
   el._key = key;
+  const active = el.contains(document.activeElement) && document.activeElement !== el ? document.activeElement : null, caret = active && "selectionStart" in active ? [active.selectionStart, active.selectionEnd] : null;
+  const same = _ => _.tagName + "\0" + (_.id || _.getAttribute("aria-label") || _.textContent), all = () => [...el.querySelectorAll("button, input, select, textarea, a, summary")], at = active ? all().indexOf(active) : -1;
+  const scrolled = [...el.querySelectorAll(".targets, .previous")].map(_ => [_.className, _.scrollTop]);
   el.replaceChildren(...[draw()].flat(Infinity).filter(_ => _));
+  for (const [name, top] of scrolled) { const list = el.getElementsByClassName(name)[0]; if (list) list.scrollTop = top; }
+  if (active) {
+    const list = all(), next = list[at] && same(list[at]) === same(active) ? list[at] : list.find(_ => same(_) === same(active)) || (active.tagName === "BUTTON" ? list[at] : null);
+    if (next) { next.focus({ preventScroll: true }); if (caret && caret[0] !== null && "setSelectionRange" in next) try { next.setSelectionRange(...caret); } catch (ex) { /* not a text field */ } }
+  }
 }
 
 async function api(path, body) {
@@ -172,6 +180,9 @@ function toast(message) {
 }
 
 const guard = action => async (...args) => { try { return await action(...args); } catch (ex) { toast(ex.message); } };
+
+// The same, but ignores impatient (double) clicks
+const once = action => { let pending = false; return guard(async (...args) => { if (pending) return; pending = true; try { return await action(...args); } finally { pending = false; } }); };
 
 async function copy(text, what) {
   try { await navigator.clipboard.writeText(text); toast((what || "Text") + " copied"); } catch (ex) { toast("Unable to access the clipboard"); }
@@ -209,6 +220,16 @@ const DEPTHS = [
 ];
 const OVERVIEW = { getBanner: true, getCurrentUser: true, getCurrentDb: true, isDba: true, getDbs: true };
 
+// Options describing the request itself (NOTE: must never end up at some other target)
+const REQUEST = ["data", "method", "cookie", "headers", "agent", "referer", "host", "authType", "authCred", "authFile", "testParameter", "forceSSL", "requestFile", "bulkFile", "logFile", "openApiFile", "googleDork"];
+const CREDENTIALS = ["cookie", "headers", "authType", "authCred", "authFile"];
+const hostOf = url => { try { return new URL(url).host; } catch (ex) { return ""; } };
+
+function forget() {
+  for (const dest of REQUEST) delete S.manual[dest];
+  S.params.clear(); S.host = ""; S.kept = null;
+}
+
 function currentOptions() {
   const options = Object.assign({}, S.parsed ? S.parsed.options : {}, DEPTHS[S.depth][1], S.overview ? OVERVIEW : {}, S.manual);
   if (S.params.size && !S.manual.testParameter) options.testParameter = [...S.params].join(",");
@@ -222,6 +243,7 @@ function setOption(dest, value) {
     if (S.parsed) delete S.parsed.options[dest];
     if (currentOptions()[dest] !== undefined) S.manual[dest] = null;       // part of a preset (e.g. "Deep"), hence has to be explicitly turned off
   } else S.manual[dest] = value;
+  if (CREDENTIALS.includes(dest)) S.host = S.parsed ? hostOf(S.parsed.url) : "";
   refreshComposer();
   if (dest === "data" || dest === "method") parse();
 }
@@ -238,19 +260,34 @@ const parseNow = async pasted => {
     try { parsed = await api("parse", { text, options: S.manual }); } catch (ex) { error = ex.message; }
   }
   if (text !== S.text) return;
-  // Pasted request is spread over the fields, so that any part of it can be changed
-  if (pasted === true && parsed && ["curl", "request"].includes(parsed.kind) && parsed.options.url) {
+  // Pasted request is spread over the fields, so that any part of it can be changed (NOTE: nothing of the previous one is kept)
+  if (pasted === true && parsed && ["curl", "request", "command", "config"].includes(parsed.kind) && parsed.options.url) {
     const { url, ...rest } = parsed.options, kind = kindOf(parsed);
-    S.text = url; Object.assign(S.manual, rest); S.pane = rest.data ? "body" : "parameters";
+    forget();
+    S.text = url; Object.assign(S.manual, rest); S.pane = rest.data ? "body" : "parameters"; S.host = hostOf(parsed.url); S.kept = { local: parsed.local, ignored: parsed.ignored };
     if ($("paste")) { $("paste").value = url; grow($("paste")); }
+    if ($("fields")) $("fields")._key = null;
     toast("Filled in from the pasted " + kind);
     return parseNow();
   }
+  if (parsed && S.manual.bulkFile) forget();
+  if (pasted === true && parsed && foreign(parsed)) {
+    const old = S.host;
+    forget();
+    $("fields")._key = null;
+    toast("Cookies, headers and body of " + old + " were left out");
+    return parseNow();
+  }
   S.parsed = parsed; S.error = error; S.done = text;
+  const chosen = String(S.manual.testParameter || (parsed && parsed.options.testParameter) || "").split(",").map(_ => _.trim()).filter(_ => _);
+  if (parsed && chosen.length && chosen.every(name => parsed.parameters.some(_ => _.name === name))) { S.params = new Set(chosen); delete S.manual.testParameter; delete parsed.options.testParameter; }
   for (const name of [...S.params]) if (!parsed || !parsed.parameters.some(_ => _.name === name)) S.params.delete(name);
   refreshComposer();
 };
 const parse = debounce(parseNow, 220);
+
+// Tells if the filled in credentials were meant for some other host
+const foreign = parsed => S.host && parsed.url && hostOf(parsed.url) && hostOf(parsed.url) !== S.host && CREDENTIALS.some(_ => S.manual[_]);
 
 function hasTarget() {
   const options = currentOptions();
@@ -260,17 +297,37 @@ function hasTarget() {
 const kindOf = p => ({ url: "URL", curl: "cURL command", request: "HTTP request", command: "sqlmap command", config: "configuration file", direct: "direct connection", list: plural(p.count, "target") })[p.kind];
 
 function showUnder() {
-  const p = S.parsed, out = [];
+  const p = S.parsed, out = [], kept = S.kept || { local: [], ignored: [] }, local = [...kept.local, ...(p ? p.local : [])], ignored = [...kept.ignored, ...(p ? p.ignored : [])];
   if (S.error) return h("span", { class: "muted" }, "Not there yet: " + S.error);
+  if (!p && S.manual.bulkFile) return h("span", { class: "muted" }, "The same list of targets as before. Type or paste something to replace it.");
   if (!p) return h("div", { class: "accepts" }, [["globe", "URLs"], ["file", "Raw HTTP request"], ["terminal", "\u201cCopy as cURL\u201d"], ["logo", "sqlmap command or .conf"], ["data", "mysql://user:pass@host/db"]].map(([name, label]) => h("span", {}, icon(name, 15), label)));
-  if (p.kind !== "url") out.push(h("div", { class: "row" }, h("span", { class: "badge" }, kindOf(p)), h("span", { class: "mono grow ellipsis", title: p.url || "" }, p.url || p.options.direct || p.options.googleDork || "")));
-  if (p.local.length) out.push(h("div", { class: "small CRITICAL" }, "Careful: " + p.local.join(", ") + " runs code on your own computer. Continue only if you trust the source of this."));
-  if (p.ignored.length) out.push(h("div", { class: "small muted" }, "Left out, as it needs a terminal: " + p.ignored.join(", ")));
-  return out.length ? h("div", { class: "stack" }, out) : null;
+  if (p.kind !== "url") out.push(h("div", { class: "row" }, h("span", { class: "badge" }, kindOf(p)), h("span", { class: "mono grow ellipsis", title: p.url || "" }, p.url || p.options.direct || p.options.googleDork || (p.kind === "list" ? "Tested one after another" : ""))));
+  if (foreign(p)) out.push(h("div", { class: "row small CRITICAL" }, "Cookies and headers in here belong to " + S.host + ".", h("button", { class: "small", onclick: () => { forget(); $("fields")._key = null; refreshComposer(); } }, "Remove them")));
+  if (local.length) out.push(h("div", { class: "small CRITICAL" }, "Careful: " + local.join(", ") + " runs code on your own computer. Continue only if you trust the source of this."));
+  if (ignored.length) out.push(h("div", { class: "small muted" }, "Left out, as it needs a terminal: " + ignored.join(", ")));
+  if (!out.length) {
+    const names = S.params.size ? [...S.params] : p.parameters.map(_ => _.name), text = currentOptions().data || "";
+    out.push(h("div", { class: "small muted ellipsis" }, /\*/.test(p.url + text) ? "Will test what is marked with *" : names.length ? ["Will test: ", h("span", { class: "mono" }, names.join(", "))] : text ? "Will test the values inside of the body" : "Nothing to test yet. Add parameters or a body, or let sqlmap look for them."));
+  }
+  return h("div", { class: "stack" }, out);
 }
 
 // Note: sqlmap accepts (literal) \\n as a separator too
-const headerLines = options => String(options.headers || "").split(/\\n|\r?\n/).map(_ => _.trim()).filter(_ => _.includes(":"));
+const headerLines = options => String(options.headers || "").split(/\\n|\r?\n/).map(_ => _.trim()).filter(_ => _);
+
+// Headers having an option of their own
+const OWN_HEADERS = [["host", "Host"], ["agent", "User-Agent"], ["referer", "Referer"]];
+const allHeaders = options => [...OWN_HEADERS.filter(([dest]) => options[dest]).map(([dest, name]) => name + ": " + options[dest]), ...headerLines(options)];
+
+function setHeaders(text) {
+  const rest = [], own = {};
+  for (const line of text.split(/\r?\n/)) {
+    const [, name, value] = /^\s*([\w-]+)\s*:\s*(.*?)\s*$/.exec(line) || [], match = OWN_HEADERS.find(_ => _[1].toLowerCase() === (name || "").toLowerCase());
+    if (match && value) own[match[0]] = value; else if (line.trim()) rest.push(line);
+  }
+  for (const [dest] of OWN_HEADERS) if ((own[dest] || "") !== (currentOptions()[dest] || "")) setOption(dest, own[dest] || "");
+  setOption("headers", rest.join("\n"));
+}
 
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"];
 
@@ -294,7 +351,7 @@ function bodyKind(text) {
 
 // Note: values are taken over while typing, without redrawing (i.e. interrupting)
 function area(dest, id, placeholder, rows, after) {
-  return h("textarea", { id, class: "mono", rows, spellcheck: "false", autocomplete: "off", "aria-label": id, placeholder, value: dest === "headers" ? headerLines(currentOptions()).join("\n") : currentOptions()[dest] || "", oninput: e => { setOption(dest, e.target.value.trim() ? e.target.value : ""); if (after) after(e.target.value); },
+  return h("textarea", { id, class: "mono", rows, spellcheck: "false", autocomplete: "off", "aria-label": id, placeholder, value: dest === "headers" ? allHeaders(currentOptions()).join("\n") : currentOptions()[dest] || "", oninput: e => { if (dest === "headers") setHeaders(e.target.value); else setOption(dest, e.target.value.trim() ? e.target.value : ""); if (after) after(e.target.value); },
     onkeydown: e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); start(); } } });
 }
 
@@ -316,26 +373,33 @@ const PANES = {
       [["forms", true, "in forms on the page"], ["crawlDepth", 2, "by crawling the site"], ["mineParams", true, "hidden ones"]].map(([dest, value, label]) => toggle(dest, label, value)))];
   }],
   body: ["Body", "edit", () => {
-    const kind = h("span", { class: "badge" }), update = text => { kind.textContent = bodyKind(text); kind.hidden = !text.trim(); };
+    const kind = h("span", { class: "badge" }), note = h("span"), update = text => { const method = currentMethod(currentOptions()); kind.textContent = bodyKind(text); kind.hidden = !text.trim(); note.textContent = !text.trim() ? "A body turns GET into POST." : method === "GET" ? "Sent as GET with a body, as that is what you picked." : "Sent as " + method + "."; };
     update(currentOptions().data || "");
     if (S.parsed && S.parsed.options.requestFile) return h("p", { class: "muted" }, "Taken as is from the pasted HTTP request.");
-    return [area("data", "body", "user=admin&pass=test     or     {\"user\": \"admin\"}     or     <xml>\u2026", 4, update), h("div", { class: "row small muted" }, kind, "Sent with the request. A body turns GET into POST.")];
+    return [area("data", "body", "user=admin&pass=test     or     {\"user\": \"admin\"}     or     <xml>\u2026", 4, update), h("div", { class: "row small muted" }, kind, note)];
   }],
-  headers: ["Headers", "gear", () => [area("headers", "headers", "X-Api-Key: 1234\nX-Forwarded-For: 127.0.0.1", 4), h("p", { class: "small muted" }, "One per line.")]],
-  cookies: ["Cookies", "cookie", () => [area("cookie", "cookie", "PHPSESSID=\u2026; role=user", 2), h("p", { class: "small muted" }, "Copy them from your browser to scan as a logged in user.")]],
+  headers: ["Headers", "gear", () => {
+    const note = h("p", { class: "small muted" }), update = () => { const bad = headerLines(currentOptions()).filter(_ => !/^[^\s:]+\s*:/.test(_)); note.className = "small " + (bad.length ? "CRITICAL" : "muted"); note.textContent = bad.length ? "Not a header (missing a colon): " + bad[0] : "One per line. User-Agent, Referer and Host can be put here too."; };
+    update();
+    return [area("headers", "headers", "X-Api-Key: 1234\nX-Forwarded-For: 127.0.0.1", 4, update), note];
+  }],
+  cookies: ["Cookies", "cookie", () => [area("cookie", "cookie", "PHPSESSID=\u2026; role=user", 2), currentOptions().cookie && (currentOptions().level || 1) < 2 ? h("div", { class: "row small muted" }, "They are sent, but Quick doesn't test them.", h("button", { class: "small", onclick: () => setOption("level", 2) }, "Test them too"))
+    : h("p", { class: "small muted" }, "Copy them from your browser to scan as a logged in user.")]],
   login: ["Login", "lock", () => {
     const options = currentOptions(), type = h("select", { "aria-label": "Type", onchange: () => update() }, ["", "Basic", "Digest", "Bearer", "NTLM"].map(_ => h("option", { value: _, selected: String(options.authType || "").toLowerCase() === _.toLowerCase() }, _ || "None")));
     const credentials = h("input", { id: "login", type: "text", class: "mono grow", spellcheck: "false", autocomplete: "off", "aria-label": "Credentials", value: options.authCred || "", oninput: () => update() });
-    const update = () => { credentials.disabled = !type.value; credentials.placeholder = type.value === "Bearer" ? "token" : type.value === "NTLM" ? "DOMAIN\\username:password" : "username:password"; setOption("authType", type.value); setOption("authCred", type.value ? credentials.value.trim() : ""); };
+    const update = () => { credentials.disabled = !type.value; credentials.placeholder = type.value === "Bearer" ? "token" : type.value === "NTLM" ? "DOMAIN\\username:password" : "username:password"; setOption("authType", type.value); setOption("authCred", type.value ? credentials.value.trim() : ""); check(); };
+    const note = h("p", { class: "small" }), check = () => { const missing = type.value && (!credentials.value.trim() || (type.value !== "Bearer" && !credentials.value.includes(":"))); note.className = "small " + (missing ? "CRITICAL" : "muted"); note.textContent = missing ? (type.value === "Bearer" ? "Fill in the token." : "Fill in both the username and password, separated by a colon.") : "For HTTP authentication. If there is a login form, use the cookies of a logged in user instead."; };
     credentials.disabled = !options.authType; credentials.placeholder = "username:password";
-    return [h("div", { class: "row nowrap" }, type, credentials), h("p", { class: "small muted" }, "For HTTP authentication. If there is a login form, use the cookies of a logged in user instead.")];
+    check();
+    return [h("div", { class: "row nowrap" }, type, credentials), note];
   }],
 };
 
-// Note: value is taken over once the field is left, as redrawing would otherwise interrupt the typing
+// Note: value is taken over while typing, and cleaned up once the field is left
 function field(dest, label, placeholder, clean) {
-  return h("input", { type: "text", class: "mono grow", spellcheck: "false", autocomplete: "off", "aria-label": label, placeholder, value: currentOptions()[dest] || "", onchange: e => setOption(dest, clean ? clean(e.target.value.trim()) : e.target.value.trim()),
-    onkeydown: e => { if (e.key === "Enter") e.target.blur(); } });
+  return h("input", { type: "text", class: "mono grow", spellcheck: "false", autocomplete: "off", "aria-label": label, placeholder, value: currentOptions()[dest] || "", oninput: e => setOption(dest, e.target.value.trim()),
+    onchange: e => { e.target.value = clean(e.target.value.trim()); setOption(dest, e.target.value); }, onkeydown: e => { if (e.key === "Enter") e.target.blur(); } });
 }
 
 function toggle(dest, label, value = true) {
@@ -344,12 +408,12 @@ function toggle(dest, label, value = true) {
 
 function drawRequest(options) {
   const p = S.parsed, method = currentMethod(options), usable = !p || !!p.url, pane = PANES[S.pane] ? S.pane : "parameters";
-  const filled = { parameters: p ? p.parameters.length : 0, body: options.data || (p && p.options.requestFile && !["GET", "HEAD"].includes(p.method)), headers: headerLines(options).length, cookies: options.cookie, login: options.authType };
+  const filled = { parameters: p ? p.parameters.length : 0, body: options.data || (p && p.options.requestFile && !["GET", "HEAD"].includes(p.method)), headers: allHeaders(options).length, cookies: options.cookie, login: options.authType };
   paint($("method"), [method, usable], () => [...new Set([...METHODS, method])].map(_ => h("option", { value: _, selected: _ === method }, _)));
   $("method").className = "method " + method.toLowerCase();
   $("method").disabled = !usable || !!(p && p.options.requestFile);
   paint($("panes"), [pane, filled], () => Object.entries(PANES).map(([name, [label, image]]) => h("button", { role: "tab", "aria-selected": String(name === pane), onclick: () => { S.pane = name; refreshComposer(); } }, icon(image, 15), label, typeof filled[name] === "number" && filled[name] > 0 ? h("span", { class: "count" }, filled[name]) : filled[name] && typeof filled[name] !== "number" ? h("span", { class: "dot on" }) : null)));
-  paint($("fields"), [pane, S.text, pane === "parameters" && [p, [...S.params], options.data, options.forms, options.crawlDepth, options.mineParams]], PANES[pane][2]);
+  paint($("fields"), [pane, S.text, pane === "body" && options.method, pane === "cookies" && [!!options.cookie, options.level], pane === "parameters" && [p, [...S.params], options.data, options.forms, options.crawlDepth, options.mineParams]], PANES[pane][2]);
 }
 
 const DEPTH_ICONS = ["bolt", "layers", "flame"];
@@ -358,13 +422,13 @@ function refreshComposer() {
   if (!$("settings")) return;
   const options = currentOptions();
   $("start").disabled = !hasTarget();
-  paint($("under"), [S.parsed, S.error, S.text === ""], showUnder);
+  paint($("under"), [S.parsed, S.error, S.text === "", [...S.params], S.kept, S.host, !!options.data, /\*/.test(options.data || ""), !!S.manual.bulkFile, S.parsed && !!foreign(S.parsed)], showUnder);
   drawRequest(options);
-  paint($("settings"), [S.depth, S.overview, Object.assign({}, S.manual, { data: 0, headers: 0, cookie: 0, authType: 0, authCred: 0 }), S.parsed && S.parsed.options], () => {
+  paint($("settings"), [S.depth, S.overview, Object.assign({}, S.manual, { data: 0, headers: 0, cookie: 0, authType: 0, authCred: 0, proxy: 0, agent: 0, referer: 0, host: 0 }), S.parsed && S.parsed.options], () => {
     const seg = (items, current, pick) => h("div", { class: "seg" }, items.map(([label, value]) => h("button", { "aria-pressed": String(value === current), onclick: () => pick(value) }, label)));
     const level = Number(options.level || 1), risk = Number(options.risk || 1);
     const activeDepth = DEPTHS.findIndex(_ => (_[1].level || 1) === level && (_[1].risk || 1) === risk);
-    const custom = Object.keys(S.manual).filter(_ => S.manual[_] !== null && !["threads", "randomAgent", "tor", "forceSSL", "forms", "crawlDepth", "mineParams", "cookie", "proxy", "tamper", "data", "method", "headers", "authType", "authCred"].includes(_));
+    const custom = Object.keys(S.manual).filter(_ => S.manual[_] !== null && !["threads", "randomAgent", "tor", "forceSSL", "forms", "crawlDepth", "mineParams", "cookie", "proxy", "tamper", "data", ...REQUEST].includes(_));
     const tampers = String(options.tamper || "").split(",").filter(_ => _.trim());
     const setting = (image, label, ...content) => h("div", { class: "setting" }, h("div", { class: "label" }, icon(image), label), h("div", { class: "row" }, content));
     return [
@@ -373,13 +437,14 @@ function refreshComposer() {
         activeDepth < 0 && setting("search", "How thorough", h("span", {}, "Custom (level " + level + ", risk " + risk + ")")),
         setting("speed", "Speed", seg([["Gentle", 1], ["Normal", 4], ["Fast", 10]], Number(options.threads || 1), value => setOption("threads", value === 1 ? "" : value))),
         setting("globe", "Connection", toggle("randomAgent", "Look like a browser"), toggle("tor", "Through Tor"), S.parsed && S.parsed.kind !== "direct" && (S.parsed.url || "").startsWith("http:") && toggle("forceSSL", "Use HTTPS")),
-        setting("server", "Proxy", field("proxy", "Proxy", "For Burp or ZAP: http://127.0.0.1:8080")),
+        setting("server", "Proxy", field("proxy", "Proxy", "For Burp or ZAP: http://127.0.0.1:8080", _ => _ && !_.includes("://") ? "http://" + _ : _)),
         setting("proof", "Get past a WAF", h("button", { onclick: () => openOptions("--tamper") }, tampers.length ? "Change\u2026" : "Disguise payloads\u2026"), h("span", { class: "small muted" }, tampers.join(", "))),
         setting("eye", "If vulnerable", h("label", { class: "check" }, h("input", { type: "checkbox", checked: S.overview, onchange: e => { S.overview = e.target.checked; for (const dest of Object.keys(OVERVIEW)) delete S.manual[dest]; refreshComposer(); } }), "Get version, user and databases")),
         setting("gear", "Everything else", h("button", { onclick: () => openOptions() }, "All options\u2026"), h("span", { class: "small muted" }, custom.length ? custom.map(flagOf).join(" ") : "Ctrl+K"))),
     ];
   });
   refreshCommand();
+  remember();
 }
 
 function flagOf(dest) {
@@ -387,9 +452,10 @@ function flagOf(dest) {
   return dest;
 }
 
-const start = guard(async () => {
+const start = once(async () => {
   if (S.done !== S.text) await parseNow();                             // Note: otherwise the target from before the last change could be scanned
   if (!hasTarget()) return;
+  if (S.manual.authType && !S.manual.authCred) { S.pane = "login"; refreshComposer(); $("login").focus(); return; }
   const { id } = await api("scan", { options: currentOptions() });
   S.tab = "findings";
   reset("");                                                          // Note: otherwise body, cookies, etc. of this target would be silently sent to the next one
@@ -397,7 +463,7 @@ const start = guard(async () => {
 });
 
 function reset(text, manual) {
-  S.text = S.done = text; S.pane = ""; S.parsed = null; S.error = ""; S.params.clear(); S.manual = manual || {}; S.depth = 0; S.overview = true;
+  S.text = S.done = text; S.pane = ""; S.parsed = null; S.error = ""; S.params.clear(); S.manual = manual || {}; S.depth = 0; S.overview = true; S.host = ""; S.kept = null;
 }
 
 function fill(text, manual) {
@@ -412,7 +478,7 @@ function edit(options) {
   for (const dest of Object.keys(OVERVIEW)) delete manual[dest];
   S.depth = Math.max(0, DEPTHS.findIndex(_ => (_[1].level || 1) === (manual.level || 1) && (_[1].risk || 1) === (manual.risk || 1)));
   if (S.depth || (!manual.level && !manual.risk)) { delete manual.level; delete manual.risk; }
-  S.text = S.done = ""; S.pane = ""; S.error = ""; S.params.clear(); S.manual = manual; S.parsed = null;
+  S.text = S.done = ""; S.pane = manual.data ? "body" : ""; S.error = ""; S.params.clear(); S.manual = manual; S.parsed = null; S.host = hostOf(manual.url); S.kept = null;
   if (manual.url || manual.direct) { S.text = manual.url || manual.direct; delete manual.url; delete manual.direct; parseNow(); }
   show(null);
 }
@@ -429,29 +495,39 @@ function composer() {
       h("div", { class: "panes", id: "panes", role: "tablist" }), h("div", { class: "fields", id: "fields" })),
     h("div", { class: "stack", id: "settings" }),
     h("div", { class: "command" }, h("code", { id: "command" }), h("button", { onclick: () => copy($("command").textContent, "Command") }, icon("copy", 14), "Copy")));
-  setTimeout(() => { grow(target); target.focus(); });
+  setTimeout(() => { grow(target); if (!el.contains(document.activeElement)) target.focus(); });
   return el;
 }
 
+window.addEventListener("resize", () => { if ($("paste")) grow($("paste")); });
 function grow(area) { area.style.height = "auto"; area.style.height = Math.min(400, Math.max(44, area.scrollHeight)) + "px"; }
 
 /* -------------------------------------------------------------- all options */
 
-let group = 0, needle = "";
+let group = 0, needle = "", opener = null;
 
 function openOptions(text) {
   if (S.view !== null) return;
   needle = text || "";
   const search = h("input", { type: "text", class: "grow", placeholder: "Search by name or purpose (e.g. proxy, cookie, WAF)", "aria-label": "Search options", value: needle, oninput: e => { needle = e.target.value.toLowerCase(); drawOptions(); } });
   $("drawer").replaceChildren(h("div", { class: "sheetbox", role: "dialog", "aria-modal": "true", "aria-label": "All options" },
-    h("header", {}, search, h("button", { onclick: () => { S.manual = {}; refreshComposer(); drawOptions(); } }, "Reset"), h("button", { class: "primary", onclick: closeOptions }, "Done")),
+    h("header", {}, search, h("button", { title: "Everything but the request itself", onclick: () => { S.manual = Object.fromEntries(REQUEST.filter(_ => S.manual[_] !== undefined).map(_ => [_, S.manual[_]])); S.depth = 0; refreshComposer(); drawOptions(); } }, "Reset"), h("button", { class: "primary", onclick: closeOptions }, "Done")),
     h("div", { class: "body" }, h("nav", { class: "groups", id: "groups" }), h("div", { class: "opts", id: "opts" }))));
+  if ($("drawer").hidden) opener = document.activeElement;
   $("drawer").hidden = false;
+  $("content").inert = $("top").inert = true;
   drawOptions();
   search.focus();
 }
 
-function closeOptions() { $("drawer").hidden = true; $("fields")._key = null; refreshComposer(); }
+function closeOptions() {
+  $("drawer").hidden = true;
+  $("content").inert = $("top").inert = false;
+  $("fields")._key = $("settings")._key = null;
+  parseNow();
+  const target = opener && (opener.isConnected ? opener : [...$("settings").querySelectorAll("button")].find(_ => _.textContent === opener.textContent));
+  if (target) target.focus();
+}
 
 function drawOptions() {
   const options = currentOptions();
@@ -514,9 +590,9 @@ function updateWorkspace() {
   ({ findings: updateFindings, data: updateData, sql: updateSql, system: updateSystem, log: updateLog })[S.tab]();
 }
 
-const AUDIT = { injectable: "injectable", clean: "not injectable", skipped: "skipped", incomplete: "not finished", untested: "not tested" };
+const AUDIT = { injectable: "injectable", clean: "not injectable", skipped: "skipped", incomplete: "not finished", untested: "not tested", failed: "could not be tested", inconclusive: "inconclusive" };
 
-const resume = guard(async () => {
+const resume = once(async () => {
   const old = S.active, options = Object.assign({}, old.options);
   delete options.flushSession; delete options.freshQueries;
   const { id } = await api("scan", { options });
@@ -546,8 +622,7 @@ function follow(scan, lines) {
 }
 
 function openTab(tab, focus) {
-  S.tab = tab;
-  show(S.view);
+  if (S.tab !== tab || !$("pane")) { S.tab = tab; show(S.view); }              // Note: otherwise log would be cut to the last lines
   if (focus && $(focus)) $(focus).focus();
 }
 
@@ -563,89 +638,68 @@ function attackPath(model, options, target) {
   const step = (kind, image, label, name, note) => h("li", { class: "step " + kind }, h("span", { class: "node" }, image), h("span", { class: "small muted" }, label), h("b", { class: "ellipsis", title: name }, name), h("span", { class: "small muted ellipsis", title: note || "" }, note || "\u00a0"));
   return h("section", { class: "card" }, h("h2", {}, "Attack path"), h("ol", { class: "path" },
     step("", icon("user", 24), "Attacker", methodOf(options, target) + " request", path),
-    step("bad", icon("bug", 24), "Vulnerable parameter", names.join(", "), plural(ways, "technique")),
+    step("bad", icon("bug", 24), "Parameter", names.join(", "), plural(ways, "technique")),
     step("", icon("server", 24), "Web server", technology, [...others, info.OS].filter(_ => _).join(", ")),
     step("", dbmsBadge(info.DBMS), "Database server", (info.DBMS || "DBMS").replace(/ [<>=].*/, "") + (info.BANNER && info.BANNER.length < 16 ? " " + info.BANNER : ""), info.CURRENT_USER),
     step(info.IS_DBA ? "bad" : "", icon("data", 24), "Within reach", model.dbs.length ? plural(model.dbs.length, "database") + (tables ? ", " + plural(tables, "table") : "") : info.CURRENT_DB || "Data", info.IS_DBA ? "administrator" : info.IS_DBA === false ? "limited account" : "")));
 }
 
-// Request with the payload in place (null if that place can't be shown). NOTE: not encoded, for the sake of readability
-function injectedRequest(target, injection, payload, options) {
-  let url;
-  try { url = new URL(target.url); } catch (ex) { return null; }
-  const decode = _ => { try { return decodeURIComponent(_.replace(/\+/g, " ")); } catch (ex) { return _; } };
-  const place = injection.place, parts = { query: decode(url.search.slice(1)), cookie: options.cookie || "", body: target.data || "" };
-  const part = place === "GET" ? "query" : /POST$/.test(place) ? "body" : place === "Cookie" ? "cookie" : /^(User-Agent|Referer|Host)$/.test(place) ? "header" : null;
-  if (!part) return null;
+const placeName = _ => (_ || "").replace(/^\(custom\) /, "");
 
-  // Only what differs from the original request is marked
-  const original = part === "body" ? (/^\s*[\[{<]/.test(parts.body) ? parts.body : decode(parts.body)) : parts[part] || "";
-  let head = 0, tail = 0;
-  while (head < original.length && original[head] === payload[head]) head++;
-  while (tail < original.length - head && original[original.length - 1 - tail] === payload[payload.length - 1 - tail]) tail++;
-  const marked = [payload.slice(0, head), markSql(payload.slice(head, payload.length - tail)), payload.slice(payload.length - tail)];
-  const name = _ => h("span", { class: "header" }, _ + ": "), line = (...content) => h("div", {}, content), headers = headerLines(options);
-  const type = /^\s*[\[{]/.test(parts.body) ? "application/json" : /^\s*</.test(parts.body) ? "application/xml" : "application/x-www-form-urlencoded";
+// Techniques in the order of their usefulness
+const TECHNIQUE_TRAITS = [[/union/i, "layers", "fastest"], [/error/i, "alert", "fast"], [/inline/i, "sql", "fast"], [/boolean/i, "eye", "bit by bit"], [/stacked/i, "list", "slow"], [/time/i, "clock", "slow"]];
+const traitOf = way => { const i = TECHNIQUE_TRAITS.findIndex(_ => _[0].test(way.technique)); return i < 0 ? TECHNIQUE_TRAITS.length : i; };
+const severity = model => model.info.IS_DBA ? "Critical" : "High";
 
-  // Note: it ends up in screenshots, while the session of the tester has no place in a report
-  const masked = text => h("span", { title: "Masked, so that it can be safely put into a report" }, text.replace(/=[^;]*/g, "=\u2022\u2022\u2022\u2022"));
-  const secret = _ => /^(authorization|x-api-key|.*token)$/i.test(_.split(":")[0].trim());
-
-  // The same thing, but ready to be run
-  const quote = _ => "'" + _.replace(/'/g, "'\\''") + "'", encode = _ => encodeURI(_).replace(/#/g, "%23").replace(/\+/g, "%2B").replace(/'/g, "%27");
-  const method = methodOf(options, target), body = part === "body" ? payload : target.data;
-  const curl = ["curl " + quote(url.origin + url.pathname + (part === "query" ? "?" + encode(payload) : url.search)), method !== (body ? "POST" : "GET") && "-X " + quote(method), ...headers.map(_ => "-H " + quote(_)), part === "header" && "-H " + quote(place + ": " + payload),
-    (part === "cookie" || options.cookie) && "-b " + quote(part === "cookie" ? payload : options.cookie), body && type !== "application/x-www-form-urlencoded" && !headers.some(_ => /^content-type:/i.test(_)) && "-H " + quote("Content-Type: " + type), body && "--data-raw " + quote(part === "body" && type === "application/x-www-form-urlencoded" ? encode(body) : body)].filter(_ => _).join(" ");
-
-  return { curl, lines: [line(h("span", { class: "verb" }, method), " " + url.pathname, part === "query" ? ["?", marked] : parts.query && "?" + parts.query, h("span", { class: "header" }, " HTTP/1.1")), place !== "Host" && line(name("Host"), url.host),
-    headers.map(_ => line(name(_.split(":")[0]), secret(_) ? "\u2022\u2022\u2022\u2022" : _.slice(_.indexOf(":") + 1).trim())), part === "header" && line(name(place), marked), (part === "cookie" || options.cookie) && line(name("Cookie"), part === "cookie" ? marked : masked(options.cookie)),
-    body && !headers.some(_ => /^content-type:/i.test(_)) && line(name("Content-Type"), type), body && [line("\u00a0"), line(part === "body" ? marked : body)]] };
+// Everything that a report or a ticket needs
+function findingText(target, injection, way, model) {
+  const text = way.request ? way.request.lines.map(line => line.map(_ => _[1]).join("")).join("\n") : way.payload, fence = text.includes("```") ? "````" : "```";
+  return ["## SQL injection in parameter `" + injection.parameter + "`", "", "- Severity: " + severity(model), "- Classification: " + S.advisory.classification.join(", "), "- URL: " + target.shown.url, "- Parameter: `" + injection.parameter + "` (" + placeName(injection.place) + ")",
+    "- Database: " + (model.info.DBMS || "unknown"), "- Techniques: " + injection.data.map(_ => _.technique).join(", "), "", "### Request (" + way.technique + ")", "", fence + "http", text, fence, "", "### Impact", "", S.advisory.impact + (model.info.IS_DBA ? " " + S.advisory.admin : ""), "", "### Fix", "", ...S.advisory.fix.map(_ => "- " + _), "", "### References", "", ...S.advisory.references.map(_ => "- " + _), ""].join("\n");
 }
 
-const placeName = _ => (_ || "").replace(/^\(custom\) /, "");
-const TECHNIQUE_ICONS = [[/boolean/i, "eye"], [/error/i, "alert"], [/union/i, "layers"], [/time/i, "clock"], [/stacked/i, "list"]];
-
-function finding(target, injection, options) {
-  const ways = injection.data || [], key = [S.view, target.url, injection.place, injection.parameter].join("\0"), current = ways[S.technique[key]] || ways[0], request = current && current.payload && injectedRequest(target, injection, current.payload, options);
+function finding(target, injection, model) {
+  const ways = (injection.data || []).filter(_ => _).sort((a, b) => traitOf(a) - traitOf(b)), key = [S.view, target.url, injection.place, injection.parameter].join("\0"), current = ways[S.technique[key]] || ways[0], request = current && current.request;
   return h("div", { class: "card finding" },
     h("header", {}, h("span", { class: "mark" }, icon("bug", 18)), h("h2", {}, "Parameter ", h("code", {}, injection.parameter || "-")), h("span", { class: "badge" }, placeName(injection.place)), h("span", { class: "grow" }), h("span", { class: "small muted" }, "exploitable in " + plural(ways.length, "way"))),
-    h("div", { class: "ways", role: "tablist" }, ways.map((_, i) => h("button", { role: "tab", "aria-selected": String(_ === current), title: _.title, onclick: () => { S.technique[key] = i; $("findings")._key = null; updateFindings(); } }, icon((TECHNIQUE_ICONS.find(x => x[0].test(_.technique)) || [null, "sql"])[1], 15), _.technique[0].toUpperCase() + _.technique.slice(1)))),
-    current && h("div", { class: "evidence" }, h("p", { class: "small muted" }, current.title), h("div", { class: "http" }, h("div", { class: "code" }, request ? request.lines : markSql(current.payload || ""))),
-      h("div", { class: "row" }, h("button", { onclick: () => copy(current.payload, "Payload") }, icon("copy", 14), "Copy payload"), request && h("button", { title: "Properly encoded, hence can be run in a terminal", onclick: () => copy(request.curl, "Command") }, icon("terminal", 14), "Copy as cURL"), h("span", { class: "small muted" }, "Marked part is what sqlmap has added."))));
+    h("div", { class: "ways", role: "tablist" }, ways.map((_, i) => { const [, image, speed] = TECHNIQUE_TRAITS[traitOf(_)] || [null, "sql"]; return h("button", { role: "tab", "aria-selected": String(_ === current), title: _.title, onclick: () => { S.technique[key] = i; $("findings")._key = null; updateFindings(); } }, icon(image, 15), _.technique[0].toUpperCase() + _.technique.slice(1), speed && h("small", { class: "muted" }, speed)); })),
+    current && h("div", { class: "evidence" }, h("p", { class: "small muted" }, current.title), h("div", { class: "http" }, h("div", { class: "code" }, request ? request.lines.map(line => h("div", {}, line.map(([kind, text]) => kind === "mark" ? markSql(text) : kind ? h("span", { class: kind }, text) : text || "\u00a0"))) : markSql(current.payload || ""))),
+      h("div", { class: "row" }, h("button", { onclick: () => copy(current.payload, "Payload") }, icon("copy", 14), "Copy payload"), request && request.curl && h("button", { title: "Properly encoded and with the real cookies, hence can be run in a terminal", onclick: () => copy(request.curl, "Command") }, icon("terminal", 14), "Copy as cURL"),
+        h("button", { title: "Severity, request, impact and fix. Ready to be pasted into a report or a ticket", onclick: () => copy(findingText(target, injection, current, model), "Finding") }, icon("file", 14), "Copy as Markdown")),
+      h("p", { class: "small muted" }, "Marked part is what sqlmap has added. ", request && request.note && request.note + ".")));
 }
 
 function updateFindings() {
   const { model, multiple, jobs, options, log } = S.active;
-  const scan = jobs[0], busy = ["queued", "running", "stopping"].includes(scan.status), proving = working("proof"), title = S.state.workspaces.find(_ => _.id === S.view).title;
+  const scan = jobs[0], busy = ["queued", "running", "stopping"].includes(scan.status), proving = working("proof"), title = S.state.workspaces.find(_ => _.id === S.view).title, outcome = model.outcome;
   const feed = busy && log.job === scan.id ? log.lines.filter(_ => _.level !== "OUTPUT" && _.level !== "DEBUG").slice(-12) : [], progress = busy && log.job === scan.id ? follow(scan, log.lines) : null;
-  paint($("findings"), [model, busy, proving, scan.status, feed.length && feed[feed.length - 1].id], () => {
+  paint($("findings"), [model, busy, proving, scan.status, progress && [progress.stage, progress.found.length]], () => {
     const found = model.targets.filter(_ => _.injections.length), out = [], aside = [], info = model.info, direct = !!options.direct && Object.keys(info).length > 0, usable = (found.length || options.direct) && !multiple && !busy;
     const names = found.length === 1 ? found[0].injections.map(_ => _.parameter || _.place).filter((_, i, all) => all.indexOf(_) === i) : [];
-    const [state, badge, heading] = found.length ? ["bad", "Vulnerable", found.length > 1 ? "SQL injection in " + found.length + " targets" : "SQL injection in " + names.join(", ")]
-      : direct ? ["good", "Connected", "Connected to " + (info.DBMS || "the database")] : busy ? ["busy", "Scanning", "Looking for a way in\u2026"] : scan.status === "stopped" ? ["", "Stopped", "Stopped before the end"]
-        : scan.status === "failed" ? ["", "Not finished", "The scan didn't work out"] : ["good", "Nothing found", "No SQL injection found"];
-    const danger = found.length > 0, target = found[0] || model.targets[0] || { url: options.url || options.direct || title, data: options.data };
-    const hero = h("section", { class: "hero " + state }, h("div", { class: "mark" }, icon({ bad: "bug", good: "proof", busy: "search" }[state] || "stop", 30)), h("div", { class: "grow" }, h("h1", {}, heading), h("p", { class: "mono url" }, options.direct ? null : h("b", { class: "verb method " + methodOf(options, target).toLowerCase() }, methodOf(options, target)), (model.targets.length === 1 && target.url) || options.url || title),
-      h("div", { class: "row tags" }, danger ? [h("span", { class: "severity" }, info.IS_DBA ? "Critical" : "High"), S.advisory.classification.map(_ => h("span", { class: "badge" }, _)), model.proof && model.proof.proven && h("span", { class: "badge good" }, "Proven")] : h("span", { class: "badge " + (state === "bad" ? "" : state) }, badge))),
-      h("div", { class: "actions" }, !busy && h("button", { title: "One HTML file with the findings, proof and advice. Retrieved values are left out", onclick: guard(async () => save("sqlmap-" + slug(title) + ".html", (await api(S.view + "/report")).content, "text/html")) }, icon("download"), "Save report"),
+    const total = model.scope.length, [state, badge, heading] = found.length ? ["bad", "Vulnerable", multiple ? "SQL injection in " + found.length + " of " + plural(Math.max(total, found.length), "target") : "SQL injection in " + names.join(", ")]
+      : direct ? ["good", "Connected", "Connected to " + (info.DBMS || "the database")] : { running: ["busy", scan.status === "queued" ? "Queued" : "Scanning", scan.status === "queued" ? "Waiting for its turn\u2026" : "Looking for a way in\u2026"], stopped: ["", "Stopped", "Stopped before the end"], failed: ["warn", "Not tested", options.direct ? "Couldn't connect" : "The target couldn't be tested"], inconclusive: ["warn", "Inconclusive", "Nothing found, but don't rely on it"] }[outcome.state] || ["good", "Nothing found", "No SQL injection found"];
+    const danger = found.length > 0, target = found[0] || model.targets[0] || { data: options.data };
+    const hero = h("section", { class: "hero " + state }, h("div", { class: "mark" }, icon({ bad: "bug", good: "proof", busy: scan.status === "queued" ? "clock" : "search", warn: "alert" }[state] || "stop", 30)), h("div", { class: "grow" }, h("h1", {}, heading), h("p", { class: "mono url" }, options.direct || multiple ? null : h("b", { class: "verb method " + methodOf(options, target).toLowerCase() }, methodOf(options, target)), (target.shown && model.targets.length === 1 && target.shown.url) || model.url || title),
+      h("div", { class: "row tags" }, danger ? [h("span", { class: "severity" }, severity(model)), S.advisory.classification.map(_ => h("span", { class: "badge" }, _)), model.proof && model.proof.proven && [h("span", { class: "badge good" }, "Proven"), h("span", { class: "small muted" }, proofFacts(model.proof.text))]] : h("span", { class: "badge " + (state === "bad" ? "" : state) }, badge))),
+      h("div", { class: "actions" }, !busy && h("button", { class: danger ? "primary" : null, title: "One HTML file with the findings, proof and advice. Retrieved values are left out", onclick: guard(async () => save("sqlmap-" + slug(title) + ".html", (await api(S.view + "/report")).content, "text/html")) }, icon("download"), "Save report"),
         h("button", { class: "plain", onclick: () => edit(options) }, icon("edit"), "Edit and rescan")));
 
-    const facts = [["data", "DBMS", info.DBMS], ["chip", "Version", info.BANNER], ["user", "User", info.CURRENT_USER], ["key", "Administrator", info.IS_DBA === undefined ? null : info.IS_DBA ? "yes" : "no"], ["table", "Database", info.CURRENT_DB], ["server", "Host name", info.HOSTNAME], ["terminal", "Operating system", info.OS], ["globe", "Web technology", info.TECHNOLOGY], ["proof", "Protection", info.WAF ? "WAF/IPS detected" : null]].filter(_ => _[2]);
+    const facts = [["data", "DBMS", info.DBMS], ["chip", "Version", info.BANNER], ["user", "User", info.CURRENT_USER], ["key", "Administrator", info.IS_DBA === undefined ? null : info.IS_DBA === null ? "unknown (blocked)" : info.IS_DBA ? "yes" : "no"], ["table", "Database", info.CURRENT_DB], ["server", "Host name", info.HOSTNAME], ["terminal", "Operating system", info.OS], ["globe", "Web technology", info.TECHNOLOGY], ["proof", "Protection", info.WAF ? "WAF/IPS detected" : null]].filter(_ => _[2]);
     if (facts.length) aside.push(h("section", { class: "card" }, h("h2", {}, "Target"), h("dl", { class: "facts" }, facts.map(([image, name, value]) => h("div", {}, icon(image), h("dt", {}, name), h("dd", { class: name === "Administrator" && info.IS_DBA ? "danger" : null }, value))))));
 
     if (danger && !multiple && !busy) out.push(attackPath(model, options, target));
 
-    if (progress) out.push(h("section", { class: "stack" }, !multiple && !options.direct && h("ol", { class: "steps" }, STAGES.map(([name], i) => h("li", { class: i < progress.stage ? "done" : i === progress.stage ? "now" : "" }, h("span", { class: "bullet" }, i < progress.stage ? icon("check", 12) : i + 1), name))),
+    if (progress && scan.status !== "queued") out.push(h("section", { class: "stack" }, !multiple && !options.direct && h("ol", { class: "steps" }, STAGES.map(([name], i) => h("li", { class: i < progress.stage ? "done" : i === progress.stage ? "now" : "" }, h("span", { class: "bullet" }, i < progress.stage ? icon("check", 12) : i + 1), name))),
       progress.found.length > 0 && h("div", { class: "card" }, h("h2", {}, "Found so far"), progress.found.map(([parameter, name]) => h("div", { class: "hit" }, h("span", { class: "badge bad" }, parameter), h("span", { class: "small" }, name))))));
 
     if (usable) {
-      const admin = info.IS_DBA === false ? "Needs an administrator" : null, tile = (name, label, note, action, extra) => h("button", Object.assign({ class: "tile do-" + name, onclick: action }, extra), h("span", { class: "mark" }, icon(name, 20)), h("b", {}, label), h("span", { class: "small muted" }, note));
+      const admin = info.IS_DBA === false ? "Needs an administrator" : null, server = !info.NO_USERS, tile = (name, label, note, action, extra) => h("button", Object.assign({ class: "tile do-" + name, onclick: action }, extra), h("span", { class: "mark" }, icon(name, 20)), h("b", {}, label), h("span", { class: "small muted" }, note));
       out.push(h("section", { class: "tiles" },
         tile("data", "Browse data", model.dbs.length ? plural(model.dbs.length, "database") + " within reach" : "Databases, tables, rows", () => openTab("data")),
-        tile("key", "Password hashes", admin || "Of the DBMS users, with cracking", () => { act("passwords"); openTab("system"); }),
+        server && tile("key", "Password hashes", admin || "Of the DBMS users, with cracking", () => { act("passwords"); openTab("system"); }),
         tile("sql", "Run SQL", "Any query you like", () => openTab("sql", "sql")),
-        tile("file", "Read files", admin || "From the server's disk", () => openTab("system", "file")),
-        tile("terminal", "Run commands", admin || "On the server itself", () => openTab("system", "os")),
+        server && tile("file", "Read files", admin || "From the server's disk", () => openTab("system", "file")),
+        server && tile("terminal", "Run commands", admin || "On the server itself", () => openTab("system", "os")),
         found.length > 0 && tile("proof", proving ? "Proving\u2026" : model.proof ? "Prove it again" : "Prove it", "Evidence that nobody can dispute", () => act("proof"), { disabled: proving })));
     }
 
@@ -654,32 +708,49 @@ function updateFindings() {
     const failure = !model.proof && !proving && jobs.some(_ => _.kind === "proof" && _.status !== "stopped") && (model.warnings.find(_ => jobs.some(job => job.id === _.id && job.kind === "proof")) || { message: "No proof was produced. See the log for details." });
     if (failure) out.push(h("div", { class: "note" }, h("p", {}, failure.message)));
 
+    if (total) out.push(h("section", { class: "card" }, h("h2", {}, "Targets"), model.scope.map(_ => h("div", { class: "scope" }, h("div", { class: "grow" }, h("div", { class: "mono ellipsis", title: _.url }, _.url), _.message && h("div", { class: "small muted" }, _.message)), h("span", { class: "small " + _.status }, busy && _.status === "incomplete" ? "testing\u2026" : AUDIT[_.status]),
+      _.index !== null && !busy && h("button", { onclick: once(async () => show((await api(S.view + "/explore", { index: _.index })).id)) }, "Explore")))));
+
     for (const target of found) out.push(h("section", { class: "stack" },
-      multiple && h("div", { class: "row" }, h("h2", { class: "mono grow ellipsis" }, target.url), h("button", { class: "primary", onclick: guard(async () => show((await api(S.view + "/explore", { index: model.targets.indexOf(target) })).id)) }, "Explore this one")),
-      target.injections.map(injection => finding(target, injection, options))));
+      multiple && h("div", { class: "row" }, h("h2", { class: "mono grow ellipsis" }, target.shown.url), !total && h("button", { class: "primary", onclick: once(async () => show((await api(S.view + "/explore", { index: model.targets.indexOf(target) })).id)) }, "Explore this one")),
+      target.injections.map(injection => finding(target, injection, model))));
 
     if (model.proof) out.push(h("div", { class: "entry" }, h("header", {}, h("span", { class: "badge " + (model.proof.proven ? "good" : "bad") }, model.proof.proven ? "proven" : "not proven"), h("b", { class: "grow" }, "Proof of exploitation"),
-      jobs.some(_ => _.kind === "proof") && h("button", { class: "plain small", title: "Raw requests and responses, ready to be replayed elsewhere", onclick: guard(async () => save("sqlmap-" + slug(title) + "-http.txt", (await api(S.view + "/traffic")).content, "text/plain")) }, "Save HTTP traffic"),
+      jobs.some(_ => _.kind === "proof") && h("button", { class: "plain small", title: "Raw requests and responses, ready to be replayed elsewhere. Contains the real cookies and tokens", onclick: guard(async () => save("sqlmap-" + slug(title) + "-http.txt", (await api(S.view + "/traffic")).content, "text/plain")) }, "Save HTTP traffic"),
       h("button", { class: "plain small", title: "Ready to be pasted into a report or a ticket", onclick: () => copy(model.proof.text + "\n", "Proof") }, "Copy as Markdown")), h("div", { class: "doc" }, markdown(model.proof.text))));
 
     if (found.length && !busy) out.push(h("details", { class: "note" }, h("summary", {}, "What this means and how to fix it"), h("p", {}, S.advisory.impact, info.IS_DBA ? " " + S.advisory.admin : ""), h("ul", {}, S.advisory.fix.map(_ => h("li", {}, _))),
       h("p", { class: "small" }, S.advisory.references.map(_ => h("div", {}, h("a", { href: _, target: "_blank", rel: "noreferrer" }, _))))));
 
-    if (feed.length) out.push(h("div", { class: "entry" }, h("div", { class: "lines", "aria-live": "off" }, feed.map(logLine))));
+    if (busy && scan.status !== "queued") out.push(h("div", { class: "entry" }, h("div", { class: "lines", id: "feed", "aria-live": "off" })));
 
-    if (!busy && !found.length && !options.direct && scan.status !== "stopped") {
-      const why = model.warnings.find(_ => _.id === scan.id);
-      const again = extra => guard(async () => show((await api("scan", { options: Object.assign({}, options, extra) })).id));
-      out.push(h("div", { class: "note" }, h("p", {}, why && !/do not appear to be injectable/.test(why.message) ? why.message : "None of the tested parameters looks injectable with these settings. That doesn't mean the target is safe, so a deeper scan is worth a try."), h("div", { class: "row" },
-        (options.level || 1) < 3 && h("button", { class: "primary", onclick: again({ level: 3, risk: 2 }) }, "Scan deeper"),
-        !options.randomAgent && h("button", { onclick: again({ randomAgent: true }) }, "Retry as a browser"),
-        h("button", { onclick: () => edit(options) }, "Change options"), h("button", { class: "plain", onclick: () => { S.job = scan.id; openTab("log"); } }, "See the log"))));
+    if (!busy && !found.length && scan.status !== "stopped" && !direct) {
+      const again = extra => once(async () => show((await api("scan", { options: Object.assign({}, options, extra) })).id)), change = (primary, label, pane) => h("button", { class: primary ? "primary" : null, onclick: () => { edit(options); if (pane) { S.pane = pane; refreshComposer(); if ($(pane.slice(0, -1))) $(pane.slice(0, -1)).focus(); } } }, label);
+      const failed = outcome.state === "failed", log = h("button", { class: "plain", onclick: () => { S.job = scan.id; openTab("log"); } }, "See the log"), deeper = !multiple && (options.level || 1) < 3 && !["failed"].includes(outcome.state) && !outcome.kind;
+      out.push(h("div", { class: "note" }, h("p", {}, outcome.reason || "None of the tested parameters looks injectable with these settings. That doesn't mean the target is safe, so a deeper scan is worth a try."), h("div", { class: "row" },
+        failed ? [h("button", { class: "primary", onclick: again({}) }, "Try again"), change(false, "Change options")]
+          : outcome.kind === "redirect" ? [change(true, "Add cookies\u2026", "cookies"), change(false, "Change options")]
+            : outcome.kind === "waf" ? [h("button", { class: "primary", onclick: () => { edit(options); openOptions("--tamper"); } }, "Disguise payloads\u2026"), !options.randomAgent && h("button", { onclick: again({ randomAgent: true }) }, "Retry as a browser")]
+              : [deeper && h("button", { class: "primary", onclick: again({ level: 3, risk: 2 }) }, "Scan deeper"), !options.randomAgent && h("button", { onclick: again({ randomAgent: true }) }, "Retry as a browser"), change(false, "Change options")], log)));
     }
 
     if (model.audit.length && !busy) out.push(h("section", { class: "card" }, h("h2", {}, "What was tested"), model.audit.map(_ => h("div", { class: "audit" }, h("b", { class: "mono ellipsis", title: _.name }, _.name), h("span", { class: "small muted" }, placeName(_.place)), h("span", { class: "small " + _.status }, AUDIT[_.status]),
-      _.status === "untested" && h("button", { title: "sqlmap stops at the first injectable parameter", onclick: guard(async () => show((await api("scan", { options: Object.assign({}, options, { testParameter: _.name }) })).id)) }, "Test it too")))));
+      _.status === "untested" && h("button", { title: "sqlmap stops at the first injectable parameter", onclick: once(async () => show((await api("scan", { options: Object.assign({}, options, { testParameter: _.name }) })).id)) }, "Test it too")))));
     return [hero, h("div", { class: "columns" + (aside.length ? "" : " single") }, h("div", { class: "main" }, out), aside.length > 0 && h("aside", {}, aside))];
   });
+
+  // Note: only new lines are added, hence the text inside of the others can be selected
+  if ($("feed")) {
+    const fresh = feed.filter(_ => _.id > ($("feed")._last || 0));
+    $("feed").append(...fresh.map(logLine));
+    while ($("feed").children.length > 12) $("feed").firstChild.remove();
+    if (fresh.length) $("feed")._last = fresh[fresh.length - 1].id;
+  }
+}
+
+function proofFacts(text) {
+  const pick = regex => (regex.exec(text) || [])[1], ways = pick(/^- Confirmed by: (.+)$/m), requests = pick(/^- (\d+) requests spent/m), time = pick(/^- Verified: (.+? UTC)/m);
+  return [ways && plural(ways.split(", ").length, "technique") + " confirmed", requests && plural(Number(requests), "request"), time].filter(_ => _).join(" \u00b7 ");
 }
 
 /* data */
@@ -695,6 +766,7 @@ const working = (kind, text) => S.active.jobs.some(_ => _.kind === kind && ["que
 // Shipped with the DBMS, hence rarely of any interest
 const SYSTEM_DBS = /^(information_schema|performance_schema|mysql|sys|pg_catalog|pg_toast|master|model|msdb|tempdb|system|xdb|ctxsys|mdsys|wmsys|outln|dbsnmp|appqossys|gsmadmin_internal|ordsys|orddata|olapsys|lbacsys|dvsys|audsys|sysibm|syscat|sysstat|systools|syspublic|rdb\$.*)$/i;
 const SENSITIVE = /pass|pwd|secret|token|session|credit|card|cvv|iban|ssn|salary|user|account|admin|member|customer|email|phone/i;
+const SENSITIVE_COLUMN = /pass|pwd|hash|salt|secret|token|card|cvv|iban|ssn|salary|email|phone|birth/i;
 const fullName = (db, table) => [db, table].filter(_ => _).join(".") || "current database";
 
 function updateData() {
@@ -734,52 +806,67 @@ function updateData() {
   updateSheet();
 }
 
+const tableKey = (db, table) => S.view + "\0" + db + "\0" + table;              // Note: the same table can exist at some other target too
+
 function pick(db, table) {
   S.db = db; S.table = table; S.page = 0;
   const info = S.active.model.tables[db][table];
-  S.find = {};
+  delete S.find[tableKey(db, table)];
   if (!Object.keys(info.columns).length && !info.loaded) act("columns", { db, table });
   updateData();
 }
 
 const PAGE = 200;
+let gridSerial = 0;
 
 function updateSheet() {
   const info = S.table !== null && (S.active.model.tables[S.db] || {})[S.table];
   if (!info) {
+    gridSerial++;
     paint($("bar"), "none", () => []); $("bar").hidden = true;
     paint($("grid"), ["none", injectable()], () => h("div", { class: "empty" }, icon("table", 40), h("h2", {}, "Pick a table"), h("p", { class: "muted" }, "Open a database on the left and choose a table. Only what you open is retrieved from the target, so nothing is dumped behind your back.")));
     return;
   }
   $("bar").hidden = false;
-  const key = S.db + "\0" + S.table, name = fullName(S.db, S.table), chosen = S.columns[key] || (S.columns[key] = []), columns = Object.keys(info.columns).sort((a, b) => (b.toLowerCase() === "id") - (a.toLowerCase() === "id"));
-  const loading = working("rows", name) || working("dump", fullName(S.db)), waiting = working("columns", name);
-  const get = (start, limit) => { S.page = 0; act("rows", { db: S.db, table: S.table, start, limit, columns: chosen.length ? columns.filter(_ => chosen.includes(_)) : null, where: S.where[key] || null }); };
+  const key = tableKey(S.db, S.table), name = fullName(S.db, S.table), chosen = S.columns[key] || (S.columns[key] = []), columns = Object.keys(info.columns).sort((a, b) => (b.toLowerCase() === "id") - (a.toLowerCase() === "id"));
+  const loading = working("rows", name) || working("dump", fullName(S.db)), waiting = working("columns", name), counting = working("count", name) || working("count", fullName(S.db));
+  const get = (start, limit) => { S.page = 0; act("rows", { db: S.db, table: S.table, start, limit, columns: chosen.length ? columns.filter(_ => chosen.includes(_)) : null, where: (S.where[key] || "").trim() || null }); };
   const next = () => act("rows", { db: S.db, table: S.table, start: info.next, limit: 50, columns: info.selected, where: info.where });
+  const shown = S.wide[key] || columns.length <= 14 ? columns : columns.filter((_, i) => i < 12 || chosen.includes(_)), total = info.where ? null : info.loaded && info.next === null && !info.count ? info.loaded : info.count;
 
-  paint($("bar"), [key, info, chosen, loading, waiting], () => [
-    h("div", { class: "row" }, h("h2", { class: "mono" }, name), h("span", { class: "muted small grow" }, info.count === null ? "" : plural(info.count, "row"), info.loaded ? (info.count === null ? "" : ", ") + info.loaded.toLocaleString() + " retrieved" + (info.where ? " where " + info.where : "") : ""),
-      info.loaded > 0 && [h("input", { type: "text", class: "find", placeholder: "Search in rows", "aria-label": "Search in retrieved rows", value: S.find[key] || "", oninput: debounce(e => { S.find[key] = e.target.value; S.page = 0; updateSheet(); }, 200) }),
-        h("button", { onclick: () => exportRows("csv") }, icon("download"), "CSV"), h("button", { onclick: () => exportRows("json") }, icon("download"), "JSON")]),
-    info.message && h("div", { class: "small CRITICAL" }, info.message),
+  paint($("bar"), [key, info, chosen, loading, waiting, counting, shown.length], () => [
+    h("div", { class: "row" }, h("h2", { class: "mono" }, name), h("span", { class: "row grow small muted" }, info.loaded > 0 ? [info.loaded.toLocaleString() + (total ? " of " + total.toLocaleString() : "") + (total === 1 || (!total && info.loaded === 1) ? " row" : " rows") + (info.where ? " where " + info.where : ""), total > 0 && h("progress", { max: total, value: String(info.loaded), "aria-label": "Retrieved rows" })] : info.count === null ? "" : plural(info.count, "row"),
+      info.count === null && !total && (counting ? "counting\u2026" : h("button", { class: "small", onclick: () => act("count", { db: S.db, table: S.table }) }, "Count rows"))),
+      info.loaded > 0 && [h("input", { type: "text", class: "find", placeholder: "Search in rows", "aria-label": "Search in retrieved rows", value: S.find[key] || "", oninput: e => { S.find[key] = e.target.value; S.page = 0; searchRows(); } }),
+        h("button", { title: "Retrieved rows", onclick: () => exportRows("csv") }, icon("download"), "CSV"), h("button", { title: "Retrieved rows", onclick: () => exportRows("json") }, icon("download"), "JSON")]),
     columns.length > 0 && h("div", { class: "row" }, h("span", { class: "small muted" }, "Columns:"), h("button", { class: "chip", "aria-pressed": String(!chosen.length), onclick: () => { S.columns[key] = []; updateSheet(); } }, "all"),
-      columns.map(_ => h("button", { class: "chip", title: info.columns[_] || "", "aria-pressed": String(chosen.includes(_)), onclick: () => { S.columns[key] = chosen.includes(_) ? chosen.filter(x => x !== _) : [...chosen, _]; updateSheet(); } }, _))),
+      shown.map(_ => h("button", { class: "chip", title: info.columns[_] || "", "aria-pressed": String(chosen.includes(_)), onclick: () => { S.columns[key] = chosen.includes(_) ? chosen.filter(x => x !== _) : [...chosen, _]; updateSheet(); } }, _)),
+      columns.length > 14 && h("button", { class: "link small", onclick: () => { S.wide[key] = !S.wide[key]; updateSheet(); } }, S.wide[key] ? "fewer" : "+" + (columns.length - shown.length) + " more")),
     h("div", { class: "row" }, h("input", { type: "text", class: "mono grow", placeholder: "WHERE\u2026 (optional, e.g. role='admin')", "aria-label": "Condition", value: S.where[key] || "", oninput: e => { S.where[key] = e.target.value; }, onkeydown: e => { if (e.key === "Enter") get(1, 50); } }),
       h("button", { class: info.loaded ? "" : "primary", disabled: loading || waiting, onclick: () => get(1, 50) }, info.loaded ? "Reload" : "Get first 50 rows"),
       info.loaded > 0 && info.next && (info.where || info.count === null || info.next <= info.count) && h("button", { class: "primary", disabled: loading, onclick: next }, "Next 50"),
       h("button", { disabled: loading || waiting, title: "Retrieves the whole table", onclick: () => get(1, 0) }, "Get all")),
   ]);
+  if (info.message && !loading && S.seen[key] !== info.message) {               // Note: otherwise previous rows would look like the answer
+    gridSerial++;
+    paint($("grid"), ["message", key, info.message], () => h("div", { class: "empty" }, icon("alert", 40), h("h2", {}, "No rows came back"), h("p", {}, info.message), h("p", { class: "small muted" }, "Either nothing matches the condition, or it is not valid (e.g. a misspelled column)."),
+      info.loaded > 0 && h("div", {}, h("button", { onclick: () => { S.seen[key] = info.message; updateSheet(); } }, "Show the " + plural(info.loaded, "row") + " from before"))));
+    return;
+  }
+  if (loading) delete S.seen[key];
   drawGrid(key, info, columns, loading || waiting);
 }
 
-let gridSerial = 0;
+const searchRows = debounce(() => { if ($("grid") && S.active) updateSheet(); }, 200);
+
 async function drawGrid(key, info, columns, loading) {
   const sort = S.sort[key] || {}, text = S.find[key] || "", stamp = [key, info.loaded, info.columns, S.page, loading, sort, text, (S.active.jobs.filter(_ => _.kind === "rows" && _.status === "done").length)];
   if ($("grid")._key === JSON.stringify(stamp)) return;
-  const serial = ++gridSerial;
+  const serial = ++gridSerial, view = S.view;
   let result = null;
-  if (info.loaded) try { result = (await api(S.view + "/rows", { db: S.db, table: S.table, offset: S.page * PAGE, limit: PAGE, sort: sort.column, reverse: sort.reverse, text })).result; } catch (ex) { return toast(ex.message); }
-  if (serial !== gridSerial) return;
+  if (info.loaded) try { result = (await api(view + "/rows", { db: S.db, table: S.table, offset: S.page * PAGE, limit: PAGE, sort: sort.column, reverse: sort.reverse, text })).result; } catch (ex) { return toast(ex.message); }
+  if (serial !== gridSerial || view !== S.view) return;
+  const numeric = result ? result.columns.map((_, i) => result.rows.some(row => row[i]) && result.rows.every(row => row[i] === null || /^-?\d+(\.\d+)?$/.test(row[i]))) : [];
   paint($("grid"), stamp, () => {
     if (!result) {
       if (!columns.length) return h("div", { class: "empty muted" }, loading ? "Retrieving\u2026" : "Columns are not known.");
@@ -787,8 +874,8 @@ async function drawGrid(key, info, columns, loading) {
     }
     // First click sorts, second one reverses, while the third one restores the original order
     const order = _ => { S.sort[key] = sort.column !== _ ? { column: _ } : sort.reverse ? {} : { column: _, reverse: true }; S.page = 0; updateSheet(); };
-    return [h("table", { class: "grid" }, h("thead", {}, h("tr", {}, h("th", { class: "n" }, "#"), result.columns.map(_ => h("th", { "aria-sort": sort.column !== _ ? null : sort.reverse ? "descending" : "ascending" }, h("button", { title: "Sort", onclick: () => order(_) }, _, sort.column === _ && h("span", { class: "arrow" }, sort.reverse ? " \u25be" : " \u25b4")), h("small", {}, info.columns[_] || ""))))),
-      h("tbody", {}, result.rows.map((row, i) => h("tr", {}, h("td", { class: "n" }, result.numbers[i]), row.map(cell))))),
+    return [h("table", { class: "grid" }, h("thead", {}, h("tr", {}, h("th", { class: "n" }, "#"), result.columns.map((_, i) => h("th", { class: numeric[i] ? "num" : null, "aria-sort": sort.column !== _ ? null : sort.reverse ? "descending" : "ascending" }, h("button", { title: "Sort", onclick: () => order(_) }, SENSITIVE_COLUMN.test(_) && h("span", { class: "hot", title: "Could hold sensitive data" }, icon("key", 12)), _, sort.column === _ && h("span", { class: "arrow" }, sort.reverse ? " \u25be" : " \u25b4")), h("small", {}, info.columns[_] || ""))))),
+      h("tbody", {}, result.rows.map((row, i) => h("tr", {}, h("td", { class: "n" }, result.numbers[i]), row.map((_, i) => cell(_, numeric[i])))))),
     !result.total && h("p", { class: "empty muted" }, "None of the retrieved rows contains that."),
     result.total > PAGE && h("div", { class: "row empty" }, h("div", { class: "row" }, h("button", { disabled: !S.page, onclick: () => { S.page--; updateSheet(); } }, "Previous"), h("span", { class: "small muted" }, "Showing " + (S.page * PAGE + 1) + "\u2013" + Math.min(result.total, (S.page + 1) * PAGE) + " of " + result.total.toLocaleString() + " retrieved"), h("button", { disabled: (S.page + 1) * PAGE >= result.total, onclick: () => { S.page++; updateSheet(); } }, "Next")))];
   });
@@ -797,14 +884,20 @@ async function drawGrid(key, info, columns, loading) {
 // Note: successfully cracked hashes are presented by sqlmap as 'hash (password)'
 const CRACKED = /^([0-9a-zA-Z*$.\/=:_-]{13,}) \((.*)\)$/;
 
-function cell(value) {
+function cell(value, numeric) {
   if (value === null) return h("td", { class: "null", onclick: () => copy("", "Empty value") }, "NULL");
   const match = CRACKED.exec(value);
-  return h("td", { title: value.length > 40 ? value : null, onclick: () => copy(value, "Value") }, match ? [match[1], h("span", { class: "cracked", title: "Cracked password" }, match[2])] : value);
+  return h("td", { class: numeric === true ? "num" : null, title: value.length > 40 ? value : null, onclick: () => copy(value, "Value") }, match ? [match[1], h("span", { class: "cracked", title: "Cracked password" }, match[2])] : value);
 }
 
 const exportRows = guard(async type => {
   const { result } = await api(S.view + "/rows", { db: S.db, table: S.table, limit: 0 });
+  // Cracked passwords get a column of their own, so that the hashes can be used elsewhere (e.g. in hashcat)
+  for (let i = result.columns.length - 1; i >= 0; i--) {
+    if (!result.rows.some(row => CRACKED.test(row[i] || ""))) continue;
+    result.columns.splice(i + 1, 0, result.columns[i] + "_cracked");
+    for (const row of result.rows) { const match = CRACKED.exec(row[i] || ""); row.splice(i, 1, match ? match[1] : row[i], match ? match[2] : null); }
+  }
   const name = slug(fullName(S.db, S.table)), quote = _ => _ === null ? "" : /[",\r\n]/.test(_) ? '"' + String(_).replace(/"/g, '""') + '"' : String(_);
   if (type === "csv") save(name + ".csv", [result.columns, ...result.rows].map(_ => _.map(quote).join(",")).join("\r\n") + "\r\n", "text/csv");
   else save(name + ".json", JSON.stringify(result.rows.map(row => Object.fromEntries(result.columns.map((_, i) => [_, row[i]]))), null, 2), "application/json");
@@ -813,8 +906,8 @@ const exportRows = guard(async type => {
 /* SQL and system */
 
 function prompt(kind, field, label, button, placeholder, multiline) {
-  const run = () => { const value = S[field].trim(); if (value) act(kind, { value }); };
-  return h("div", { class: "row nowrap" }, h(multiline ? "textarea" : "input", { id: field, type: multiline ? null : "text", class: "mono grow", rows: multiline ? 3 : null, spellcheck: "false", "aria-label": label, placeholder, value: S[field],
+  const run = () => { const value = S[field].trim(); if (value && !blocked()) act(kind, { value }); };
+  return h("fieldset", { class: "row nowrap" }, h(multiline ? "textarea" : "input", { id: field, type: multiline ? null : "text", class: "mono grow", rows: multiline ? 3 : null, spellcheck: "false", "aria-label": label, placeholder, value: S[field],
     oninput: e => { S[field] = e.target.value; }, onkeydown: e => { if (e.key === "Enter" && (!multiline || e.ctrlKey || e.metaKey)) { e.preventDefault(); run(); } } }), h("button", { class: "primary", onclick: run }, button));
 }
 
@@ -837,10 +930,13 @@ function columnNames(query, count) {
     else if (char === ")") depth--;
     if (char === "," && !depth && !quote) names.push(""); else names[names.length - 1] += char;
   }
-  return names.length === count && !depth && !names.some(_ => /\*\s*$/.test(_)) ? names.map(_ => { const alias = /\sas\s+([\w"`]+)\s*$/i.exec(_); return (alias ? alias[1] : _).trim().replace(/^["`]|["`]$/g, ""); }) : null;
+  return names.length === count && !depth && !names.some(_ => /\*\s*$/.test(_)) ? names.map(_ => { const alias = /\sas\s+([\w"`]+)\s*$/i.exec(_) || /[\w)"'`]\s+(?!(?:end|null)\s*$)([a-z_]\w*|`[^`]+`|"[^"]+")\s*$/i.exec(_); return (alias ? alias[1] : _).trim().replace(/^["`]|["`]$/g, ""); }) : null;
 }
 
 function blocked() { return S.active && (S.active.multiple || !injectable()); }
+
+// Nothing can be asked as long as there is nobody to answer
+function updateFields(disabled) { for (const el of $("pane").querySelectorAll("fieldset")) el.disabled = !!disabled; }
 
 function sqlView() {
   return h("div", { class: "page" }, h("div", { class: "stack" }, h("h2", {}, "Run SQL on the target"), prompt("sql", "sql", "SQL statement", "Run", "SELECT user, host FROM mysql.user", true), h("div", { class: "row", id: "examples" }), h("p", { class: "small muted" }, "Ctrl+Enter to run. Statements other than SELECT work only if the target allows stacked queries.")), h("div", { class: "stack", id: "history" }));
@@ -860,7 +956,7 @@ function fileOutput(item) {
 }
 
 function output(item) {
-  if (item.output === null || item.output === "" || item.output.length === 0) return h("pre", { class: "muted" }, { queued: "Waiting\u2026", running: "Running\u2026" }[item.status] || (item.kind === "sql" ? "No output. Either there is nothing to return, or the statement is not valid for this DBMS." : "No output. Either there is nothing to return, or the database user is not allowed to do that. See the log for details."));
+  if (item.output === null || item.output === "" || item.output.length === 0) return h("pre", { class: "muted" }, { queued: "Waiting\u2026", running: "Running\u2026", stopped: "Stopped" }[item.status] || (Array.isArray(item.output) ? "The statement is fine, but it returned no rows." : item.kind === "sql" ? "No output. Either there are no matching rows, or the statement is not valid for this DBMS." : item.kind === "file" ? "Nothing came back. Either there is no such file, or the database server is not allowed to read it." : "No output. Either the command prints nothing, or the database user is not allowed to run it."));
   if (item.kind === "file") return fileOutput(item);
   const rows = Array.isArray(item.output) ? item.output : [item.output];
   const names = item.kind === "sql" && rows.length ? columnNames(item.input, String(Array.isArray(rows[0]) ? rows[0].join(",") : rows[0]).split(",").length) : null;
@@ -874,20 +970,22 @@ function output(item) {
 function updateSql() {
   const examples = (QUERIES.find(_ => _[0].test(S.active.model.info.DBMS || "")) || [null, []])[1];
   paint($("examples"), examples, () => examples.length > 0 && [h("span", { class: "small muted" }, "Try:"), examples.map(_ => h("button", { class: "chip", onclick: () => { S.sql = $("sql").value = _; $("sql").focus(); } }, sql(_)))]);
+  updateFields(blocked());
   updateHistory(["sql"]);
 }
 
 function updateHistory(kinds) {
   const items = S.active.model.history.filter(_ => kinds.includes(_.kind)).reverse();
   paint($("history"), [items, S.active.model.warnings, blocked(), items.map(_ => Object.keys(S.files[S.view + "/" + _.id] || {}))], () => blocked() ? h("p", { class: "muted" }, S.active.multiple ? "Pick one of the targets in Findings first." : "Available once the target turns out to be injectable.")
-    : items.map(item => { const warning = item.output === null && S.active.model.warnings.find(_ => _.id === item.id); return h("div", { class: "entry " + item.kind }, h("header", {}, icon({ sql: "sql", os: "terminal", file: "file" }[item.kind]), h("code", { class: "grow ellipsis", title: item.input }, item.kind === "sql" ? sql(item.input) : item.input), item.output !== null && item.kind === "file" ? (S.files[S.view + "/" + item.id] || {}).bytes && h("button", { class: "plain small", onclick: () => save(item.input.split(/[\\/]/).pop() || "file", S.files[S.view + "/" + item.id].bytes, "application/octet-stream") }, "Save") : item.output !== null && h("button", { class: "plain small", onclick: () => copy([].concat(item.output).join("\n"), "Output") }, "Copy")), warning ? h("pre", { class: "CRITICAL" }, warning.message) : output(item)); }));
+    : S.active.model.info.NO_USERS && !kinds.includes("sql") ? h("p", { class: "muted" }, "SQLite is just a file used by the application, so there are no accounts, files or commands to get to. Use Data and SQL instead.")
+    : items.map(item => { const warning = item.output === null && S.active.model.warnings.find(_ => _.id === item.id); return h("div", { class: "entry " + item.kind }, h("header", {}, icon({ sql: "sql", os: "terminal", file: "file" }[item.kind]), h("code", { class: "grow ellipsis", title: item.input }, item.kind === "sql" ? sql(item.input) : item.input), item.output !== null && item.kind === "file" ? (S.files[S.view + "/" + item.id] || {}).bytes && h("button", { class: "plain small", onclick: () => save(item.input.split(/[\\/]/).pop() || "file", S.files[S.view + "/" + item.id].bytes, "application/octet-stream") }, "Save") : item.output !== null && item.output.length > 0 && h("button", { class: "plain small", onclick: () => copy([].concat(item.output).join("\n"), "Output") }, "Copy"), item.warnings > 0 && h("button", { class: "plain small", onclick: () => { S.job = item.id; openTab("log"); } }, plural(item.warnings, "warning"))), warning ? h("pre", { class: "CRITICAL" }, warning.message) : output(item)); }));
 }
 
 const LISTS = { USERS: "Users", PASSWORDS: "Password hashes", PRIVILEGES: "Privileges", ROLES: "Roles", STATEMENTS: "Running statements", PROCEDURES: "Stored procedures", LINKS: "Database links", AUDIT: "Security audit", SEARCH: "Search results" };
 
 function systemView() {
   return h("div", { class: "page" },
-    h("div", { class: "stack" }, h("h2", {}, "Accounts"), h("div", { class: "row" }, h("button", { onclick: () => act("users") }, icon("user"), "Get users and privileges"), h("button", { onclick: () => act("passwords") }, icon("key"), "Get password hashes"), h("span", { class: "small muted" }, "Hashes are also tried against a wordlist, which can take a while.")), h("div", { class: "stack", id: "lists" })),
+    h("div", { class: "stack" }, h("h2", {}, "Accounts"), h("fieldset", { class: "row" }, h("button", { onclick: () => act("users") }, icon("user"), "Get users and privileges"), h("button", { onclick: () => act("passwords") }, icon("key"), "Get password hashes"), h("span", { class: "small muted" }, "Hashes are also tried against a wordlist, which can take a while.")), h("div", { class: "stack", id: "lists" })),
     h("div", { class: "stack" }, h("h2", {}, "Read a file from the server"), prompt("file", "file", "File path", "Read", "/etc/passwd")),
     h("div", { class: "stack" }, h("h2", {}, "Run a command on the server"), prompt("os", "os", "Command", "Run", "id"), h("p", { class: "small muted" }, "Both need a privileged database user. For running a command sqlmap may leave a helper (e.g. a UDF or web shell) behind. For an interactive shell use --os-shell in a terminal.")),
     h("div", { class: "stack", id: "history" }));
@@ -908,6 +1006,8 @@ function updateSystem() {
   paint($("lists"), [lists, working("passwords"), working("users")], () => [["passwords", "password hashes"], ["users", "users and privileges"]].filter(_ => working(_[0])).map(_ => h("p", { class: "row muted" }, h("span", { class: "dot busy" }), "Getting " + _[1] + "\u2026"))
     .concat(Object.entries(lists).filter(([name, value]) => name !== "ROLES" || JSON.stringify(value) !== JSON.stringify(lists.PRIVILEGES)).map(([name, value]) => h("div", { class: "entry" }, h("header", {}, h("b", { class: "grow" }, LISTS[name] || name),
       h("button", { class: "plain small", onclick: () => save(slug(name.toLowerCase()) + ".json", JSON.stringify(value, null, 2), "application/json") }, "Save")), h("div", { class: "gridwrap" }, userTable(name, value))))));
+  updateFields(blocked());
+  for (const el of $("pane").querySelectorAll("fieldset")) el.closest(".stack").hidden = !!S.active.model.info.NO_USERS;
   updateHistory(["os", "file"]);
 }
 
@@ -916,6 +1016,7 @@ function updateSystem() {
 function logView() {
   const lines = h("div", { class: "lines", id: "lines", onscroll: e => { S.follow = e.target.scrollTop + e.target.clientHeight > e.target.scrollHeight - 30; } });
   const filter = () => { for (const el of lines.children) el.hidden = !logMatches(el._line); };
+  if (S.active) S.active.log = { job: null, lines: [] };                       // Note: only the last lines could be in there
   S.lines = []; S.follow = true;
   return h("div", { class: "log" }, h("nav", { class: "runs", id: "runs" }), h("div", { class: "sheet" }, h("div", { class: "bar" }, h("div", { class: "row nowrap" },
     h("input", { type: "text", class: "grow", placeholder: "Search in the log", "aria-label": "Search in the log", value: S.needle, oninput: e => { S.needle = e.target.value; filter(); } }),
@@ -932,7 +1033,7 @@ function logLine(_) {
 
 function updateLog() {
   const { jobs, log } = S.active;
-  if (!S.job || !jobs.some(_ => _.id === S.job)) S.job = log.job;
+  if (!S.job || !jobs.some(_ => _.id === S.job)) S.job = log.job || (jobs.length ? jobs[jobs.length - 1].id : null);
   paint($("runs"), [jobs, S.job], () => [...jobs].reverse().map(_ => h("button", { class: _.id === S.job ? "on" : "", onclick: () => { S.job = _.id; show(S.view); } }, _.status === "done" ? icon("check", 14) : _.status === "stopped" ? icon("stop", 14) : _.status === "failed" ? icon("clear", 14) : h("span", { class: "dot" + (_.status === "running" ? " busy" : "") }), h("span", { class: "grow ellipsis", title: _.label }, _.label), h("span", { class: "small muted" }, _.status === "done" || _.status === "running" ? seconds(_.elapsed) : _.status))));
   if (log.job !== S.job) return;
   const last = S.lines.length ? S.lines[S.lines.length - 1].id : 0, fresh = log.lines.filter(_ => _.id > last);
@@ -946,33 +1047,59 @@ function updateLog() {
 function drawTop() {
   const dark = document.documentElement.dataset.theme === "dark", model = S.active && S.active.model;
   const counts = model ? { findings: model.targets.reduce((all, _) => all + _.injections.length, 0), data: Object.values(model.tables).reduce((all, _) => all + Object.values(_).filter(x => x.loaded).length, 0), sql: model.history.filter(_ => _.kind === "sql").length } : {};
-  const same = title => S.state.workspaces.filter(_ => _.title === title).length > 1;
+  const state = _ => _.queued ? h("span", { class: "dot hollow", title: "Queued" }) : _.busy ? h("span", { class: "dot busy", title: "Running" }) : h("span", { class: "state " + (_.vulnerable ? "bad" : _.state === "clean" || _.state === "connected" ? "good" : ""), title: { vulnerable: "Vulnerable", clean: "Nothing found", connected: "Connected", stopped: "Stopped", failed: "Couldn't be tested", inconclusive: "Inconclusive" }[_.state] }, icon(_.vulnerable ? "bug" : { clean: "check", connected: "check", stopped: "stop", failed: "clear" }[_.state] || "alert", 14));
+  const close = async (_, e) => {
+    if (e.detail > 1) return;                                                 // Note: second click would close the one that took its place
+    if ((_.busy || _.retrieved) && !confirm(_.busy ? "This scan is still running. Stop and close it?" : "Close this target? Retrieved rows stay in the session, but have to be opened again.")) return;
+    await api(_.id + "/close");
+    if (S.view === _.id) show(null); else poll();
+  };
   paint($("top"), [S.history, S.state.workspaces, S.view, S.tab, S.version, dark, counts], () => [
     h("div", { class: "brand" }, h("span", { class: "mark" }, icon("logo", 20)), h("div", {}, h("b", {}, "sqlmap"), h("span", {}, S.version))),
-    h("button", { class: "new" + (S.view === null ? " on" : ""), onclick: () => show(null) }, icon("plus"), "New scan"),
+    h("button", { class: "new" + (S.view === null ? " on" : ""), onclick: () => { if (S.view === null) reset(""); show(null); } }, icon("plus"), "New scan"),
     h("nav", { class: "targets", "aria-label": "Scans" }, S.state.workspaces.length > 0 && h("div", { class: "caption" }, "Targets"),
       S.state.workspaces.map(_ => h("div", { class: "target" + (S.view === _.id ? " on" : "") },
-        h("div", { class: "name" }, h("button", { onclick: () => { if (S.view !== _.id) S.tab = "findings"; show(_.id); }, title: _.title + (_.path || "") }, _.busy ? h("span", { class: "dot busy" }) : h("span", { class: "state " + (_.vulnerable ? "bad" : "") }, icon(_.vulnerable ? "bug" : "check", 14)), h("span", { class: "ellipsis" }, _.title, same(_.title) && h("span", { class: "muted" }, _.path))),
-          h("button", { class: "x", "aria-label": "Close " + _.title, onclick: guard(async () => { if (_.busy && !confirm("This scan is still running. Stop and close it?")) return; await api(_.id + "/close"); if (S.view === _.id) show(null); else poll(); }) }, icon("clear", 13))),
+        h("div", { class: "name" }, h("button", { onclick: () => { if (S.view !== _.id) S.tab = "findings"; show(_.id); }, title: _.title + (_.path || "") }, state(_), h("span", { class: "ellipsis" }, _.title, _.path && _.path !== "/" && h("span", { class: "where muted ellipsis" }, _.path))),
+          h("button", { class: "x", "aria-label": "Close " + _.title, onclick: guard(e => close(_, e)) }, icon("clear", 13))),
         S.view === _.id && h("div", { class: "sections", role: "tablist" }, TABS.map(([id, label, image]) => h("button", { role: "tab", id: "tab-" + id, "aria-selected": String(S.tab === id), onclick: () => openTab(id) }, icon(image), label, counts[id] > 0 && h("span", { class: "count" + (id === "findings" ? " bad" : "") }, counts[id]))))))),
     S.view === null && S.history.length > 0 && h("nav", { class: "previous", "aria-label": "Previous targets" }, h("div", { class: "caption", title: "What is already known about them is reused, so picking up where you left off is quick" }, "Previous targets"),
-      S.history.slice(0, 12).map(_ => { const [, host, path] = /^(?:\w+:\/\/)?([^\/?]*)(.*)$/.exec(_.url); return h("button", { title: _.url + (_.data ? "\n\n" + _.data : ""), onclick: () => fill(_.url, _.data ? { data: _.data } : {}) }, h("span", { class: "ellipsis" }, host, h("span", { class: "muted" }, path)), h("span", { class: "small muted" }, ago(_.time) + (_.dumps ? ", " + plural(_.dumps, "dumped table") : ""))); })),
+      S.history.slice(0, 12).map(_ => { const [, host, path] = /^(?:\w+:\/\/)?([^\/?]*)(.*)$/.exec(_.url); return h("button", { title: _.url + (_.data ? "\n\nHas a body (" + plural(_.data.length, "character") + ")" : ""), onclick: () => { const manual = _.data ? { data: _.data } : {}; if (_.method !== (_.data ? "POST" : "GET")) manual.method = _.method; fill(_.url, manual); toast("Cookies and headers are not remembered. Add them again if needed"); } }, h("span", { class: "ellipsis" }, host, h("span", { class: "muted" }, path)), h("span", { class: "small muted" }, ago(_.time) + (_.dumps ? ", " + plural(_.dumps, "table") + " of this host" : ""))); })),
     h("button", { class: "theme", title: "Switch theme", "aria-label": "Switch theme", onclick: () => { document.documentElement.dataset.theme = dark ? "light" : "dark"; localStorage.setItem("theme", document.documentElement.dataset.theme); drawTop(); } }, icon(dark ? "sun" : "moon"), h("span", {}, dark ? "Light theme" : "Dark theme")),
   ]);
 }
 
+// Note: buttons have to stay the same as long as possible, as a click on something that was just replaced is lost
 function drawStatus() {
-  const current = S.active && S.active.current, waiting = S.active ? S.active.jobs.filter(_ => _.status === "queued").length : 0;
+  const current = S.active && S.active.current, waiting = S.active ? S.active.jobs.filter(_ => _.status === "queued").length : 0, stopping = current && current.status === "stopping", ask = !!window.Notification && Notification.permission === "default";
   $("status").hidden = !current;
-  if (current) paint($("status"), [current, waiting], () => [h("span", { class: "dot busy" }), h("b", { class: "ellipsis" }, current.label), h("span", { class: "small muted" }, seconds(current.elapsed)),
-    h("span", { class: "msg ellipsis" }, current.partial ? ["retrieving: ", h("b", {}, current.partial)] : current.message), waiting > 0 && h("span", { class: "small muted" }, waiting + " waiting"),
-    window.Notification && Notification.permission === "default" && h("button", { class: "plain small", title: "Shows a notification if this page is in the background once the work is done", onclick: async () => { await Notification.requestPermission(); $("status")._key = null; drawStatus(); } }, "Notify me"),
-    h("button", { class: "small", disabled: current.status === "stopping", onclick: guard(async () => { await api(S.view + "/stop"); await poll(); }) }, current.status === "stopping" ? "Stopping\u2026" : "Stop")]);
+  if (!current) return;
+  paint($("status"), [current.id, waiting, stopping, ask], () => [h("span", { class: "dot " + (current.status === "queued" ? "hollow" : "busy") }), h("b", { class: "ellipsis" }, current.label), h("span", { class: "small muted", id: "elapsed" }), h("span", { class: "msg ellipsis", id: "message" }), waiting > 0 && current.status !== "queued" && h("span", { class: "small muted" }, waiting + " waiting"),
+    ask && h("button", { class: "plain small", title: "Shows a notification if this page is in the background once the work is done", onclick: async () => { await Notification.requestPermission(); drawStatus(); } }, "Notify me"),
+    h("button", { class: "small", title: waiting ? "Stops this and everything waiting" : null, disabled: stopping, onclick: guard(async () => { await api(S.view + "/stop"); await poll(); }) }, stopping ? "Stopping\u2026" : waiting && current.status !== "queued" ? "Stop all" : "Stop")]);
+  $("elapsed").textContent = seconds(current.elapsed);
+  paint($("message"), [current.partial, current.message], () => current.partial ? ["retrieving: ", h("b", {}, current.partial)] : current.message);
 }
 
-function show(id) {
+// Lets the page be reloaded without losing anything
+function remember() {
+  try { sessionStorage.setItem("place", JSON.stringify({ view: S.view, tab: S.tab, text: S.text, manual: S.manual, depth: S.depth, overview: S.overview, params: [...S.params], host: S.host })); } catch (ex) { /* not that important */ }
+}
+
+window.addEventListener("popstate", e => {
+  const { view = null, tab } = e.state || {};
+  if (!$("drawer").hidden) closeOptions();
+  if (view !== null && !S.state.workspaces.some(_ => _.id === view)) return;
+  if (tab) S.tab = tab;
+  show(view, true);
+});
+
+function show(id, back) {
   if (id !== S.view) { S.db = S.table = null; S.open = {}; S.job = null; S.active = null; S.filter = ""; }
+  if (id !== S.view) $("toast").classList.remove("on");
+  if (id === null && S.view !== null) S.fresh = true;
   S.view = id;
+  if (!back && JSON.stringify(history.state) !== JSON.stringify({ view: id, tab: S.tab })) history[history.state ? "pushState" : "replaceState"]({ view: id, tab: S.tab }, "");
+  remember();
   $("view").replaceChildren(id === null ? composer() : workspace());
   if (id === null) { S.active = null; refreshComposer(); } else updateWorkspace();
   drawTop();
@@ -997,9 +1124,11 @@ async function poll() {
   clearTimeout(pollTimer);
   const serial = ++pollSerial;
   try {
-    const state = await api("state", { id: S.view, job: S.tab === "log" ? S.job : null, last: S.tab === "log" && S.lines.length ? S.lines[S.lines.length - 1].id : 0 });
+    const state = await api("state", { id: S.view, history: S.fresh, job: S.tab === "log" ? S.job : null, last: S.tab === "log" && S.lines.length ? S.lines[S.lines.length - 1].id : 0 });
     if (serial !== pollSerial) return;
     announce(state.workspaces);
+    if (S.fails) { S.fails = 0; toast("Connected again"); }
+    if (state.history) { S.history = state.history; S.fresh = false; }
     S.state = state; S.active = state.active || null;
     drawTop(); drawStatus();
     if (S.view !== null && !S.active) return show(null);
@@ -1007,6 +1136,11 @@ async function poll() {
     pollTimer = setTimeout(poll, S.active && S.active.current ? 500 : 1500);
   } catch (ex) {
     if (serial !== pollSerial) return;
+    if (ex.offline && ++S.fails < 8) {                                         // Note: could be just a hiccup, while the page can hold something that was typed in
+      toast("No answer from sqlmap, trying again\u2026");
+      pollTimer = setTimeout(poll, 1000);
+      return;
+    }
     if (ex.offline || ex.status === 401) return lost(ex.offline ? ex.message : null);
     toast(ex.message);
     pollTimer = setTimeout(poll, 3000);
@@ -1034,6 +1168,14 @@ $("drawer").addEventListener("mousedown", e => { if (e.target === $("drawer")) c
     S.token = (await api("login", { token })).token;
     sessionStorage.setItem("token", S.token);
     Object.assign(S, await api("init"));
+    let place = null;
+    try { place = JSON.parse(sessionStorage.getItem("place")); } catch (ex) { /* nothing to go back to */ }
+    if (place) {
+      Object.assign(S, { text: place.text, manual: place.manual, depth: place.depth, overview: place.overview, params: new Set(place.params), host: place.host });
+      S.state = await api("state", {});
+      if (S.state.workspaces.some(_ => _.id === place.view)) { S.tab = place.tab; return show(place.view); }
+    }
     show(null);
+    if (S.text) parseNow();
   } catch (ex) { lost(ex.message); }
 })();
