@@ -33,6 +33,7 @@ import hmac
 import math
 import os
 import re
+import signal
 import struct
 import tempfile
 import time
@@ -1132,9 +1133,15 @@ def hashRecognition(value):
 
     return retVal
 
-def _bruteProcessVariantA(attack_info, hash_regex, suffix, retVal, proc_id, proc_count, wordlists, custom_wordlist, api, proc_total=0):
+def _initWorker(proc_count):
     if IS_WIN:
         coloramainit()
+
+    if hasattr(proc_count, "value"):  # Note: inherited (Python level) handler can't run while the (separate) process is waiting for a lock
+        signal.signal(signal.SIGTERM, signal.SIG_DFL)
+
+def _bruteProcessVariantA(attack_info, hash_regex, suffix, retVal, proc_id, proc_count, wordlists, custom_wordlist, api, proc_total=0):
+    _initWorker(proc_count)
 
     count = 0
     rotator = 0
@@ -1212,8 +1219,7 @@ def _bruteProcessVariantA(attack_info, hash_regex, suffix, retVal, proc_id, proc
                 proc_count.value -= 1
 
 def _bruteProcessVariantB(user, hash_, kwargs, hash_regex, suffix, retVal, found, proc_id, proc_count, wordlists, custom_wordlist, api, proc_total=0):
-    if IS_WIN:
-        coloramainit()
+    _initWorker(proc_count)
 
     count = 0
     rotator = 0
@@ -1298,8 +1304,7 @@ def _bruteProcessVariantSalted(attack_info, hash_regex, suffix, retVal, proc_id,
     # account anywhere in a dumped table is found in the first rounds - a hash-major loop would instead grind
     # the whole wordlist on row 1 before ever testing row 2. Bounded by `deadline` so hundreds of separately
     # salted hashes can't become an hours-long run; whatever is left is meant for a dedicated tool.
-    if IS_WIN:
-        coloramainit()
+    _initWorker(proc_count)
 
     count = 0
     rotator = 0

@@ -256,6 +256,24 @@ class TestKeysetRows(unittest.TestCase):
                 conf.limitStart, conf.limitStop = start, stop
                 self.assertEqual(self._dump(cursor), self._rows(rows[(start or 1) - 1:stop]), msg=(cursor, start, stop))
 
+    def test_interrupted(self):
+        def getValue(query, **kwargs):
+            self.left -= 1
+            if self.left < 0:
+                raise KeyboardInterrupt
+            return self._getValue(query, **kwargs)
+
+        inject.getValue = getValue
+        try:
+            for cursor, rows, cells in ((["b"], self.ROWS, 4), (["a", "b"], sorted(self.ROWS, key=lambda _: _[:2]), 4)):
+                self.left = 2 * cells + cells - 1
+                self.assertEqual(self._dump(cursor), self._rows(rows[:2]))
+                self.assertTrue(kb.dumpKeyboardInterrupt)
+                self.left = 1
+                self.assertEqual(ks.keysetDumpTable("t", self.COLUMNS, len(self.ROWS), cursor), ({}, {}))
+        finally:
+            kb.dumpKeyboardInterrupt = False
+
     def test_where(self):
         conf.dumpWhere = "kind='even' OR kind='none'"
         rows = [_ for _ in self.ROWS if _[3] == "even"]

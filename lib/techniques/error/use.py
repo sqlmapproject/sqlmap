@@ -513,7 +513,8 @@ def errorUse(expression, dump=False):
                     logger.warning(warnMsg)
 
                 finally:
-                    threadData.shared.value.extend(_[1] for _ in sorted(threadData.shared.buffered))
+                    if not (abortedFlag and conf.api and kb.dumpTable):  # Note: next page of rows continues after the last retrieved one, hence there must be no gaps
+                        threadData.shared.value.extend(_[1] for _ in sorted(threadData.shared.buffered))
                     value = threadData.shared.value
                     kb.suppressResumeInfo = False
 

@@ -184,12 +184,17 @@ def terminateHandler(signum, frame):
     if os.getpid() != conf.get("pid"):                                     # Note: e.g. process used for cracking of hashes
         os._exit(1)
 
-    thread = threading.Timer(TERMINATE_TIMEOUT, os._exit, (1,))            # Note: in case that something is stuck
+    def _abort():
+        for process in getattr(sys.modules.get("multiprocessing"), "active_children", list)():
+            process.terminate()
+        os._exit(1)
+
+    thread = threading.Timer(TERMINATE_TIMEOUT, _abort)                    # Note: in case that something is stuck
     thread.daemon = True
     thread.start()
 
-    # Note: same as Ctrl+C, partially dumped table is being provided too (contrary to the detection phase, where user would be asked how to proceed)
-    raise KeyboardInterrupt if kb.get("fingerprinted") and (conf.get("dumpTable") or conf.get("dumpAll")) else SystemExit(1)
+    # Note: same as Ctrl+C, partially dumped table is being provided too (contrary to the detection phase, where user would be asked how to proceed, and multiple targets, where the next one would follow)
+    raise KeyboardInterrupt if kb.get("fingerprinted") and not conf.get("multipleTargets") and (conf.get("dumpTable") or conf.get("dumpAll")) else SystemExit(1)
 
 def main():
     """

@@ -1116,7 +1116,7 @@ class TestEntriesInference(_EntriesBase):
 
         try:
             conf.threads = 4
-            for interrupted in (False, True):
+            for interrupted, conf.api in ((False, False), (True, False), (True, True)):
                 def values(builder, tasks, *a, **k):
                     retVal = ["%s%s" % re.search(r"SELECT (\w+) .+ LIMIT (\d+)", builder(_)).groups() for _ in tasks]
                     if interrupted:
@@ -1131,9 +1131,9 @@ class TestEntriesInference(_EntriesBase):
                 e.dumpTable()
                 dumped = conf.dumper.tableValues[-1]
                 for column in ("id", "name"):
-                    self.assertEqual(list(dumped[column]["values"]), ["%s%d" % (column, _) for _ in ((0, 2) if interrupted else (0, 1, 2))])
+                    self.assertEqual(list(dumped[column]["values"]), ["%s%d" % (column, _) for _ in ((0,) if conf.api else (0, 2) if interrupted else (0, 1, 2))])
         finally:
-            emod.inject._threadedInferenceValues, conf.threads = original, threads
+            emod.inject._threadedInferenceValues, conf.threads, conf.api = original, threads, None
 
     def test_dump_table_inference_keyset_giving_up_falls_back(self):
         # A keyset walk that gives up mid-table hands back None (issue #6097: a key value that did

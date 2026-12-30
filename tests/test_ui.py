@@ -505,6 +505,18 @@ class TestModel(unittest.TestCase):
         self.assertIsNone(ui.buildModel([failed, page])[0]["tables"]["shop"]["users"]["message"])
         self.assertEqual(ui.buildModel([_Job("search", [], [("CRITICAL", "not possible")], col="a")])[0]["found"]["message"], "not possible")
 
+    def test_page_after_the_last_one(self):
+        page = self._page(1, 2, ["a", "b"], db="shop", tbl="users")
+        for log, complete in (([], True), ([("CRITICAL", "unable to connect to the target URL")], False), ([("WARNING", "unable to retrieve the number of entries for table 'users'")], False)):
+            model, rows = ui.buildModel([page, _Job("rows", [], log, db="shop", tbl="users", limitStart=3, limitStop=4)])
+            self.assertEqual(rows[("shop", "users")]["complete"], complete)
+            self.assertEqual(model["tables"]["shop"]["users"]["message"] is None, complete)
+
+    def test_values_are_exact(self):
+        model, rows = ui.buildModel([self._page(1, 2, ["C:\\\\Windows", None]), _Job("sql", [("SQL_QUERY", "C:\\\\Windows")], value="SELECT 1")])
+        self.assertEqual(rows[("shop", "users")]["rows"], [["1", "C:\\Windows"], ["2", None]])
+        self.assertEqual(model["history"][0]["output"], "C:\\Windows")
+
     def test_outcome(self):
         redirect = (CONSOLE_LOG_LEVEL, "got a 302 redirect to 'http://t/login?token=a'. Do you want to follow? [Y/n] Y")
         nothing = ("CRITICAL", "all tested parameters do not appear to be injectable")
@@ -512,6 +524,7 @@ class TestModel(unittest.TestCase):
             ([("INFO", "checking if the target is protected by some kind of WAF/IPS"), nothing], {}, "clean", None),
             ([redirect, nothing], {}, "inconclusive", "redirect"),
             ([redirect, nothing], {"url": "http://t/login/"}, "clean", None),
+            ([(CONSOLE_LOG_LEVEL, "got a 302 redirect to 'http://[v1.a'b]/login'. Do you"), nothing], {"url": "http://t/page"}, "inconclusive", "redirect"),
             ([(CONSOLE_LOG_LEVEL, "got a 302 redirect to 'http://t/thanks'. Do you"), nothing], {"data": "a=1"}, "clean", None),
             ([("WARNING", "the web server responded with an HTTP error code (500) which could"), nothing], {}, "inconclusive", "error"),
             ([("CRITICAL", "heuristics detected that the target is protected by some kind of WAF/IPS"), nothing], {}, "inconclusive", "waf"),
@@ -626,6 +639,17 @@ class TestWorkspace(unittest.TestCase):
         ui._mergeRows(rows, job, {"db": "a", "table": "b", "columns": {"id": []}}, {"columns": {}})
         self.assertEqual(rows, {})
 
+    def test_stopped_cracking_keeps_rows(self):
+        rows = {}
+        for kind, values in (("rows", ["1", "2", "3"]), ("crack", ["1"])):
+            job = _Job(kind, [])
+            job.stopped = kind == "crack"
+            ui._mergeRows(rows, job, {"db": "a", "table": "b", "columns": {"id": values}}, {"columns": {}})
+        self.assertEqual((len(rows[("a", "b")]["rows"]), rows[("a", "b")]["complete"]), (3, True))
+
+    def test_table_with_a_comma(self):
+        self.assertRaises(ui.UIException, self._workspace(url="http://t/?id=1").action, "rows", table="a,b")
+
     def test_search_does_not_dump(self):
         workspace = self._workspace(url="http://t/?id=1", answers="foo=Y")
         workspace.add = lambda kind, label, options: options
@@ -730,6 +754,10 @@ class TestWorkspace(unittest.TestCase):
         self.assertNotIn("1 min 2 s", _report(False, log=[("INFO", "resuming back-end DBMS 'mysql' ")], *data))
         self.assertIn("Cookies or credentials", _report(False, headers="Authorization: Bearer x", *data))
         self.assertNotIn('<span class="clean">', _report(False, log=[("WARNING", "the web server responded with an HTTP error code (500) which could"), ("WARNING", "GET parameter 'id' does not seem to be injectable")]))
+
+        report = _report(False, ("TABLES", {"shop": ["users", "<b>"]}), *data)
+        for value in ("Tables (2)", "&lt;b&gt;"):
+            self.assertIn(value, report)
 
         report = _report(False, log=[("CRITICAL", "could not connect")], url=None, direct="mysql://root:pwd@h/db")
         for value in ("Connection to the database failed", "Could not connect"):
@@ -941,6 +969,8 @@ class TestJobs(unittest.TestCase):
         workspace.stop()
         workspace.stop()
         workspace.tick()
+        self.addCleanup(setattr, ui, "KILL_TIMEOUT", ui.KILL_TIMEOUT)
+        ui.KILL_TIMEOUT = 0
         self.assertEqual((self._status(workspace), first.process.signals, second.process), (["stopping", "stopped"], ["terminate"], None))
         self.assertEqual(workspace.current()["status"], "stopping")
         self.engine.remove(workspace)
@@ -985,8 +1015,20 @@ class TestJobs(unittest.TestCase):
         asked.process.returncode = 0
         workspace.tick()
         self.assertEqual(self._status(workspace), ["done", "running", "queued", "queued", "done"])
+        # other workspaces of the same host have an advantage too
+        other = self._workspace(url="http://t/other?id=1")
+        asked = other.action("tables")
+        self.assertEqual(jobs[0].process.signals, ["terminate"])
+        jobs[0].process.returncode = 0
+        workspace.tick()
+        self.assertEqual(self._status(workspace), ["done", "done", "queued", "queued", "done"])     # Note: finished before being stopped
+        other.tick()
+        self.assertEqual(asked.status, "running")
+        asked.process.returncode = 0
+        other.tick()
+        workspace.tick()
         workspace.stop()
-        self.assertEqual(self._status(workspace), ["done", "stopping", "stopped", "stopped", "done"])
+        self.assertEqual(self._status(workspace), ["done", "done", "stopping", "stopped", "done"])
 
     def test_model_is_refreshed(self):
         workspace = self._workspace(url="http://t/?id=1")
@@ -1297,6 +1339,7 @@ class TestServer(unittest.TestCase):
         token = json.loads(content)["token"]
         self.assertEqual(self._request("/api/parse", body, token)[0], 200)
         self.assertEqual(self._request("/api/parse", {"text": "foobar"}, token)[0], 400)
+        self.assertEqual(self._request("/api/parse", {"text": "POST /?id=1 HTTP/1.1\nHost: www.target.com\n\na=%s" % ("x" * 200000)}, token)[0], 200)
 
     def test_escaped_bytes_do_not_break_response(self):
         url = "http://www.target.com/?id=C:\\x64\\x22"

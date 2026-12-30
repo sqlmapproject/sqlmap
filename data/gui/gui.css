@@ -167,7 +167,7 @@ main { flex: 1; min-height: 0; overflow: auto; }
 .params input { display: block; }
 .params .badge { display: inline-block; vertical-align: middle; }
 .params th:first-child { width: 52px; } .params th:last-child { width: 90px; }
-#settings { gap: 20px; }
+#settings, .main > .stack { gap: 20px; }
 .depths { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .depth { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; align-items: center; align-content: start; padding: 14px; border-radius: 10px; text-align: left; white-space: normal; }
 .depth > .icon { margin: 0; color: var(--slate); }
@@ -321,8 +321,11 @@ a { color: var(--accent); }
 .tree .count { margin-left: auto; color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
 .tree .arrow { width: 10px; color: var(--muted); }
 .tree .sub { padding: 3px 12px 3px 32px; color: var(--muted); font-size: 12.5px; }
+.tree .links { display: flex; gap: 14px; }
 .tree .heading { padding: 14px 12px 3px; }
 .find { width: 170px; }
+.sheet .bar input.grow { min-width: 200px; }
+#proof { scroll-margin-top: 16px; }
 .sheet { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 progress { appearance: none; width: 90px; height: 6px; border: 0; border-radius: 99px; overflow: hidden; background: var(--hover); }
 progress::-webkit-progress-bar { background: var(--hover); }
@@ -373,6 +376,8 @@ table.grid { border-collapse: separate; border-spacing: 0; font: 12.5px var(--mo
 .entry.os { background: var(--term); color: var(--term-text); border-color: var(--term-line); }
 .entry.os > header { background: var(--term-raised); border-color: var(--term-line); }
 .entry.os header button:hover:not(:disabled) { background: var(--term-line); }
+.entry > header .plain, .vectors .plain { color: var(--accent); }
+.entry.os > header .plain { color: inherit; }
 .entry.os .muted, .entry.os > header .icon { color: var(--term-muted); }
 #lists pre { max-height: 220px; }
 .log { display: grid; grid-template-columns: 270px 1fr; height: 100%; }
@@ -428,8 +433,11 @@ table.grid { border-collapse: separate; border-spacing: 0; font: 12.5px var(--mo
 @media (max-width: 1080px) {
   .known :is(th, td):nth-child(4) { display: none; }
   .sheet .bar progress { display: none; }
+  .sheet .bar .find { width: 130px; }
+  .sheet .bar .row > .row { flex-wrap: nowrap; white-space: nowrap; }
   .columns { grid-template-columns: minmax(0, 1fr); }
   .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tile:last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
 @media (max-width: 900px) {
   .path { grid-template-columns: minmax(0, 1fr); padding: 4px 16px 12px; }
@@ -443,7 +451,11 @@ table.grid { border-collapse: separate; border-spacing: 0; font: 12.5px var(--mo
   .log .bar .row { flex-wrap: wrap; }
   .chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
   .sheet .bar .find { flex: 1; }
+  #bar > .row:first-child .grow { flex-basis: 100%; }
+  #bar input.mono { flex-basis: 100%; }
   .steps li { font-size: 0; }
+  #proof > header { flex-wrap: wrap; }
+  #proof > header b { flex-basis: 60%; }
   body { flex-direction: column; }
   #top { width: auto; flex-direction: row; align-items: center; gap: 8px; padding: 8px; overflow-x: auto; }
   #top .new { padding: 5px 10px; }

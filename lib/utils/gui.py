@@ -35,10 +35,14 @@ from lib.utils.ui import getTampers
 from lib.utils.ui import LOGINS
 from lib.utils.ui import UIException
 from thirdparty import six
+from thirdparty.bottle.bottle import BaseRequest
 from thirdparty.bottle.bottle import Bottle
 from thirdparty.bottle.bottle import HTTPResponse
 from thirdparty.bottle.bottle import request
 from thirdparty.six.moves import socketserver as _socketserver
+
+# Maximum size of the request body (in bytes)
+MAX_BODY_SIZE = 16 * 1024 * 1024
 
 STATIC_FILES = {
     "/": ("index.html", "text/html; charset=UTF-8"),
@@ -106,6 +110,7 @@ class Tokens(object):
 
 def createApp(engine, tokens):
     app = Bottle()
+    BaseRequest.MEMFILE_MAX = MAX_BODY_SIZE                                    # Note: default one (100 KB) is too small for pasted requests and lists of targets
 
     def _json(value, status=200):
         headers = dict(SECURITY_HEADERS)
@@ -126,7 +131,7 @@ def createApp(engine, tokens):
                 except UIException as ex:
                     return _json({"error": getSafeExString(ex)}, 400)
                 except HTTPResponse as ex:                                 # Note: e.g. malformed JSON
-                    return _json({"error": "invalid request"}, ex.status_code)
+                    return _json({"error": "too big (more than %d MB)" % (MAX_BODY_SIZE >> 20) if ex.status_code == 413 else "invalid request"}, ex.status_code)
                 except Exception as ex:
                     logger.debug("problem occurred while processing the GUI request ('%s')" % getSafeExString(ex))
                     return _json({"error": getSafeExString(ex)}, 500)
@@ -196,7 +201,7 @@ def createApp(engine, tokens):
                 "queued": workspace.jobs[0].status == "queued",
                 "vulnerable": any(_["injections"] for _ in model["targets"]),
                 "state": model["outcome"]["state"],
-                "retrieved": any(_["loaded"] for tables in model["tables"].values() for _ in tables.values()),
+                "retrieved": any(_["loaded"] for tables in model["tables"].values() for _ in tables.values()) or bool(model["proof"]),
             })
 
             if workspace.id == body.get("id"):

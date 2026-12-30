@@ -259,7 +259,7 @@ main a{color:#1b57d1}
 .end{display:flex;gap:16px;align-items:center;background:#12151d;color:#a3abbd;padding:22px 48px;font-size:13.5px}.end .logo{width:42px;height:42px;border-radius:10px}.end b{color:#e8ebf2}.end a{color:#ffb000;font-weight:600;text-decoration:none}
 @media (max-width:720px){.sheet{margin:0;border:0;border-radius:0}main{padding:8px 20px 32px}.cover,.end{padding-left:20px;padding-right:20px}.brand{flex-wrap:wrap}.brand .link{margin:0;text-align:left}.verdict{display:block}.verdict>div{padding:16px 20px!important;border:0!important}.path{display:block}.path li{text-align:left;padding:0 0 14px 70px;min-height:68px}.path .node{position:absolute;left:0;top:0}.path li+li::before{display:none}table{display:block;overflow-x:auto}}
 @page{size:A4;margin:16mm 14mm 18mm;@bottom-left{content:"sqlmap  |  https://sqlmap.org";font:9pt sans-serif;color:#5b6272}@bottom-right{content:"Page " counter(page) " of " counter(pages);font:9pt sans-serif;color:#5b6272}}
-@media print{body{background:#fff;font-size:13px}.sheet{margin:0;border:0;border-radius:0;max-width:none;overflow:visible}main{padding:0}.cover{border-radius:8px 8px 0 0}.verdict{border:1px solid #dfe2e9;border-top:0}h2{margin-top:26px}h2,h3,h4,h5,h6{break-after:avoid}pre,tr,li,.path,.seal,.end,.verdict{break-inside:avoid}thead{display:table-header-group}p{orphans:3;widows:3}.end{display:none}}
+@media print{body{background:#fff;font-size:13px}.sheet{margin:0;border:0;border-radius:0;max-width:none;overflow:visible}main{padding:0}.cover{border-radius:8px 8px 0 0}.verdict{border:1px solid #dfe2e9;border-top:0}h2{margin-top:26px}h2,h3,h4,h5,h6,h3+p{break-after:avoid}pre,tr,li,.path,.seal,.end,.verdict{break-inside:avoid}thead{display:table-header-group}p{orphans:3;widows:3}.end{display:none}}
 """
 
 # Options that say nothing about the finding, or are of use only on this computer (e.g. proxy)
@@ -278,6 +278,9 @@ MAX_FILE_SIZE = 16 * 1024 * 1024
 
 # Default number of rows to be retrieved at once
 DEFAULT_LIMIT = 50
+
+# Maximum time (in seconds) for the stopped run to finish by itself, prior to being killed
+KILL_TIMEOUT = 5
 
 class UIException(SqlmapBaseException):
     """
@@ -1004,9 +1007,10 @@ class Job(Task):
 
         self.cleanup()
 
-        if self.paused:                                                    # Note: what was already retrieved is reused
+        if self.paused and self.engine_get_returncode() != 0:              # Note: what was already retrieved is reused (if it wasn't finished in the meantime)
             self.started = self.ended = None
-            self.paused = False
+
+        self.paused = False
 
     def signature(self):
         return DataStore.current_db.execute("SELECT COUNT(*), MAX(id), SUM(LENGTH(value)) FROM data WHERE taskid = ? OR taskid LIKE ?", (self.taskid, "%s-%%" % self.taskid))[0]
@@ -1155,7 +1159,7 @@ class Workspace(object):
             job = Job(self, kind, label, values)
             job.background = background
 
-            for _ in self.jobs:
+            for _ in [_ for workspace in self.rivals() for _ in workspace.jobs]:
                 if not background and _.background and _.status == "running" and not _.paused:
                     _.paused = True
                     _.terminate()
@@ -1164,6 +1168,13 @@ class Workspace(object):
             self.jobs.append(job)
 
         return job
+
+    def rivals(self):
+        """
+        Returns workspaces (including this one) whose runs can't be active at the same time
+        """
+
+        return [self] + [_ for _ in self.engine.workspaces if _ is not self and (None in (_.host, self.host) or _.host == self.host)]
 
     def _answers(self, answer):
         return ",".join(_ for _ in (self.options.get("answers"), answer) if _)
@@ -1175,6 +1186,9 @@ class Workspace(object):
 
         if self.multiple:
             raise UIException("please pick one of the found targets first")
+
+        if "," in (table or ""):                                           # Note: would be treated as a list of tables
+            raise UIException("tables with a comma in the name can't be opened. Please use 'Run SQL' instead")
 
         scope = {}
 
@@ -1272,7 +1286,9 @@ class Workspace(object):
 
             queued = sorted((_ for _ in self.jobs if _.status == "queued"), key=lambda _: _.background)
 
-            if queued and not self.running and not any(_.running and (None in (_.host, self.host) or _.host == self.host) for _ in self.engine.workspaces):
+            rivals = self.rivals() if queued else []
+
+            if queued and not any(_.running for _ in rivals) and not (queued[0].background and any(job.status == "queued" and not job.background for _ in rivals for job in _.jobs)):
                 job = queued[0]
                 try:
                     job.engine_start()
@@ -1306,8 +1322,13 @@ class Workspace(object):
                     job.paused = False
 
     def kill(self):
+        self.stop()
+
+        deadline = time.time() + KILL_TIMEOUT                              # Note: stopped run has to take care of its own processes (e.g. those used for cracking of hashes)
+        while any(_.started and _.ended is None and not _.engine_has_terminated() for _ in self.jobs) and time.time() < deadline:
+            time.sleep(0.05)
+
         with self._lock:
-            self.stop()
             for job in self.jobs:
                 if job.started and job.ended is None:
                     job.engine_kill()
@@ -1576,6 +1597,7 @@ def buildModel(jobs, login=None):
             elif name == "DUMP_TABLE" and isinstance(value, dict):
                 _mergeRows(rows, job, value, _table(value.get("db"), value.get("table")))
             elif name in ("SQL_QUERY", "OS_CMD", "FILE_READ") and entry:
+                value = _unescape(value) if entry["kind"] == "sql" else value
                 entry["output"] = value if entry["output"] is None else ([entry["output"]] if not isinstance(entry["output"], list) else entry["output"]) + (value if isinstance(value, list) else [value])     # Note: e.g. multiple SQL statements
             elif value not in (None, "", [], {}):
                 model["lists"][name or "OTHER"] = _unescape(value)
@@ -1619,6 +1641,12 @@ def buildModel(jobs, login=None):
             model["found"]["message"] = critical[-1] if critical and job.status in ("done", "failed") else None
         elif job.kind == "rows" and job.values.get("tbl"):                 # Note: otherwise rows of some previous run would look like the outcome of this one
             failed = job.status in ("done", "failed") and not any(_["type_name"] == "DUMP_TABLE" and _["status"] for _ in job.data())
+            previous = rows.get((_dbName(job.values.get("db")), job.values["tbl"]))
+
+            if failed and job.status == "done" and not job.stopped and not critical and previous and previous["where"] == job.values.get("dumpWhere") and job.values.get("limitStart") == previous["first"] + len(previous["rows"]) and not any(re.search(r"unable to (connect|retrieve the number)|connection (timed out|reset|dropped)", _["message"]) for _ in log):
+                previous["complete"] = True                                # Note: previous page was the last one
+                failed = False
+
             _table(job.values.get("db"), job.values["tbl"])["message"] = (critical[-1] if critical else "unable to retrieve the rows%s. See the log for details" % (" where %s" % job.values["dumpWhere"] if job.values.get("dumpWhere") else "")) if failed else None
 
     if re.search(r"(?i)\bsqlite\b", model["info"].get("DBMS") or ""):     # Note: there are no users, hence it says nothing about the privileges
@@ -1913,9 +1941,12 @@ def _getDoubt(log, url, method=None):
     Returns reason because of which a negative result doesn't mean much (None if there isn't any)
     """
 
+    def _path(value):                                                      # Note: location comes from the target, hence it doesn't have to be a valid URL
+        return re.sub(r"\A(\w+:)?//[^/?#]*|[?#].*", "", value or "").rstrip("/")
+
     for message in log:
         match = re.search(r"\Agot a (\d+) redirect to '([^']+)'", message)
-        if match and _splitUrl(match.group(2)).path.rstrip("/") != _splitUrl(url).path.rstrip("/") and (method in (None, HTTPMETHOD.GET) or re.search(r"(?i)log-?(in|on)|sign-?in|auth|sso", match.group(2))):
+        if match and _path(match.group(2)) != _path(url) and (method in (None, HTTPMETHOD.GET) or re.search(r"(?i)log-?(in|on)|sign-?in|auth|sso", match.group(2))):
             return {"kind": "redirect", "message": "Every request ended up at '%s', so what was tested is probably not the page you had in mind. If it needs a login, add the cookies of a logged in user." % maskSecrets(match.group(2))}
 
         match = re.search(r"\Athe web server responded with an HTTP error code \((\d+)\)", message)
@@ -2265,7 +2296,7 @@ def createReport(workspace):
     _section("Summary")
     if found:
         _add("<p><b>%s</b></p><p>%s</p>", "sqlmap found %s%s." % (heading if multiple else "SQL injection in %s" % ("parameter '%s'" % names[0] if len(names) == 1 else "parameters %s" % ", ".join("'%s'" % _ for _ in names)), " and proved that it can be exploited" if proven else ""), model["impact"])
-        rows = [("Severity", "%s (%s)" % (severity["rating"], severity["score"])), ("CVSS 3.1", severity["vector"]), ("CVSS 4.0", "%s (%s)  %s" % (severity["score4"], severity["rating4"], severity["vector4"])), ("Classification", ", ".join(ADVISORY["classification"]))]
+        rows = [("Severity", severity["rating"]), ("CVSS 3.1", "%s  %s" % (severity["score"], severity["vector"])), ("CVSS 4.0", "%s  %s" % (severity["score4"], severity["vector4"])), ("Classification", ", ".join(ADVISORY["classification"]))]
         _table(("", ""), rows, "facts")
         _add("<h3>How it was scored%s</h3>", " (the worst target)" if len(found) > 1 else "")
         _table(("Metric", "Value", "Why"), [(_["name"], _["value"], _["why"]) for _ in severity["metrics"]], "metrics")
@@ -2290,13 +2321,15 @@ def createReport(workspace):
         ways = len(set(_.get("technique") for injection in found[0]["injections"] for _ in injection.get("data") or [] if isinstance(_, dict)))
         tables = sum(len(_) for _ in model["tables"].values())
         reach = ["%d %s%s" % (count, noun, "" if count == 1 else "s") for count, noun in ((len([_ for _ in model["dbs"] if _.lower() not in SYSTEM_DBS]), "database"), (tables, "table")) if count]
+        rows = sum(_.get("loaded") or 0 for tables_ in model["tables"].values() for _ in tables_.values())
+        technology = sorted((info.get("TECHNOLOGY") or "Application").split(", "), key=lambda _: re.search(r"(?i)\A(apache|nginx|microsoft iis|litespeed|caddy)", _) is None)
         out.append('<ol class="path">')
         for kind, image, label, name, note in (
             ("", "user", "Attacker", "%s request" % (workspace.options.get("method") or (HTTPMETHOD.POST if found[0]["data"] else HTTPMETHOD.GET)).upper(), _splitUrl(found[0]["shown"]["url"]).path),
             ("bad", "bug", "Parameter", ", ".join(names), "%d technique%s" % (ways, "" if ways == 1 else "s")),
-            ("", "server", "Web server", info.get("TECHNOLOGY") or "Application", info.get("OS") or ""),
+            ("", "server", "Web server", technology[0], ", ".join(technology[1:] + [_ for _ in (info.get("OS"),) if _])),
             ("", "data", "Database server", _getProduct(info) or "DBMS", info.get("CURRENT_USER") or ""),
-            ("bad", "data", "Within reach", ", ".join(reach) or info.get("CURRENT_DB") or "Data", {True: "administrator", False: "limited account"}.get(info.get("IS_DBA"), "")),
+            ("bad", "data", "Within reach", ", ".join(reach) or info.get("CURRENT_DB") or "Data", ", ".join(_ for _ in ({True: "administrator", False: "limited account"}.get(None if info.get("NO_USERS") else info.get("IS_DBA")), "%d rows read" % rows if rows else None) if _)),
         ):
             _add('<li class="%%s"><div class="node">%s</div>%%s<b>%%s</b>%%s</li>' % _icon(image), kind, label, name, note)
         out.append("</ol>")
@@ -2342,8 +2375,13 @@ def createReport(workspace):
                 if names:
                     _add("<p>%s: %s</p>", label, ", ".join(names))
         out.append('<p class="muted">Retrieved values are left out on purpose.</p>')
-        if tables:
-            _table(("Table", "Rows", "Retrieved during the test"), [("%s%s" % ("%s." % db if db else "", name), (table["loaded"] if table["loaded"] and table.get("next") is None and not table.get("where") else "not counted") if table["count"] is None else table["count"], "%d row%s" % (table["loaded"], "" if table["loaded"] == 1 else "s") if table["loaded"] else "-") for db, name, table in tables])
+        known, others = [], []
+        for _ in tables:
+            (known if _[2]["loaded"] or _[2]["count"] is not None or _[2].get("next", 0) is None else others).append(_)
+        if known:
+            _table(("Table", "Rows", "Retrieved during the test"), [("%s%s" % ("%s." % db if db else "", name), (table["loaded"] if table.get("next", 0) is None and not table.get("where") else "not counted") if table["count"] is None else table["count"], "%d row%s" % (table["loaded"], "" if table["loaded"] == 1 else "s") if table["loaded"] else "-") for db, name, table in known])
+        if others:
+            _add("<p>%s: <code>%s</code></p>", "Other tables (%d)" % len(others) if known else "Tables (%d)" % len(others), ", ".join("%s%s" % ("%s." % db if db else "", name) for db, name, _ in others))
 
     if found:
         _section("How to fix it")
@@ -2399,12 +2437,15 @@ def _mergeRows(rows, job, value, info):
     first = job.values.get("limitStart") or 1
     where = job.values.get("dumpWhere")
     count = max([len(_ or []) for _ in columns.values()] or [0])
-    page = [[(columns[name][i] if i < len(columns[name] or []) else None) for name in order] for i in range(count)]
+    page = [[_unescape(columns[name][i] if i < len(columns[name] or []) else None) for name in order] for i in range(count)]
     complete = not job.stopped and (not job.values.get("limitStop") or count < job.values["limitStop"] - first + 1)
     key = (_dbName(value.get("db")), value.get("table"))
     existing = rows.get(key)
 
     if job.stopped and not count:                                          # Note: otherwise it would look like the table is empty
+        return
+
+    if job.stopped and existing and existing["where"] == where and existing["first"] == first and set(existing["columns"]) == set(order) and count < len(existing["rows"]):     # Note: more of the same rows are already there
         return
 
     cracked = job.kind == "crack" and not job.stopped
@@ -2543,6 +2584,9 @@ class Engine(object):
             if self._closed.is_set():
                 return
             self._closed.set()
+
+        for workspace in self.workspaces:                                  # Note: all at once, as waiting for them one by one takes longer
+            workspace.stop()
 
         for workspace in self.workspaces:
             workspace.kill()

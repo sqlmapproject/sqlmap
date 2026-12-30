@@ -1071,7 +1071,8 @@ class Tui(object):
             stream = six.StringIO()
             writer = csv.writer(stream)
             for row in [result["columns"]] + result["rows"]:
-                writer.writerow([(_ or "").encode(UNICODE_ENCODING) if six.PY2 else (_ or "") for _ in row])
+                row = [re.sub(r"\A(?=[=@\t\r]|[+-](?![\d .()-]*\Z))", "'", _ or "") for _ in row]     # Note: otherwise, value looking like a formula would be run by a spreadsheet
+                writer.writerow([_.encode(UNICODE_ENCODING) if six.PY2 else _ for _ in row])
             self.notify("Saved %d rows to '%s'" % (len(result["rows"]), self.save(filename, getUnicode(stream.getvalue()).replace("\r\n", "\n"))))
 
     # SQL

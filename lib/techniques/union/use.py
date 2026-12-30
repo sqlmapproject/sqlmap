@@ -692,7 +692,7 @@ def unionUse(expression, unpack=True, dump=False):
                     logger.warning(warnMsg)
 
                 finally:
-                    for _ in sorted(threadData.shared.buffered):
+                    for _ in (() if abortedFlag and conf.api and kb.dumpTable else sorted(threadData.shared.buffered)):  # Note: next page of rows continues after the last retrieved one, hence there must be no gaps
                         if _[1] not in (None, [[]]):
                             threadData.shared.value.extend(arrayizeValue(_[1]))
                     value = threadData.shared.value

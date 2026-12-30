@@ -219,7 +219,7 @@
 * Corrected the option `--report-json` and the REST API for runs with more results of the same kind. Only the last dumped table (or SQL query) was kept.
 * Corrected the reported request body (`--report-json` and the REST API) when it is JSON, XML, or similar. It was left out.
 * Corrected the log file of a target scanned through the REST API or `--gui`. It holds the same readable text as after a normal run, instead of raw Python data.
-* Corrected the stop of a run started by the REST API or `--gui`. It keeps the rows that it already retrieved.
+* Corrected the stop of a run started by the REST API or `--gui`. It keeps the rows that it already retrieved. The rows have no gaps, also with several threads and for large tables. When a run has many targets, the stop does not continue with the next one.
 * Corrected the switch `--search` with `--exclude-sysdbs` for Oracle and other DBMSes with many system schemas. The requests were too long for the web server. The search also ignores the letter case on more DBMSes.
 * Corrected the start of the REST API server on macOS. It could take more than 30 seconds.
 

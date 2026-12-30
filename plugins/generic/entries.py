@@ -310,23 +310,17 @@ class Entries(object):
                             infoMsg += "for table '%s'" % unsafeSQLIdentificatorNaming(tbl)
                             logger.info(infoMsg)
 
-                            try:
-                                # None when the walk gave up mid-table: nothing is kept, so the
-                                # standard dump below redoes it rather than showing a short table
-                                result = keysetDumpTable(tbl, colList, int(count), keysetCursor)
+                            # None when the walk gave up mid-table: nothing is kept, so the
+                            # standard dump below redoes it rather than showing a short table
+                            result = keysetDumpTable(tbl, colList, int(count), keysetCursor)
 
-                                if result is not None:
-                                    entries, lengths = result
-                                    for column, columnEntries in entries.items():
-                                        length = max(lengths[column], getConsoleLength(decodeIdentificator(column)))
-                                        kb.data.dumpedTable[column] = {"length": length, "values": columnEntries}
-                                        entriesCount = len(columnEntries)
-                                    keysetDone = bool(kb.data.dumpedTable)
-                            except KeyboardInterrupt:
-                                kb.dumpKeyboardInterrupt = True
-                                clearConsoleLine()
-                                warnMsg = "Ctrl+C detected in dumping phase"
-                                logger.warning(warnMsg)
+                            if result is not None:
+                                entries, lengths = result
+                                for column, columnEntries in entries.items():
+                                    length = max(lengths[column], getConsoleLength(decodeIdentificator(column)))
+                                    kb.data.dumpedTable[column] = {"length": length, "values": columnEntries}
+                                    entriesCount = len(columnEntries)
+                                keysetDone = bool(kb.data.dumpedTable)
 
                 if not keysetDone and (any(isTechniqueAvailable(_) for _ in (PAYLOAD.TECHNIQUE.UNION, PAYLOAD.TECHNIQUE.ERROR, PAYLOAD.TECHNIQUE.QUERY)) or conf.direct):
                     entries = []
@@ -486,15 +480,7 @@ class Entries(object):
                         infoMsg += "for table '%s'" % unsafeSQLIdentificatorNaming(tbl)
                         logger.info(infoMsg)
 
-                        try:
-                            keysetResult = keysetDumpTable(tbl, colList, count, keysetCursor)
-                        except KeyboardInterrupt:
-                            kb.dumpKeyboardInterrupt = True
-                            clearConsoleLine()
-                            warnMsg = "Ctrl+C detected in dumping phase"
-                            logger.warning(warnMsg)
-
-                            keysetResult = (entries, lengths)
+                        keysetResult = keysetDumpTable(tbl, colList, count, keysetCursor)
 
                     if count == 0:
                         warnMsg = "table '%s' " % unsafeSQLIdentificatorNaming(tbl)
@@ -610,8 +596,8 @@ class Entries(object):
                                 retrieved = retrieved if retrieved is not None else [None] * len(tasks)
                                 rows = [dict(zip(nonEmpty, retrieved[_ * len(nonEmpty):(_ + 1) * len(nonEmpty)])) for _ in xrange(len(indexRange))]
 
-                                if kb.dumpKeyboardInterrupt:  # Note: only the complete rows
-                                    rows = [row for row in rows if None not in row.values()]
+                                if kb.dumpKeyboardInterrupt:  # Note: only the complete rows (and without gaps in case of API, as the next page continues after the last retrieved one)
+                                    rows = rows[:next((_ for _, row in enumerate(rows) if None in row.values()), len(rows))] if conf.api else [row for row in rows if None not in row.values()]
 
                                 for column in (colList if rows else ()):
                                     entries[column] = BigArray()

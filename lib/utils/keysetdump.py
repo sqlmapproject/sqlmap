@@ -10,6 +10,7 @@ import re
 from lib.core.agent import agent
 from lib.core.bigarray import BigArray
 from lib.core.common import Backend
+from lib.core.common import clearConsoleLine
 from lib.core.common import isNoneValue
 from lib.core.common import singleTimeWarnMessage
 from lib.core.common import unArrayizeValue
@@ -18,6 +19,7 @@ from lib.core.compat import xrange
 from lib.core.convert import getConsoleLength
 from lib.core.convert import getUnicode
 from lib.core.data import conf
+from lib.core.data import kb
 from lib.core.data import logger
 from lib.core.data import queries
 from lib.core.dicts import DUMP_REPLACEMENTS
@@ -355,10 +357,23 @@ def keysetDumpTable(tbl, colList, count, cursor):
         lengths[column] = 0
         entries[column] = BigArray()
 
-    if len(cursor) == 1:
-        complete = _dumpSingle(tbl, colList, count, cursor[0], tableRef, entries, lengths)
-    else:
-        complete = _dumpComposite(tbl, colList, count, cursor, tableRef, entries, lengths)
+    try:
+        if len(cursor) == 1:
+            complete = _dumpSingle(tbl, colList, count, cursor[0], tableRef, entries, lengths)
+        else:
+            complete = _dumpComposite(tbl, colList, count, cursor, tableRef, entries, lengths)
+    except KeyboardInterrupt:
+        kb.dumpKeyboardInterrupt = True
+        clearConsoleLine()
+        warnMsg = "Ctrl+C detected in dumping phase"
+        logger.warning(warnMsg)
+
+        rows = min(len(_) for _ in entries.values())    # Note: only the complete rows
+        for columnEntries in entries.values():
+            while len(columnEntries) > rows:
+                columnEntries.pop()
+
+        return (entries, lengths) if rows else ({}, {})
 
     if not complete:
         warnMsg = "keyset pagination did not complete for table '%s', " % unsafeSQLIdentificatorNaming(tbl)
