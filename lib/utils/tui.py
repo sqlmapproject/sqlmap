@@ -537,8 +537,8 @@ class Tui(object):
             for index, item in enumerate(self.history[:bottom - y]):
                 y += 1
                 selected = self.row == len(rows) + index
-                self.put(y, 2, item["url"], "select" if selected else None, min(width - 24, getConsoleLength(item["url"])))
-                self.put(y, width - 20, "%d dumped" % item["dumps"] if item["dumps"] else "", "muted", 18)
+                self.put(y, 2, item["url"], "select" if selected else None, min(width - 38, getConsoleLength(item["url"])))
+                self.put(y, width - 34, "%s  %s" % (time.strftime("%Y-%m-%d", time.localtime(item.get("found") or item["time"])), (item.get("flaw") or "vulnerable") if item["vulnerable"] else ""), "bad" if item["vulnerable"] else "muted", 32)
 
     def keyNew(self, kind, key):
         rows = self.rowsNew()
@@ -569,6 +569,11 @@ class Tui(object):
                     rows[self.row][3](-1 if key == curses.KEY_LEFT else 1)
             elif key not in (curses.KEY_LEFT, curses.KEY_RIGHT):
                 item = self.history[self.row - len(rows)]
+                if item.get("scans"):                                      # Note: nothing gets sent to the target
+                    self.workspace = self.engine.open((next((_ for _ in item["scans"] if _["engines"]), None) or item["scans"][0])["id"])
+                    self.resetWork()
+                    self.show("work")
+                    return
                 self.resetNew(item["url"])
                 if item["data"]:
                     self.manual["data"] = item["data"]

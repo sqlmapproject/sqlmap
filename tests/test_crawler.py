@@ -102,6 +102,16 @@ class TestCrawlLinks(unittest.TestCase):
         found = set(_[0].rsplit("/", 1)[-1] for _ in kb.targets)
         self.assertEqual(found, set(("quoted.php?id=1", "unquoted.php?id=2", "spaced.php?id=3", "multiline.php?id=4", "image.php?id=5", "entity.php?a=1&id=6")))
 
+    def test_excluded(self):
+        # excluded links (e.g. 'Delete' ones) must be neither opened nor tested
+        requested, getPage = [], Connect.getPage
+        Connect.getPage = staticmethod(lambda **kwargs: requested.append(kwargs.get("url")) or getPage(**kwargs))
+        conf.crawlDepth, conf.batch, conf.crawlExclude = 2, True, r"(?:un)?quoted|spaced"
+        crawl("http://www.target.com/")
+        found = set(_[0].rsplit("/", 1)[-1] for _ in kb.targets)
+        self.assertEqual(found, set(("multiline.php?id=4", "image.php?id=5", "entity.php?a=1&id=6")))
+        self.assertFalse([_ for _ in requested if "quoted" in _ or "spaced" in _])
+
     def test_other_quote_in_link(self):
         # such links were cut at the (other) quote, hence, everything after it (e.g. injectable parameter) was lost
         page = u"""<a href="/a.php?name=O'Reilly&id=1">a</a><a href='/b.php?q="x"&amp;id=1'>b</a><a href="/c.php?id=1' class='d'>c</a>"""

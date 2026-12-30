@@ -54,6 +54,9 @@ from thirdparty.six.moves import urllib as _urllib
 def _inScope(url, target):
     """Single predicate governing every crawler request/result: honor --scope if set, else same-host."""
 
+    if conf.crawlExclude and re.search(conf.crawlExclude, url):            # Note: otherwise it would be still tested, although never crawled
+        return False
+
     try:
         return (re.search(conf.scope, url, re.I) is not None) if conf.scope else checkSameHost(url, target)
     except ValueError:                                     # for non-valid links (e.g. 'http://[')

@@ -295,7 +295,7 @@ class TestParseTarget(unittest.TestCase):
         # Note: URLs can originate from the target (e.g. crawled ones)
         for text in ("http://t/sqlmap --eval=print(1)", "http://t/?id=1 python sqlmap.py --eval=print(1)"):
             self.assertEqual(ui.parseTarget(text)["options"], {"url": text})
-        self.assertRaises(ui.UIException, ui.parseTarget, "http://t/\n[Target]\nurl = http://t/\n[Request]\nevalCode = 1")
+        self.assertEqual(ui.parseTarget("http://t/\n[Target]\nurl = http://t/\n[Request]\nevalCode = 1")["options"], {"url": "http://t/"})
 
     def test_local_code(self):
         self.assertEqual(ui.parseTarget("sqlmap.py -u http://t/?id=1 --eval=id=2 --tamper=/tmp/foo.py")["local"], ["--eval", "--tamper"])
@@ -314,11 +314,14 @@ class TestParseTarget(unittest.TestCase):
             ("--url=http://t/", "command", "http://t/"),
             ("GET http://t/?id=1 HTTP/1.1\nHost: t", "request", "http://t/?id=1"),
             ("GET / HTTP/1.1\nHost: t\nOrigin: https://t", "request", "https://t/"),
+            ("Hi, please check this page (https://t/a?id=1). Thanks", "url", "https://t/a?id=1"),
+            ("Request URL: http://t/?id=1\nRequest Method: GET", "url", "http://t/?id=1"),
+            ('await fetch("http://t/?id=1", {"headers": {"a": "b"}, "body": null, "method": "GET"});', "request", "http://t/?id=1"),
             ("GET / HTTP/1.1\nHost: t\nOrigin: https://tt", "request", "http://t/"),
         ):
             result = ui.parseTarget(text)
             self.assertEqual((result["kind"], result["url"], result["count"]), (kind, url, 1), text)
-        for text in ("target", "foo://bar", "www.target.com foo", "a.com\nfoo bar", "http://t/\nfoo"):
+        for text in ("target", "foo://bar", "www.target.com foo", "a.com\nfoo bar", 'fetch("http://t/", {foo})'):
             self.assertRaises(ui.UIException, ui.parseTarget, text)
 
         result = ui.parseTarget("http://t/?id=1\n\n https://t/?id=2 \n")
@@ -887,7 +890,7 @@ class TestWorkspace(unittest.TestCase):
             partial = ui.createAssessment([workspaces[0], workspaces[3]])
         finally:
             ui.getRepeatable = saved
-        self.assertIn("2 of 4 targets are vulnerable", report)
+        self.assertIn("2 of 3 tested targets are vulnerable", report)
         self.assertIn("Nothing found in 1 target", nothing)
         self.assertIn("the result is not complete", partial)
         self.assertNotIn("<img", report)
@@ -1150,7 +1153,7 @@ class TestJobs(unittest.TestCase):
         api.DataStore.current_db.init()
 
         self.engine = ui.Engine.__new__(ui.Engine)
-        self.engine.directory, self.engine.workspaces = tempfile.mkdtemp(), []
+        self.engine.directory, self.engine.workspaces, self.engine._lock = tempfile.mkdtemp(), [], threading.Lock()
 
     def tearDown(self):
         for workspace in self.engine.workspaces:
@@ -1407,10 +1410,15 @@ class TestJobs(unittest.TestCase):
 
             class _Workspace(object):
                 multiple = False
+                count = 0
 
                 def __init__(self, url, vulnerable, state):
+                    _Workspace.count += 1
+                    self.id = "%08x" % _Workspace.count
+                    self.jobs = [_Job("scan", [])]
+                    self.jobs[0].started = self.jobs[0].ended = 1000 + _Workspace.count
                     self.options = {"url": url}
-                    self._model = {"targets": [{"url": url, "data": None, "injections": [{}], "info": {}, "severity": {"score": "7.5", "rating": "High", "vector": "x"}}] if vulnerable else [], "outcome": {"state": state}, "info": {"DBMS": "MySQL >= 5.6"}, "looks": [{"engine": "sql"}], "advisory": {"name": "SQL injection"}, "tables": {"a": {"b": {"loaded": 1}, "c": {"loaded": 0}}}}
+                    self._model = {"scope": [], "retest": None, "targets": [{"url": url, "data": None, "injections": [{}], "info": {}, "severity": {"score": "7.5", "rating": "High", "vector": "x"}}] if vulnerable else [], "outcome": {"state": state}, "info": {"DBMS": "MySQL >= 5.6"}, "looks": [{"engine": "sql"}], "advisory": {"name": "SQL injection"}, "tables": {"a": {"b": {"loaded": 1}, "c": {"loaded": 0}}}}
 
                 def model(self):
                     return self._model
@@ -1431,9 +1439,15 @@ class TestJobs(unittest.TestCase):
             self.assertEqual(ui.getHistory()[0]["flaw"], "SQL injection and LDAP injection")
             fixed = _Workspace("http://t/z?id=1", True, "vulnerable")
             ui.rememberTargets(fixed)
+            found, fixed = fixed, _Workspace("http://t/z?id=1", False, "clean")
             fixed._model.update({"targets": [], "looks": [{"engine": "sql", "status": "done"}], "outcome": {"state": "clean"}})
             ui.rememberTargets(fixed)
-            self.assertEqual([_["vulnerable"] for _ in ui.getHistory() if "/z" in _["url"]], [False])
+            for _ in range(2):                                             # Note: finding stays, no matter if it is still there, or if its scan was opened again
+                entry = next(_ for _ in ui.getHistory() if "/z" in _["url"])
+                self.assertEqual((entry["vulnerable"], entry["flaw"], entry["found"], entry["missed"], entry["time"]), (True, "SQL injection", found.jobs[0].started, fixed.jobs[0].ended, fixed.jobs[0].ended))
+                ui.rememberTargets(found)
+            times = [_["time"] for _ in ui.getHistory()]
+            self.assertEqual(times, sorted(times, reverse=True))
             mixed = _Workspace("http://t/d", True, "vulnerable")
             mixed.multiple = True
             mixed._model["looks"].append({"engine": "ldap"})
@@ -1442,12 +1456,75 @@ class TestJobs(unittest.TestCase):
             self.assertEqual(sorted((_["url"], _["looks"], _["flaw"]) for _ in ui.getHistory() if _["url"].endswith("p") or _["url"].endswith("l")), [("http://t/ldap", ["ldap"], "LDAP injection"), ("http://t/sql", ["sql"], "SQL injection")])
             self.assertEqual([_ for _ in os.listdir(paths.SQLMAP_OUTPUT_PATH) if _ != "t"], [ui.HISTORY_FILE])
             result = dict((_["url"], (_["vulnerable"], _["dbms"], _["dumps"])) for _ in ui.getHistory() if "?" in _["url"])
-            self.assertEqual(result, {"http://t/a?id=1": (True, "MySQL", 1), "http://t/b?id=1": (False, None, 0), "http://t/z?id=1": (False, None, 0)})
+            self.assertEqual(result, {"http://t/a?id=1": (True, "MySQL", 1), "http://t/b?id=1": (False, None, 0), "http://t/c?id=1": (False, None, 0), "http://t/z?id=1": (True, "MySQL", 1)})
+
+            states = dict((_["url"], _["state"]) for _ in ([dict(scan, url=entry["url"]) for entry in ui._getRemembered() for scan in entry["scans"][:1]]))
+            self.assertEqual((states["http://t/b?id=1"], states["http://t/c?id=1"]), ("clean", "stopped"))
+
+            pages = _Workspace("http://t/list", False, "inconclusive")
+            pages.multiple = True
+            pages._model["scope"] = [{"url": "http://t/%s" % _, "method": "GET", "status": _} for _ in ("clean", "incomplete", "failed", "untested")]
+            pages._model["targets"] = [{"url": "http://t/%s" % _, "data": None, "injections": [{}], "info": {"DBMS_FINGERPRINT": "back-end DBMS: SQLite"}} for _ in ("1", "2")]
+            ui.rememberTargets(pages)
+            entries = dict((_["url"], _) for _ in ui._getRemembered())
+            self.assertEqual([entries["http://t/%s" % _]["scans"][0]["state"] for _ in ("clean", "incomplete", "failed")], ["clean", "stopped", "failed"])
+            self.assertNotIn("http://t/untested", entries)
+            self.assertEqual(entries["http://t/1"]["dbms"], "SQLite")
+
+            ui.forgetTarget("http://t/a?id=1", None, "GET")
+            self.assertNotIn("http://t/a?id=1", [_["url"] for _ in ui.getHistory()])
+            ui.rememberTargets(_Workspace("http://t/a?id=1", False, "clean"))
+            self.assertEqual([_["vulnerable"] for _ in ui.getHistory() if _["url"] == "http://t/a?id=1"], [False])
 
             for content in ("", "{", "[1]", '[{"url": "x"}]'):
                 with open(os.path.join(paths.SQLMAP_OUTPUT_PATH, ui.HISTORY_FILE), "w") as f:
                     f.write(content)
                 self.assertEqual(ui.getHistory(), [])
+        finally:
+            paths.SQLMAP_OUTPUT_PATH = saved
+
+    def test_saved(self):
+        saved = paths.SQLMAP_OUTPUT_PATH
+        try:
+            paths.SQLMAP_OUTPUT_PATH = os.path.join(self.engine.directory, "saved")
+            imported = os.path.join(self.engine.directory, "traffic.har")
+            with open(imported, "wb") as f:
+                f.write(b"\x00\xff")
+            workspace = self._workspace(url="http://t/?id=1", harFile=imported, cookie="a=1")
+            workspace.save()                                               # Note: nothing to be saved yet
+            self.assertFalse(os.path.isdir(paths.SQLMAP_OUTPUT_PATH))
+            job = workspace.action("sql", value="SELECT 1")
+            workspace.tick()
+            self._log(job, "foo")
+            api.DataStore.current_db.execute("INSERT INTO data VALUES(NULL, ?, ?, ?, ?)", (job.taskid, 1, 1, '"bar"'))
+            workspace.login = "low"
+            job.process.returncode = 0
+            workspace.tick()
+            filename = ui.getSavedScan(workspace.id)
+            if os.name == "posix":
+                self.assertEqual((os.stat(filename).st_mode & 0o777, os.stat(os.path.dirname(filename)).st_mode & 0o777), (0o600, 0o700))
+
+            content = (job.describe(), [_["message"] for _ in job.log()], [_["value"] for _ in job.data()], workspace.options, workspace.version, workspace.login)
+            self.assertIs(self.engine.open(workspace.id), workspace)
+            self.engine.remove(workspace)
+            self.assertEqual(api.DataStore.current_db.execute("SELECT * FROM logs WHERE taskid = ?", (job.taskid,)), [])
+            os.remove(imported)
+
+            for _ in range(2):
+                workspace = self.engine.open(workspace.id)
+                job = workspace.jobs[0]
+                self.assertEqual((job.describe(), [_["message"] for _ in job.log()], [_["value"] for _ in job.data()], workspace.options, workspace.version, workspace.login), content)
+                with open(imported, "rb") as f:
+                    self.assertEqual(f.read(), b"\x00\xff")
+                self.engine.remove(workspace)
+            self.assertEqual(self.engine.workspaces, [])
+
+            with open(filename, "wb") as f:
+                f.write(b"foo")
+            for id_ in (workspace.id, "ffffffff", "../targets", None, 5):
+                self.assertRaises(ui.UIException, self.engine.open, id_)
+                self.assertRaises(ui.UIException, self.engine.assess, [id_])
+            self.assertEqual(self.engine.workspaces, [])
         finally:
             paths.SQLMAP_OUTPUT_PATH = saved
 

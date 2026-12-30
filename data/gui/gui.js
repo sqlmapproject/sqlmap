@@ -14,7 +14,7 @@ const S = {
   text: "", parsed: null, done: "", error: "", params: new Set(), manual: {}, overview: true, depth: 0,
   db: null, table: null, open: {}, filter: "", columns: {}, where: {}, page: 0,
   job: null, follow: true, lines: [], sql: "", os: "", file: "", busy: {}, finished: "",
-  cache: {}, tampers: [], sort: {}, find: {}, files: {}, hashes: {}, opened: {}, progress: {}, needle: "", problems: false, pane: "", technique: {}, host: "", kept: null, wide: {}, seen: {}, fails: 0, fresh: true, recall: "", onlyBad: false, recalled: "", steps: {}, lookup: "", looks: new Set(["sql"]),
+  cache: {}, tampers: [], sort: {}, find: {}, files: {}, hashes: {}, opened: {}, progress: {}, needle: "", problems: false, pane: "", technique: {}, host: "", kept: null, wide: {}, seen: {}, fails: 0, fresh: true, recall: "", onlyBad: false, order: "Last scan", recalled: "", steps: {}, lookup: "", looks: new Set(["sql"]),
 };
 
 function h(tag, props, ...children) {
@@ -220,6 +220,17 @@ const seconds = n => n === null || n === undefined ? "" : n < 60 ? Math.round(n)
 const slug = name => name.replace(/[^\w.-]+/g, "_");
 const dbLabel = name => name || "(current database)";
 
+const same = (one, other) => one.url === other.url && (one.data || null) === (other.data || null);
+const stamp = (time, options) => new Date(time * 1000).toLocaleString("en-GB", options);
+
+// Exact time (Note: findings get reported, hence "3 days ago" is not enough)
+const when = time => time ? stamp(time, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
+
+function day(time) {
+  const text = _ => stamp(_, { day: "numeric", month: "short", year: "numeric" }), now = Date.now() / 1000;
+  return text(time) === text(now) ? "Today" : text(time) === text(now - 86400) ? "Yesterday" : stamp(time, { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+}
+
 function ago(time) {
   const delta = Date.now() / 1000 - time;
   for (const [size, unit] of [[86400, "day"], [3600, "hour"], [60, "minute"]])
@@ -246,6 +257,15 @@ function recall(item) {
   return manual;
 }
 
+// Shows the stored result, exactly as it was. Nothing gets sent to the target
+const savedOf = item => (item.scans || []).find(_ => _.engines.length) || (item.scans || [])[0];
+const openedOf = item => S.state.workspaces.find(_ => (item.scans || []).some(x => x.id === _.id)) || S.state.workspaces.find(_ => same(_, item));
+const reopen = once(id => launch("open", { id }));
+const pickUp = item => { const shown = openedOf(item), saved = savedOf(item); if (shown) { S.tab = "findings"; show(shown.id); } else if (saved) reopen(saved.id); else reuse(item); };
+
+// What has happened with the finding since
+const fate = _ => !_.vulnerable ? "" : _.fixed ? "fixed" : _.missed ? "not found on " + when(_.missed) : "";
+
 function reuse(item) {
   fill(item.url, recall(item), item.looks);
   S.recalled = item.url;
@@ -270,13 +290,13 @@ function showKnown(url) {
   const item = near.find(_ => page(_.url) === page(url)), other = !item && near.find(_ => _.vulnerable);
   if (other) return h("div", { class: "row nowrap small known-host" }, h("span", { class: "state bad" }, icon("bug", 14)), h("span", { class: "grow" }, (other.flaw || "SQL injection") + " was already found at this host, in " + (page(other.url).replace(/^\w+:\/\/[^/]+/, "") || "/") + " (" + ago(other.time) + (other.dbms ? ", " + other.dbms : "") + ")."));
   return item && h("div", { class: "row nowrap small known-host" }, h("span", { class: "state " + (item.vulnerable ? "bad" : "") }, icon(item.vulnerable ? "bug" : "history", 14)),
-    h("span", { class: "grow" }, item.vulnerable ? (item.flaw || "SQL injection") + " was already found in this page (" + ago(item.time) + (item.dbms ? ", " + item.dbms : "") + (!(item.looks || ["sql"]).includes("sql") ? ")." : ") and gets reused.") : "This page was already scanned (" + ago(item.time) + "). Nothing was found so far.", hostOf(S.recalled) === hostOf(url) && " Cookies and headers are not kept."), item.vulnerable && (item.looks || ["sql"]).includes("sql") && toggle("flushSession", "Start from scratch"));
+    h("span", { class: "grow" }, item.vulnerable ? (item.flaw || "SQL injection") + " was already found in this page (" + ago(item.time) + (item.dbms ? ", " + item.dbms : "") + (!(item.looks || ["sql"]).includes("sql") ? ")." : ") and gets reused.") : "This page was already scanned (" + ago(item.time) + "). " + outcomeOf(item) + ".", hostOf(S.recalled) === hostOf(url) && " Cookies and headers are not kept."), item.vulnerable && (item.looks || ["sql"]).includes("sql") && toggle("flushSession", "Start from scratch"), savedOf(item) && h("button", { title: "Shows the stored result. Nothing gets sent to the target", onclick: () => pickUp(item) }, "Open the result"));
 }
 
 function targetsView() {
-  return h("div", { class: "pane" }, h("div", { class: "page" }, h("div", { class: "row head" }, h("div", { class: "grow" }, h("h1", {}, "Previous targets"), h("p", { class: "muted" }, "Everything that is already known about them is kept, so continuing takes only a few requests.")),
+  return h("div", { class: "pane" }, h("div", { class: "page" }, h("div", { class: "row head" }, h("div", { class: "grow" }, h("h1", {}, "Previous targets"), h("p", { class: "muted" }, "Results are kept, so they can be opened and reported at any time, without sending anything to the target.")),
     h("input", { type: "text", class: "find", placeholder: "Filter", "aria-label": "Filter targets", value: S.recall, oninput: e => { S.recall = e.target.value; updateTargets(); } }),
-    h("label", { class: "check" }, h("input", { type: "checkbox", checked: S.onlyBad, onchange: e => { S.onlyBad = e.target.checked; updateTargets(); } }), "Only vulnerable")), h("div", { class: "card", id: "known" })));
+    h("label", { class: "check" }, h("input", { type: "checkbox", checked: S.onlyBad, onchange: e => { S.onlyBad = e.target.checked; updateTargets(); } }), "Only vulnerable"), h("span", { id: "bulk" })), h("div", { class: "card", id: "known" })));
 }
 
 // Tells the kinds of flaws apart at a glance: the icon and the tag say what was found, while the color of the icon says how bad it is
@@ -287,13 +307,59 @@ const flawIcon = _ => enginesOf(_).length === 1 ? FLAW_ICONS[enginesOf(_)[0]] : 
 const flawTags = _ => { const all = enginesOf(_); return [...all.slice(0, 2).map(x => h("span", { class: "tag " + x, title: flawOf(x).name }, flawOf(x).label)), all.length > 2 && h("span", { class: "tag", title: flawNames(_) }, "+" + (all.length - 2))]; };
 const ratingOf = _ => (_.severity || {}).rating || _.severity || "High";
 
+const reportOn = once(async ids => {
+  S.reporting = true; updateTargets();                                        // Note: takes a while in case of hundreds of them
+  let result;
+  try { result = await api("assessment", { ids }); } finally { S.reporting = false; updateTargets(); }
+  const { content, failed } = result;
+  save("sqlmap-assessment-" + today() + ".html", content, "text/html");
+  if (failed) toast(plural(failed, "saved scan") + " can't be read anymore, so the report is without " + (failed === 1 ? "it" : "them"));
+});
+
+// Note: result from before stays stored, hence there is nothing to lose with a start from scratch
+const again = once(async _ => {
+  if (savedOf(_)) await launch("open", { id: savedOf(_).id });
+  for (let i = 0; savedOf(_) && !S.active && i < 100; i++) await new Promise(done => setTimeout(done, 50));
+  const stored = savedOf(_) && S.active && !S.active.multiple && S.active.options;      // Note: with cookies, headers and everything else that was used back then
+  await launch("scan", { options: Object.assign({ url: _.url }, OVERVIEW, recall(_), stored || {}, stored && _.vulnerable ? { flushSession: true } : {}), looks: _.looks });
+});
+
+const forgetTarget = guard(async _ => {
+  if (!await ask("Forget " + _.url + "?", "Its stored results" + (_.vulnerable ? ", including the finding," : "") + " get deleted. What sqlmap has written into its output folder (e.g. dumped tables) stays there.", "Forget")) return;
+  for (const shown of S.state.workspaces.filter(x => (_.scans || []).some(y => y.id === x.id))) await api(shown.id + "/close");
+  await api("forget", { url: _.url, data: _.data, method: _.method });
+  S.fresh = true;
+  await poll();
+  updateTargets();
+});
+
+const OUTCOMES = { clean: "Nothing found", stopped: "Stopped before the end", failed: "Couldn't be tested", inconclusive: "Inconclusive, so don't rely on it" };
+const outcomeOf = _ => _.vulnerable ? "" : OUTCOMES[((_.scans || [])[0] || {}).state] || "Nothing found";
+const wantedBy = text => { const words = text.toLowerCase().split(/\s+/).filter(_ => _); return (..._) => words.every(word => _.join(" ").toLowerCase().includes(word)); };
+const shorten = (text, size) => text.length > size ? text.slice(0, size) + "\u2026" : text;
+const ORDERS = { "Last scan": (a, b) => b.time - a.time, Severity: (a, b) => (b.vulnerable - a.vulnerable) || ((b.severity || {}).score || 0) - ((a.severity || {}).score || 0) || b.time - a.time, Target: (a, b) => a.url.localeCompare(b.url) };
+
+function targetRow(_) {
+  const outcome = x => x.engines.map(y => flawOf(y).label).join(", ") || OUTCOMES[x.state].toLowerCase(), state = ((_.scans || [])[0] || {}).state, doubt = !_.vulnerable && ["stopped", "failed", "inconclusive"].includes(state);
+  return h("tr", {}, h("td", {}, h("span", { class: "state " + (_.vulnerable ? "bad " + ratingOf(_) : ""), title: _.vulnerable ? flawNames(_) : outcomeOf(_) }, icon(_.vulnerable ? flawIcon(_) : { clean: "check", stopped: "stop", failed: "clear", inconclusive: "alert" }[state] || "globe", 14))),
+    h("td", {}, h("div", { class: "mono ellipsis", title: _.url }, h("b", { class: "verb method " + _.method.toLowerCase() }, _.method), _.url),
+      _.vulnerable && h("div", { class: "facts small muted" }, flawTags(_), h("span", {}, "Found" + (_.found ? " on " + when(_.found) : "")), fate(_) && h("b", { class: _.fixed ? "clean" : "failed" }, _.fixed ? "fixed" : fate(_)), _.dbms && h("span", {}, _.dbms), _.dumps > 0 && h("span", {}, plural(_.dumps, "dumped table"))),
+      !_.vulnerable && h("div", { class: "facts small" }, h("span", { class: doubt ? "failed" : "muted" }, outcomeOf(_))),
+      _.data && h("div", { class: "mono small muted ellipsis", title: shorten(_.data, 2000) }, shorten(_.data, 300))),
+    h("td", {}, _.severity && h("span", { class: "severity " + _.severity.rating, title: _.severity.rating }, _.severity.score)),
+    h("td", { class: "muted", title: when(_.time) }, (_.scans || []).length > 1 ? h("select", { "aria-label": "Scans of " + _.url, title: "Opens the result of any of the previous scans", onchange: e => reopen(e.target.value) }, h("option", { value: "", disabled: true, selected: true }, ago(_.time) + " (" + _.scans.length + ")"), _.scans.map(x => h("option", { value: x.id }, when(x.time) + ": " + outcome(x)))) : ago(_.time)),
+    h("td", {}, h("div", { class: "row nowrap" }, h("button", { class: "quiet", title: "Change the options and scan it again", "aria-label": "Edit " + _.url, onclick: () => reuse(_) }, icon("edit")), h("button", { class: "quiet", title: "Scan it again. The previous results stay", "aria-label": "Scan again " + _.url, onclick: () => again(_) }, icon("again")),
+      h("button", { class: "quiet", title: "Forget this target, along with its stored results", "aria-label": "Forget " + _.url, onclick: () => forgetTarget(_) }, icon("clear")), savedOf(_) ? h("button", { title: "Shows the stored result. Nothing gets sent to the target", onclick: () => pickUp(_) }, "Open") : h("button", { title: "Its result was not stored (e.g. scanned from the command line), but what is known gets reused", onclick: () => again(_) }, "Continue"))));
+}
+
+const MAX_ROWS = 200;
+
 function updateTargets() {
-  const items = S.history.filter(_ => (!S.onlyBad || _.vulnerable) && (_.url + " " + (_.dbms || "") + " " + (_.flaw || "")).toLowerCase().includes(S.recall.toLowerCase()));
-  const open = item => S.state.workspaces.find(_ => _.url === item.url);
-  paint($("known"), [items, S.history.length, items.map(_ => (open(_) || {}).id)], () => !items.length ? h("p", { class: "empty muted" }, S.history.length ? "Nothing matches that." : "No targets yet. They will show up in here after the first scan.")
-    : h("table", { class: "known" }, h("thead", {}, h("tr", {}, ["", "Target", "Found", "Back-end", "Dumped tables", "Last scan", ""].map(_ => h("th", {}, _)))), h("tbody", {}, items.map(_ => h("tr", {}, h("td", {}, h("span", { class: "state " + (_.vulnerable ? "bad " + ratingOf(_) : ""), title: _.vulnerable ? flawNames(_) : "Nothing found (yet)" }, icon(_.vulnerable ? flawIcon(_) : "globe", 14))),
-      h("td", {}, h("div", { class: "mono ellipsis", title: _.url }, h("b", { class: "verb method " + _.method.toLowerCase() }, _.method), _.url)), h("td", {}, _.vulnerable && h("span", { class: "row nowrap" }, _.severity && h("span", { class: "severity " + _.severity.rating, title: _.severity.rating }, _.severity.score), flawTags(_), h("span", { class: "muted" }, _.flaw || "SQL injection"))), h("td", {}, _.dbms ? h("span", { class: "row nowrap" }, dbmsBadge(_.dbms), _.dbms) : ""), h("td", { class: "num" }, _.dumps || ""), h("td", { class: "muted", title: new Date(_.time * 1000).toLocaleString() }, ago(_.time)),
-      h("td", {}, h("div", { class: "row nowrap" }, h("button", { title: "Change the options first", onclick: () => reuse(_) }, "Edit"), open(_) ? h("button", { title: "It is already opened", onclick: () => { S.tab = "findings"; show(open(_).id); } }, "Open") : h("button", { title: "Scans it again, reusing what is already known", onclick: once(() => launch("scan", { options: Object.assign({ url: _.url }, OVERVIEW, recall(_)), looks: _.looks })) }, _.vulnerable ? "Continue" : "Scan again"))))))));
+  const items = S.history.filter(_ => (!S.onlyBad || _.vulnerable) && wantedBy(S.recall)(_.url, _.data, _.dbms, _.flaw, outcomeOf(_))).sort(ORDERS[S.order]), ids = [...new Set(items.filter(savedOf).map(_ => savedOf(_).id))];
+  paint($("bulk"), [ids, S.reporting], () => ids.length > 0 && h("button", { disabled: S.reporting, title: "One HTML file about everything in the list below, the worst findings first. Use the filter to leave something out", onclick: () => reportOn(ids) }, icon("download"), S.reporting ? "Preparing\u2026" : "Report on " + (items.length === 1 ? "it" : "all " + items.length)));
+  paint($("known"), [items, S.history.length, S.allRows, S.order], () => !items.length ? h("p", { class: "empty muted" }, S.history.length ? "Nothing matches that." : "No targets yet. They will show up in here after the first scan.")
+    : [h("table", { class: "known" }, h("thead", {}, h("tr", {}, ["", "Target", "Severity", "Last scan", ""].map(_ => h("th", { "aria-sort": S.order === _ ? _ === "Target" ? "ascending" : "descending" : null }, _ && h("button", { class: "plain sort" + (S.order === _ ? " on" : ""), title: "Sort by this", onclick: () => { S.order = _; updateTargets(); } }, _))))), h("tbody", {}, items.slice(0, S.allRows ? items.length : MAX_ROWS).map(targetRow))),
+      items.length > MAX_ROWS && !S.allRows && h("div", { class: "more" }, h("button", { onclick: () => { S.allRows = true; updateTargets(); } }, "Show the other " + (items.length - MAX_ROWS)))]);
 }
 
 /* ---------------------------------------------------------------- new scan */
@@ -539,7 +605,7 @@ const PANES = {
     return [area("headers", "headers", "X-Api-Key: 1234\nX-Forwarded-For: 127.0.0.1", 4, update), note];
   }],
   cookies: ["Cookies", "cookie", () => [area("cookie", "cookie", "PHPSESSID=\u2026; role=user", 2), currentOptions().cookie && (currentOptions().level || 1) < 2 ? h("div", { class: "row small muted" }, "They are sent, but Quick doesn't test them.", h("button", { class: "small", onclick: () => setOption("level", 2) }, "Test them too"))
-    : h("p", { class: "small muted" }, "Copy them from your browser to scan as a logged in user.")]],
+    : h("p", { class: "small muted" }, currentOptions().cookie && !/=/.test(currentOptions().cookie) ? "That is not a cookie. It should look like PHPSESSID=abc123." : "To scan as a logged in user: log in with your browser, press F12, open Network, reload the page, right-click its first line, pick Copy as cURL, and paste that into the field on top. The cookies are inside.")]],
   login: ["Login", "lock", () => {
     const options = currentOptions(), type = h("select", { "aria-label": "Type", onchange: () => update() }, ["", "Basic", "Digest", "Bearer", "NTLM"].map(_ => h("option", { value: _, selected: String(options.authType || "").toLowerCase() === _.toLowerCase() }, _ || "None")));
     const credentials = h("input", { id: "login", type: "text", class: "mono grow", spellcheck: "false", autocomplete: "off", "aria-label": "Credentials", value: options.authCred || "", oninput: () => update() });
@@ -628,10 +694,14 @@ function flagOf(dest) {
   return dest;
 }
 
+// Everything found on the site is really used, no matter what it does
+const careful = options => !options.forms && !options.crawlDepth ? true : ask("Is it fine to use the site for real?", [options.forms && "Forms get submitted, up to hundreds of times each, so there could be a lot of junk messages, orders or registrations.", options.crawlDepth && "All of the links get opened. Those that look like 'Delete' or 'Log out' are left out, but not every one of them can be recognized."].filter(Boolean).join(" ") + " Use a test copy of the site if you can.", "Start");
+
 const start = once(async () => {
   if (S.done !== S.text) await parseNow();                             // Note: otherwise the target from before the last change could be scanned
   if (!hasTarget()) return;
   if (S.manual.authType && !S.manual.authCred) { S.pane = "login"; refreshComposer(); $("login").focus(); return; }
+  if (!await careful(currentOptions())) return;
   const { id } = await api("scan", { options: currentOptions(), looks: [...S.looks] });
   S.tab = "findings";
   reset("");                                                          // Note: otherwise body, cookies, etc. of this target would be silently sent to the next one
@@ -875,7 +945,7 @@ const placeName = _ => (_ || "").replace(/^\(custom\) /, "");
 // Techniques in the order of their usefulness
 const TECHNIQUE_TRAITS = [[/union/i, "layers", "fastest"], [/error/i, "alert", "fast"], [/inline/i, "sql", "fast"], [/boolean/i, "eye", "bit by bit"], [/stacked/i, "list", "slow"], [/time/i, "clock", "slow"]];
 const traitOf = way => { const i = TECHNIQUE_TRAITS.findIndex(_ => _[0].test(way.technique)); return i < 0 ? TECHNIQUE_TRAITS.length : i; };
-const signature = () => "sqlmap " + S.version + " (https://sqlmap.org)";
+const signature = () => "sqlmap " + S.active.version + " (https://sqlmap.org) on " + when(S.active.jobs[0].started);
 const today = () => new Date().toISOString().slice(0, 10);
 
 // Everything that a report or a ticket needs
@@ -942,7 +1012,7 @@ function fixCard(model, options, checking) {
 function updateFindings() {
   const { model, multiple, jobs, options, log } = S.active;
   const active = _ => ["queued", "running", "stopping"].includes(_.status), scans = jobs.filter(_ => ["scan", "check"].includes(_.kind)), scan = scans.find(_ => ["running", "stopping"].includes(_.status)) || (active(jobs[0]) ? jobs[0] : scans.find(active)) || jobs[0];
-  const busy = active(jobs[0]) || (scans.some(active) && !model.targets.some(_ => _.injections.length)), more = !busy && scans.some(active), others = model.looks.some(_ => _.engine !== "sql"), proving = working("proof"), checking = working("retest"), title = S.state.workspaces.find(_ => _.id === S.view).title, outcome = model.outcome;
+  const busy = active(jobs[0]) || (scans.some(active) && !model.targets.some(_ => _.injections.length)), more = !busy && scans.some(active), others = model.looks.some(_ => _.engine !== "sql"), proving = working("proof"), checking = working("retest"), title = (S.state.workspaces.find(_ => _.id === S.view) || { title: hostOf(options.url) || "" }).title, outcome = model.outcome;
   scan.stages = (model.looks.find(_ => _.id === scan.id) || {}).engine === "sql" || !others ? STAGES : OTHER_STAGES;
   const feed = busy && log.job === scan.id ? log.lines.filter(_ => _.level !== "OUTPUT" && _.level !== "DEBUG").slice(-12) : [], progress = busy && log.job === scan.id ? follow(scan, log.lines) : null;
   paint($("findings"), [model, busy, more, scan.id, proving, checking, working("overview"), scan.status, progress && [progress.stage, progress.found.length]], () => {
@@ -950,9 +1020,9 @@ function updateFindings() {
     const hits = progress ? [...new Set(progress.found.map(_ => _[0]))] : [], total = model.scope.length, all = Math.max(total, found.length, busy ? model.total || 0 : 0), [state, badge, heading] = found.length ? ["bad", "Vulnerable", multiple && all > 1 ? model.advisory.name + " in " + found.length + " of " + plural(all, "target") : model.heading]
       : direct ? ["good", "Connected", "Connected to " + (info.DBMS || "the database")] : { running: ["busy", scan.status === "queued" ? "Queued" : "Scanning", scan.status === "queued" ? "Waiting for its turn\u2026" : hits.length ? (hits.length === 1 ? "Parameter " : "Parameters ") + hits.join(", ") + (hits.length === 1 ? " looks" : " look") + " injectable" : "Looking for a way in\u2026"], stopped: ["", "Stopped", "Stopped before the end"], failed: ["warn", "Not tested", options.direct ? "Couldn't connect" : "The target couldn't be tested"], inconclusive: ["warn", "Inconclusive", "Nothing found, but don't rely on it"] }[outcome.state] || ["good", "Nothing found", others ? "None of the flaws found" : "No SQL injection found"];
     const danger = found.length > 0, target = found[0] || model.targets[0] || { data: options.data };
-    const hero = h("section", { class: "hero " + state + (scan.status === "queued" ? " queued" : "") }, h("div", { class: "mark" }, icon({ bad: flawIcon({ vulnerable: true, engines: [...new Set(found.flatMap(_ => _.injections.map(x => x.engine || "sql")))] }), good: "proof", busy: scan.status === "queued" ? "clock" : hits.length ? "bug" : "search", warn: "alert" }[state] || "stop", 30)), h("div", { class: "grow" }, h("h1", {}, heading), !(danger && multiple) && h("p", { class: "mono url" }, options.direct || multiple ? null : h("b", { class: "verb method " + methodOf(options, target).toLowerCase() }, methodOf(options, target)), (target.shown && model.targets.length === 1 && target.shown.url) || model.url || title),
-      h("div", { class: "row tags" }, danger ? [h("span", { class: "severity " + model.severity.rating, title: model.severity.vector }, model.severity.rating + " " + model.severity.score), S.active.model.advisory.classification.map(_ => h("span", { class: "badge" }, _)), model.retest && ["fixed", "vulnerable"].includes(model.retest.state) && h("button", { class: "badge " + (model.retest.state === "fixed" ? "good" : "bad"), title: "Scanned again from scratch " + ago(model.retest.time), onclick: () => document.querySelector("#fix .verdict").scrollIntoView({ block: "center" }) }, model.retest.state === "fixed" ? "Fixed since then" : "Not fixed yet"), model.proof && model.proof.proven && [h("button", { class: "badge good", title: "Show the proof", onclick: () => $("proof").scrollIntoView({ block: "start" }) }, "Proven by sqlmap"), h("span", { class: "small muted" }, proofFacts(model.proof.text))], !(model.proof && model.proof.proven) && h("span", { class: "small muted" }, "Found by sqlmap " + S.version)] : h("span", { class: "badge " + (state === "bad" ? "" : state) }, badge), danger && busy && !multiple && incoming(S.active) ? h("button", { class: "small reading", title: "Shows what is already here", onclick: () => openTab("data") }, h("span", { class: "dot busy" }), "Reading the data\u2026") : (hits.length > 0 || danger && busy && multiple) && h("span", { class: "small muted" }, (danger && multiple ? "Testing the other targets" : "Trying the other techniques") + " too. Everything shows up here on its own"))),
-      h("div", { class: "actions" }, !busy && h("button", { class: danger ? "primary" : null, disabled: proving, title: proving ? "Wait for the proof to finish" : "One HTML file with the findings, proof and advice. Retrieved values are left out", onclick: guard(async () => save("sqlmap-report-" + slug(title) + "-" + today() + ".html", (await api(S.view + "/report")).content, "text/html")) }, icon("download"), "Save report"),
+    const hero = h("section", { class: "hero " + state + (scan.status === "queued" ? " queued" : "") }, h("div", { class: "mark" }, icon({ bad: flawIcon({ vulnerable: true, engines: [...new Set(found.flatMap(_ => _.injections.map(x => x.engine || "sql")))] }), good: "proof", busy: scan.status === "queued" ? "clock" : hits.length ? "bug" : "search", warn: "alert" }[state] || "stop", 30)), h("div", { class: "grow" }, h("h1", {}, heading), !(danger && multiple) && h("p", { class: "mono url" }, options.direct || multiple ? null : h("b", { class: "verb method " + methodOf(options, target).toLowerCase() }, methodOf(options, target)), (target.shown && model.targets.length === 1 && target.shown.url) || model.url || title), danger && !busy && model.impact && h("p", { class: "small muted" }, model.impact),
+      h("div", { class: "row tags" }, danger ? [h("span", { class: "severity " + model.severity.rating, title: model.severity.vector }, model.severity.rating + " " + model.severity.score), S.active.model.advisory.classification.map(_ => h("span", { class: "badge" }, _)), model.retest && ["fixed", "vulnerable"].includes(model.retest.state) && h("button", { class: "badge " + (model.retest.state === "fixed" ? "good" : "bad"), title: "Scanned again from scratch " + ago(model.retest.time), onclick: () => document.querySelector("#fix .verdict").scrollIntoView({ block: "center" }) }, model.retest.state === "fixed" ? "Fixed since then" : "Not fixed yet"), model.proof && model.proof.proven && [h("button", { class: "badge good", title: "Show the proof", onclick: () => $("proof").scrollIntoView({ block: "start" }) }, "Proven by sqlmap"), h("span", { class: "small muted" }, proofFacts(model.proof.text) + " \u00b7 " + when(jobs[0].started))], !(model.proof && model.proof.proven) && h("span", { class: "small muted" }, "Found by sqlmap " + S.active.version + " on " + when(jobs[0].started))] : h("span", { class: "badge " + (state === "bad" ? "" : state) }, badge), danger && busy && !multiple && incoming(S.active) ? h("button", { class: "small reading", title: "Shows what is already here", onclick: () => openTab("data") }, h("span", { class: "dot busy" }), "Reading the data\u2026") : (hits.length > 0 || danger && busy && multiple) && h("span", { class: "small muted" }, (danger && multiple ? "Testing the other targets" : "Trying the other techniques") + " too. Everything shows up here on its own"))),
+      h("div", { class: "actions" }, !busy && h("button", { class: danger ? "primary" : null, disabled: proving, title: proving ? "Wait for the proof to finish" : "One HTML file with the findings, proof and advice. Retrieved values are left out", onclick: guard(async () => save("sqlmap-report-" + slug([title, ...(danger && multiple ? [] : [(model.url || "").replace(/^\w+:\/\/[^/]*|[?#].*$/g, "").replace(/^\/|\/$/g, ""), danger && found[0].injections[0].parameter])].filter(Boolean).join("_")).slice(0, 120) + "-" + today() + ".html", (await api(S.view + "/report")).content, "text/html")) }, icon("download"), "Save report"),
         danger && !busy && model.remedy && h("button", { title: "Vulnerable and fixed code, and everything else to be done", onclick: () => $("fix").scrollIntoView({ behavior: "smooth", block: "start" }) }, icon("proof"), "How to fix it"),
         !busy && h("button", { title: "The same scan from scratch. This result stays opened, so you can compare them", onclick: rerun }, icon("again"), "Scan again"),
         h("button", { class: "plain", onclick: () => edit(options, looksOf(S.active)) }, icon("edit"), "Edit and rescan")));
@@ -1009,9 +1079,11 @@ function updateFindings() {
     if (!busy && !found.length && scan.status !== "stopped" && !direct) {
       const again = extra => once(() => launch("scan", { options: Object.assign({}, options, extra), looks: looksOf(S.active) })), change = (primary, label, pane) => h("button", { class: primary ? "primary" : null, onclick: () => { edit(options, looksOf(S.active)); if (pane) { S.pane = pane; refreshComposer(); if ($(pane.slice(0, -1))) $(pane.slice(0, -1)).focus(); } } }, label);
       const failed = outcome.state === "failed", log = h("button", { class: "plain", onclick: () => { S.job = scan.id; openTab("log"); } }, "See the log"), deeper = !multiple && (options.level || 1) < 3 && !["failed"].includes(outcome.state) && !outcome.kind;
-      out.push(h("div", { class: "note" }, h("p", {}, outcome.reason || (others ? "None of the tested parameters has any of the flaws that were looked for. That doesn't mean the target is safe." : "None of the tested parameters looks injectable with these settings. That doesn't mean the target is safe, so a deeper scan is worth a try.")), h("div", { class: "row" },
-        failed ? [h("button", { class: "primary", onclick: again({}) }, "Try again"), change(false, "Change options")]
-          : outcome.kind === "redirect" ? [change(true, "Add cookies\u2026", "cookies"), change(false, "Change options")]
+      out.push(h("div", { class: "note" }, h("p", {}, /^No parameter\(s\) found/.test(outcome.reason || "") ? "There is nothing to test in this address (like ?id=1). sqlmap can look for forms and links on the site instead." : outcome.reason || (others ? "None of the tested parameters has any of the flaws that were looked for. That doesn't mean the target is safe." : "None of the tested parameters looks injectable with these settings. That doesn't mean the target is safe, so a deeper scan is worth a try.")), h("div", { class: "row" },
+        /^No parameter\(s\) found/.test(outcome.reason || "") && !options.forms ? [h("button", { class: "primary", onclick: once(async () => { if (await careful({ forms: true, crawlDepth: 2 })) await again({ forms: true, crawlDepth: 2 })(); }) }, "Look for forms and links"), change(false, "Change options")]
+          : failed && /SSL connection/.test(outcome.reason || "") && /^https:/i.test(options.url || "") ? [h("button", { class: "primary", onclick: again({ url: options.url.replace(/^https/i, "http"), forceSSL: false }) }, "Try with http://"), change(false, "Change options")]
+          : failed ? [h("button", { class: "primary", onclick: again({}) }, "Try again"), change(false, "Change options")]
+          : ["redirect", "login"].includes(outcome.kind) ? [change(true, "Add cookies\u2026", "cookies"), change(false, "Change options")]
             : outcome.kind === "waf" ? [h("button", { class: "primary", onclick: () => { edit(options, looksOf(S.active)); openOptions("--tamper"); } }, "Disguise payloads\u2026"), !options.randomAgent && h("button", { onclick: again({ randomAgent: true }) }, "Retry as a browser")]
               : [deeper && h("button", { class: model.hints.length ? "" : "primary", onclick: again({ level: 3, risk: 2 }) }, "Scan deeper"), !options.randomAgent && h("button", { onclick: again({ randomAgent: true }) }, "Retry as a browser"), change(false, "Change options")], log)));
     }
@@ -1241,8 +1313,11 @@ const exportRows = guard(async type => {
 
 /* SQL and system */
 
+const CHANGES = /^\s*(insert|update|delete|drop|alter|create|truncate|replace|merge|grant|revoke|exec|execute|call)\b/i;
+const stacked = () => S.active.options.direct || S.active.model.targets.some(target => target.injections.some(_ => (_.data || []).some(way => /stacked/i.test(way.technique))));
+
 function prompt(kind, field, label, button, placeholder, multiline) {
-  const run = () => { const value = S[field].trim(); if (value && !blocked()) act(kind, { value }); };
+  const run = async () => { const value = S[field].trim(); if (value && !blocked() && (kind !== "sql" || !CHANGES.test(value) || await ask("Run a statement that changes something?", "It can change or delete data on the target, and that can't be taken back.", "Run"))) act(kind, { value }); };
   return h("fieldset", { class: "row nowrap" }, h(multiline ? "textarea" : "input", { id: field, type: multiline ? null : "text", class: "mono grow", rows: multiline ? 3 : null, spellcheck: "false", "aria-label": label, placeholder, value: S[field],
     oninput: e => { S[field] = e.target.value; }, onkeydown: e => { if (e.key === "Enter" && (!multiline || e.ctrlKey || e.metaKey)) { e.preventDefault(); run(); } } }), h("button", { class: "primary", onclick: run }, button));
 }
@@ -1295,7 +1370,7 @@ function fileOutput(item) {
 }
 
 function output(item) {
-  if (item.output === null || item.output === "" || item.output.length === 0) return h("pre", { class: "muted" }, { queued: "Waiting\u2026", running: "Running\u2026", stopped: "Stopped" }[item.status] || (item.kind === "sql" && Array.isArray(item.output) ? "The statement is fine, but it returned no rows." : item.kind === "sql" ? "No output. Either there are no matching rows, or the statement is not valid for this DBMS." : item.kind === "file" ? "Nothing came back. Either there is no such file, or the database server is not allowed to read it." : "No output. Either the command prints nothing, or the database user is not allowed to run it."));
+  if (item.output === null || item.output === "" || item.output.length === 0) return h("pre", { class: "muted" }, { queued: "Waiting\u2026", running: "Running\u2026", stopped: "Stopped" }[item.status] || (item.kind === "sql" && Array.isArray(item.output) ? "The statement is fine, but it returned no rows." : item.kind === "sql" && CHANGES.test(item.input) && !stacked() ? "Not executed. Only reading (SELECT) works through this injection, so nothing was changed." : item.kind === "sql" ? "No output. Either there are no matching rows, or the statement is not valid for this DBMS." : item.kind === "file" ? "Nothing came back. Either there is no such file, or the database server is not allowed to read it." : "No output. Either the command prints nothing, or the database user is not allowed to run it."));
   if (item.kind === "file") return fileOutput(item);
   const rows = Array.isArray(item.output) ? item.output : [item.output];
   const names = item.kind === "sql" && rows.length ? columnNames(item.input, String(Array.isArray(rows[0]) ? rows[0].join(",") : rows[0]).split(",").length) : null;
@@ -1407,13 +1482,14 @@ const LOOKUP = h("input", { type: "search", id: "lookup", placeholder: "Search t
 
 function drawTop() {
   const dark = document.documentElement.dataset.theme === "dark", model = S.active && S.active.model;
-  const words = S.lookup.toLowerCase().split(/\s+/).filter(_ => _), wanted = (..._) => words.every(word => _.join(" ").toLowerCase().includes(word));
-  const others = S.history.filter(_ => !S.state.workspaces.some(x => x.url === _.url) && wanted(_.url, _.data, _.dbms, _.flaw)), opened = S.state.workspaces.filter(_ => wanted(_.title, _.path, _.url, _.dbms, enginesOf(_).length && flawNames(_))), counts = model ? { findings: model.targets.reduce((all, _) => all + _.injections.length, 0), data: Object.values(model.tables).reduce((all, _) => all + Object.values(_).filter(x => x.loaded).length, 0), sql: model.history.filter(_ => _.kind === "sql").length } : {};
+  const words = S.lookup.toLowerCase().split(/\s+/).filter(_ => _), wanted = wantedBy(S.lookup);
+  const others = S.history.filter(_ => !openedOf(_) && wanted(_.url, _.data, _.dbms, _.flaw)), opened = S.state.workspaces.filter(_ => wanted(_.title, _.path, _.url, _.dbms, enginesOf(_).length && flawNames(_))), counts = model ? { findings: model.targets.reduce((all, _) => all + _.injections.length, 0), data: Object.values(model.tables).reduce((all, _) => all + Object.values(_).filter(x => x.loaded).length, 0), sql: model.history.filter(_ => _.kind === "sql").length } : {};
   const state = _ => _.queued ? h("span", { class: "dot hollow", title: "Queued" }) : _.busy ? h("span", { class: "dot busy", title: "Running" }) : h("span", { class: "state " + (_.vulnerable ? "bad " + ratingOf(_) : _.state === "clean" || _.state === "connected" ? "good" : ""), title: { vulnerable: flawNames(_), clean: "Nothing found", connected: "Connected", stopped: "Stopped", failed: "Couldn't be tested", inconclusive: "Inconclusive" }[_.state] }, icon(_.vulnerable ? flawIcon(_) : { clean: "check", connected: "check", stopped: "stop", failed: "clear" }[_.state] || "alert", 14));
   const whereabouts = (_, items) => (_.vulnerable || items.some(Boolean)) && h("span", { class: "where muted" }, flawTags(_), h("span", { class: "ellipsis" }, items.filter(Boolean).join(" \u00b7 ")));
   const close = async (_, e) => {
     if (e.detail > 1) return;                                                 // Note: second click would close the one that took its place
-    if ((_.busy || _.retrieved) && !await ask("Close " + _.title + (_.path || "") + "?", _.busy ? "This scan is still running and will be stopped. What was found so far is kept." : "The finding and the retrieved rows stay in the session. The proof and the SQL results shown here do not, so save the report first if you need the proof.", _.busy ? "Stop and close" : "Close")) return;
+    const kept = S.history.some(x => (x.scans || []).some(y => y.id === _.id));
+    if ((_.busy || (_.retrieved && !kept)) && !await ask("Close " + _.title + (_.path || "") + "?", _.busy ? "This scan is still running and will be stopped. What was found so far is kept." : "The finding and the retrieved rows stay in the session. The proof and the SQL results shown here do not, so save the report first if you need the proof.", _.busy ? "Stop and close" : "Close")) return;
     await api(_.id + "/close");
     if (S.view === _.id) show(null); else poll();
   };
@@ -1427,10 +1503,10 @@ function drawTop() {
         h("div", { class: "name" }, h("button", { onclick: () => { if (S.view !== _.id) S.tab = "findings"; show(_.id); }, title: _.title + (_.path || "") }, state(_), h("span", { class: "ellipsis" }, _.title, whereabouts(_, [S.state.workspaces.some(x => x !== _ && x.title === _.title && x.path === _.path) && _.started && new Date(_.started * 1000).toTimeString().slice(0, 8), _.path !== "/" && _.path, _.dbms]))),
           h("button", { class: "x", "aria-label": "Close " + _.title, onclick: guard(e => close(_, e)) }, icon("clear", 13))),
         S.view === _.id && h("div", { class: "sections", role: "tablist" }, tabsOf(S.active).map(([id, label, image]) => h("button", { role: "tab", id: "tab-" + id, "aria-selected": String(S.tab === id), onclick: () => openTab(id) }, icon(image), label, counts[id] > 0 && h("span", { class: "count" + (id === "findings" ? " bad" : "") }, counts[id]), id === "data" && incoming(S.active) && h("span", { class: "dot busy", title: "Still reading" }))))))),
-    S.state.workspaces.filter(_ => !_.busy && !_.queued).length > 1 && h("button", { class: "all assess", title: "One HTML file with the findings and the fixes for each of the opened targets, the worst ones first", onclick: guard(async () => save("sqlmap-assessment-" + today() + ".html", (await api("assessment")).content, "text/html")) }, icon("download"), "Report on all of them"),
-    others.length > 0 && h("nav", { class: "previous", "aria-label": "Previous targets" }, h("div", { class: "caption", title: "What is already known about them is reused, so picking up where you left off is quick" }, "Previous targets"),
-      others.slice(0, words.length ? 200 : 30).map(_ => { const [, host, path] = /^(?:\w+:\/\/)?([^\/?]*)(.*)$/.exec(_.url); return h("button", { title: _.url + (_.data ? "\n\nHas a body (" + plural(_.data.length, "character") + ")" : "") + (_.vulnerable ? "\n\n" + flawNames(_) + (_.dbms ? " (" + _.dbms + ")" : "") : ""), class: S.view === null && S.recalled === _.url ? "on" : null, onclick: () => reuse(_) },
-        h("span", { class: "state " + (_.vulnerable ? "was " + ratingOf(_) : "") }, icon(_.vulnerable ? flawIcon(_) : "globe", 14)), h("span", { class: "ellipsis" }, host, whereabouts(_, [path.length > 1 && path, ago(_.time)]))); })),
+    S.state.workspaces.filter(_ => !_.busy && !_.queued).length > 1 && h("button", { class: "all assess", title: "One HTML file with the findings and the fixes for each of the opened targets, the worst ones first", onclick: guard(async () => save("sqlmap-assessment-" + today() + ".html", (await api("assessment")).content, "text/html")) }, icon("download"), "Report on " + (S.state.workspaces.filter(_ => !_.busy && !_.queued).length === 2 ? "both" : "all " + S.state.workspaces.filter(_ => !_.busy && !_.queued).length) + " opened"),
+    others.length > 0 && h("nav", { class: "previous", "aria-label": "Previous targets" }, h("div", { class: "caption", title: "Results are kept. Opening them sends nothing to the target" }, "Previous targets"),
+      others.slice(0, words.length ? 200 : 100).map((_, i, all) => { const [, host, path] = /^(?:\w+:\/\/)?([^\/?]*)(.*)$/.exec(_.url), date = day(_.time); return [(!i || day(all[i - 1].time) !== date) && h("div", { class: "caption day" }, date), h("button", { title: _.url + (_.data ? "\n\nHas a body (" + plural(_.data.length, "character") + ")" : "") + (_.vulnerable ? "\n\n" + flawNames(_) + (_.dbms ? " (" + _.dbms + ")" : "") + (_.found ? "\nFound on " + when(_.found) : "") + (fate(_) ? ", " + fate(_) : "") : "") + "\n\nLast scan: " + when(_.time), class: S.view === null && S.recalled === _.url ? "on" : null, onclick: () => pickUp(_) },
+        h("span", { class: "state " + (_.vulnerable ? "was " + ratingOf(_) : "") }, icon(_.vulnerable ? flawIcon(_) : { failed: "clear", stopped: "stop", inconclusive: "alert" }[((_.scans || [])[0] || {}).state] || "globe", 14)), h("span", { class: "ellipsis" }, host, whereabouts(_, [_.fixed && "fixed", path.length > 1 && path, _.dbms])))]; })),
     S.history.length > 0 && h("button", { class: "all" + (S.view === TARGETS ? " on" : ""), onclick: () => show(TARGETS) }, icon("history"), "All previous targets", h("span", { class: "count" }, S.history.length)),
     h("button", { class: "theme", title: "Switch theme", "aria-label": "Switch theme", onclick: () => { document.documentElement.dataset.theme = dark ? "light" : "dark"; localStorage.setItem("theme", document.documentElement.dataset.theme); drawTop(); } }, icon(dark ? "sun" : "moon"), h("span", {}, dark ? "Light theme" : "Dark theme")),
   ]);

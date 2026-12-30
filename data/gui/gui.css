@@ -90,7 +90,14 @@ label.check { display: inline-flex; align-items: center; gap: 7px; cursor: point
 #lookup { width: 100%; padding: 7px 10px 7px 32px; background: var(--side-raised); border: 1px solid var(--side-line); border-radius: 7px; color: var(--side-text); }
 #lookup::placeholder { color: var(--side-muted); }
 #lookup::-webkit-search-cancel-button { filter: grayscale(1) brightness(1.6); cursor: pointer; }
+.known select { width: 172px; }
+.known th .sort { padding: 0; min-width: 0; font: inherit; color: inherit; }
+.known th .sort.on { color: var(--text); font-weight: 650; }
+.known th .sort.on::after { content: " \2193"; }
+.known .quiet { padding: 6px 9px; }
+.known .quiet .icon { margin: 0; }
 .caption { font-size: 12.5px; color: var(--side-muted); padding: 2px 8px 4px; }
+.caption.day { font-size: 11.5px; padding: 6px 8px 0; }
 .target .name { display: flex; align-items: center; border-radius: 6px; }
 .target .name > :first-child { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 6px 8px; text-align: left; }
 .target.on .name > :first-child { font-weight: 600; }
@@ -129,8 +136,10 @@ label.check { display: inline-flex; align-items: center; gap: 7px; cursor: point
 .known td:nth-child(2) { width: 100%; }
 .known td:not(:nth-child(2)) { max-width: none; }
 .known :is(th, td):first-child { padding-left: 14px; }
-.known .num { text-align: right; font-variant-numeric: tabular-nums; }
-.known .dbms { width: 26px; height: 26px; font-size: 11px; border-radius: 7px; }
+.known .facts { display: flex; align-items: center; gap: 4px 10px; margin-top: 3px; overflow: hidden; }
+.known .facts > * { flex: none; }
+.known .row { justify-content: flex-end; }
+#known .more { padding: 12px; text-align: center; border-top: 1px solid var(--line); }
 .known .state { background: var(--hover); color: var(--muted); }
 .known-host .check { flex: none; }
 .known-host .state { background: var(--hover); color: var(--muted); }
@@ -506,7 +515,6 @@ table.grid { border-collapse: separate; border-spacing: 0; font: 12.5px var(--mo
 #toast.on { opacity: 1; }
 
 @media (max-width: 1080px) {
-  .known :is(th, td):nth-child(4) { display: none; }
   .sheet .bar progress { display: none; }
   .sheet .bar .find { width: 130px; }
   .sheet .bar .row > .row { flex-wrap: nowrap; white-space: nowrap; }
@@ -543,8 +551,9 @@ table.grid { border-collapse: separate; border-spacing: 0; font: 12.5px var(--mo
   #top .all .icon { margin: 0; }
   #top .all .count { margin-left: 6px; }
   #top .theme { margin: 0; }
-  .known :is(th, td):nth-child(3), .known :is(th, td):nth-child(5) { display: none; }
-  .known td button:first-child:not(:last-child) { display: none; }
+  .known :is(th, td):nth-child(3), .known :is(th, td):nth-child(4), .known td button.quiet { display: none; }
+  .known .facts { flex-wrap: wrap; }
+  .known td:nth-child(2) { white-space: normal; }
   .targets, .target, .sections { display: flex; flex: none; overflow: visible; }
   .sections { margin: 0 0 0 6px; }
   .sections button { padding: 6px; }

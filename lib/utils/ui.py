@@ -9,7 +9,9 @@ See the file 'LICENSE' for copying permission
 # scans through the REST API machinery (lib/utils/api.py) and merges their results into a browsable model
 
 import atexit
+import contextlib
 import glob
+import gzip
 import io
 import json
 import os
@@ -32,6 +34,7 @@ from lib.core.common import saveConfig
 from lib.core.common import unArrayizeValue
 from lib.core.common import urldecode
 from lib.core.compat import xrange
+from lib.core.convert import decodeBase64
 from lib.core.convert import dejsonize
 from lib.core.convert import encodeBase64
 from lib.core.convert import encodeHex
@@ -96,6 +99,12 @@ UNSUPPORTED_DESTS = ("help", "advancedHelp", "showVersion", "sqlShell", "osShell
 
 # Maximum number of requests from an imported file to be listed
 MAX_SHOWN_REQUESTS = 1000
+
+# Links that are not opened while crawling (Note: only if they are not in the name of the host)
+CRAWL_EXCLUDE_REGEX = r"(?i)\A\w+://[^/]+/.*(?:log-?(?:out|off)|sign-?out|delete|remove|destroy|unsubscribe|cancel)"
+
+# Maximum number of remembered scans of the same target
+MAX_SAVED_SCANS = 100
 
 # Options producing more than one target (i.e. nothing to browse until one of them is picked)
 MULTI_TARGET_DESTS = ("logFile", "bulkFile", "googleDork", "openApiFile", "crawlDepth", "forms")
@@ -181,6 +190,9 @@ FLAW_REGEX = r"(?m)^    Type: ((?:%s) injection|SSTI)$" % "|".join(re.escape(FLA
 # Targets scanned from the user interface (inside of the output directory)
 HISTORY_FILE = "targets.json"
 
+# Directory (inside of the output one) with all of the finished scans (Note: with a dot, as hostnames can't start with it)
+SCANS_DIRECTORY = ".scans"
+
 # Outcome of the scan for each of the targets (in case of multiple ones)
 SCOPE_REGEX = r"\A\[\d+/(\d+|\?)\] (?:URL|Form):\n(\S+) (\S+)"
 
@@ -219,6 +231,7 @@ HINT_REGEX = r"\Aheuristic \([^)]+\) test shows that (?:.*?parameter '(.+?)' )?.
 WAF_REGEX = r"\AWAF/IPS identified as '(.+)'"
 
 # Reasons because of which there was nothing to test (Note: only for the flaws other than SQL injection)
+LOGIN_PAGE_REGEX = r"\Athe page asks for a login"
 UNTESTABLE_REGEX = r"\Ano (?:parameter\(s\) found|parameters found|XML body found|JSON Web Token found|GraphQL endpoint found|testable arguments found)|\A(?:could not locate the document root|the XML body is not)"
 
 # Who can reach the vulnerable page, as told by the user (Note: that can't be known for sure from the requests)
@@ -463,6 +476,18 @@ def normalizeOptions(groups, options):
             retVal[dest] = value
 
     return retVal
+
+def _careful(options):
+    """
+    Leaves out links (e.g. 'Delete') that change something, or end the session, just by being opened
+
+    >>> _careful({"url": "x"})
+    {'url': 'x'}
+    >>> [re.search(_careful({"crawlDepth": 2})["crawlExclude"], _) is not None for _ in ("http://delete.com/a?id=1", "http://a.com/user/delete?id=1")]
+    [False, True]
+    """
+
+    return dict(options, crawlExclude=CRAWL_EXCLUDE_REGEX) if options.get("crawlDepth") and not options.get("crawlExclude") else options
 
 def quoteArgument(value):
     """
@@ -854,6 +879,25 @@ def _findRequest(options, url, data):
 
     return next((_ for _ in found if (_[2] or "").replace("*", "") == (data or "").replace("*", "")), found[0] if found else None)
 
+def _parseFetch(text):
+    """
+    >>> _parseFetch('fetch("http://www.target.com/", {"headers": {"x-foo": "bar"}, "body": "id=1", "method": "POST"});') == {"url": "http://www.target.com/", "headers": "x-foo: bar", "data": "id=1"}
+    True
+    """
+
+    try:
+        url, settings = json.loads("[%s]" % text[text.index('(') + 1:text.rindex(')')])[:2]
+        retVal = {"url": url}
+        if settings.get("body"):
+            retVal["data"] = settings["body"]
+        if settings.get("method") and settings["method"] != (HTTPMETHOD.POST if settings.get("body") else HTTPMETHOD.GET):
+            retVal["method"] = settings["method"]
+        if settings.get("headers"):
+            _saveHeaders(retVal, settings["headers"].items())
+        return retVal
+    except (ValueError, AttributeError, TypeError):
+        raise UIException("not recognized as a call of the function 'fetch'")
+
 def parseTarget(text, directory=None, extra=None):
     """
     Recognizes pasted content: URL(s), raw HTTP request, cURL command, sqlmap command, sqlmap configuration
@@ -905,6 +949,10 @@ def parseTarget(text, directory=None, extra=None):
         kind, options = "direct", {"direct": text}
     elif len(lines) == 1 and re.search(r"\A[\w.-]+(:\d+)?(/\S*|\?\S*)?\Z", text) and ('.' in text or text.startswith("localhost")):
         kind, options = "url", {"url": "http://%s" % text}
+    elif re.search(r"(?s)\A(await )?fetch\(\"https?://.+\)\W*\Z", text):    # Note: "Copy as fetch" from the browser
+        kind, options = "request", _parseFetch(text)
+    elif re.search(r"(?i)\bhttps?://\w", text):                             # Note: e.g. part of a message
+        kind, options = "url", {"url": re.sub(r"[).,;:!\]]+\Z", "", re.search(r"(?i)\bhttps?://[^\s\"'<>`]+", text).group(0))}
     else:
         raise UIException("not recognized as a URL, HTTP request, cURL or sqlmap command")
 
@@ -940,25 +988,45 @@ def _getRemembered():
     except (IOError, OSError, ValueError, KeyError, TypeError, SqlmapBaseException):      # Note: openFile() raises its own exception
         return []
 
+def _latest(entries, limit, important):
+    """
+    Returns entries (most recent first) without the oldest ones over the limit, where the important ones are the last to go
+
+    >>> _latest([1, 2, 3, 4, 5], 3, lambda _: _ > 3)
+    [1, 4, 5]
+    """
+
+    kept = set(id(_) for _ in sorted(entries, key=lambda _: not important(_))[:limit])
+
+    return [_ for _ in entries if id(_) in kept]
+
+def _targetKey(entry):
+    return tuple(entry[_] for _ in ("url", "data", "method"))
+
 def rememberTargets(workspace):
     """
     Stores targets of the finished runs, as the output directory (i.e. target.txt) has only the last one for each of the hosts
     """
 
     options, model = workspace.options, workspace.model()
+    state = (model["outcome"] or {}).get("state")
+    state = "stopped" if state in (None, "running") else state             # Note: replaced at the end, unless there is none (e.g. in case of a crash)
     entries = []
 
     if workspace.multiple or not options.get("url"):
-        entries.extend((_["url"], _["data"], None, _) for _ in model["targets"] if _["injections"])
-    elif model["targets"] or (model["outcome"] or {}).get("state") in ("clean", "inconclusive", "stopped", "failed"):
-        entries.append((options["url"], options.get("data"), options.get("method"), next((_ for _ in model["targets"] if _["injections"]), None)))
+        entries.extend((_["url"], _["data"], None, _, "vulnerable") for _ in model["targets"] if _["injections"])
+        entries.extend((_["url"], None, _["method"], None, "stopped" if _["status"] == "incomplete" else _["status"]) for _ in model["scope"] if _["status"] in ("clean", "inconclusive", "incomplete", "failed") and MASK not in _["url"])
+    else:
+        entries.append((options["url"], options.get("data"), options.get("method"), next((_ for _ in model["targets"] if _["injections"]), None), state))
 
     if not entries or options.get("outputDir"):
         return
 
-    remembered = _getRemembered()
+    remembered = OrderedDict((_targetKey(_), _) for _ in _getRemembered())
+    started = int(workspace.jobs[0].started or time.time())
+    ended = int(max(_.ended or 0 for _ in workspace.jobs) or time.time())
 
-    for url, data, method, target in entries:
+    for url, data, method, target, state in entries:
         engines = [_ for _ in FLAWS if any((injection.get("engine") or SQL) == _ for injection in target["injections"])] if target is not None else []
         try:
             directory = (_urllib.parse.urlsplit(url).hostname or "").lower()
@@ -972,24 +1040,41 @@ def rememberTargets(workspace):
             "url": url,
             "data": data or None,
             "method": (method or (HTTPMETHOD.POST if data else HTTPMETHOD.GET)).upper(),
-            "time": int(time.time()),
+            "time": ended,
             "vulnerable": target is not None,
             "looks": engines if workspace.multiple and engines else [_["engine"] for _ in model["looks"]],
             "engines": engines,
             "flaw": mergeAdvisory(engines)["name"] if engines else None,
+            "found": started if engines else None,                         # Note: when it was found for the first time
+            "missed": None,                                                # Note: when it was looked for, but not found anymore
+            "fixed": model["retest"]["time"] if engines and (model.get("retest") or {}).get("state") == "fixed" else None,
             "severity": dict((_, target["severity"][_]) for _ in ("score", "rating")) if target is not None and target.get("severity") else None,
             "dbms": None,
             "dumps": 0,
             "directory": directory,
         }
-        old = next((_ for _ in remembered if all(_[key] == entry[key] for key in ("url", "data", "method"))), None)
+        old = remembered.get(_targetKey(entry))
+        old = None if old and old.get("forgotten") else old
+        scan = {"id": workspace.id, "time": started, "engines": engines, "state": state}
+        scans = [scan] + [_ for _ in (old or {}).get("scans") or [] if _["id"] != workspace.id]
+        entry["scans"] = _latest(sorted(scans, key=lambda _: _["time"], reverse=True), MAX_SAVED_SCANS, lambda _: _["engines"])
+
         if target is not None:
-            match = re.search(r"\w[\w ]*\w", (target["info"].get("DBMS_FINGERPRINT") if len(model["targets"]) > 1 else model["info"].get("DBMS")) or "")
+            match = re.search(r"\w[\w ]*\w", re.sub(r"\Aback-end DBMS: ", "", (target["info"].get("DBMS_FINGERPRINT") if len(model["targets"]) > 1 else model["info"].get("DBMS")) or ""))
             entry["dbms"] = match.group(0) if match else model["info"].get("BACKEND") or (old["dbms"] if old else None)
             entry["dumps"] = max(sum(1 for tables in model["tables"].values() for _ in tables.values() if _["loaded"]), old["dumps"] if old else 0)
-        if old and old["vulnerable"]:                                      # Note: what was known before is changed only by a finished search for the very same kind of flaw
-            looked = [_["engine"] for _ in model["looks"] if _["status"] == "done"] if target is not None or model["outcome"]["state"] == "clean" else []
-            kept = [_ for _ in old.get("engines") or [_ for _ in FLAWS if FLAWS[_]["name"] == old.get("flaw")] or [SQL] if _ not in looked and _ not in engines]
+
+        if entry["scans"][0]["id"] != workspace.id:                        # Note: older one was opened again
+            old.update({"scans": entry["scans"], "dumps": max(entry["dumps"], old["dumps"]), "fixed": entry["fixed"] or old.get("fixed")})
+            continue
+
+        if old and old["vulnerable"]:                                      # Note: what was found before stays, no matter what happens later (e.g. somebody could have fixed it, or the target blocks us in the meantime)
+            looked = [_["engine"] for _ in model["looks"] if _["status"] == "done"] if target is not None or state == "clean" else []
+            before = old.get("engines") or [_ for _ in FLAWS if FLAWS[_]["name"] == old.get("flaw")] or [SQL]
+            kept = [_ for _ in before if _ not in engines]
+            entry["found"] = old.get("found") or old["time"]
+            if not engines:
+                entry["fixed"] = old.get("fixed")
             if kept:
                 engines = [_ for _ in FLAWS if _ in kept or _ in engines]
                 severities = [_ for _ in (entry["severity"], old.get("severity")) if _]
@@ -998,17 +1083,32 @@ def rememberTargets(workspace):
                     "looks": [_ for _ in FLAWS if _ in kept or _ in entry["looks"]],
                     "engines": engines,
                     "flaw": mergeAdvisory(engines)["name"],
+                    "missed": entry["time"] if all(_ in looked for _ in engines) else old.get("missed"),
                     "severity": max(severities, key=lambda _: float(_["score"])) if severities else None,
                     "dbms": old["dbms"] if SQL in kept else entry["dbms"] or old["dbms"],
                     "dumps": max(entry["dumps"], old["dumps"]),
                 })
-        if old:
-            remembered.remove(old)
-        remembered.insert(0, entry)
 
-    _storeRemembered(remembered)
+        remembered[_targetKey(entry)] = entry
 
-def _storeRemembered(entries, limit=500):
+    _storeRemembered(sorted(remembered.values(), key=lambda _: _["time"], reverse=True))
+
+def _replaceFile(source, destination):
+    if IS_WIN and not hasattr(os, "replace") and os.path.exists(destination):  # Note: Python 2
+        os.remove(destination)
+    getattr(os, "replace", os.rename)(source, destination)
+
+def getSavedScan(id_):
+    """
+    Returns path to the file with the saved scan
+    """
+
+    if not re.search(r"\A[0-9a-f]{8}\Z", getUnicode(id_ or "")):
+        raise UIException("no such scan")
+
+    return os.path.join(paths.SQLMAP_OUTPUT_PATH, SCANS_DIRECTORY, "%s.gz" % id_)
+
+def _storeRemembered(entries, limit=5000):
     """
     Stores remembered targets (Note: at once, as otherwise everything could be lost in case of an interruption)
     """
@@ -1018,8 +1118,8 @@ def _storeRemembered(entries, limit=500):
 
     try:
         with openFile(filename, "w+") as f:
-            f.write(getUnicode(json.dumps(entries[:limit])))
-        getattr(os, "replace", os.rename)(filename, os.path.join(paths.SQLMAP_OUTPUT_PATH, HISTORY_FILE))
+            f.write(getUnicode(json.dumps(_latest(entries, limit, lambda _: _["vulnerable"]))))
+        _replaceFile(filename, os.path.join(paths.SQLMAP_OUTPUT_PATH, HISTORY_FILE))
     except Exception:
         os.remove(filename)
         raise
@@ -1030,7 +1130,7 @@ def _getKnown():
     """
 
     retVal = []
-    remembered = [_ for _ in _getRemembered() if os.path.isdir(os.path.join(paths.SQLMAP_OUTPUT_PATH, _["directory"]))]     # Note: nothing to continue from otherwise
+    remembered = [_ for _ in _getRemembered() if _.get("scans") or _.get("forgotten") or os.path.isdir(os.path.join(paths.SQLMAP_OUTPUT_PATH, _["directory"]))]     # Note: nothing to continue from otherwise
 
     escape = getattr(glob, "escape", lambda _: _)                          # Note: missing in Python 2
 
@@ -1065,18 +1165,27 @@ def _getKnown():
         except (IOError, OSError, SqlmapBaseException):                    # Note: openFile() raises its own exception
             pass
 
+    retVal = OrderedDict((_targetKey(_), _) for _ in sorted(retVal, key=lambda _: _["time"]))
+    stored = set()
+
     for entry in remembered:
-        same = next((_ for _ in retVal if all(_[key] == entry[key] for key in ("url", "data", "method"))), None)
+        same = retVal.get(_targetKey(entry))
         if same and same["time"] > entry["time"] + 2 and (same["vulnerable"] or not entry["vulnerable"]):     # Note: scanned from the command line in the meantime
-            continue
-        elif same:
-            retVal.remove(same)
-        retVal.append(entry)
+            if entry.get("forgotten"):
+                continue
+            same["scans"] = entry.get("scans") or []
+            if entry["vulnerable"]:
+                same["engines"] = [_ for _ in FLAWS if _ in same["looks"] or _ in (entry.get("engines") or [])]
+                same.update({"looks": same["engines"], "flaw": mergeAdvisory(same["engines"])["name"], "severity": entry.get("severity"), "found": entry.get("found") or entry["time"], "dbms": same["dbms"] or entry["dbms"], "dumps": max(same["dumps"], entry["dumps"])})
+        else:
+            retVal[_targetKey(entry)] = entry
+            stored.add(_targetKey(entry))
 
-    retVal = sorted(retVal, key=lambda _: _["time"], reverse=True)
+    retVal = sorted(retVal.values(), key=lambda _: _["time"], reverse=True)
 
-    known = [_ for _ in retVal if _["vulnerable"] or _ in remembered]
-    if any(_ not in remembered for _ in known):
+    known = [_ for _ in retVal if _["vulnerable"] or _.get("scans") or _targetKey(_) in stored]
+    retVal = [_ for _ in retVal if not _.get("forgotten")]
+    if any(_targetKey(_) not in stored for _ in known):
         try:
             _storeRemembered(known)                                       # Note: those found from the command line are otherwise forgotten with the next target from the same host
         except (IOError, OSError, SqlmapBaseException) as ex:
@@ -1084,22 +1193,64 @@ def _getKnown():
 
     return retVal
 
-def getHistory(limit=500):
+def forgetTarget(url, data, method):
+    """
+    Removes everything that the user interface remembers about the given target
+    """
+
+    key = (url, data or None, method)
+    entries = [_ for _ in _getRemembered() if _targetKey(_) != key]
+    gone = [_ for _ in _getRemembered() if _targetKey(_) == key]
+    used = set(scan["id"] for _ in entries for scan in _.get("scans") or [])     # Note: scan of multiple targets belongs to all of them
+
+    for scan in (scan for _ in gone for scan in _.get("scans") or [] if scan["id"] not in used):
+        filename = getSavedScan(scan["id"])
+        if os.path.isfile(filename):
+            os.remove(filename)
+
+    # Note: otherwise it would be found again inside of the output directory
+    entries.insert(0, {"url": url, "data": data or None, "method": method, "time": int(time.time()), "vulnerable": False, "dbms": None, "dumps": 0, "directory": "", "forgotten": True})
+    _storeRemembered(entries)
+
+def getHistory(limit=5000):
     """
     Returns previously scanned targets (most recent first)
     """
 
-    return [dict((key, _[key]) for key in _ if key != "directory") for _ in _getKnown()[:limit]]
+    retVal = [dict((key, _[key]) for key in _ if key != "directory") for _ in _getKnown()[:limit]]
+
+    try:
+        saved = set(os.listdir(os.path.join(paths.SQLMAP_OUTPUT_PATH, SCANS_DIRECTORY)))
+    except (IOError, OSError):
+        saved = set()
+
+    for entry in retVal:
+        if entry.get("scans"):
+            entry["scans"] = [_ for _ in entry["scans"] if "%s.gz" % _["id"] in saved]
+
+    return retVal
 
 # --- running ---
+
+@contextlib.contextmanager
+def _transaction():
+    """
+    Note: without it, every single statement would be waiting for the disk
+    """
+
+    DataStore.current_db.execute("BEGIN")
+    try:
+        yield
+    finally:
+        DataStore.current_db.execute("COMMIT")
 
 class Job(Task):
     """
     Single sqlmap run
     """
 
-    def __init__(self, workspace, kind, label, options):
-        self.jobid = encodeHex(os.urandom(8), binary=False)
+    def __init__(self, workspace, kind, label, options, jobid=None):
+        self.jobid = jobid or encodeHex(os.urandom(8), binary=False)
         Task.__init__(self, "x%s" % self.jobid, None)                      # Note: prefix as a column 'taskid' has a numeric affinity
         self.workspace = workspace
         self.kind = kind
@@ -1112,6 +1263,7 @@ class Job(Task):
         self.paused = False
         self.configFile = None
         self.output = None
+        self.returncode = None                                             # Note: known only for those from the saved scans
         self._signature = None
         self._data = []
 
@@ -1125,7 +1277,7 @@ class Job(Task):
     @property
     def status(self):
         if self.ended is not None:
-            return "stopped" if self.stopped else ("done" if self.engine_get_returncode() == 0 else "failed")
+            return "stopped" if self.stopped else ("done" if (self.engine_get_returncode() if self.returncode is None else self.returncode) == 0 else "failed")
         elif self.stopped:
             return "stopped" if self.started is None else "stopping"
         return "queued" if self.started is None else "running"
@@ -1207,6 +1359,7 @@ class Job(Task):
             "label": self.label,
             "status": self.status,
             "background": self.background,
+            "started": self.started,
             "elapsed": round((self.ended or time.time()) - self.started, 1) if self.started else None,
         }
 
@@ -1215,9 +1368,10 @@ class Workspace(object):
     Target along with all of its runs
     """
 
-    def __init__(self, engine, options):
+    def __init__(self, engine, options, id_=None):
         self.engine = engine
-        self.id = encodeHex(os.urandom(4), binary=False)
+        self.id = id_ or encodeHex(os.urandom(4), binary=False)
+        self.version = VERSION_STRING.split('/')[-1]
         self.options = options
         self.jobs = []
         self.login = None                                                  # Note: one of LOGINS
@@ -1355,7 +1509,7 @@ class Workspace(object):
         Returns options for testing everything in a multi-target run (Note: by default, all other URLs of the same host would be skipped after the first injectable one)
         """
 
-        return {"answers": self._answers("skip further tests=N")} if any(self.options.get(_) for _ in ("bulkFile", "logFile", "openApiFile")) else {}
+        return {"answers": self._answers("skip further tests=N")} if self.multiple else {}
 
     def _answers(self, answer):
         return ",".join(_ for _ in (self.options.get("answers"), answer) if _)
@@ -1506,10 +1660,7 @@ class Workspace(object):
             for job in self.jobs:
                 if job.started and job.ended is None and job.engine_has_terminated():
                     job.finish()
-                    try:
-                        rememberTargets(self)
-                    except (IOError, OSError, SqlmapBaseException) as ex:
-                        logger.debug("unable to remember the target ('%s')" % getSafeExString(ex))
+                    self.save()
 
                     if job.kind in SCAN_KINDS and getEngine(job.values) == SQL and job.status == "done" and self.overview:
                         self._addOverview()
@@ -1526,6 +1677,114 @@ class Workspace(object):
                     job.cleanup()
                     job.started = job.ended = time.time()
                     DataStore.current_db.execute("INSERT INTO logs VALUES(NULL, ?, ?, ?, ?)", (job.taskid, time.strftime("%X"), "CRITICAL", "unable to start sqlmap (%s)" % getSafeExString(ex)))
+
+    def save(self):
+        """
+        Stores everything that is known, so that it can be opened again at any time (Note: without a single request to the target)
+        """
+
+        if not self.jobs or self.options.get("outputDir"):
+            return
+
+        prefix, files, jobs = os.path.join(self.engine.directory, ""), {}, []
+
+        def _local(options):                                               # Note: temporary files (e.g. recorded traffic) are gone together with the user interface
+            retVal = dict(options)
+            for name, value in options.items():
+                if isinstance(value, six.string_types) and value.startswith(prefix):
+                    retVal[name] = [value[len(prefix):]]
+                    if os.path.isfile(value):
+                        with openFile(value, "rb") as f:
+                            files[value[len(prefix):]] = encodeBase64(f.read(), binary=False)
+            return retVal
+
+        try:
+            for job in self.jobs:
+                if job.ended is not None or job is self.jobs[0]:           # Note: first one is stored right away, so that it stays known no matter what
+                    jobs.append({
+                        "id": job.jobid,
+                        "kind": job.kind,
+                        "label": job.label,
+                        "values": _local(job.values),
+                        "started": job.started,
+                        "ended": job.ended or time.time(),
+                        "stopped": job.stopped or job.ended is None,
+                        "background": job.background,
+                        "returncode": job.engine_get_returncode() if job.returncode is None else job.returncode,
+                        "logs": DataStore.current_db.execute("SELECT time, level, message FROM logs WHERE taskid = ? ORDER BY id ASC", (job.taskid,)),
+                        "errors": [_[0] for _ in DataStore.current_db.execute("SELECT error FROM errors WHERE taskid = ? ORDER BY id ASC", (job.taskid,))],
+                        "data": [(taskid[len(job.taskid):], status, type_, value) for taskid, status, type_, value in DataStore.current_db.execute("SELECT taskid, status, content_type, value FROM data WHERE taskid = ? OR taskid LIKE ? ORDER BY id ASC", (job.taskid, "%s-%%" % job.taskid))],
+                    })
+
+            content = json.dumps({"format": 1, "version": self.version, "id": self.id, "options": _local(self.options), "login": self.login, "language": self.language, "jobs": jobs, "files": files})
+
+            directory = os.path.join(paths.SQLMAP_OUTPUT_PATH, SCANS_DIRECTORY)
+            if not os.path.isdir(directory):
+                os.makedirs(directory, 0o700)
+
+            handle, filename = tempfile.mkstemp(dir=directory)             # Note: accessible to the current user only, as it can contain cookies and retrieved data
+            os.close(handle)
+            try:
+                with contextlib.closing(gzip.open(filename, "wb", 3)) as f:
+                    f.write(getBytes(content))
+                _replaceFile(filename, os.path.join(directory, "%s.gz" % self.id))
+            except Exception:
+                os.remove(filename)
+                raise
+
+            rememberTargets(self)
+        except (IOError, OSError, SqlmapBaseException) as ex:
+            logger.debug("unable to save the scan ('%s')" % getSafeExString(ex))
+
+    def unload(self):
+        """
+        Forgets everything about the runs (Note: they could be opened again)
+        """
+
+        with _transaction():
+            for job in self.jobs:
+                DataStore.tasks.pop(job.taskid, None)
+                for table in ("logs", "errors", "data"):
+                    DataStore.current_db.execute("DELETE FROM %s WHERE taskid = ? OR taskid LIKE ?" % table, (job.taskid, "%s-%%" % job.taskid))
+
+    @staticmethod
+    def load(engine, id_):
+        """
+        Returns previously saved scan
+        """
+
+        try:
+            with contextlib.closing(gzip.open(getSavedScan(id_), "rb")) as f:
+                content = json.loads(getUnicode(f.read()))
+
+            for name, value in content["files"].items():
+                with openFile(os.path.join(engine.directory, os.path.basename(name)), "wb") as f:
+                    f.write(decodeBase64(value, binary=True))
+
+            def _local(options):
+                return dict((name, os.path.join(engine.directory, value[0]) if isinstance(value, list) else value) for name, value in options.items())
+
+            retVal = Workspace(engine, _local(content["options"]), content["id"])
+            retVal.version, retVal.login, retVal.language = content["version"], content["login"], content["language"]
+
+            for item in content["jobs"]:
+                job = Job(retVal, item["kind"], item["label"], _local(item["values"]), item["id"])
+                job.started, job.ended, job.stopped, job.background, job.returncode = item["started"], item["ended"], item["stopped"], item["background"], item["returncode"]
+                with _transaction():
+                    for row in item["logs"]:
+                        DataStore.current_db.execute("INSERT INTO logs VALUES(NULL, ?, ?, ?, ?)", (job.taskid,) + tuple(row))
+                    for error in item["errors"]:
+                        DataStore.current_db.execute("INSERT INTO errors VALUES(NULL, ?, ?)", (job.taskid, error))
+                    for row in item["data"]:
+                        DataStore.current_db.execute("INSERT INTO data VALUES(NULL, ?, ?, ?, ?)", ("%s%s" % (job.taskid, row[0]),) + tuple(row[1:]))
+                DataStore.tasks[job.taskid] = job
+                retVal.jobs.append(job)
+
+            retVal.model()
+            return retVal
+        except Exception as ex:                                            # Note: e.g. damaged file
+            logger.debug("unable to open the saved scan ('%s')" % getSafeExString(ex))
+            raise UIException("the saved scan can't be opened (anymore). Please scan the target again")
 
     def _statementQuery(self):
         """
@@ -1579,6 +1838,7 @@ class Workspace(object):
                 if job.started and job.ended is None:
                     job.engine_kill()
                     job.finish()
+                    self.save()
 
     def current(self):
         """
@@ -2485,6 +2745,9 @@ def _getDoubt(log, url, method=None):
         if match:
             return {"kind": "error", "message": "The target responded with an HTTP error %s to a perfectly normal request. Such a page says little about its parameters, so check that it works in your browser first." % match.group(1)}
 
+        if re.search(LOGIN_PAGE_REGEX, message):
+            return {"kind": "login", "message": "The page asks for a login, so probably only the login page was tested. Add the cookies of a logged in user."}
+
         if "detected that the target is protected by some kind of WAF" in message:
             return {"kind": "waf", "message": "Requests were blocked by some kind of WAF/IPS, so there could be more to it. Try again with the payloads disguised."}
 
@@ -2810,7 +3073,30 @@ def describeFlaw(model):
 
     return "%s in %s %s" % (model["advisory"]["name"], "argument" if all(_.get("engine") == "graphql" for _ in found) else "parameter" if len(names) == 1 else "parameters", ", ".join(names) if len(names) < 6 else "%s and %d more" % (", ".join(names[:4]), len(names) - 4))
 
-def createReport(workspace):
+def _getRecords():
+    return dict((scan["id"], entry) for entry in _getRemembered() for scan in entry.get("scans") or [])
+
+def _getHistory(workspace, records):
+    """
+    Returns what is known about the finding from the other scans of the same target, as (label, value) pairs
+    """
+
+    retVal = []
+    entry = records.get(workspace.id)
+    _date = lambda _: time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(_))
+
+    if entry and entry["vulnerable"] and not workspace.multiple and any(_["injections"] for _ in workspace.model()["targets"]):
+        ended = max(_.ended or 0 for _ in workspace.jobs)
+        if (entry.get("found") or time.time()) < int(workspace.jobs[0].started or 0) - 60:
+            retVal.append(("First found", _date(entry["found"])))
+        if (entry.get("fixed") or 0) > ended:
+            retVal.append(("Fixed", "Yes. Scan from scratch on %s did not find it anymore" % _date(entry["fixed"])))
+        elif (entry.get("missed") or 0) > ended:
+            retVal.append(("Later", "Not found anymore by the scan on %s" % _date(entry["missed"])))
+
+    return retVal
+
+def createReport(workspace, records=None):
     """
     Returns (standalone) HTML report
     """
@@ -2822,7 +3108,7 @@ def createReport(workspace):
     direct, multiple = workspace.options.get("direct"), bool(model["scope"]) or len(model["targets"]) > 1
     proven = bool(found and proof and proof["proven"])
     outcome = model["outcome"] or {"state": "clean", "reason": None}
-    version = VERSION_STRING.split('/')[-1]
+    version = workspace.version
     started = time.gmtime(scan.started or time.time())
     sections = []
     out = []
@@ -3040,9 +3326,10 @@ def createReport(workspace):
             _add("<tr><td>%%s</td><td>%%s</td><td>%s</td></tr>" % ("<br>".join("%s: %s" % (check["label"], _status(check["status"])) for check in _["checks"]) if others else _status(_["status"])), _["name"], (_["place"] or "-").replace("(custom) ", ""))
         out.append("</table>")
 
-    settings = [("Tool", "%s (%s)" % (VERSION_STRING, SITE)), ("Started", time.strftime("%Y-%m-%d %H:%M:%S UTC", started))]
+    settings = [("Tool", "sqlmap/%s (%s)" % (version, SITE)), ("Started", time.strftime("%Y-%m-%d %H:%M:%S UTC", started))]
     if scan.ended:
         settings.append(("Finished", time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(max(_.ended or 0 for _ in workspace.jobs)))))
+    settings.extend(_getHistory(workspace, _getRecords() if records is None else records))
     if resumed:
         settings.append(("Continued", "from an earlier scan of the same target, with what was already known about it"))
     if not direct:
@@ -3072,8 +3359,9 @@ def createAssessment(workspaces):
     Returns (standalone) HTML report about all of the given workspaces, with the worst findings first
     """
 
-    version = VERSION_STRING.split('/')[-1]
-    items = []
+    versions, records = set(), _getRecords()
+    items = OrderedDict()
+    pages = {}
     out = []
 
     def _add(template, *args):                                             # Note: everything originating from the target is untrusted
@@ -3081,17 +3369,38 @@ def createAssessment(workspaces):
 
     for workspace in workspaces:
         model = workspace.model()
-        report = createReport(workspace)
-        items.append({
-            "address": maskSecrets(workspace.options["url"]) if workspace.options.get("url") else workspace.title,
+        report = createReport(workspace, records)
+        found = [_ for _ in model["targets"] if _["injections"]]
+        state = (model["outcome"] or {}).get("state")
+        key = workspace.id if workspace.multiple or not workspace.options.get("url") else (workspace.options["url"], workspace.options.get("data"), workspace.options.get("method"))
+        address = maskSecrets(workspace.options["url"]) if workspace.options.get("url") else workspace.title
+
+        # Note: number of different pages, as the same one can be inside of multiple scans
+        for page, status in [((_["shown"]["url"], _["shown"]["data"]), 2) for _ in found] + ([((_["url"], None), 0 if _["status"] in ("failed", "incomplete", "untested") else 1) for _ in model["scope"] if _["status"] not in ("injectable", "skipped")] if model["scope"] else [] if found else [((address, maskSecrets(workspace.options.get("data") or "") or None), 0 if state in ("failed", "stopped", "running") else 1)]):
+            pages[page] = max(status, pages.get(page, 0))
+
+        if key in items and (bool(items[key]["severity"]), items[key]["started"] or 0) > (bool(found), workspace.jobs[0].started or 0):
+            continue
+
+        versions.add(workspace.version)
+        items[key] = {
+            "address": address,
+            "note": "; ".join("%s: %s" % (label, value[0].lower() + value[1:]) for label, value in _getHistory(workspace, records)),
             "severity": model["severity"] if any(_["injections"] for _ in model["targets"]) else None,
             "title": re.search(r"<h1>(.*?)</h1>", report, re.S).group(1),  # Note: already escaped
             "content": re.search(r"<main>(.*)</main>", report, re.S).group(1),
             "state": "injectable" if any(_["injections"] for _ in model["targets"]) else "clean" if (model["outcome"] or {}).get("state") in ("clean", "connected") else "inconclusive",
             "started": workspace.jobs[0].started,
             "ended": max(_.ended or 0 for _ in workspace.jobs),
-        })
+        }
 
+    items = list(items.values())
+
+    if not items:
+        raise UIException("none of the saved scans can be opened (anymore)")
+
+    version = ", ".join(sorted(versions))
+    counted = [list(pages.values()).count(_) for _ in xrange(3)]
     items.sort(key=lambda _: -float((_["severity"] or {}).get("score") or 0))
     vulnerable, clean = [_ for _ in items if _["severity"]], all(_["state"] == "clean" for _ in items)
     started, ended = min([_["started"] for _ in items if _["started"]] or [time.time()]), max(_["ended"] for _ in items) or time.time()
@@ -3100,7 +3409,7 @@ def createAssessment(workspaces):
     _add('<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="generator" content="%s"><title>sqlmap report: %s targets</title>', VERSION_STRING, len(items))
     out.append("<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\"><style>%s</style></head><body><div class=\"sheet\">" % REPORT_STYLE)
     out.append('<header class="cover"><div class="brand"><div class="logo">%s</div><div><b>sqlmap</b><span>%s</span></div><div class="link"><a href="%s">%s</a><br><span>version %s</span></div></div>' % (_icon("logo", 36), DESCRIPTION[0].upper() + DESCRIPTION[1:], SITE, SITE.split("//")[-1], version))
-    _add('<p class="kind">Security assessment report</p><h1>%s</h1><dl class="meta"><div><dt>Tested on</dt><dd>%s</dd></div><div><dt>Targets</dt><dd>%s</dd></div><div><dt>Tested with</dt><dd>sqlmap %s</dd></div></dl></header>', "%d of %d targets are vulnerable" % (len(vulnerable), len(items)) if vulnerable else "Nothing found in %d targets" % len(items) if clean else "Nothing found, but the result is not complete", first if first == last else "%s to %s" % (first, last), len(items), version)
+    _add('<p class="kind">Security assessment report</p><h1>%s</h1><dl class="meta"><div><dt>Tested on</dt><dd>%s</dd></div><div><dt>Targets</dt><dd>%s</dd></div><div><dt>Tested with</dt><dd>sqlmap %s</dd></div></dl></header>', "%d of %d tested targets %s vulnerable" % (counted[2], counted[1] + counted[2], "is" if counted[2] == 1 else "are") if vulnerable else "Nothing found in %d targets" % counted[1] if clean else "Nothing found, but the result is not complete", first if first == last else "%s to %s" % (first, last), "%d%s" % (len(pages), ", with %d not (completely) tested" % counted[0] if counted[0] else ""), version)
 
     out.append('<div class="verdict">')
     if vulnerable:
@@ -3113,7 +3422,7 @@ def createAssessment(workspaces):
 
     out.append('</div><main><h2>All targets</h2><table class="targets"><thead><tr><th>#</th><th>Target</th><th>Result</th><th>Severity</th></tr></thead>')
     for i, item in enumerate(items, 1):
-        _add('<tr><td>%%s</td><td><a href="#target%%s"><code>%%s</code></a></td><td>%s</td><td class="%%s">%%s</td></tr>' % item["title"].replace("%", "%%"), i, i, item["address"], item["state"], "%s %s" % (item["severity"]["score"], item["severity"]["rating"]) if item["severity"] else "-")
+        _add('<tr><td>%%s</td><td><a href="#target%%s"><code>%%s</code></a></td><td>%s%%s</td><td class="%%s">%%s</td></tr>' % item["title"].replace("%", "%%"), i, i, item["address"], ". %s" % item["note"] if item["note"] else "", item["state"], "%s %s" % (item["severity"]["score"], item["severity"]["rating"]) if item["severity"] else "-")
     out.append("</table>")
 
     for i, item in enumerate(items, 1):
@@ -3209,14 +3518,14 @@ class Engine(object):
         return parseTarget(text, self.directory, extra)
 
     def command(self, options):
-        return buildCommand(self.groups, options)
+        return buildCommand(self.groups, _careful(options))
 
     def scan(self, options, looks=None):
         """
         Creates a new workspace and starts the initial run, followed by one for each of the other wanted kinds of flaws
         """
 
-        options = normalizeOptions(self.groups, options)
+        options = _careful(normalizeOptions(self.groups, options))
 
         if not any(options.get(_) for _ in ("url", "direct", "requestFile", "logFile", "bulkFile", "googleDork", "openApiFile")):
             raise UIException("missing a target")
@@ -3242,8 +3551,47 @@ class Engine(object):
             for engine in looks[1:]:
                 workspace.check(engine)
         self.workspaces.append(workspace)
+        workspace.save()
 
         return workspace
+
+    def open(self, id_):
+        """
+        Opens previously saved scan
+        """
+
+        with self._lock:
+            retVal = next((_ for _ in self.workspaces if _.id == id_), None)
+
+            if retVal is None:
+                retVal = Workspace.load(self, id_)
+                self.workspaces.append(retVal)
+
+        return retVal
+
+    def assess(self, ids):
+        """
+        Returns report about all of the given (saved) scans, along with the number of those that can't be read anymore
+        """
+
+        failed = []
+
+        def _load():                                                       # Note: one at a time, as there could be thousands of them
+            for id_ in ids:
+                with self._lock:
+                    workspace = next((_ for _ in self.workspaces if _.id == id_), None)
+                    try:
+                        saved = Workspace.load(self, id_) if workspace is None else None
+                    except UIException:
+                        failed.append(id_)
+                        continue
+                    try:
+                        yield workspace or saved
+                    finally:
+                        if saved:
+                            saved.unload()
+
+        return createAssessment(_load()), len(failed)
 
     def explore(self, workspace, index):
         """
@@ -3287,9 +3635,8 @@ class Engine(object):
     def remove(self, workspace):
         self.workspaces.remove(workspace)
         workspace.kill()
-
-        for job in workspace.jobs:
-            DataStore.tasks.pop(job.taskid, None)
+        with self._lock:
+            workspace.unload()
 
     def close(self):
         with self._lock:

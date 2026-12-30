@@ -67,6 +67,7 @@ from lib.core.settings import RESTAPI_VERSION
 from lib.core.settings import VERSION_STRING
 from lib.core.shell import autoCompletion
 from lib.core.subprocessng import Popen
+from lib.core.threads import setDaemon
 from lib.parse.cmdline import cmdLineParser
 from thirdparty.bottle.bottle import error as return_error
 from thirdparty.bottle.bottle import get
@@ -541,6 +542,18 @@ def setRestAPILog():
         logger.removeHandler(LOGGER_HANDLER)
         LOGGER_RECORDER = LogRecorder()
         logger.addHandler(LOGGER_RECORDER)
+
+        if os.environ.get(CONSOLE_LOG_ENV) and not IS_WIN:
+            parent = os.getppid()
+
+            def _watch():                                                  # Note: otherwise, target would be still tested after the user interface gets killed
+                while os.getppid() == parent:
+                    time.sleep(1)
+                os._exit(1)
+
+            thread = threading.Thread(target=_watch, name="watcher")
+            setDaemon(thread)
+            thread.start()
 
 # Generic functions
 def is_admin(token):

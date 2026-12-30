@@ -2078,6 +2078,11 @@ def checkConnection(suppressOutput=False):
         else:
             kb.errorIsNone = True
 
+        if not suppressOutput and not any((conf.cookie, conf.data, conf.authType)) and re.search(r"(?i)<input[^>]+\btype\s*=\s*[\"']?password\b", getUnicode(page or "")) and HTTP_HEADER.AUTHORIZATION.upper() not in (_[0].upper() for _ in conf.httpHeaders or []):
+            warnMsg = "the page asks for a login. If it should be tested as a logged in "
+            warnMsg += "user, provide the cookie(s) with option '--cookie'"
+            logger.warning(warnMsg)
+
         if kb.choices.redirect == REDIRECTION.YES and threadData.lastRedirectURL and threadData.lastRedirectURL[0] == threadData.lastRequestUID:
             if (threadData.lastRedirectURL[1] or "").startswith("https://") and conf.hostname in getUnicode(threadData.lastRedirectURL[1]):
                 conf.url = re.sub(r"https?://", "https://", conf.url)

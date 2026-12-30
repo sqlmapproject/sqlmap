@@ -34,6 +34,7 @@ from lib.utils.remedy import renderRemedy
 from lib.utils.ui import createAssessment
 from lib.utils.ui import createReport
 from lib.utils.ui import Engine
+from lib.utils.ui import forgetTarget
 from lib.utils.ui import getHistory
 from lib.utils.ui import getRepeatable
 from lib.utils.ui import getTampers
@@ -184,6 +185,14 @@ def createApp(engine, tokens):
     def scan(body):
         return {"id": engine.scan(body.get("options") or {}, body.get("looks")).id}
 
+    @_api("/api/open")
+    def open_(body):
+        return {"id": engine.open(body.get("id")).id}
+
+    @_api("/api/forget")
+    def forget(body):
+        forgetTarget(body.get("url"), body.get("data"), body.get("method"))
+
     @_api("/api/state")
     def state(body):
         """
@@ -202,6 +211,7 @@ def createApp(engine, tokens):
                 "title": workspace.title,
                 "path": workspace.path,
                 "url": workspace.options.get("url"),
+                "data": workspace.options.get("data"),
                 "busy": any(_.ended is None and not (_.stopped and _.started is None) for _ in workspace.jobs),
                 "queued": workspace.jobs[0].status == "queued",
                 "started": workspace.jobs[0].started,
@@ -218,6 +228,7 @@ def createApp(engine, tokens):
                 jobs = [_ for _ in workspace.jobs if _.jobid == (body.get("job") or (current or {}).get("id"))] or workspace.jobs[-1:]
                 retVal["active"] = {
                     "id": workspace.id,
+                    "version": workspace.version,
                     "options": workspace.options,
                     "multiple": workspace.multiple,
                     "jobs": [_.describe() for _ in workspace.jobs],
@@ -244,6 +255,9 @@ def createApp(engine, tokens):
 
     @_api("/api/assessment")
     def assessment(body):
+        if body.get("ids"):
+            content, failed = engine.assess(body["ids"])
+            return {"content": content, "failed": failed}
         workspaces = [_ for _ in engine.workspaces if _.jobs[0].status not in ("queued", "running", "stopping")]
         if not workspaces:
             raise UIException("nothing is finished yet")
@@ -272,10 +286,12 @@ def createApp(engine, tokens):
     @_api("/api/<id_>/login")
     def setLogin(body, id_):
         engine.get(id_).login = body["value"] if body.get("value") in LOGINS else None
+        engine.get(id_).save()
 
     @_api("/api/<id_>/language")
     def setLanguage(body, id_):
         engine.get(id_).language = body["value"] if body.get("value") in LANGUAGES else None
+        engine.get(id_).save()
 
     @_api("/api/<id_>/remedy")
     def remedy(body, id_):
