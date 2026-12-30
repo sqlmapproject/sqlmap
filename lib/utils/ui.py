@@ -95,7 +95,7 @@ from thirdparty.six.moves import urllib as _urllib
 UNSUPPORTED_DESTS = ("help", "advancedHelp", "showVersion", "sqlShell", "osShell", "osPwn", "osSmb", "osBof", "shell", "wizard", "gui", "tui", "updateAll", "dependencies", "listTampers", "purge", "saveConfig", "configFile", "batch", "beep", "eta", "disableColoring", "mnemonics", "reportJson", "api", "taskid", "database", "smokeTest", "fpTest", "payloadLint", "apiTest")
 
 # Maximum number of requests from an imported file to be listed
-MAX_SHOWN_REQUESTS = 200
+MAX_SHOWN_REQUESTS = 1000
 
 # Options producing more than one target (i.e. nothing to browse until one of them is picked)
 MULTI_TARGET_DESTS = ("logFile", "bulkFile", "googleDork", "openApiFile", "crawlDepth", "forms")
@@ -779,6 +779,20 @@ def getParameters(url, data=None):
 
     return retVal
 
+def _getUrlRegex(url):
+    """
+    Returns regular expression matching only the given URL (Note: default port is there only sometimes)
+
+    >>> re.search(_getUrlRegex("http://www.target.com/a?id=1"), "http://www.target.com:80/a?id=1") is not None
+    True
+    >>> re.search(_getUrlRegex("http://www.target.com/a?id=1"), "http://www.target.com/a?id=10") is None
+    True
+    """
+
+    host, rest = re.search(r"\A(\w+://[^/?]+)?(.*)", re.sub(r"\A(\w+://[^/?]+?):(?:80|443)(?=[/?]|\Z)", r"\g<1>", url), re.S).groups("")
+
+    return r"\A%s(?::(?:80|443))?%s\Z" % (re.escape(host), re.escape(rest))
+
 def _parseImport(text, directory):
     """
     Recognizes content of files with multiple requests: recorded traffic (HAR, Burp) and OpenAPI/Swagger specifications
@@ -808,7 +822,7 @@ def _parseImport(text, directory):
         seen.add((url, method, data))
         host = re.sub(r"\A(http://.+):80\Z|\A(https://.+):443\Z", lambda _: _.group(1) or _.group(2), "://".join(_urllib.parse.urlsplit(url)[:2]).lower()).split("://")[-1].split("@")[-1]
         hosts[host] = hosts.get(host, 0) + 1
-        unique.append({"host": host, "method": method or HTTPMETHOD.GET, "url": maskSecrets(url), "testable": bool(data or re.search(r"[?*]", url))})
+        unique.append({"host": host, "method": method or HTTPMETHOD.GET, "url": maskSecrets(url), "testable": bool(data or re.search(r"[?*]", url)), "regex": _getUrlRegex(url)})
 
     if not unique:
         raise UIException("there are no usable requests in this %s" % ("file" if kind == "traffic" else "specification. If it has no address of the server, set the option 'openapi-base' of sqlmap"))
@@ -1334,8 +1348,7 @@ class Workspace(object):
             found = [_ for target in model["targets"] for _ in target["injections"]]
             scope = None
             if self.options.get("logFile") or self.options.get("bulkFile"): # Note: there is no need for testing the others again
-                urls = [re.sub(r"\A(\w+://[^/?]+?):(?:80|443)(?=[/?]|\Z)", r"\g<1>", _["url"]) for _ in model["targets"] if _["injections"]]
-                scope = "|".join(r"\A%s(?::(?:80|443))?%s\Z" % tuple(re.escape(_) for _ in re.search(r"\A(\w+://[^/?]+)?(.*)", url, re.S).groups("")) for url in urls)
+                scope = "|".join(_getUrlRegex(_["url"]) for _ in model["targets"] if _["injections"])
             for engine in [_ for _ in FLAWS if any((injection.get("engine") or SQL) == _ for injection in found)]:
                 names = [_.get("parameter") for _ in found if (_.get("engine") or SQL) == engine]
                 options = dict(self.skipNone(), outputDir=directory)

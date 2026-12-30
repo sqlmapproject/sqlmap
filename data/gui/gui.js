@@ -370,7 +370,7 @@ function imported(file) {
   S.text = S.done = S.error = S.recalled = ""; S.parsed = null; S.pane = "parameters";
   Object.assign(S.manual, file.options);
   FILES[Object.values(file.options)[0]] = file;
-  S.file = Object.assign(file, { chosen: new Set([(file.requests.find(_ => _.testable) || file.requests[0]).host]) });
+  S.file = Object.assign(file, { skipped: new Set(), chosen: new Set([(file.requests.find(_ => _.testable) || file.requests[0]).host]) });
   if ($("paste")) { $("paste").value = ""; grow($("paste")); }
   if ($("fields")) $("fields")._key = null;
   pickHost();
@@ -380,7 +380,19 @@ function pickHost(name) {
   const { chosen, hosts } = S.file;
   if (name) chosen.has(name) && chosen.size > 1 ? chosen.delete(name) : chosen.add(name);
   S.manual.scope = hosts.filter(_ => chosen.has(_.name)).map(_ => _.scope).join("|");
+  if (S.file.skipped.size) S.manual.scope = "(?!" + [...S.file.skipped].join("|") + ")(?:" + S.manual.scope + ")";
   refreshComposer();
+}
+
+const wantedRequests = ({ requests, chosen, skipped }) => requests.filter(_ => chosen.has(_.host) && !skipped.has(_.regex));
+const risky = _ => !["GET", "HEAD", "OPTIONS"].includes(_.method) || /log-?_?out|sign-?_?out|delete|remove|unsubscribe|cancel/i.test(_.url);
+
+// NOTE: requests are told apart only by the URL
+function skip(requests, skipped) {
+  const before = [...S.file.skipped];
+  for (const _ of requests) S.file.skipped[skipped ? "add" : "delete"](_.regex);
+  if (!wantedRequests(S.file).length) { S.file.skipped = new Set(before); $("fields")._key = null; toast("Nothing would be left to test"); }
+  pickHost();
 }
 
 const openFile = guard(async file => {
@@ -421,10 +433,11 @@ function showUnder() {
   const p = S.parsed, out = [], kept = S.kept || { local: [], ignored: [] }, local = [...kept.local, ...(p ? p.local : [])], ignored = [...kept.ignored, ...(p ? p.ignored : [])];
   if (S.error) return h("span", { class: "muted" }, "Not there yet: " + S.error);
   if (!p && S.file) {
-    const { file } = S, chosen = file.hosts.filter(_ => file.chosen.has(_.name));
-    return h("div", { class: "stack" }, h("div", { class: "row" }, h("span", { class: "badge" }, file.kind === "openapi" ? "OpenAPI specification" : "Recorded traffic"), h("span", { class: "grow" }, plural(chosen.reduce((all, _) => all + _.count, 0), "request") + " to test, one after another"), h("button", { class: "small", onclick: () => { forget(); $("fields")._key = null; refreshComposer(); } }, "Remove")),
+    const { file } = S, chosen = file.hosts.filter(_ => file.chosen.has(_.name)), left = wantedRequests(file), skipped = file.requests.filter(_ => file.chosen.has(_.host)).length - left.length;
+    return h("div", { class: "stack" }, h("div", { class: "row" }, h("span", { class: "badge" }, file.kind === "openapi" ? "OpenAPI specification" : "Recorded traffic"), h("span", { class: "grow" }, plural(chosen.reduce((all, _) => all + _.count, 0) - skipped, "request") + " to test, one after another"), h("button", { class: "small", onclick: () => { forget(); $("fields")._key = null; refreshComposer(); } }, "Remove")),
       file.hosts.length > 1 && h("div", { class: "row hosts" }, h("span", { class: "small muted" }, "Only send to:"), file.hosts.map(_ => h("button", { class: "chip", "aria-pressed": String(file.chosen.has(_.name)), title: plural(_.count, "request"), onclick: () => pickHost(_.name) }, _.name, " ", h("span", { class: "muted" }, _.count)))),
-      file.requests.some(_ => file.chosen.has(_.host) && !["GET", "HEAD", "OPTIONS"].includes(_.method)) && h("p", { class: "small CRITICAL" }, "Some of them can change data on the server (e.g. POST or DELETE), and each one gets sent many times."));
+      file.count > file.requests.length && h("p", { class: "small CRITICAL" }, "Only the first " + file.requests.length + " requests are listed below. The others are tested too."),
+      left.some(risky) && h("div", { class: "row small CRITICAL" }, plural(left.filter(risky).length, "request") + " can change data on the server or log you out, and each one gets sent many times.", left.some(_ => !risky(_)) && h("button", { class: "small", onclick: () => skip(left.filter(risky), true) }, "Leave them out")));
   }
   if (!p && IMPORTS.some(_ => S.manual[_])) return h("span", { class: "muted" }, "The same list of targets as before. Type or paste something to replace it.");
   if (!p) return h("div", { class: "accepts" }, [["globe", "URLs"], ["file", "Raw HTTP request"], ["terminal", "\u201cCopy as cURL\u201d"], ["logo", "sqlmap command or .conf"], ["data", "mysql://user:pass@host/db"]].map(([name, label]) => h("span", {}, icon(name, 15), label)), h("button", { class: "link small", title: "Or drop it anywhere on the page", onclick: pickFile }, icon("download", 14), "Open a file (HAR, Burp, OpenAPI\u2026)"));
@@ -486,7 +499,7 @@ function area(dest, id, placeholder, rows, after) {
 const PANES = {
   parameters: ["Parameters", "list", () => {
     const p = S.parsed, values = {}, options = currentOptions();
-    if (S.file) return h("table", { class: "params requests" }, h("tbody", {}, S.file.requests.filter(_ => S.file.chosen.has(_.host)).map((_, i, all) => h("tr", { class: _.testable ? null : "muted" }, h("td", {}, h("b", { class: "verb method " + _.method.toLowerCase() }, _.method)), h("td", { class: "mono ellipsis", title: _.url }, _.url), all.some(_ => !_.testable) && h("td", { class: "small" }, _.testable ? "" : "no parameters")))));
+    if (S.file) return h("table", { class: "params requests" }, h("tbody", {}, S.file.requests.filter(_ => S.file.chosen.has(_.host)).map((_, i, all) => h("tr", { class: _.testable && !S.file.skipped.has(_.regex) ? null : "muted" }, h("td", {}, h("input", { type: "checkbox", checked: !S.file.skipped.has(_.regex), "aria-label": "Test " + _.method + " " + _.url, onchange: e => skip([_], !e.target.checked) })), h("td", {}, h("b", { class: "verb method " + _.method.toLowerCase() }, _.method)), h("td", { class: "mono ellipsis", title: _.url }, _.url), all.some(_ => !_.testable) && h("td", { class: "small" }, _.testable ? "" : "no parameters")))));
     if (!p || p.kind === "direct" || p.kind === "list") return h("p", { class: "muted" }, p ? "Nothing to pick in here." : "Parameters of the target will show up in here. Everything can be typed in by hand too.");
     try { for (const [place, text] of [["GET", new URL(p.url).search.slice(1)], ["POST", options.data || ""]]) for (const [name, value] of new URLSearchParams(text)) values[place + name] = value; } catch (ex) { /* shown without values */ }
     const structured = /^\s*[\[{<]/.test(options.data || ""), pick = name => {
@@ -544,7 +557,7 @@ function drawRequest(options) {
   $("method").className = "method " + method.toLowerCase();
   $("method").disabled = !usable || !!(p && p.options.requestFile);
   paint($("panes"), [pane, filled], () => Object.entries(PANES).map(([name, [label, image]]) => h("button", { role: "tab", "aria-selected": String(name === pane), onclick: () => { S.pane = name; refreshComposer(); } }, icon(image, 15), label, typeof filled[name] === "number" && filled[name] > 0 ? h("span", { class: "count" }, filled[name]) : filled[name] && typeof filled[name] !== "number" ? h("span", { class: "dot on" }) : null)));
-  paint($("fields"), [pane, S.text, pane === "body" && options.method, pane === "cookies" && [!!options.cookie, options.level], pane === "parameters" && [p, S.file && [S.file.count, [...S.file.chosen]], [...S.params], options.data, options.forms, options.crawlDepth, options.mineParams]], PANES[pane][2]);
+  paint($("fields"), [pane, S.text, pane === "body" && options.method, pane === "cookies" && [!!options.cookie, options.level], pane === "parameters" && [p, S.file && [S.file.count, [...S.file.chosen], [...S.file.skipped]], [...S.params], options.data, options.forms, options.crawlDepth, options.mineParams]], PANES[pane][2]);
 }
 
 const DEPTH_ICONS = ["bolt", "layers", "flame"];
@@ -567,7 +580,7 @@ function refreshComposer() {
   takeLooks();
   const options = currentOptions();
   $("start").disabled = !hasTarget();
-  paint($("under"), [S.parsed, S.error, S.text === "", [...S.params], S.kept, S.host, !!options.data, /\*/.test(options.data || ""), IMPORTS.some(_ => S.manual[_]), S.file && [S.file.count, [...S.file.chosen]], S.parsed && !!foreign(S.parsed), S.history.length, S.recalled, options.flushSession, /^\s*[\[{<]/.test(options.data || "")], showUnder);
+  paint($("under"), [S.parsed, S.error, S.text === "", [...S.params], S.kept, S.host, !!options.data, /\*/.test(options.data || ""), IMPORTS.some(_ => S.manual[_]), S.file && [S.file.count, [...S.file.chosen], [...S.file.skipped]], S.parsed && !!foreign(S.parsed), S.history.length, S.recalled, options.flushSession, /^\s*[\[{<]/.test(options.data || "")], showUnder);
   const direct = !!options.direct;
   $("panes").hidden = $("fields").hidden = $("method").hidden = direct;
   drawRequest(options);

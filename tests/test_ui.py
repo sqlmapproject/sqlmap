@@ -378,6 +378,10 @@ class TestParseTarget(unittest.TestCase):
             for url, expected in (("http://www.target.com/?id=1", True), ("https://www.target.com:443/", True), ("http://www.target.com", True), ("http://www.target.com:8080/", False), ("http://www.target.com.evil.com/", False), ("http://wwwxtarget.com/", False), ("http://evil.com/http://www.target.com/", False)):
                 self.assertEqual(re.search(scope, url) is not None, expected, msg=url)
 
+            skipped = "(?!%s)(?:%s)" % (result["requests"][1]["regex"], scope)     # Note: as made by the web interface
+            self.assertEqual([re.search(skipped, _) is not None for _ in ("http://www.target.com:80/?id=1", "http://www.target.com:80/login", "http://www.target.com/login", "http://www.target.com/login2", "http://evil.com/")], [True, False, False, True, False])
+            self.assertEqual(ui.Workspace(None, {"logFile": "t.har", "scope": skipped}).path, " www.target.com")
+
             # Note: those without parameters are skipped by the parser itself
             for specification in ('{"openapi": "3.0.0", "servers": [{"url": "http://api.target.com"}], "paths": {"/users": {"get": {"parameters": [{"name": "id", "in": "query", "schema": {"type": "integer"}}]}}}}', "openapi: 3.0.0\npaths: foobar"):
                 if specification.startswith("{"):

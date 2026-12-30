@@ -160,7 +160,7 @@ main { flex: 1; min-height: 0; overflow: auto; }
 .under { padding: 0 14px 14px; min-height: 37px; }
 .accepts { display: flex; flex-wrap: wrap; gap: 6px 18px; color: var(--muted); font-size: 12.5px; }
 .hosts { gap: 6px; }
-.params.requests td:first-child { width: 70px; } .params.requests td:nth-child(3) { width: 110px; text-align: right; } .params.requests tr:first-child td { border-top: 0; }
+.params.requests td:first-child { width: 28px; } .params.requests td:nth-child(2) { width: 70px; } .params.requests td:nth-child(4) { width: 110px; text-align: right; } .params.requests tr:first-child td { border-top: 0; }
 #fields:has(.requests) { max-height: 260px; overflow: auto; }
 body.dropping::after { content: "Drop it to scan it"; position: fixed; inset: 14px; z-index: 50; display: grid; place-items: center; font-size: 24px; font-weight: 700; border: 3px dashed var(--accent-fill); border-radius: 14px; background: color-mix(in srgb, var(--panel) 88%, transparent); pointer-events: none; }
 .accepts span { display: inline-flex; align-items: center; gap: 6px; }
