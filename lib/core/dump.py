@@ -149,17 +149,18 @@ class Dump(object):
         self._write(data, content_type=content_type)
 
     def string(self, header, data, content_type=None, sort=True):
+        if isListLike(data) and len(data) != 1:
+            self.lister(header, data, content_type, sort)
+            return
+
         self._reportData(data, content_type)
 
         if conf.api:
             self._write(data, content_type=content_type)
 
-        if isListLike(data) and len(data) == 1:
-            data = unArrayizeValue(data)
+        data = unArrayizeValue(data)
 
-        if isListLike(data):
-            self.lister(header, data, content_type, sort)
-        elif data is not None:
+        if data is not None:
             _ = getUnicode(data)
 
             if _.endswith("\r\n"):

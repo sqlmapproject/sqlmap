@@ -98,13 +98,16 @@ CONTENT_TYPE_NAMES = dict((v, k) for k, v in vars(CONTENT_TYPE).items() if not k
 # Task id used for the single-target CLI collector backing --report-json
 REPORT_TASKID = 0
 
+# Results that can be reported multiple times in a single run (e.g. one per dumped table)
+MULTI_RESULT_TYPES = (CONTENT_TYPE.DUMP_TABLE, CONTENT_TYPE.SQL_QUERY)
+
 def _storeData(cursor, taskid, value, status=CONTENT_STATUS.IN_PROGRESS, content_type=None):
     """
     Records a single (status, content_type, value) result row into an IPC-style 'data' table.
 
     Shared by the REST API (via StdDbOut) and the CLI --report-json collector so both capture
     results through identical logic (partial outputs are appended; a COMPLETE output replaces
-    its partials). Mirrors the API's per-content_type merge semantics.
+    its partials, along with the previous COMPLETE one if there can be only one of the kind).
     """
 
     if content_type is None:
@@ -114,7 +117,8 @@ def _storeData(cursor, taskid, value, status=CONTENT_STATUS.IN_PROGRESS, content
             # Ignore all non-relevant (untyped) messages
             return
 
-    output = cursor.execute("SELECT id FROM data WHERE taskid = ? AND content_type = ?", (taskid, content_type))
+    single = status == CONTENT_STATUS.COMPLETE and content_type not in MULTI_RESULT_TYPES
+    output = cursor.execute("SELECT id FROM data WHERE taskid = ? AND content_type = ? AND (status = ? OR ?)", (taskid, content_type, CONTENT_STATUS.IN_PROGRESS, single))
 
     # Delete partial output from the database if we have got a complete output
     if status == CONTENT_STATUS.COMPLETE:

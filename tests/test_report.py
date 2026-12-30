@@ -339,6 +339,20 @@ class TestMultiTargetTaskId(_CollectorCase):
         self.assertEqual(first[0]["value"]["url"], "http://host1/?id=1")    # not clobbered by target #2
         self.assertEqual(second[0]["value"]["url"], "http://host2/?id=1")
 
+    def test_all_results_of_the_same_run_are_kept(self):
+        kb.reportTaskId = 1
+        for table in ("users", "cards"):
+            conf.dumper._reportData({"__infos__": {"table": table}}, CONTENT_TYPE.DUMP_TABLE)
+        conf.dumper.sqlQuery("SELECT 1", ["1"])
+        conf.dumper.sqlQuery("SELECT name FROM users", ["b", "a", "a"])
+        for user in ("first", "second"):
+            conf.dumper.currentUser(user)
+
+        data = api._assembleData(self.c, 1)["data"]
+        self.assertEqual([_["value"]["table"] for _ in data if _["type"] == CONTENT_TYPE.DUMP_TABLE], ["users", "cards"])
+        self.assertEqual([_["value"] for _ in data if _["type"] == CONTENT_TYPE.SQL_QUERY], [["1"], ["b", "a", "a"]])
+        self.assertEqual([_["value"] for _ in data if _["type"] == CONTENT_TYPE.CURRENT_USER], ["second"])
+
     def test_write_report_json_wraps_multiple_targets(self):
         kb.reportTaskId = 1
         conf.dumper._reportData({"url": "http://host1/?id=1"}, CONTENT_TYPE.TARGET)
