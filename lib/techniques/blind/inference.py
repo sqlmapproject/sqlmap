@@ -1864,7 +1864,7 @@ def bisection(payload, expression, length=None, charsetType=None, firstChar=None
         infoMsg = "\r[%s] [INFO] retrieved: %s  %s\n" % (time.strftime("%X"), filterControlChars(finalValue), " " * retrievedLength)
         dataToStdout(infoMsg)
     else:
-        if conf.verbose in (1, 2) and not any((showEta, conf.api, kb.bruteMode)):
+        if conf.verbose in (1, 2) and not any((showEta, kb.bruteMode)):
             dataToStdout("\n")
 
         if (conf.verbose in (1, 2) and showEta) or conf.verbose >= 3:

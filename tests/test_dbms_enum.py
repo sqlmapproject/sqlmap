@@ -1370,7 +1370,7 @@ class TestNamesInQueries(unittest.TestCase):
                         self.assertFalse(re.search(r"%[sd]\b|'None'|\[DB\]", query), msg=message)
                         self.assertFalse(re.search(r"(?<!OBJECT_ID\()'%?[\"`\[](o''|o__ORD_)", query), msg=message)
 
-                        for column, quote, kind in re.findall(r"([\w.$\":\[\]()]+)\s*(?:=|<>|!=|LIKE|IN)\s*\(?'%?(\W?)o''(db|tbl|col|usr)\b", query):
+                        for column, quote, kind in re.findall(r"([\w.$\":\[\]()]+)\s*(?:=|<>|!=|I?LIKE|IN)\s*\(?'%?(\W?)o''(db|tbl|col|usr)\b", query):
                             seen.add((dbms, technique, kind))
                             self.assertEqual(quote, "", msg=message)
                             self.assertTrue(re.search(self.COLUMNS[kind], re.split(r"[.(]", column.upper().strip('()"'))[-1]), msg=message)

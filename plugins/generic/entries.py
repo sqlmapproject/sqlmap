@@ -643,6 +643,12 @@ class Entries(object):
                             warnMsg = "Ctrl+C detected in dumping phase"
                             logger.warning(warnMsg)
 
+                    if kb.dumpKeyboardInterrupt and entries:  # Note: only the complete rows (otherwise, missing values would look like NULLs)
+                        complete = min(len(entries.get(column, ())) for column in colList)
+                        for columnEntries in entries.values():
+                            while len(columnEntries) > complete:
+                                columnEntries.pop()
+
                     for column, columnEntries in entries.items():
                         length = max(lengths[column], getConsoleLength(decodeIdentificator(column)))
 

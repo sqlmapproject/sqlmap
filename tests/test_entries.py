@@ -1087,6 +1087,27 @@ class TestEntriesInference(_EntriesBase):
         self.assertEqual(list(dumped["id"]["values"]), ["1", "2"])
         self.assertEqual(list(dumped["name"]["values"]), ["alice", "bob"])
 
+    def test_dump_table_inference_interrupted(self):
+        # value that was not retrieved must not look like a NULL
+        set_dbms("MySQL")
+
+        def gv(query, *a, **k):
+            if k.get("expected") == EXPECTED.INT:
+                return "2"
+            elif k.get("expected") == EXPECTED.BOOL:
+                return True
+            column, index = re.search(r"SELECT (\w+) .+ LIMIT (\d+)", query).groups()
+            if (column, index) == ("name", "1"):
+                raise KeyboardInterrupt
+            return "%s%s" % (column, index)
+
+        emod.inject.getValue = gv
+        e = self._entries(cols=("id", "name"))
+        conf.db, conf.tbl, conf.col = "testdb", "users", None
+        e.dumpTable()
+        dumped = conf.dumper.tableValues[-1]
+        self.assertEqual((list(dumped["id"]["values"]), list(dumped["name"]["values"]), dumped["__infos__"]["count"]), (["id0"], ["name0"], 1))
+
     def test_dump_table_inference_parallel(self):
         # cells of all rows are being retrieved at once, where in case of Ctrl+C only the complete rows are to be kept
         set_dbms("MySQL")

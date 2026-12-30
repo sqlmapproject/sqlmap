@@ -400,7 +400,7 @@ class Tui(object):
         if self.tab == 0:
             return "%s   Up/Down scroll%s" % (common, "   r continue" if self.scan().status == "stopped" else "   r scan deeper   s report" if self.failed() else "" if busy else "   p prove   s report")
         elif self.tab == 1 and self.focus == "grid":
-            return "arrows move   g more rows   a all rows   f where   e export   Enter show value   Esc tables"
+            return "arrows move   g more rows   a all rows   f where   k crack hashes   e export   Enter show value   Esc tables"
         elif self.tab == 1:
             return "%s   Enter open   g rows   c count   / filter" % common
         elif self.tab == 2:
@@ -1041,14 +1041,20 @@ class Tui(object):
                     self.node = nodes.index((db, None))
                 return True
 
-            if key in ("g", "a", "f", "e") and name:
+            if key in ("g", "a", "f", "e", "k") and name:
                 self.table = (db, name)
 
-        if key in ("g", "a", "f", "e") and self.table:
+        if key in ("g", "a", "f", "e", "k") and self.table:
             if key == "f":
                 self.ask("WHERE", self.where.get(self.table), self.setWhere)
             elif key == "e":
                 self.ask("Export to", "%s.csv" % re.sub(r"[^\w.-]+", "_", ".".join(_ for _ in self.table if _)), self.export)
+            elif key == "k":
+                info = model["tables"].get(self.table[0], {}).get(self.table[1], {})
+                if info.get("loaded"):
+                    self.workspace.action("crack", db=self.table[0], table=self.table[1], columns=info["selected"], where=info["where"], start=info["first"], limit=info["loaded"])
+                else:
+                    self.notify("Get the rows first")
             else:
                 self.getRows(key == "a")
             return True

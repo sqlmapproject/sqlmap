@@ -219,13 +219,15 @@
 * Corrected the option `--report-json` and the REST API for runs with more results of the same kind. Only the last dumped table (or SQL query) was kept.
 * Corrected the reported request body (`--report-json` and the REST API) when it is JSON, XML, or similar. It was left out.
 * Corrected the log file of a target scanned through the REST API or `--gui`. It holds the same readable text as after a normal run, instead of raw Python data.
+* Corrected the stop of a run started by the REST API or `--gui`. It keeps the rows that it already retrieved.
+* Corrected the switch `--search` with `--exclude-sysdbs` for Oracle and other DBMSes with many system schemas. The requests were too long for the web server. The search also ignores the letter case on more DBMSes.
 * Corrected the start of the REST API server on macOS. It could take more than 30 seconds.
 
 ## Changed behavior
 
 * The option `-X` now sets the HTTP method, the same as `--method`. Its old function (the identifiers that sqlmap must not enumerate) is now in the option `--exclude`.
 * Removed the switches `--keep-alive` and `--predict-output`. sqlmap now does both on its own.
-* The user interfaces `--gui` and `--tui` are rewritten. `--gui` is now a web page that is served locally. It asks for a token.
+* The user interfaces `--gui` and `--tui` are rewritten. `--gui` is now a web page that is served locally. It asks for a token. It gives a CVSS score with the reason for each metric, and it counts only what the scan has shown.
 * The names of the databases, tables, and columns now keep their letter case. On Oracle, IBM DB2, Firebird, H2, and others, sqlmap still turns a name like `-T users` into upper case, but a quoted one (e.g. `-T '"MyTable"'`) is used as it is.
 * The error-based and the blind dumps now send one or two more requests for each table. They use them to find a safe order of the rows.
 * The option `-D` now works like the statement `USE` for custom queries (`--sql-query`, `--sql-shell`, and `--sql-file`). A table name without a database is taken from that database, if the table exists there.

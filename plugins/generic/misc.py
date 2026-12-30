@@ -225,7 +225,8 @@ class Miscellaneous(object):
 
         if not choice or choice == '1':
             choice = '1'
-            condParam = " LIKE '%%%s%%'"
+            # Note: names are being compared in a case-sensitive manner on others too, though those are regularly in an upper case (i.e. already folded)
+            condParam = " %s '%%%%%%s%%%%'" % ("ILIKE" if Backend.getIdentifiedDbms() in (DBMS.PGSQL, DBMS.CLICKHOUSE, DBMS.CRATEDB, DBMS.MONETDB, DBMS.VERTICA) else "LIKE")
         elif choice == '2':
             condParam = "='%s'"
         else:

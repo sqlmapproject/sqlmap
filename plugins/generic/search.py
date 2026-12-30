@@ -33,6 +33,7 @@ from lib.core.enums import PAYLOAD
 from lib.core.exception import SqlmapMissingMandatoryOptionException
 from lib.core.exception import SqlmapUserQuitException
 from lib.core.settings import CURRENT_DB
+from lib.core.settings import MAX_EXCLUDED_DBS
 from lib.core.settings import METADB_SUFFIX
 from lib.request import inject
 from lib.utils.brute import columnExists
@@ -46,6 +47,17 @@ class Search(object):
 
     def __init__(self):
         pass
+
+    def getExcludedDbs(self):
+        """
+        Returns names of system databases to be excluded (Note: long list would make requests too long, hence only the existing ones are used)
+        """
+
+        if len(self.excludeDbsList) > MAX_EXCLUDED_DBS:
+            dbs = [unsafeSQLIdentificatorNaming(_) for _ in self.getDbs()]
+            return [_ for _ in self.excludeDbsList if _ in dbs]
+
+        return self.excludeDbsList
 
     def searchDb(self):
         foundDbs = []
@@ -71,8 +83,9 @@ class Search(object):
             logger.info(infoMsg)
 
             if conf.excludeSysDbs:
-                exclDbsQuery = "".join(" AND '%s' %s %s" % (unsafeSQLIdentificatorNaming(db), notEqual, dbCond) for db in self.excludeDbsList)
-                infoMsg = "skipping system database%s '%s'" % ("s" if len(self.excludeDbsList) > 1 else "", ", ".join(db for db in self.excludeDbsList))
+                excludeDbsList = self.getExcludedDbs()
+                exclDbsQuery = "".join(" AND '%s' %s %s" % (unsafeSQLIdentificatorNaming(db), notEqual, dbCond) for db in excludeDbsList)
+                infoMsg = "skipping system database%s '%s'" % ("s" if len(excludeDbsList) > 1 else "", ", ".join(db for db in excludeDbsList))
                 logger.info(infoMsg)
             else:
                 exclDbsQuery = ""
@@ -183,8 +196,9 @@ class Search(object):
                 whereDbsQuery = " AND (" + " OR ".join("%s = '%s'" % (dbCond, unsafeSQLIdentificatorNaming(db).replace("'", "''")) for db in _) + ")"
                 infoMsg += " for database%s '%s'" % ("s" if len(_) > 1 else "", ", ".join(db for db in _))
             elif conf.excludeSysDbs:
-                whereDbsQuery = "".join(" AND '%s' %s %s" % (unsafeSQLIdentificatorNaming(db), notEqual, dbCond) for db in self.excludeDbsList)
-                msg = "skipping system database%s '%s'" % ("s" if len(self.excludeDbsList) > 1 else "", ", ".join(db for db in self.excludeDbsList))
+                excludeDbsList = self.getExcludedDbs()
+                whereDbsQuery = "".join(" AND '%s' %s %s" % (unsafeSQLIdentificatorNaming(db), notEqual, dbCond) for db in excludeDbsList)
+                msg = "skipping system database%s '%s'" % ("s" if len(excludeDbsList) > 1 else "", ", ".join(db for db in excludeDbsList))
                 logger.info(msg)
             else:
                 whereDbsQuery = ""
@@ -422,8 +436,9 @@ class Search(object):
                     whereDbsQuery = " AND (" + " OR ".join("%s = '%s'" % (dbCond, unsafeSQLIdentificatorNaming(db).replace("'", "''")) for db in _) + ")"
                     infoMsgDb = " in database%s '%s'" % ("s" if len(_) > 1 else "", ", ".join(unsafeSQLIdentificatorNaming(db) for db in _))
                 elif conf.excludeSysDbs:
-                    whereDbsQuery = "".join(" AND %s %s '%s'" % (dbCond, notEqual, unsafeSQLIdentificatorNaming(db)) for db in self.excludeDbsList)
-                    msg = "skipping system database%s '%s'" % ("s" if len(self.excludeDbsList) > 1 else "", ", ".join(unsafeSQLIdentificatorNaming(db) for db in self.excludeDbsList))
+                    excludeDbsList = self.getExcludedDbs()
+                    whereDbsQuery = "".join(" AND %s %s '%s'" % (dbCond, notEqual, unsafeSQLIdentificatorNaming(db)) for db in excludeDbsList)
+                    msg = "skipping system database%s '%s'" % ("s" if len(excludeDbsList) > 1 else "", ", ".join(unsafeSQLIdentificatorNaming(db) for db in excludeDbsList))
                     logger.info(msg)
                 else:
                     infoMsgDb = " across all databases"

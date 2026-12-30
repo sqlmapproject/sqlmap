@@ -215,6 +215,23 @@ main { flex: 1; min-height: 0; overflow: auto; }
 .hero .actions { display: grid; gap: 6px; justify-items: stretch; align-self: start; }
 .verb { font-weight: 700; margin-right: 8px; }
 .severity { background: #e5173f; color: #fff; font-weight: 650; font-size: 12.5px; border-radius: 4px; padding: 1px 9px; }
+.severity.Critical { background: #a80a30; }
+.severity.Medium { background: #b45309; }
+.severity.Low { background: #475064; }
+.severity.big { font-size: 22px; font-weight: 700; padding: 8px 12px; border-radius: 8px; line-height: 1.1; }
+.score-card > :not(h2) { margin: 0 16px 14px; }
+.score-card label { display: block; }
+.score-card label select { display: block; width: 100%; margin: 4px 0 0; }
+.metrics { margin: 10px 0 0; display: grid; gap: 9px; }
+.metrics div { min-width: 0; }
+.metrics dt { color: var(--muted); font-size: 12px; }
+.metrics dd { margin: 0; }
+.vectors { display: grid; gap: 8px; border-top: 1px solid var(--line); padding-top: 10px; }
+.vectors code { font-size: 11.5px; overflow-wrap: anywhere; color: var(--muted); }
+.more { margin: 0; padding: 10px 16px; border-top: 1px solid var(--line); }
+.slow { display: flex; align-items: center; gap: 7px; margin: 0; }
+.so-far { padding: 16px; display: grid; gap: 8px; }
+.so-far code { background: var(--hover); border-radius: 4px; padding: 1px 7px; }
 .badge.warn { color: var(--amber); border: 1px solid currentColor; background: none; }
 .badge.busy { background: var(--accent-fill); color: var(--accent-ink); }
 

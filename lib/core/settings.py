@@ -19,7 +19,7 @@ from lib.core.enums import OS
 from thirdparty import six
 
 # sqlmap version (<major>.<release>[.<commit>])
-VERSION = "1.10.12.479"
+VERSION = "1.10.12.480"
 TYPE = "dev" if VERSION.count('.') > 1 else "stable"
 TYPE_COLORS = {"dev": 33, "stable": 90, "pip": 34}
 VERSION_STRING = "sqlmap/%s#%s" % (VERSION, TYPE)
@@ -312,6 +312,12 @@ BACKDOOR_RUN_CMD_TIMEOUT = 5
 
 # Number of seconds to wait for thread finalization at program end
 THREAD_FINALIZATION_TIMEOUT = 1
+
+# Number of seconds given to a run stopped by the REST API (or user interfaces) to store what was retrieved so far
+TERMINATE_TIMEOUT = 30
+
+# Maximum number of (system) databases to be excluded by their names without checking which of them exist
+MAX_EXCLUDED_DBS = 20
 
 # Maximum number of techniques used in inject.py/getValue() per one value
 MAX_TECHNIQUES_PER_VALUE = 2

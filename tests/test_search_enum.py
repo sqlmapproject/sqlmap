@@ -185,6 +185,15 @@ class _SearchEnumBase(unittest.TestCase):
 
 
 class TestSearch(_SearchEnumBase):
+    def test_excluded_dbs(self):
+        # long list of system databases (e.g. Oracle) would result in too long requests
+        s = _TestSearch()
+        s.getDbs = lambda: ["SYS", "APP"]
+        s.excludeDbsList = ("SYS", "SYSTEM")
+        self.assertEqual(s.getExcludedDbs(), ("SYS", "SYSTEM"))
+        s.excludeDbsList = tuple("DB%d" % _ for _ in range(50)) + ("SYS",)
+        self.assertEqual(s.getExcludedDbs(), ["SYS"])
+
     # --- searchDb -----------------------------------------------------------
 
     def test_search_db_found(self):

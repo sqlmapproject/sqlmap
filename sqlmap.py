@@ -39,6 +39,7 @@ try:
     import os
     import re
     import shutil
+    import signal
     import sys
     import tempfile
     import threading
@@ -103,6 +104,7 @@ try:
     from lib.core.settings import IS_WIN
     from lib.core.settings import LAST_UPDATE_NAGGING_DAYS
     from lib.core.settings import LEGAL_DISCLAIMER
+    from lib.core.settings import TERMINATE_TIMEOUT
     from lib.core.settings import THREAD_FINALIZATION_TIMEOUT
     from lib.core.settings import UNICODE_ENCODING
     from lib.core.settings import VERSION
@@ -172,6 +174,23 @@ def checkEnvironment():
         for _ in ("SqlmapBaseException", "SqlmapShellQuitException", "SqlmapSilentQuitException", "SqlmapUserQuitException"):
             globals()[_] = getattr(sys.modules["lib.core.exception"], _)
 
+def terminateHandler(signum, frame):
+    """
+    Used for stopping a run started by the REST API (or user interfaces), without losing what was retrieved so far
+    """
+
+    signal.signal(signum, signal.SIG_DFL)
+
+    if os.getpid() != conf.get("pid"):                                     # Note: e.g. process used for cracking of hashes
+        os._exit(1)
+
+    thread = threading.Timer(TERMINATE_TIMEOUT, os._exit, (1,))            # Note: in case that something is stuck
+    thread.daemon = True
+    thread.start()
+
+    # Note: same as Ctrl+C, partially dumped table is being provided too (contrary to the detection phase, where user would be asked how to proceed)
+    raise KeyboardInterrupt if kb.get("fingerprinted") and (conf.get("dumpTable") or conf.get("dumpAll")) else SystemExit(1)
+
 def main():
     """
     Main function of sqlmap when running from command line.
@@ -204,8 +223,10 @@ def main():
                 # to an IPC database
                 sys.stdout = StdDbOut(conf.taskid, messagetype="stdout")
                 sys.stderr = StdDbOut(conf.taskid, messagetype="stderr")
+                conf.pid = os.getpid()
 
                 setRestAPILog()
+                signal.signal(signal.SIGTERM, terminateHandler)
 
         if checkPipedInput():
             conf.batch = True

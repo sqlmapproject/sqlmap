@@ -44,6 +44,7 @@ from lib.core.data import paths
 from lib.core.datatype import AttribDict
 from lib.core.defaults import defaults
 from lib.core.dicts import DBMS_DICT
+from lib.core.enums import DBMS
 from lib.core.enums import HTTP_HEADER
 from lib.core.enums import HTTPMETHOD
 from lib.core.enums import MKSTEMP_PREFIX
@@ -52,6 +53,7 @@ from lib.core.option import initOptions
 from lib.core.optiondict import optDict
 from lib.core.settings import CONSOLE_LOG_ENV
 from lib.core.settings import CONSOLE_LOG_LEVEL
+from lib.core.settings import CURRENT_DB
 from lib.core.settings import DEFAULT_USER_AGENT
 from lib.core.settings import DESCRIPTION
 from lib.core.settings import IS_WIN
@@ -105,6 +107,23 @@ CURL_IGNORED_VALUES = ("-o", "--output", "-m", "--max-time", "--connect-timeout"
 # Short cURL options without the value (i.e. those that can be glued together with some other, e.g. '-sXPOST')
 CURL_SHORT_SWITCHES = "#0123456789BGILMNORSZafgijklnpqsv"
 
+# The same, but in parts and by its importance, as with slow techniques (i.e. one bit at a time, each of them costing seconds) it can take a lot of time
+SLOW_OVERVIEW = (
+    ("Basic information", ("getCurrentUser", "getCurrentDb", "isDba")),
+    ("Databases", ("getDbs",)),
+    ("Version", ("getBanner",)),
+)
+
+SLOW_TECHNIQUES = ("time-based blind", "stacked queries")
+
+# DBMSes where sqlmap can read files, or run commands
+FILE_DBMSES = (DBMS.MYSQL, DBMS.PGSQL, DBMS.MSSQL, DBMS.ORACLE, DBMS.SQLITE, DBMS.H2)
+COMMAND_DBMSES = (DBMS.MYSQL, DBMS.PGSQL, DBMS.MSSQL, DBMS.H2)
+HASH_DBMSES = (DBMS.MYSQL, DBMS.PGSQL, DBMS.MSSQL, DBMS.ORACLE, DBMS.SYBASE, DBMS.HSQLDB, DBMS.INFORMIX, DBMS.VERTICA, DBMS.ALTIBASE, DBMS.FRONTBASE)
+
+# Parts of the console output that are not a part of the value being retrieved (e.g. answered questions)
+PARTIAL_NOISE_REGEX = r"\A(?:do you want|what |> |\[\d+\] )|\[(?:INFO|WARNING|ERROR|CRITICAL)\]|\(done\)\Z"
+
 # Regular expressions used for extraction of the back-end details from the console output
 FINGERPRINT_REGEXES = (
     ("DBMS", r"(?m)^(?:back-end DBMS: |the back-end DBMS is )(.+)"),
@@ -114,6 +133,9 @@ FINGERPRINT_REGEXES = (
 
 # Automatic bypass of the protection (Note: without it the requests can't be repeated)
 BYPASS_REGEX = r"\A(?:using a random \(non-scanner\) User-Agent|bypassed the WAF/IPS by using tamper script '([^']+)')"
+
+# Maximum number of databases to be searched through by using their names
+MAX_SEARCH_DBS = 20
 
 # Names of system databases for the most common DBMSes
 SYSTEM_DBS = set(_.lower() for _ in MYSQL_SYSTEM_DBS + MSSQL_SYSTEM_DBS + PGSQL_SYSTEM_DBS) - set(("postgres",))
@@ -162,11 +184,18 @@ ADVISORY = {
     "references": ("https://cwe.mitre.org/data/definitions/89.html", "https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html"),
 }
 
-# CVSS 3.1 (rating, score, vector, score if a login is needed) depending on whether the attacker gets the privileges of an administrator
-SEVERITIES = {
-    True: ("Critical", "9.8", "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H", "8.8"),
-    False: ("High", "8.2", "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:L/A:N", "7.1"),
+# CVSS 3.1 and 4.0 base scores of an SQL injection per required privileges (none, low, high) depending on whether the attacker can change data too
+# Reference: https://www.first.org/cvss/v4-0/examples (Note: CVE-2023-30545, where SQL injection used for reading only is rated with 'C:H/I:N/A:N')
+CVSS_SCORES = {
+    False: {"N": ("7.5", "8.7"), "L": ("6.5", "7.1"), "H": ("4.9", "6.9")},
+    True: {"N": ("9.8", "9.3"), "L": ("8.8", "8.7"), "H": ("7.2", "8.6")},
 }
+
+# Who can reach the vulnerable page, as told by the user (Note: that can't be known for sure from the requests)
+LOGINS = {"none": "N", "user": "L", "admin": "H"}
+
+# DBMSes where an administrator can change data and files with functions callable from any query, hence without stacked queries (Note: verified, contrary to forks and e.g. Oracle)
+ADMIN_WRITE_REGEX = r"(?m)^(?:back-end DBMS: )?(?:PostgreSQL|H2)\b(?!.*\bfork\b)"
 
 # Outlines on a 24x24 grid (Note: same as in gui.js)
 REPORT_ICONS = {
@@ -201,7 +230,7 @@ h1{font-size:32px;line-height:1.2;letter-spacing:-.015em;margin:0;overflow-wrap:
 .verdict>:first-child{padding-left:48px}.verdict>:last-child{padding-right:48px}
 .verdict b{display:block;font-size:20px;line-height:1.25}.verdict span{color:#5b6272;font-size:13.5px}
 .score{width:66px;height:66px;border-radius:12px;display:grid;place-items:center;font-size:25px;font-weight:700;color:#fff;background:#5b6272;flex:none}
-.score.Critical{background:#a80a30}.score.High{background:#e5173f}.score.good{background:#0b7a4b}.score.warn{background:#965900}
+.score.Critical{background:#a80a30}.score.High{background:#e5173f}.score.Medium{background:#b45309}.score.good{background:#0b7a4b}.score.warn{background:#965900}
 h2{font-size:22px;letter-spacing:-.01em;margin:40px 0 12px;padding-top:22px;border-top:1px solid #dfe2e9;display:flex;gap:12px}h2 i{font-style:normal;color:#a86b00;min-width:20px}
 main>h2:first-child{border:0;margin-top:0}
 h3{font-size:17px;margin:26px 0 8px;overflow-wrap:anywhere}h4{font-size:15px;margin:22px 0 6px}h5{font-size:14.5px;margin:20px 0 6px}h6{font-size:13px;margin:14px 0 6px;color:#5b6272}
@@ -213,7 +242,7 @@ th,td{text-align:left;vertical-align:top;padding:8px 14px 8px 0;border-bottom:1p
 th{color:#5b6272;font-weight:600;font-size:13.5px}thead th,tr:first-child>th{border-bottom:2px solid #c6cbd6}
 .facts td:first-child{width:210px;color:#5b6272}.facts td+td{font-weight:600}
 .payload{display:block;margin-top:4px}.ways td:first-child,.ways th:first-child{width:170px}
-.scope{table-layout:fixed}.scope th:first-child{width:52%}
+.metrics td:first-child{width:180px}.metrics td:nth-child(2){width:110px;font-weight:600}.scope{table-layout:fixed}.scope th:first-child{width:52%}
 .inconclusive,.failed{color:#965900;font-weight:600}
 .path{display:flex;list-style:none;padding:0;margin:20px 0 8px}
 .path li{flex:1;min-width:0;margin:0;text-align:center;position:relative;padding:0 8px;font-size:13.5px;color:#5b6272;line-height:1.45}
@@ -908,6 +937,8 @@ class Job(Task):
         self.started = None
         self.ended = None
         self.stopped = False
+        self.background = False                                            # Note: has to give way to everything asked by the user
+        self.paused = False
         self.configFile = None
         self.output = None
         self._signature = None
@@ -927,6 +958,12 @@ class Job(Task):
         elif self.stopped:
             return "stopped" if self.started is None else "stopping"
         return "queued" if self.started is None else "running"
+
+    def terminate(self):
+        try:
+            self.process.terminate()
+        except OSError:
+            pass
 
     def cleanup(self):
         if self.configFile:
@@ -967,6 +1004,10 @@ class Job(Task):
 
         self.cleanup()
 
+        if self.paused:                                                    # Note: what was already retrieved is reused
+            self.started = self.ended = None
+            self.paused = False
+
     def signature(self):
         return DataStore.current_db.execute("SELECT COUNT(*), MAX(id), SUM(LENGTH(value)) FROM data WHERE taskid = ? OR taskid LIKE ?", (self.taskid, "%s-%%" % self.taskid))[0]
 
@@ -993,6 +1034,7 @@ class Job(Task):
             "kind": self.kind,
             "label": self.label,
             "status": self.status,
+            "background": self.background,
             "elapsed": round((self.ended or time.time()) - self.started, 1) if self.started else None,
         }
 
@@ -1006,6 +1048,8 @@ class Workspace(object):
         self.id = encodeHex(os.urandom(4), binary=False)
         self.options = options
         self.jobs = []
+        self.login = None                                                  # Note: one of LOGINS
+        self.overview = []                                                 # Note: names of options left for after the initial run
         self._signature = None
         self._model = None
         self._rows = {}
@@ -1090,7 +1134,16 @@ class Workspace(object):
         skip = set(_ for family in ACTION_FAMILIES for _ in optDict[family]) - set(KEEP_DESTS)
         return dict((key, value) for key, value in self.options.items() if key not in skip and key not in ONE_TIME_DESTS)
 
-    def add(self, kind, label, options, base=None):
+    @property
+    def slow(self):
+        """
+        Tells if only the slowest of techniques can be used
+        """
+
+        techniques = set(_.get("technique") for target in self.model()["targets"] for injection in target["injections"] for _ in injection.get("data") or [] if isinstance(_, dict))
+        return bool(techniques) and all(_ in SLOW_TECHNIQUES for _ in techniques)
+
+    def add(self, kind, label, options, base=None, background=False):
         values = dict(self.baseOptions() if base is None else base)
         values.update(options)
 
@@ -1100,10 +1153,20 @@ class Workspace(object):
                     return job
 
             job = Job(self, kind, label, values)
+            job.background = background
+
+            for _ in self.jobs:
+                if not background and _.background and _.status == "running" and not _.paused:
+                    _.paused = True
+                    _.terminate()
+
             DataStore.tasks[job.taskid] = job
             self.jobs.append(job)
 
         return job
+
+    def _answers(self, answer):
+        return ",".join(_ for _ in (self.options.get("answers"), answer) if _)
 
     def action(self, kind, db=None, table=None, columns=None, where=None, start=1, limit=DEFAULT_LIMIT, value=None):
         """
@@ -1129,6 +1192,8 @@ class Workspace(object):
             label, options = "Databases", {"getDbs": True}
         elif kind == "tables":
             label, options = "Tables of %s" % name, {"getTables": True}
+            if "db" not in scope:                                          # Note: otherwise tables of all databases would be retrieved
+                options["db"] = CURRENT_DB
         elif kind == "columns":
             label, options = "Columns of %s" % name, {"getColumns": True}
         elif kind == "count":
@@ -1138,9 +1203,18 @@ class Workspace(object):
         elif kind == "users":
             label, options = "Users and privileges", {"getUsers": True, "getPrivileges": True, "getRoles": True}
         elif kind == "passwords":
-            label, options = "Password hashes", {"getPasswordHashes": True}
+            label, options = "Password hashes", {"getPasswordHashes": True, "answers": self._answers("perform a dictionary-based attack=N")}
+        elif kind == "crack" and table:
+            label, options = "Cracking hashes from %s" % name, {"dumpTable": True, "limitStart": max(1, int(start)), "limitStop": max(1, int(start)) + max(1, int(limit)) - 1}
+            if columns:
+                options["col"] = ",".join(columns)
+            if where:
+                options["dumpWhere"] = where
+        elif kind == "crack":
+            label, options = "Cracking password hashes", {"getPasswordHashes": True}
         elif kind == "rows" and table:
-            label, options = "Rows of %s" % name, {"dumpTable": True}
+            # Note: hashes are cracked only on demand, as it can take much longer than the retrieval itself
+            label, options = "Rows of %s" % name, {"dumpTable": True, "answers": self._answers("crack them via a dictionary-based attack=N")}
             if limit:
                 start, limit = max(1, int(start)), max(1, int(limit))
                 options.update({"limitStart": start, "limitStop": start + limit - 1})
@@ -1150,11 +1224,16 @@ class Workspace(object):
             if where:
                 options["dumpWhere"] = where
         elif kind == "dump":
-            label, options = "Everything in %s" % name, {"dumpTable": True}
+            label, options = "Everything in %s" % name, {"dumpTable": True, "answers": self._answers("crack them via a dictionary-based attack=N")}
         elif kind == "search" and value:
             # Note: by default, content of all found columns would be automatically dumped
-            answers = ",".join(_ for _ in (self.options.get("answers"), "do you want to dump found=N") if _)
-            label, options = "Search for '%s'" % value, {"search": True, "col": value, "excludeSysDbs": True, "answers": answers}
+            label, options = "Search for '%s'" % value, {"search": True, "col": value, "answers": self._answers("do you want to dump found=N")}
+            dbs = self.model()["dbs"]
+            wanted = [_ for _ in dbs if _.lower() not in SYSTEM_DBS or _ == self.model()["info"].get("CURRENT_DB")]
+            if 0 < len(wanted) <= MAX_SEARCH_DBS and not any(re.search(r"[^\w$#-]", _) for _ in wanted):
+                options["db"] = ",".join(wanted)
+            else:
+                options["excludeSysDbs"] = True
         elif kind == "proof":
             label, options = "Proof of exploitation", {"proof": True, "trafficFile": self.trafficFile}
         elif kind == "sql" and value:
@@ -1188,7 +1267,10 @@ class Workspace(object):
                     except (IOError, OSError, SqlmapBaseException) as ex:
                         logger.debug("unable to remember the target ('%s')" % getSafeExString(ex))
 
-            queued = [_ for _ in self.jobs if _.status == "queued"]
+                    if job is self.jobs[0] and job.status == "done" and self.overview:
+                        self._addOverview()
+
+            queued = sorted((_ for _ in self.jobs if _.status == "queued"), key=lambda _: _.background)
 
             if queued and not self.running and not any(_.running and (None in (_.host, self.host) or _.host == self.host) for _ in self.engine.workspaces):
                 job = queued[0]
@@ -1199,16 +1281,29 @@ class Workspace(object):
                     job.started = job.ended = time.time()
                     DataStore.current_db.execute("INSERT INTO logs VALUES(NULL, ?, ?, ?, ?)", (job.taskid, time.strftime("%X"), "CRITICAL", "unable to start sqlmap (%s)" % getSafeExString(ex)))
 
-    def stop(self):
+    def _addOverview(self):
+        """
+        Queues retrieval of the basic information (Note: apart from the initial run, so that the finding is presented, and other things done, without waiting for it)
+        """
+
+        if any(_["injections"] for _ in self.model()["targets"]):
+            for label, names in SLOW_OVERVIEW if self.slow else (("Basic information", tuple(OVERVIEW_OPTIONS)),):
+                options = dict((_, True) for _ in names if _ in self.overview)
+                if options:
+                    self.add("overview", label, options, background=True)
+
+    def stop(self, jobid=None):
+        """
+        Stops all of the runs (or just the given one)
+        """
+
         with self._lock:
             for job in self.jobs:
-                if job.ended is None and not job.stopped:
+                if job.ended is None and not job.stopped and jobid in (None, job.jobid):
                     job.stopped = True
-                    if job.started:
-                        try:
-                            job.process.terminate()
-                        except OSError:
-                            pass
+                    if job.started and not job.paused:
+                        job.terminate()
+                    job.paused = False
 
     def kill(self):
         with self._lock:
@@ -1227,16 +1322,17 @@ class Workspace(object):
             if job.status in ("running", "stopping"):
                 retVal = job.describe()
                 partial = [_["value"] for _ in job.data() if _["status"] == 0 and isinstance(_["value"], six.string_types)]
-                partial = re.split(r"[\r\n]", partial[-1])[-1].strip() if partial else None   # Note: finished lines are of no interest (e.g. answered questions)
-                retVal["partial"] = partial[-200:] if partial else None
-                last = [_ for _ in job.log(limit=20) if _["level"] != CONSOLE_LOG_LEVEL]
+                lines = re.split(r"[\r\n]", partial[-1]) if partial else [""]
+                retVal["partial"] = lines[-1].strip()[-200:] or None
+                retVal["values"] = [_.strip()[:200] for _ in lines[:-1] if _.strip() and not re.search(PARTIAL_NOISE_REGEX, _.strip())][-100:]
+                last = [_ for _ in job.log(limit=20) if _["level"] not in (CONSOLE_LOG_LEVEL, "WARNING") and not _["message"].startswith("fetched data logged")]
                 retVal["message"] = last[-1]["message"] if last else "starting"
                 return retVal
 
         for job in self.jobs:
             if job.status == "queued":
                 retVal = job.describe()
-                retVal.update({"partial": None, "message": "waiting for the other scan of the same host to finish"})
+                retVal.update({"partial": None, "values": [], "message": "waiting for the other scan of the same host to finish"})
                 return retVal
 
         return None
@@ -1247,13 +1343,13 @@ class Workspace(object):
         """
 
         with self._lock:
-            signature = [(_.status, _.signature()) for _ in self.jobs]
+            signature = [self.login] + [(_.status, _.signature()) for _ in self.jobs]
 
             if self.multiple:                                              # Note: what is being tested is known only from the log
                 signature.append(DataStore.current_db.execute("SELECT MAX(id) FROM logs WHERE taskid = ? AND (message LIKE '[%] URL:%' OR message LIKE '[%] Form:%' OR message LIKE '%skipping %')", (self.jobs[0].taskid,)))
 
             if signature != self._signature:
-                self._model, self._rows = buildModel(self.jobs)
+                self._model, self._rows = buildModel(self.jobs, self.login)
                 self._signature = signature
 
             return self._model
@@ -1318,7 +1414,76 @@ def _dbName(value):
 
     return "" if not value or METADB_SUFFIX in value else value
 
-def buildModel(jobs):
+def _unescape(value):
+    """
+    Returns value(s) with a proper representation of backslashes (Note: control characters are left escaped)
+
+    >>> _unescape({"BUILTIN\\\\\\\\Users": ["a", None]}) == {"BUILTIN\\\\Users": ["a", None]}
+    True
+    """
+
+    if isinstance(value, dict):
+        return dict((_unescape(key), _unescape(value[key])) for key in value)
+    elif isinstance(value, list):
+        return [_unescape(_) for _ in value]
+    else:
+        return value.replace("\\\\", "\\") if isinstance(value, six.string_types) else value
+
+def _getRating(score):
+    """
+    Returns qualitative rating of the CVSS score
+
+    >>> [_getRating(_) for _ in ("9.0", "8.9", "6.9", "3.9")] == ["Critical", "High", "Medium", "Low"]
+    True
+    """
+
+    return next(rating for limit, rating in ((9, "Critical"), (7, "High"), (4, "Medium"), (0, "Low")) if float(score) >= limit)
+
+def getSeverity(change, login=None, options=None):
+    """
+    Returns CVSS score, along with the explanation for each of its metrics. Only what was shown by the scan is counted
+    (Note: 'change' is the reason why the attacker can change data too, if any)
+
+    >>> [getSeverity(None)[_] for _ in ("rating", "score", "vector")] == ["High", "7.5", "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N"]
+    True
+    >>> getSeverity("stacked", "user")["score"] == "8.8"
+    True
+    """
+
+    options = options or {}
+    authenticated = any(options.get(_) for _ in ("authType", "authCred", "authFile")) or re.search(r"(?i)(?:\A|\n|\\n)\s*Authorization:", options.get("headers") or "") is not None
+    privileges = LOGINS.get(login) or ("L" if authenticated else "N")
+    impact = "H" if change else "N"
+    score, score4 = CVSS_SCORES[bool(change)][privileges]
+
+    if login in LOGINS:
+        why = {"none": "Anybody can reach it, without a login", "user": "An ordinary account is needed to reach it", "admin": "An administrator's account is needed to reach it"}[login]
+    elif authenticated:
+        why = "Credentials were used for the scan, so a login is assumed to be needed"
+    elif options.get("cookie") or re.search(r"(?i)(?:\A|\n|\\n)\s*Cookie:", options.get("headers") or ""):
+        why = "No login is assumed. Cookies were used for the scan, so check this if they belong to a logged in user"
+    else:
+        why = "The scan was made without any login"
+
+    return {
+        "rating": _getRating(score), "score": score, "vector": "CVSS:3.1/AV:N/AC:L/PR:%s/UI:N/S:U/C:H/I:%s/A:%s" % (privileges, impact, impact),
+        "rating4": _getRating(score4), "score4": score4, "vector4": "CVSS:4.0/AV:N/AC:L/AT:N/PR:%s/UI:N/VC:H/VI:%s/VA:%s/SC:N/SI:N/SA:N" % (privileges, impact, impact),
+        "login": login if login in LOGINS else None,
+        "privileges": privileges,
+        "metrics": [
+            {"name": "Attack vector", "value": "Network", "why": "It is exploited by sending HTTP requests"},
+            {"name": "Attack complexity", "value": "Low", "why": "It works each time, without any special conditions"},
+            {"name": "Privileges required", "value": {"N": "None", "L": "Low", "H": "High"}[privileges], "why": why},
+            {"name": "User interaction", "value": "None", "why": "Nobody has to click on anything"},
+            {"name": "Scope", "value": "Unchanged", "why": "The application and its database count as one (as advised by FIRST)"},
+            {"name": "Confidentiality", "value": "High", "why": "Everything that the database account can read is exposed"},
+            {"name": "Integrity", "value": "High" if change else "None", "why": change or "Changing data was not shown, only reading"},
+            {"name": "Availability", "value": "High" if change else "None", "why": "Whoever can do that can delete the data or stop the database too" if change else "Stopping the service was not shown"},
+        ],
+        "note": "Only what was shown by the scan is counted." + ("" if change else " If the vulnerable statement itself changes data (i.e. INSERT, UPDATE or DELETE), the score is %s." % CVSS_SCORES[True][privileges][0]),
+    }
+
+def buildModel(jobs, login=None):
     """
     Merges results of all runs into a single structure
     """
@@ -1380,6 +1545,7 @@ def buildModel(jobs):
                             technique["payload"] = technique["payload"].replace(SLEEP_TIME_MARKER, str(job.values.get("timeSec") or defaults.timeSec))
             elif name in ("BANNER", "CURRENT_USER", "CURRENT_DB", "HOSTNAME", "IS_DBA", "DBMS_FINGERPRINT"):
                 if value not in (None, "", []):
+                    value = _unescape(value)
                     model["info"][name] = value
                     if target is not None:
                         target["info"][name] = value
@@ -1412,7 +1578,7 @@ def buildModel(jobs):
             elif name in ("SQL_QUERY", "OS_CMD", "FILE_READ") and entry:
                 entry["output"] = value if entry["output"] is None else ([entry["output"]] if not isinstance(entry["output"], list) else entry["output"]) + (value if isinstance(value, list) else [value])     # Note: e.g. multiple SQL statements
             elif value not in (None, "", [], {}):
-                model["lists"][name or "OTHER"] = value
+                model["lists"][name or "OTHER"] = _unescape(value)
 
         if job.kind == "proof" or job.values.get("proof"):
             for _ in log:
@@ -1461,6 +1627,9 @@ def buildModel(jobs):
     elif model["info"].get("WAF") and model["info"].get("IS_DBA") is False and not any(_.values.get("tamper") for _ in jobs):
         model["info"]["IS_DBA"] = None                                     # Note: blocked request looks the same as a negative answer
 
+    product = next((_ for _ in DBMS_DICT if re.search(r"(?i)\A%s\b" % re.escape(_), model["info"].get("DBMS") or "")), None)
+    model["can"] = dict((name, product is None or product in dbmses) for name, dbmses in (("file", FILE_DBMSES), ("os", COMMAND_DBMSES), ("passwords", HASH_DBMSES)))
+
     if jobs and any(jobs[0].values.get(_) for _ in MULTI_TARGET_DESTS):
         model["scope"] = getScope(jobs[0], scan, model["targets"])
 
@@ -1479,8 +1648,19 @@ def buildModel(jobs):
 
         if target["injections"]:
             target["admin"] = bool(target["info"].get("IS_DBA")) and re.search(r"(?i)\bsqlite\b", target["info"].get("DBMS_FINGERPRINT") or "") is None
-            rating, score, vector, authenticated = SEVERITIES[bool(model["info"].get("IS_DBA")) if len(model["targets"]) == 1 else target["admin"]]
-            target["severity"] = {"rating": rating, "score": score, "vector": vector, "note": "Estimated by assuming that no login is needed. If it is, the score is %s (PR:L)." % authenticated}
+            single = len(model["targets"]) == 1
+            techniques = set(_.get("technique") for injection in target["injections"] for _ in injection.get("data") or [] if isinstance(_, dict))
+            info = model["info"] if single else target["info"]
+            change = None
+
+            if "stacked queries" in techniques:
+                change = "Stacked queries work, so any statement can be run (e.g. UPDATE or DELETE)"
+            elif single and any(_["kind"] == "os" and _["output"] for _ in model["history"]):
+                change = "A command was run on the database server"
+            elif (info.get("IS_DBA") if single else target["admin"]) and re.search(ADMIN_WRITE_REGEX, info.get("DBMS") or info.get("DBMS_FINGERPRINT") or ""):
+                change = "The database account is an administrator, who can change data and files even from inside of a query"
+
+            target["severity"] = getSeverity(change, login, values)
 
     vulnerable = [_ for _ in model["targets"] if _["injections"]]
     if vulnerable:
@@ -1500,7 +1680,7 @@ def buildModel(jobs):
                 entry["status"] = "inconclusive" if entry["status"] == "clean" else entry["status"]
 
     for (db, name), result in rows.items():
-        _table(db, name).update({"loaded": len(result["rows"]), "next": None if result["complete"] else result["first"] + len(result["rows"]), "selected": result["selected"], "where": result["where"]})
+        _table(db, name).update({"loaded": len(result["rows"]), "next": None if result["complete"] else result["first"] + len(result["rows"]), "first": result["first"], "cracked": result["cracked"], "selected": result["selected"], "where": result["where"]})
 
     return model, rows
 
@@ -2067,7 +2247,7 @@ def createReport(workspace):
     out.append('</dl></header><div class="verdict">')
 
     if found:
-        _add('<div><div class="score %s">%s</div><div><b>%s</b><span>CVSS 3.1 base score, estimated</span></div></div>', severity["rating"], severity["score"], severity["rating"])
+        _add('<div><div class="score %s">%s</div><div><b>%s</b><span>CVSS 3.1 base score</span></div></div>', severity["rating"], severity["score"], severity["rating"])
         if proven:
             _add('<div><div class="score good">%s</div><div><b>Proven by sqlmap</b><span>%%s</span></div></div>' % _icon("proof", 38), "The database executed the injected SQL and returned the expected result")
         elif proof:
@@ -2084,11 +2264,12 @@ def createReport(workspace):
 
     _section("Summary")
     if found:
-        admin = info.get("IS_DBA") or any(_["admin"] for _ in found if multiple)
         _add("<p><b>%s</b></p><p>%s</p>", "sqlmap found %s%s." % (heading if multiple else "SQL injection in %s" % ("parameter '%s'" % names[0] if len(names) == 1 else "parameters %s" % ", ".join("'%s'" % _ for _ in names)), " and proved that it can be exploited" if proven else ""), model["impact"])
-        rows = [("Severity", "%s (%s)" % (severity["rating"], severity["score"])), ("CVSS 3.1 vector", severity["vector"]), ("Classification", ", ".join(ADVISORY["classification"]))]
+        rows = [("Severity", "%s (%s)" % (severity["rating"], severity["score"])), ("CVSS 3.1", severity["vector"]), ("CVSS 4.0", "%s (%s)  %s" % (severity["score4"], severity["rating4"], severity["vector4"])), ("Classification", ", ".join(ADVISORY["classification"]))]
         _table(("", ""), rows, "facts")
-        _add('<p class="muted">Rated %s%s, because the attacker gets %s. %s</p>', severity["rating"].lower(), " by the worst of them" if len(found) > 1 else "", "the privileges of a database administrator" if admin else "access to the data behind the application", severity["note"])
+        _add("<h3>How it was scored%s</h3>", " (the worst target)" if len(found) > 1 else "")
+        _table(("Metric", "Value", "Why"), [(_["name"], _["value"], _["why"]) for _ in severity["metrics"]], "metrics")
+        _add('<p class="muted">%s Check it with the calculators of FIRST: <a href="https://www.first.org/cvss/calculator/3-1#%s">3.1</a>, <a href="https://www.first.org/cvss/calculator/4-0#%s">4.0</a></p>', severity["note"], severity["vector"], severity["vector4"])
     elif direct and outcome["state"] != "connected":
         _add("<p><b>%s.</b></p><p>%s</p>", heading, outcome["reason"] or "")
     elif direct:
@@ -2219,16 +2400,22 @@ def _mergeRows(rows, job, value, info):
     where = job.values.get("dumpWhere")
     count = max([len(_ or []) for _ in columns.values()] or [0])
     page = [[(columns[name][i] if i < len(columns[name] or []) else None) for name in order] for i in range(count)]
-    complete = not job.values.get("limitStop") or count < job.values["limitStop"] - first + 1
+    complete = not job.stopped and (not job.values.get("limitStop") or count < job.values["limitStop"] - first + 1)
     key = (_dbName(value.get("db")), value.get("table"))
     existing = rows.get(key)
+
+    if job.stopped and not count:                                          # Note: otherwise it would look like the table is empty
+        return
+
+    cracked = job.kind == "crack" and not job.stopped
 
     if existing and existing["where"] == where and set(existing["columns"]) == set(order) and first == existing["first"] + len(existing["rows"]):
         mapping = [order.index(_) for _ in existing["columns"]]
         existing["rows"].extend([row[_] for _ in mapping] for row in page)
         existing["complete"] = complete
+        existing["cracked"] = cracked
     else:
-        rows[key] = {"columns": order, "rows": page, "first": first, "where": where, "selected": job.values["col"].split(",") if job.values.get("col") else None, "complete": complete}
+        rows[key] = {"columns": order, "rows": page, "first": first, "where": where, "selected": job.values["col"].split(",") if job.values.get("col") else None, "complete": existing["complete"] if existing and job.kind == "crack" else complete, "cracked": cracked}
 
 class Engine(object):
     """
@@ -2299,7 +2486,12 @@ class Engine(object):
         workspace = Workspace(self, options)
         # Note: by default, all other URLs of the same host would be skipped after the first injectable one
         answers = {"answers": ",".join(_ for _ in (options.get("answers"), "skip further tests=N") if _)} if options.get("bulkFile") else {}
-        workspace.add("scan", "Scan", answers, base=options)
+        base = dict(options)
+
+        if not workspace.multiple and not options.get("direct"):
+            workspace.overview = [_ for _ in OVERVIEW_OPTIONS if base.pop(_, None)]
+
+        workspace.add("scan", "Scan", answers, base=base)
         self.workspaces.append(workspace)
 
         return workspace

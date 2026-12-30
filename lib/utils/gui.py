@@ -32,6 +32,7 @@ from lib.utils.ui import createReport
 from lib.utils.ui import Engine
 from lib.utils.ui import getHistory
 from lib.utils.ui import getTampers
+from lib.utils.ui import LOGINS
 from lib.utils.ui import UIException
 from thirdparty import six
 from thirdparty.bottle.bottle import Bottle
@@ -244,7 +245,11 @@ def createApp(engine, tokens):
 
     @_api("/api/<id_>/stop")
     def stop(body, id_):
-        engine.get(id_).stop()
+        engine.get(id_).stop(body.get("job"))
+
+    @_api("/api/<id_>/login")
+    def setLogin(body, id_):
+        engine.get(id_).login = body["value"] if body.get("value") in LOGINS else None
 
     @_api("/api/<id_>/close")
     def close(body, id_):

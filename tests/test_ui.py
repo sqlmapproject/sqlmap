@@ -374,7 +374,7 @@ class TestParseTarget(unittest.TestCase):
 
 
 class _Job(object):
-    status, ended = "done", 1
+    status, ended, stopped, paused, background = "done", 1, False, False, False
 
     def __init__(self, kind, data, log=None, **values):
         self.jobid, self.label, self.kind, self.values = kind, kind, kind, values
@@ -607,6 +607,25 @@ class TestWorkspace(unittest.TestCase):
         workspace = self._workspace(url="http://t/?id=1", cookie="a=b", getDbs=True, flushSession=True, proof=True, trafficFile="t.txt", harFile="t.har")
         self.assertEqual(workspace.baseOptions(), {"url": "http://t/?id=1", "cookie": "a=b"})
 
+    def test_search_scope(self):
+        workspace = self._workspace(url="http://t/?id=1")
+        workspace.add = lambda kind, label, options: options
+        for dbs, expected in ((["shop", "mysql", "sys"], "shop"), (["a b"], None), ([], None), (["db%d" % _ for _ in range(100)], None)):
+            workspace.model = lambda: {"dbs": dbs, "info": {}}
+            options = workspace.action("search", value="password")
+            self.assertEqual((options.get("db"), options.get("excludeSysDbs")), (expected, None if expected else True))
+
+    def test_stopped_rows_are_not_complete(self):
+        rows = {}
+        for stopped, expected in ((True, False), (False, True)):
+            job = _Job("rows", [], limitStart=1, limitStop=50)
+            job.stopped = stopped
+            ui._mergeRows(rows, job, {"db": "a", "table": "b", "columns": {"id": ["1", "2"]}}, {"columns": {}})
+            self.assertEqual(rows[("a", "b")]["complete"], expected)
+        rows, job.stopped = {}, True
+        ui._mergeRows(rows, job, {"db": "a", "table": "b", "columns": {"id": []}}, {"columns": {}})
+        self.assertEqual(rows, {})
+
     def test_search_does_not_dump(self):
         workspace = self._workspace(url="http://t/?id=1", answers="foo=Y")
         workspace.add = lambda kind, label, options: options
@@ -637,21 +656,24 @@ class TestWorkspace(unittest.TestCase):
     def test_actions(self):
         workspace = self._workspace(url="http://t/?id=1")
         workspace.add = lambda kind, label, options: (label, options)
+        keep = "crack them via a dictionary-based attack=N"
         for arguments, label, expected in (
             (("overview",), "Basic information", ui.OVERVIEW_OPTIONS),
             (("databases",), "Databases", {"getDbs": True}),
             (("tables", "a"), "Tables of a", {"getTables": True, "db": "a"}),
-            (("tables", "SQLite_masterdb"), "Tables of current database", {"getTables": True}),
+            (("tables", "SQLite_masterdb"), "Tables of current database", {"getTables": True, "db": "CD"}),
             (("columns", "a", "t"), "Columns of a.t", {"getColumns": True, "db": "a", "tbl": "t"}),
             (("columns", None, "t"), "Columns of t", {"getColumns": True, "tbl": "t"}),
             (("count", "a"), "Row count of a", {"getCount": True, "db": "a"}),
             (("guess", "a"), "Guessing tables of a", {"commonTables": True, "db": "a"}),
             (("users",), "Users and privileges", {"getUsers": True, "getPrivileges": True, "getRoles": True}),
-            (("passwords",), "Password hashes", {"getPasswordHashes": True}),
-            (("rows", "a", "t"), "Rows 1-50 of a.t", {"dumpTable": True, "db": "a", "tbl": "t", "limitStart": 1, "limitStop": 50}),
-            (("rows", "a", "t", ["x", "y"], "x>1", "51", "10"), "Rows 51-60 of a.t", {"dumpTable": True, "db": "a", "tbl": "t", "limitStart": 51, "limitStop": 60, "col": "x,y", "dumpWhere": "x>1"}),
-            (("rows", "a", "t", None, None, 0, -5), "Rows 1-1 of a.t", {"dumpTable": True, "db": "a", "tbl": "t", "limitStart": 1, "limitStop": 1}),
-            (("rows", "a", "t", None, None, 1, 0), "Rows of a.t", {"dumpTable": True, "db": "a", "tbl": "t"}),
+            (("passwords",), "Password hashes", {"getPasswordHashes": True, "answers": "perform a dictionary-based attack=N"}),
+            (("rows", "a", "t"), "Rows 1-50 of a.t", {"dumpTable": True, "db": "a", "tbl": "t", "limitStart": 1, "limitStop": 50, "answers": keep}),
+            (("rows", "a", "t", ["x", "y"], "x>1", "51", "10"), "Rows 51-60 of a.t", {"dumpTable": True, "db": "a", "tbl": "t", "limitStart": 51, "limitStop": 60, "col": "x,y", "dumpWhere": "x>1", "answers": keep}),
+            (("crack", "a", "t", ["x", "y"], "x>1", 51, 10), "Cracking hashes from a.t", {"dumpTable": True, "db": "a", "tbl": "t", "limitStart": 51, "limitStop": 60, "col": "x,y", "dumpWhere": "x>1"}),
+            (("crack",), "Cracking password hashes", {"getPasswordHashes": True}),
+            (("rows", "a", "t", None, None, 0, -5), "Rows 1-1 of a.t", {"dumpTable": True, "db": "a", "tbl": "t", "limitStart": 1, "limitStop": 1, "answers": keep}),
+            (("rows", "a", "t", None, None, 1, 0), "Rows of a.t", {"dumpTable": True, "db": "a", "tbl": "t", "answers": keep}),
             (("search", None, None, None, None, 1, 0, "pass"), "Search for 'pass'", {"search": True, "col": "pass", "excludeSysDbs": True, "answers": "do you want to dump found=N"}),
             (("proof",), "Proof of exploitation", {"proof": True, "trafficFile": workspace.trafficFile}),
             (("sql", None, None, None, None, 1, 0, "SELECT 1"), "SELECT 1", {"sqlQuery": "SELECT 1"}),
@@ -681,9 +703,10 @@ class TestWorkspace(unittest.TestCase):
     def test_report(self):
         def _report(dba, *data, **options):
             log = options.pop("log", [])
+            dbms = options.pop("dbms", "PostgreSQL")
             options = dict({"url": "http://t/?id=1&token=abc", "cookie": "sid=def", "proxy": "http://10.1.1.1"}, **options)
             workspace = self._workspace(**options)
-            workspace.jobs = [_Job("scan", list(data) + ([("IS_DBA", dba)] if data else []), log, **options)]
+            workspace.jobs = [_Job("scan", list(data) + ([("IS_DBA", dba), ("DBMS_FINGERPRINT", "web server operating system: Linux\nback-end DBMS: %s" % dbms)] if data else []), log, **options)]
             workspace.jobs[0].started, workspace.jobs[0].ended, workspace.jobs[0].stopped = 1, 63, False
             workspace.model = lambda: ui.buildModel(workspace.jobs)[0]
             return ui.createReport(workspace)
@@ -698,7 +721,10 @@ class TestWorkspace(unittest.TestCase):
         for value in ("abc", "def", "10.1.1.1"):
             self.assertNotIn(value, command)
         self.assertNotIn("token=abc", report)
-        self.assertIn('<div class="score High">8.2</div>', _report(False, *data))
+        self.assertIn('<div class="score High">7.5</div>', _report(False, *data))
+        self.assertIn('<div class="score High">7.5</div>', _report(True, dbms="MySQL >= 5.0", *data))
+        self.assertIn('<div class="score High">7.5</div>', _report(True, dbms="PostgreSQL (CockroachDB fork)", *data))
+        self.assertIn('<div class="score Medium">6.5</div>', _report(False, headers="Authorization: Bearer x", *data))
         self.assertIn("Nothing found by sqlmap", _report(False))
         self.assertIn("tamper script", _report(False, log=[("INFO", "bypassed the WAF/IPS by using tamper script 'space2comment' (with a non-scanner User-Agent)")], *data))
         self.assertNotIn("1 min 2 s", _report(False, log=[("INFO", "resuming back-end DBMS 'mysql' ")], *data))
@@ -719,10 +745,37 @@ class TestWorkspace(unittest.TestCase):
             model = ui.buildModel([_Job("scan", target, log, url="http://t/?id=1")])[0]
             self.assertEqual(model["targets"][0]["injections"][0]["data"][0]["request"]["curl"], expected)
 
+    def test_severity(self):
+        # Note: base score equations from the CVSS v3.1 specification (scope unchanged)
+        def _score(vector):
+            metrics = dict(_.split(":") for _ in vector.split("/")[1:])
+            impact = 1.0
+            for _ in "CIA":
+                impact *= 1 - {"H": 0.56, "L": 0.22, "N": 0}[metrics[_]]
+            total = 6.42 * (1 - impact) + 8.22 * 0.85 * 0.77 * {"N": 0.85, "L": 0.62, "H": 0.27}[metrics["PR"]] * 0.85
+            value = int(round(min(total, 10) * 100000))
+            return "%.1f" % (value / 100000.0 if value % 10000 == 0 else (value // 10000 + 1) / 10.0)
+
+        for change in (None, "x"):
+            for login, privileges in ((None, "N"), ("none", "N"), ("user", "L"), ("admin", "H")):
+                severity = ui.getSeverity(change, login)
+                self.assertEqual(severity["score"], _score(severity["vector"]))
+                self.assertEqual(severity["privileges"], privileges)
+                self.assertIn("/PR:%s/" % privileges, severity["vector4"])
+                self.assertEqual("/VI:H/" in severity["vector4"], bool(change))
+        for options, privileges in (({"headers": "X: y\nAuthorization: Bearer z"}, "L"), ({"authCred": "a:b"}, "L"), ({"cookie": "a=b"}, "N"), ({"headers": "X-Authorization: y"}, "N")):
+            self.assertEqual(ui.getSeverity(None, None, options)["privileges"], privileges)
+        self.assertEqual(ui.getSeverity(None, "none", {"authCred": "a:b"})["privileges"], "N")
+
+        target = ("TARGET", {"url": "http://t/", "query": "id=1", "data": None})
+        for technique, expected in (("stacked queries", "9.8"), ("time-based blind", "7.5")):
+            job = _Job("scan", [target, ("TECHNIQUES", [{"place": "GET", "parameter": "id", "data": [{"technique": technique}]}])])
+            self.assertEqual(ui.buildModel([job])[0]["severity"]["score"], expected)
+
     def test_severity_of_multiple_targets(self):
         data = []
         for name, admin in (("a", False), ("b", True), ("c", False)):
-            data.extend([("TARGET", {"url": "http://t/%s" % name, "query": "id=1", "data": None}), ("TECHNIQUES", [{"place": "GET", "parameter": "id", "data": []}]), ("IS_DBA", admin)])
+            data.extend([("TARGET", {"url": "http://t/%s" % name, "query": "id=1", "data": None}), ("TECHNIQUES", [{"place": "GET", "parameter": "id", "data": []}]), ("IS_DBA", admin), ("DBMS_FINGERPRINT", "web server operating system: Linux\nback-end DBMS: PostgreSQL")])
         model = ui.buildModel([_Job("scan", data, bulkFile="x")])[0]
         self.assertEqual([_["severity"]["rating"] for _ in model["targets"]], ["High", "Critical", "High"])
         self.assertEqual(model["severity"]["rating"], "Critical")
@@ -895,6 +948,46 @@ class TestJobs(unittest.TestCase):
         self.assertEqual((self.engine.workspaces, api.DataStore.tasks), ([], {}))
         self.assertFalse(os.path.exists(first.process.config))
 
+    def test_stop_of_a_single_run(self):
+        workspace = self._workspace(url="http://t/?id=1")
+        first = workspace.action("databases")
+        workspace.action("tables")
+        workspace.tick()
+        workspace.stop(first.jobid)
+        self.assertEqual(self._status(workspace), ["stopping", "queued"])
+        first.process.returncode = 1
+        workspace.tick()
+        self.assertEqual(self._status(workspace), ["stopped", "running"])
+
+    def test_background(self):
+        # basic information is retrieved after the scan and gives way to everything else
+        workspace = self._workspace(url="http://t/?id=1")
+        workspace.overview = ["getBanner", "getCurrentUser", "getDbs"]
+        scan = workspace.add("scan", "Scan", {"url": "http://t/?id=1"})
+        workspace.tick()
+        for kind, value in ((0, {"url": "http://t/", "query": "id=1", "data": None}), (1, [{"place": "GET", "parameter": "id", "data": [{"technique": "time-based blind", "payload": "1"}]}])):
+            api.DataStore.current_db.execute("INSERT INTO data VALUES(NULL, ?, ?, ?, ?)", (scan.taskid, 1, kind, json.dumps(value)))
+        self.assertTrue(workspace.slow)
+        scan.process.returncode = 0
+        workspace.tick()
+        jobs = workspace.jobs[1:]
+        self.assertEqual([[_ for _ in ("getBanner", "getCurrentUser", "getDbs") if _ in job.values] for job in jobs], [["getCurrentUser"], ["getDbs"], ["getBanner"]])
+        self.assertTrue(all(_.background for _ in jobs))
+        self.assertEqual(self._status(workspace), ["done", "running", "queued", "queued"])
+
+        process = jobs[0].process
+        asked = workspace.action("tables")
+        workspace.tick()
+        self.assertEqual((process.signals, asked.status), (["terminate"], "queued"))
+        process.returncode = 1
+        workspace.tick()
+        self.assertEqual(self._status(workspace), ["done", "queued", "queued", "queued", "running"])
+        asked.process.returncode = 0
+        workspace.tick()
+        self.assertEqual(self._status(workspace), ["done", "running", "queued", "queued", "done"])
+        workspace.stop()
+        self.assertEqual(self._status(workspace), ["done", "stopping", "stopped", "stopped", "done"])
+
     def test_model_is_refreshed(self):
         workspace = self._workspace(url="http://t/?id=1")
         job = workspace.action("rows", "shop", "users", limit=0)
@@ -937,7 +1030,8 @@ class TestJobs(unittest.TestCase):
         self.engine.groups = [{"options": [{"dest": "url", "flag": "--url", "type": "string", "default": None}, {"dest": "getDbs", "flag": "--dbs", "type": "bool", "default": None}]}]
         self.assertRaises(ui.UIException, self.engine.scan, {"getDbs": True})
         workspace = self.engine.scan({"url": "http://t/", "getDbs": True})
-        self.assertEqual([(_.kind, _.values) for _ in workspace.jobs], [("scan", {"url": "http://t/", "getDbs": True})])
+        self.assertEqual([(_.kind, _.values) for _ in workspace.jobs], [("scan", {"url": "http://t/"})])
+        self.assertEqual(workspace.overview, ["getDbs"])
         self.assertIs(self.engine.get(workspace.id), workspace)
         self.assertRaises(ui.UIException, self.engine.get, "foo")
 
