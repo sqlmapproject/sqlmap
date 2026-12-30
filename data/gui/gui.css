@@ -340,6 +340,12 @@ a { color: var(--accent); }
 .audit { border-top: 1px solid var(--line); padding: 7px 16px; min-height: 42px; display: grid; grid-template-columns: 170px 110px 1fr auto; gap: 14px; align-items: center; }
 .audit button { padding: 2px 10px; font-size: 12.5px; }
 .scope { border-top: 1px solid var(--line); padding: 7px 16px; min-height: 42px; display: flex; gap: 14px; align-items: center; }
+.counted { padding-right: 16px; }
+.counted h2 { padding: 11px 16px; }
+.choice button { display: flex; gap: 14px; align-items: center; width: 100%; padding: 12px 16px; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; text-align: left; }
+.choice button:hover:not(:disabled) { background: var(--raised); }
+.choice .grow { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; } .choice .icon { color: var(--muted); margin: 0; }
+.choice > p { padding: 12px 16px; border-top: 1px solid var(--line); }
 .scope button { padding: 2px 10px; font-size: 12.5px; }
 .checks { display: flex; flex-wrap: wrap; gap: 5px; }
 .check-kind { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--line); border-radius: 99px; padding: 1px 9px; font-size: 12px; color: var(--muted); }

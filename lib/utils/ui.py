@@ -1805,7 +1805,7 @@ def buildModel(jobs, login=None, language=None):
     Merges results of all runs into a single structure
     """
 
-    model = {"targets": [], "info": {}, "dbs": [], "tables": {}, "listed": [], "found": None, "proof": None, "severity": None, "impact": None, "bypass": {}, "url": None, "outcome": None, "advisory": mergeAdvisory([SQL]), "sql": False, "sources": {}, "abilities": {}, "notes": [], "hints": [], "looks": [], "behind": None, "heading": None, "scope": [], "audit": [], "lists": {}, "history": [], "warnings": [], "statement": None, "remedy": None, "retest": None}
+    model = {"targets": [], "info": {}, "dbs": [], "tables": {}, "listed": [], "found": None, "proof": None, "severity": None, "impact": None, "bypass": {}, "url": None, "outcome": None, "advisory": mergeAdvisory([SQL]), "sql": False, "sources": {}, "abilities": {}, "notes": [], "hints": [], "looks": [], "behind": None, "heading": None, "scope": [], "total": None, "audit": [], "lists": {}, "history": [], "warnings": [], "statement": None, "remedy": None, "retest": None}
     rows = {}
     files = {}
     retests = OrderedDict()
@@ -2068,6 +2068,7 @@ def buildModel(jobs, login=None, language=None):
 
     if jobs and any(jobs[0].values.get(_) for _ in MULTI_TARGET_DESTS):
         model["scope"] = getScope(jobs[0], scan, model["targets"])
+        model["total"] = next((int(_.group(1)) for _ in (re.search(SCOPE_REGEX, item["message"]) for item in reversed(scan)) if _ and _.group(1) != '?'), None)
 
     if jobs:
         model["url"] = maskSecrets(jobs[0].values["url"]) if jobs[0].values.get("url") else None

@@ -595,6 +595,7 @@ class TestModel(unittest.TestCase):
             model = ui.buildModel([_Job("scan", data, log, bulkFile=filename)])[0]
         finally:
             os.remove(filename)
+        self.assertEqual(model["total"], 4)
         self.assertEqual([(_["status"], _["message"], _["index"]) for _ in model["scope"]], [("clean", None, None), ("failed", "unable to connect", None), ("injectable", None, 0), ("skipped", None, None), ("untested", None, None)])
         self.assertEqual(model["outcome"]["state"], "vulnerable")
 

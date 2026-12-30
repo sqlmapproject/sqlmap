@@ -223,9 +223,9 @@ function ago(time) {
 }
 
 // Scan always starts with its findings (NOTE: some other tab could be left opened)
-async function launch(path, body) {
+async function launch(path, body, tab) {
   const { id } = await api(path, body);
-  S.tab = "findings";
+  S.tab = tab || "findings";
   show(id);
 }
 
@@ -760,7 +760,18 @@ function workspace() {
 function updateWorkspace() {
   if (!S.active) return;
   if (!tabsOf(S.active).some(_ => _[0] === S.tab)) return openTab("findings");
+  if (S.active.multiple && ["data", "sql", "system"].includes(S.tab)) return updateChoice();
   ({ findings: updateFindings, data: updateData, sql: updateSql, system: updateSystem, log: updateLog })[S.tab]();
+}
+
+// Everything apart from the findings belongs to a single target
+function updateChoice() {
+  const { model, jobs } = S.active, busy = ["queued", "running", "stopping"].includes(jobs[0].status), items = model.targets.filter(target => target.injections.some(_ => S.tab === "data" || !_.engine));
+  paint($("pane"), [S.tab, items, busy], () => h("div", { class: "page" }, h("section", { class: "card choice" }, h("h2", {}, !items.length ? "Nothing to pick from yet" : { data: "Whose data?", sql: "Where to run SQL?", system: "Which server?" }[S.tab]),
+    items.length ? items.map(target => h("button", { disabled: busy, title: "Opens it as a separate target. Everything that is already known gets reused", onclick: once(() => launch(S.view + "/explore", { index: model.targets.indexOf(target) }, S.tab)) },
+      h("span", { class: "severity " + target.severity.rating, title: target.severity.rating }, target.severity.score), h("span", { class: "grow" }, h("span", { class: "mono" }, target.shown.url), h("span", { class: "small muted" }, [...new Set(target.injections.map(_ => _.name || "SQL injection"))].join(", ") + " in " + [...new Set(target.injections.map(_ => _.parameter || _.place))].join(", "))), icon("arrow", 16)))
+      : h("p", { class: "muted" }, "Vulnerable targets show up in here once they are found."),
+    busy && items.length > 0 && h("p", { class: "small muted" }, "Available when the scan is over."))));
 }
 
 const AUDIT = { injectable: "injectable", clean: "not injectable", skipped: "skipped", incomplete: "not finished", untested: "not tested", failed: "could not be tested", inconclusive: "inconclusive" };
@@ -792,6 +803,7 @@ function follow(scan, lines) {
   for (const { id, message, level } of lines) {
     if (id <= state.last || level === "OUTPUT") continue;
     state.last = id;
+    if (/^\[\d+\/(\d+|\?)\] (URL|Form):/.test(message)) Object.assign(state, { stage: 0, found: [] });  // next one of the targets
     (scan.stages || STAGES).forEach(([, regex], i) => { if (regex.test(message)) state.stage = Math.max(state.stage, i); });
     const match = /parameter '([^']+)' (appears to be|is) '(.+)' injectable/.exec(message);
     const other = /parameter '([^']+)' is vulnerable to (.+?) \(/.exec(message);
@@ -902,11 +914,11 @@ function updateFindings() {
   const feed = busy && log.job === scan.id ? log.lines.filter(_ => _.level !== "OUTPUT" && _.level !== "DEBUG").slice(-12) : [], progress = busy && log.job === scan.id ? follow(scan, log.lines) : null;
   paint($("findings"), [model, busy, more, scan.id, proving, checking, working("overview"), scan.status, progress && [progress.stage, progress.found.length]], () => {
     const found = model.targets.filter(_ => _.injections.length), out = [], aside = [], info = model.info, direct = !!options.direct && Object.keys(info).length > 0, usable = (found.length || options.direct) && !multiple && !busy;
-    const hits = progress ? [...new Set(progress.found.map(_ => _[0]))] : [], total = model.scope.length, [state, badge, heading] = found.length ? ["bad", "Vulnerable", multiple && Math.max(total, found.length) > 1 ? model.advisory.name + " in " + found.length + " of " + plural(Math.max(total, found.length), "target") : model.heading]
+    const hits = progress ? [...new Set(progress.found.map(_ => _[0]))] : [], total = model.scope.length, all = Math.max(total, found.length, busy ? model.total || 0 : 0), [state, badge, heading] = found.length ? ["bad", "Vulnerable", multiple && all > 1 ? model.advisory.name + " in " + found.length + " of " + plural(all, "target") : model.heading]
       : direct ? ["good", "Connected", "Connected to " + (info.DBMS || "the database")] : { running: ["busy", scan.status === "queued" ? "Queued" : "Scanning", scan.status === "queued" ? "Waiting for its turn\u2026" : hits.length ? (hits.length === 1 ? "Parameter " : "Parameters ") + hits.join(", ") + (hits.length === 1 ? " looks" : " look") + " injectable" : "Looking for a way in\u2026"], stopped: ["", "Stopped", "Stopped before the end"], failed: ["warn", "Not tested", options.direct ? "Couldn't connect" : "The target couldn't be tested"], inconclusive: ["warn", "Inconclusive", "Nothing found, but don't rely on it"] }[outcome.state] || ["good", "Nothing found", others ? "None of the flaws found" : "No SQL injection found"];
     const danger = found.length > 0, target = found[0] || model.targets[0] || { data: options.data };
     const hero = h("section", { class: "hero " + state + (scan.status === "queued" ? " queued" : "") }, h("div", { class: "mark" }, icon({ bad: "bug", good: "proof", busy: scan.status === "queued" ? "clock" : hits.length ? "bug" : "search", warn: "alert" }[state] || "stop", 30)), h("div", { class: "grow" }, h("h1", {}, heading), !(danger && multiple) && h("p", { class: "mono url" }, options.direct || multiple ? null : h("b", { class: "verb method " + methodOf(options, target).toLowerCase() }, methodOf(options, target)), (target.shown && model.targets.length === 1 && target.shown.url) || model.url || title),
-      h("div", { class: "row tags" }, danger ? [h("span", { class: "severity " + model.severity.rating, title: model.severity.vector }, model.severity.rating + " " + model.severity.score), S.active.model.advisory.classification.map(_ => h("span", { class: "badge" }, _)), model.retest && ["fixed", "vulnerable"].includes(model.retest.state) && h("button", { class: "badge " + (model.retest.state === "fixed" ? "good" : "bad"), title: "Scanned again from scratch " + ago(model.retest.time), onclick: () => document.querySelector("#fix .verdict").scrollIntoView({ block: "center" }) }, model.retest.state === "fixed" ? "Fixed since then" : "Not fixed yet"), model.proof && model.proof.proven && [h("button", { class: "badge good", title: "Show the proof", onclick: () => $("proof").scrollIntoView({ block: "start" }) }, "Proven by sqlmap"), h("span", { class: "small muted" }, proofFacts(model.proof.text))], !(model.proof && model.proof.proven) && h("span", { class: "small muted" }, "Found by sqlmap " + S.version)] : h("span", { class: "badge " + (state === "bad" ? "" : state) }, badge), hits.length > 0 && h("span", { class: "small muted" }, "Trying the other techniques too. Everything shows up here on its own"))),
+      h("div", { class: "row tags" }, danger ? [h("span", { class: "severity " + model.severity.rating, title: model.severity.vector }, model.severity.rating + " " + model.severity.score), S.active.model.advisory.classification.map(_ => h("span", { class: "badge" }, _)), model.retest && ["fixed", "vulnerable"].includes(model.retest.state) && h("button", { class: "badge " + (model.retest.state === "fixed" ? "good" : "bad"), title: "Scanned again from scratch " + ago(model.retest.time), onclick: () => document.querySelector("#fix .verdict").scrollIntoView({ block: "center" }) }, model.retest.state === "fixed" ? "Fixed since then" : "Not fixed yet"), model.proof && model.proof.proven && [h("button", { class: "badge good", title: "Show the proof", onclick: () => $("proof").scrollIntoView({ block: "start" }) }, "Proven by sqlmap"), h("span", { class: "small muted" }, proofFacts(model.proof.text))], !(model.proof && model.proof.proven) && h("span", { class: "small muted" }, "Found by sqlmap " + S.version)] : h("span", { class: "badge " + (state === "bad" ? "" : state) }, badge), (hits.length > 0 || danger && busy && multiple) && h("span", { class: "small muted" }, (danger && multiple ? "Testing the other targets" : "Trying the other techniques") + " too. Everything shows up here on its own"))),
       h("div", { class: "actions" }, !busy && h("button", { class: danger ? "primary" : null, disabled: proving, title: proving ? "Wait for the proof to finish" : "One HTML file with the findings, proof and advice. Retrieved values are left out", onclick: guard(async () => save("sqlmap-report-" + slug(title) + "-" + today() + ".html", (await api(S.view + "/report")).content, "text/html")) }, icon("download"), "Save report"),
         danger && !busy && model.remedy && h("button", { title: "Vulnerable and fixed code, and everything else to be done", onclick: () => $("fix").scrollIntoView({ behavior: "smooth", block: "start" }) }, icon("proof"), "How to fix it"),
         h("button", { class: "plain", onclick: () => edit(options, looksOf(S.active)) }, icon("edit"), "Edit and rescan")));
@@ -921,7 +933,7 @@ function updateFindings() {
     if (danger && !multiple && !busy) out.push(attackPath(model, options, target));
 
     if (model.looks.length > 1 && (busy || more)) out.push(lookCard(model));
-    if (progress && scan.status !== "queued") out.push(h("section", { class: "stack" }, !multiple && !options.direct && h("ol", { class: "steps" }, scan.stages.map(([name], i) => h("li", { class: i < progress.stage ? "done" : i === progress.stage ? "now" : "" }, h("span", { class: "bullet" }, i < progress.stage ? icon("check", 12) : i + 1), name))),
+    if (progress && scan.status !== "queued" && (progress.found.length || !multiple && !options.direct)) out.push(h("section", { class: "stack" }, !multiple && !options.direct && h("ol", { class: "steps" }, scan.stages.map(([name], i) => h("li", { class: i < progress.stage ? "done" : i === progress.stage ? "now" : "" }, h("span", { class: "bullet" }, i < progress.stage ? icon("check", 12) : i + 1), name))),
       progress.found.length > 0 && h("div", { class: "card" }, h("h2", {}, "Found so far"), progress.found.map(([parameter, name]) => h("div", { class: "hit" }, h("span", { class: "badge bad" }, parameter), h("span", { class: "small" }, name))))));
 
     if (usable) {
@@ -943,7 +955,7 @@ function updateFindings() {
     const failure = !model.proof && !proving && jobs.some(_ => _.kind === "proof" && _.status !== "stopped") && (model.warnings.find(_ => jobs.some(job => job.id === _.id && job.kind === "proof")) || { message: "No proof was produced. See the log for details." });
     if (failure) out.push(h("div", { class: "note" }, h("p", {}, failure.message)));
 
-    if (total) out.push(h("section", { class: "card" }, h("h2", {}, "Targets"), model.scope.map(_ => h("div", { class: "scope" }, h("div", { class: "grow" }, h("div", { class: "mono ellipsis", title: _.url }, _.url), _.message && h("div", { class: "small muted" }, _.message)), h("span", { class: "small " + _.status }, busy && _.status === "incomplete" ? "testing\u2026" : _.index !== null && model.targets[_.index] ? [...new Set(model.targets[_.index].injections.map(_ => _.name || "SQL injection"))].join(", ") : AUDIT[_.status]),
+    if (total) out.push(h("section", { class: "card" }, busy && model.total > 1 && scan === jobs[0] ? h("div", { class: "row counted" }, h("h2", { class: "grow" }, "Targets"), h("span", { class: "small muted" }, total + " of " + model.total), h("progress", { max: model.total, value: total - 1, "aria-label": "Tested targets" })) : h("h2", {}, "Targets"), model.scope.map(_ => h("div", { class: "scope" }, h("div", { class: "grow" }, h("div", { class: "mono ellipsis", title: _.url }, _.url), _.message && h("div", { class: "small muted" }, _.message)), h("span", { class: "small " + _.status }, busy && _.status === "incomplete" ? "testing\u2026" : _.index !== null && model.targets[_.index] ? [...new Set(model.targets[_.index].injections.map(_ => _.name || "SQL injection"))].join(", ") : AUDIT[_.status]),
       _.index !== null && !busy && h("button", { onclick: once(() => launch(S.view + "/explore", { index: _.index })) }, "Explore")))));
 
     for (const target of found) out.push(h("section", { class: "stack" },
@@ -1039,7 +1051,7 @@ function updateData() {
   }
 
   paint($("tree"), [dbs, model.tables, model.listed, model.found, S.open, S.filter, S.db, S.table, active, injectable(), values], () => {
-    if ((!injectable() && !sources.length) || multiple) return h("p", { class: "sub" }, multiple ? "Pick one of the targets in Findings." : "Available once the target turns out to be injectable.");
+    if (!injectable() && !sources.length) return h("p", { class: "sub" }, "Available once the target turns out to be injectable.");
     const needle = S.filter.toLowerCase(), found = model.found;
     return [found && [h("div", { class: "sub heading" }, "Columns like \u201c" + found.value + "\u201d" + (found.items.length ? "" : ["queued", "running"].includes(found.status) ? ": searching\u2026" : found.status === "stopped" ? ": stopped" : ": " + (found.message || "none found"))),
       found.items.map(_ => h("button", { class: "item", title: fullName(_.db, _.table) + "." + _.column, onclick: () => { S.open[_.db] = true; pick(_.db, _.table); } }, h("span", { class: "ellipsis" }, fullName(_.db, _.table)), h("span", { class: "count" }, _.column))), h("div", { class: "sub heading" }, "Databases")], dbs.map(db => {
@@ -1081,10 +1093,9 @@ function updateSheet() {
   if (!info) {
     gridSerial++;
     paint($("bar"), "none", () => []); $("bar").hidden = true;
-    const several = S.active.multiple;
-    const finding = !several && injectable() && working("tables") && !S.active.model.listed.length || !S.active.model.info.CURRENT_DB && working("overview");
+    const finding = injectable() && working("tables") && !S.active.model.listed.length || !S.active.model.info.CURRENT_DB && working("overview");
     const worth = Object.entries(S.active.model.tables).filter(([db]) => db === S.active.model.info.CURRENT_DB || !SYSTEM_DBS.test(db)).flatMap(([db, tables]) => Object.keys(tables).filter(_ => SENSITIVE.test(_) && !SYSTEM_TABLES.test(_)).map(_ => [db, _])).slice(0, 12);
-    paint($("grid"), ["none", injectable(), several, finding, slow(), worth], () => several || !injectable() ? h("div", { class: "empty" }, icon("table", 40), h("h2", {}, several ? "Pick a target first" : "Nothing to browse yet"), h("p", { class: "muted" }, several ? "Data belongs to a single target. Use Explore next to the one of interest." : "Databases and tables show up in here once SQL injection is found."), h("button", { onclick: () => openTab("findings") }, "Go to Findings"))
+    paint($("grid"), ["none", injectable(), finding, slow(), worth], () => !injectable() ? h("div", { class: "empty" }, icon("table", 40), h("h2", {}, "Nothing to browse yet"), h("p", { class: "muted" }, "Databases and tables show up in here once SQL injection is found."), h("button", { onclick: () => openTab("findings") }, "Go to Findings"))
       : finding ? h("div", { class: "empty" }, icon("table", 40), h("h2", {}, "Looking for tables\u2026"), h("p", { class: "muted" }, slow() ? "Only a time-based technique works here, so names are read letter by letter and that takes minutes. They show up on the left as they come. Everything else can be used in the meantime, and nothing is lost if you stop it." : "They show up on the left."))
       : h("div", { class: "empty" }, icon("table", 40), h("h2", {}, "Pick a table"), h("p", { class: "muted" }, "Open a database on the left and choose a table. Only what you open is retrieved from the target, so nothing is dumped behind your back."), worth.length > 0 && h("div", { class: "row" }, h("span", { class: "small muted" }, "Worth a look:"), worth.map(([db, name]) => h("button", { class: "chip", title: fullName(db, name), onclick: () => { S.open[db] = true; pick(db, name); } }, name)))));
     return;
@@ -1271,7 +1282,7 @@ function updateSql() {
 
 function updateHistory(kinds) {
   const items = S.active.model.history.filter(_ => kinds.includes(_.kind)).reverse();
-  paint($("history"), [items, S.active.model.warnings, blocked(), items.map(_ => Object.keys(S.files[S.view + "/" + _.id] || {}))], () => blocked() ? h("p", { class: "muted" }, S.active.multiple ? "Pick one of the targets in Findings first." : "Available once the target turns out to be injectable.")
+  paint($("history"), [items, S.active.model.warnings, blocked(), items.map(_ => Object.keys(S.files[S.view + "/" + _.id] || {}))], () => blocked() ? h("p", { class: "muted" }, "Available once the target turns out to be injectable.")
     : S.active.model.info.NO_USERS && !kinds.includes("sql") && !Object.keys(S.active.model.abilities).length ? h("div", { class: "empty" }, icon("terminal", 40), h("h2", {}, "No server to look at"), h("p", { class: "muted" }, "SQLite is just a file used by the application, so there are no accounts, files or commands to get to."), h("div", { class: "row" }, h("button", { onclick: () => openTab("data") }, icon("data"), "Browse data"), h("button", { onclick: () => openTab("sql", "sql") }, icon("sql"), "Run SQL")))
     : items.map(item => { const warning = item.output === null && S.active.model.warnings.find(_ => _.id === item.id); return h("div", { class: "entry " + item.kind }, h("header", {}, icon({ sql: "sql", os: "terminal", file: "file" }[item.kind]), h("code", { class: "grow ellipsis", title: item.input }, item.kind === "sql" ? sql(item.input) : item.input), item.output !== null && item.kind === "file" ? (S.files[S.view + "/" + item.id] || {}).bytes && h("button", { class: "plain small", onclick: () => save(item.input.split(/[\\/]/).pop() || "file", S.files[S.view + "/" + item.id].bytes, "application/octet-stream") }, "Save") : item.output !== null && item.output.length > 0 && h("button", { class: "plain small", onclick: () => copy([].concat(item.output).join("\n"), "Output") }, "Copy"), item.warnings > 0 && h("button", { class: "plain small", onclick: () => { S.job = item.id; openTab("log"); } }, plural(item.warnings, "warning"))), warning ? h("pre", { class: "CRITICAL" }, warning.message) : output(item)); }));
 }
