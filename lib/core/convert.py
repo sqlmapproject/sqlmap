@@ -419,6 +419,8 @@ def decodeBase64(value, binary=True, encoding=None):
     True
     >>> decodeBase64("MTIzNA==") == b"1234"
     True
+    >>> decodeBase64("MTIzNA=") == b"1234"
+    True
     """
 
     if value is None:
@@ -426,9 +428,11 @@ def decodeBase64(value, binary=True, encoding=None):
 
     padding = b'=' if isinstance(value, bytes) else '='
 
-    # Reference: https://stackoverflow.com/a/49459036
-    if not value.endswith(padding):
-        value += 3 * padding
+    # Note: strip any existing padding first, as a partially padded value
+    # (e.g. "MTIzNA=" with one of the two "=" missing) would otherwise be
+    # passed through as-is and rejected for incorrect padding
+    value = value.rstrip(padding)
+    value += (-len(value) % 4) * padding
 
     # Reference: https://en.wikipedia.org/wiki/Base64#URL_applications
     # Reference: https://perldoc.perl.org/MIME/Base64.html
