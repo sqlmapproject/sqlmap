@@ -519,10 +519,12 @@ def _setHashDB():
         try:
             if target not in kb.flushed:
                 logger.info("flushing session data of the current target")
-                hashDBWrite(HASHDB_KEYS.MILESTONE, randomStr())
-                conf.hashDB.flush()
                 kb.flushed.add(target)
-            conf.hashDB.milestone = hashDBRetrieve(HASHDB_KEYS.MILESTONE)
+                conf.hashDB.milestone = kb.milestone = randomStr()
+                if conf.direct:
+                    storeMilestone()
+            else:
+                conf.hashDB.milestone = hashDBRetrieve(HASHDB_KEYS.MILESTONE)
             return
         except SqlmapConnectionException:                                   # Note: unusable session file
             conf.hashDB = None
@@ -551,6 +553,17 @@ def _setHashDB():
 
     conf.hashDB = HashDB(conf.hashDBFile)
     conf.hashDB.milestone = hashDBRetrieve(HASHDB_KEYS.MILESTONE)
+
+def storeMilestone():
+    """
+    Abandons the old session data of the current target (Note: only once the target responds, as otherwise it would be lost for nothing)
+    """
+
+    if kb.milestone:
+        conf.hashDB.milestone = None                                        # Note: that one itself has to be found without knowing it
+        hashDBWrite(HASHDB_KEYS.MILESTONE, kb.milestone)
+        conf.hashDB.flush()
+        conf.hashDB.milestone, kb.milestone = kb.milestone, None
 
 def _resumeHashDBValues():
     """

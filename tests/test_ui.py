@@ -714,6 +714,67 @@ class TestRemedy(unittest.TestCase):
             self.assertEqual(model["retest"]["state"], state)
             self.assertEqual(len(model["targets"][0]["injections"]), 1)
 
+    def test_retest_doubts(self):
+        # nothing found in some other page (e.g. maintenance one), or behind a filter, doesn't mean that it is fixed
+        jobs = self._jobs("id=1", "id", "id=1 AND 1=1")
+        jobs[0]._data.insert(0, {"type_name": "PAGE", "status": 1, "value": {"url": "http://t/product.php?id=1", "words": list(range(20))}})
+        clean = [("CRITICAL", "all tested parameters do not appear to be injectable.")]
+        rounds = []
+        for words, log, state in (
+            (range(5, 25), [], "fixed"),
+            (range(50, 60), [], "inconclusive"),
+            (range(20), [("WARNING", "false positive or unexploitable injection point detected")], "inconclusive"),
+            (range(20), [("WARNING", "HTTP error codes detected during run:\n403 (Forbidden) - 92 times")], "inconclusive"),
+            (range(20), [("WARNING", "HTTP error codes detected during run:\n403 (Forbidden) - 2 times")], "fixed"),
+            (range(20), [("WARNING", "the page asks for a login. If it should")], "inconclusive"),
+        ):
+            retest = _Job("retest", [("PAGE", {"url": "http://t/product.php?id=1", "words": list(words)})], log + clean, outputDir=str(len(rounds)))
+            rounds.append(retest)
+            model = ui.buildModel(jobs + rounds)[0]
+            self.assertEqual((model["retest"]["state"], bool(model["retest"]["reason"])), (state, state != "fixed"))
+        self.assertEqual([_["state"] for _ in model["retests"]], ["fixed"] + 3 * ["inconclusive"] + ["fixed", "inconclusive"])
+
+    def test_doubts(self):
+        # negative result means something only if the target was really tested
+        stable = "testing if the target URL content is stable"
+        changed = "the target page is not the same any more as at the beginning (e.g. expired session or blocked access), so this result can not be trusted"
+        redirect = "got a 302 redirect to 'http://t/login'. Do you want to follow? [Y/n] Y"
+        for log, kind in (
+            ([stable], None),
+            ([stable, changed], "changed"),
+            ([stable, redirect, changed], "redirect"),
+            ([redirect, stable], "redirect"),
+            (["POST parameter 'csrf' appears to hold an anti-CSRF token. Do you want sqlmap to automatically update it in further requests? [y/N] N", stable], "token"),
+            ([stable, "heuristic (basic) test shows that GET parameter 'id' might be SQL injectable"], "unconfirmed"),
+        ):
+            self.assertEqual((ui._getDoubt(log, "http://t/a?id=1") or {}).get("kind"), kind)
+
+        def _outcome(log, **kwargs):
+            job = _Job("scan", [], log, url="http://t/a?id=1")
+            job.__dict__.update(kwargs)
+            return ui.buildModel([job])[0]["outcome"]
+
+        waf = ("WARNING", "heuristics detected that the target is protected by some kind of WAF/IPS")
+        retry = ("CRITICAL", "unable to connect to the target URL. sqlmap is going to retry the request(s)")
+        self.assertEqual(_outcome([retry, ("INFO", "all good")])["state"], "clean")   # Note: second attempt went through
+        self.assertEqual(_outcome([waf, retry, ("CRITICAL", "unable to connect to the target URL")])["kind"], "waf")
+        outcome = _outcome([("INFO", "GET parameter 'id' appears to be 'AND boolean-based blind' injectable (with --string=\"a\")"), retry, ("CRITICAL", "unable to connect to the target URL ('Connection refused')")])
+        self.assertEqual((outcome["state"], outcome["kind"], "'id' looked injectable" in outcome["reason"]), ("failed", None, True))
+
+    def test_untested_places(self):
+        target = {"url": "http://t/a?id=1", "data": None, "injections": []}
+        log = [{"level": "WARNING", "message": "GET parameter 'id' does not seem to be injectable"}]
+        audit = ui.getAudit(log, target, options={"cookie": "SID=1; tenant=2", "headers": "Accept: */*\nX-Tenant: 1"})
+        self.assertEqual([(_["name"], _["status"]) for _ in audit], [("id", "clean"), ("SID", "untested"), ("tenant", "untested"), ("X-Tenant", "untested")])
+
+    def test_later_proof(self):
+        # expired session must not turn a proven flaw into an unproven one
+        jobs = self._jobs("id=1", "id", "id=1 AND 1=1")
+        jobs.append(_Job("proof", [], [(CONSOLE_LOG_LEVEL, "sqlmap proved exploitation of the following injection point(s):\n---\n## Parameter `id` (GET)\n\n**PROVEN** - done\n---")], url=jobs[0].values["url"]))
+        jobs.append(_Job("proof", [], [(CONSOLE_LOG_LEVEL, "sqlmap could NOT prove exploitation of the following injection point(s):\n---\n## Parameter `id` (GET)\n\n**NOT PROVEN** - nothing\n---")], url=jobs[0].values["url"]))
+        proof = ui.buildModel(jobs)[0]["proof"]
+        self.assertEqual((proof["proven"], bool(proof.get("later"))), (True, True))
+
     def test_multiple_targets(self):
         jobs = self._jobs("id=1", "id", "id=1 AND 1=1") + self._jobs("id=2", "id", "id=2 AND 1=1", url="http://t/b.php")
         remedy = ui.buildModel(jobs)[0]["remedy"]

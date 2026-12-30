@@ -19,7 +19,7 @@ from lib.core.enums import OS
 from thirdparty import six
 
 # sqlmap version (<major>.<release>[.<commit>])
-VERSION = "1.10.12.492"
+VERSION = "1.10.12.493"
 TYPE = "dev" if VERSION.count('.') > 1 else "stable"
 TYPE_COLORS = {"dev": 33, "stable": 90, "pip": 34}
 VERSION_STRING = "sqlmap/%s#%s" % (VERSION, TYPE)
@@ -1792,6 +1792,12 @@ RESTAPI_UNSUPPORTED_OPTIONS = ("sqlShell", "wizard", "evalCode", "alert", "prepr
 
 # Environment variable used (by the user interfaces) to request storing of the regular console output along with the log messages in API runs
 CONSOLE_LOG_ENV = "SQLMAP_CONSOLE_LOG"
+
+# Maximum number of (hashed) words describing the tested page (used only by the user interfaces)
+MAX_PAGE_WORDS = 256
+
+# Similarity of words under which the original page is considered to be changed in the meantime (e.g. expired session)
+MIN_UNCHANGED_SIMILARITY = 0.8
 
 # Level used for marking the regular console output stored along with the log messages
 CONSOLE_LOG_LEVEL = "OUTPUT"

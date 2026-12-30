@@ -51,6 +51,7 @@ from lib.core.enums import DBMS
 from lib.core.enums import HTTP_HEADER
 from lib.core.enums import HTTPMETHOD
 from lib.core.enums import MKSTEMP_PREFIX
+from lib.core.enums import PLACE
 from lib.core.exception import SqlmapBaseException
 from lib.core.option import initOptions
 from lib.core.optiondict import optDict
@@ -87,6 +88,7 @@ from lib.utils.flaws import isFlaw
 from lib.utils.flaws import mergeAdvisory
 from lib.utils.flaws import SQL
 from lib.utils.remedy import getLanguage
+from lib.utils.remedy import renderRemedy
 from lib.utils.remedy import getRemedy
 from lib.utils.remedy import LANGUAGES
 from lib.utils.remedy import STATEMENT_QUERIES
@@ -231,6 +233,15 @@ HINT_REGEX = r"\Aheuristic \([^)]+\) test shows that (?:.*?parameter '(.+?)' )?.
 WAF_REGEX = r"\AWAF/IPS identified as '(.+)'"
 
 # Reasons because of which there was nothing to test (Note: only for the flaws other than SQL injection)
+# Number of refused requests after which the result of the scan can not be trusted
+MIN_BLOCKED_REQUESTS = 10
+
+# Similarity of the pages under which they are considered to be different ones (Note: intentionally low, as content of the page can change)
+MIN_PAGE_SIMILARITY = 0.5
+
+# HTTP headers that are sent by each of the browsers, hence not worth mentioning when they were not tested
+COMMON_HEADERS_REGEX = r"(?i)\A(?:Host|User-Agent|Referer|Origin|Cookie|Authorization|Connection|Accept.*|Content-.+|Sec-.+|Cache-Control|Pragma|Upgrade.*|DNT|Priority|TE|If-.+|X-Requested-With)\Z"
+
 LOGIN_PAGE_REGEX = r"\Athe page asks for a login"
 UNTESTABLE_REGEX = r"\Ano (?:parameter\(s\) found|parameters found|XML body found|JSON Web Token found|GraphQL endpoint found|testable arguments found)|\A(?:could not locate the document root|the XML body is not)"
 
@@ -2092,6 +2103,17 @@ def _getPage(url):
 
     return re.sub(r"\A(http://[^/?]+):80(?=[/?]|\Z)|\A(https://[^/?]+):443(?=[/?]|\Z)", lambda _: _.group(1) or _.group(2), re.sub(r"[?#].*", "", url or ""))
 
+def _getSimilarity(first, second):
+    """
+    Returns similarity (0-1) of the pages, described by their (hashed) words
+
+    >>> _getSimilarity([1, 2, 3], [2, 3, 4])
+    0.5
+    """
+
+    first, second = set(first), set(second)
+    return len(first & second) / float(len(first | second)) if first or second else 1.0
+
 def _joinRemedies(parts):
     """
     Merges given remedies into a single one, as most of the steps are the same
@@ -2125,10 +2147,10 @@ def buildModel(jobs, login=None, language=None):
     Merges results of all runs into a single structure
     """
 
-    model = {"targets": [], "info": {}, "dbs": [], "tables": {}, "listed": [], "found": None, "proof": None, "severity": None, "impact": None, "bypass": {}, "url": None, "outcome": None, "advisory": mergeAdvisory([SQL]), "sql": False, "sources": {}, "abilities": {}, "notes": [], "hints": [], "looks": [], "behind": None, "heading": None, "scope": [], "total": None, "audit": [], "lists": {}, "history": [], "warnings": [], "statement": None, "remedy": None, "retest": None}
+    model = {"targets": [], "info": {}, "dbs": [], "tables": {}, "listed": [], "found": None, "proof": None, "severity": None, "impact": None, "bypass": {}, "url": None, "outcome": None, "advisory": mergeAdvisory([SQL]), "sql": False, "sources": {}, "abilities": {}, "notes": [], "hints": [], "looks": [], "behind": None, "heading": None, "scope": [], "total": None, "audit": [], "lists": {}, "history": [], "warnings": [], "statement": None, "remedy": None, "retest": None, "retests": []}
     rows = {}
     files = {}
-    retests = OrderedDict()
+    retests, pages, after = OrderedDict(), {}, {}
     scan = None                                                            # Note: log of the initial run
     multiple = bool(jobs) and any(jobs[0].values.get(_) for _ in MULTI_TARGET_DESTS)
 
@@ -2234,11 +2256,21 @@ def buildModel(jobs, login=None, language=None):
         if scan is None:
             scan = log
 
+        for item in job.data() if job.kind in SCAN_KINDS or job.kind == "retest" else ():
+            if item["type_name"] == "PAGE" and item["value"]:
+                (pages if job.kind != "retest" else after.setdefault(job.jobid, {}))[_getPage(item["value"]["url"])] = item["value"]["words"]
+
         if job.kind == "retest":                                           # Note: has nothing to do with the results of other runs
             found = any(_["type_name"] == "TECHNIQUES" and _["value"] or _["type_name"] == "FINDINGS" and isFlaw(_["value"]) for _ in job.data())
             outcome = getOutcome([job], {"targets": [], "scope": [_ for _ in getScope(job, job.log(limit=100000), []) if _["status"] != "untested"] if multiple else []})
             state = "vulnerable" if found else {"clean": "fixed", "running": "running", "stopped": "stopped"}.get(outcome["state"], "inconclusive")
-            retests.setdefault(job.values.get("outputDir"), []).append({"state": state, "reason": outcome["reason"] if state == "inconclusive" else None, "time": int(job.ended or 0), "still": [_["value"].get("url") if _["type_name"] == "TARGET" else (_["value"].get("target") or {}).get("url") for _ in job.data() if _["type_name"] == "TARGET" or _["type_name"] == "FINDINGS" and isFlaw(_["value"])] if multiple else []})
+            reason = next((_["message"] for _ in getScope(job, job.log(limit=100000), []) if _["message"]), None) if multiple else None
+            reason = (reason or outcome["reason"]) if state == "inconclusive" else None
+            if state == "fixed" and any(_getSimilarity(pages[_], words) < MIN_PAGE_SIMILARITY for _, words in after.get(job.jobid, {}).items() if _ in pages):
+                state, reason = "inconclusive", "The page looks different than when the flaw was found (e.g. it is under maintenance, or it asks for a login), so nothing can be said. Check it in your browser first."
+            elif state == "vulnerable" and engine == "jwt" and all(_["value"].get("kind") == "weak-hmac-secret" for _ in job.data() if _["type_name"] == "FINDINGS" and isFlaw(_["value"])):
+                state, reason = "inconclusive", "The used token was made with the old secret, so it says nothing about the new one. Log in again, and scan it with the new token."
+            retests.setdefault(job.values.get("outputDir"), []).append({"state": state, "reason": reason, "time": int(job.ended or 0), "still": [_["value"].get("url") if _["type_name"] == "TARGET" else (_["value"].get("target") or {}).get("url") for _ in job.data() if _["type_name"] == "TARGET" or _["type_name"] == "FINDINGS" and isFlaw(_["value"])] if multiple else []})
             continue
 
         if job.kind in ("sql", "os", "file"):
@@ -2318,7 +2350,11 @@ def buildModel(jobs, login=None, language=None):
                 match = re.search(PROOF_REGEX, _["message"]) if _["level"] == CONSOLE_LOG_LEVEL else None
                 if match:
                     keep = [injection.get("parameter") for target in model["targets"] for injection in target["injections"]]
-                    model["proof"] = {"text": maskSecrets("# %s\n\n%s" % match.groups(), keep, True), "proven": re.search(r"(?m)^\*\*NOT PROVEN\*\*", match.group(2)) is None}
+                    proof = {"text": maskSecrets("# %s\n\n%s" % match.groups(), keep, True), "proven": re.search(r"(?m)^\*\*NOT PROVEN\*\*", match.group(2)) is None}
+                    if model["proof"] and model["proof"]["proven"] and not proof["proven"]:     # Note: e.g. expired session
+                        model["proof"]["later"] = int(job.ended or time.time())
+                    else:
+                        model["proof"] = proof
 
         if engine == SQL and (not model["info"].get("DBMS") or job.kind == "scan"):
             text = "\n".join(_["message"] for _ in log if _["level"] in (CONSOLE_LOG_LEVEL, "INFO"))
@@ -2374,9 +2410,11 @@ def buildModel(jobs, login=None, language=None):
     elif model["info"].get("WAF") and model["info"].get("IS_DBA") is False and not any(_.values.get("tamper") for _ in jobs):
         model["info"]["IS_DBA"] = None                                     # Note: blocked request looks the same as a negative answer
 
-    if retests:                                                            # Note: there is a run for each of the found kinds, while only the last round counts
+    if retests:                                                            # Note: there is a run for each of the found kinds
+        rounds = [next(_ for state in ("running", "vulnerable", "inconclusive", "stopped", "fixed") for _ in round_ if _["state"] == state) for round_ in retests.values()]
         last = list(retests.values())[-1]
-        model["retest"] = next(_ for state in ("running", "vulnerable", "inconclusive", "stopped", "fixed") for _ in last if _["state"] == state)
+        model["retest"] = rounds[-1]
+        model["retests"] = [dict((_, round_[_]) for _ in ("state", "time", "reason")) for round_ in rounds]
         still = set(_getPage(url) for _ in last for url in _["still"])
         model["retest"]["still"] = [maskSecrets(_["url"]) for _ in model["targets"] if _["injections"] and _getPage(_["url"]) in still]
 
@@ -2464,7 +2502,7 @@ def buildModel(jobs, login=None, language=None):
         target = model["targets"][0] if model["targets"] else {"url": jobs[0].values.get("url"), "data": jobs[0].values.get("data"), "injections": []}
         for job in [_ for _ in jobs if _.kind in SCAN_KINDS] or jobs[:1]:
             if job.status != "queued":
-                _mergeAudit(model["audit"], getEngine(job.values), getAudit(job.log(limit=100000), target, getEngine(job.values), job.status))
+                _mergeAudit(model["audit"], getEngine(job.values), getAudit(job.log(limit=100000), target, getEngine(job.values), job.status, job.values))
         if model["outcome"]["state"] == "inconclusive":                    # Note: otherwise it would contradict the outcome
             for entry in model["audit"]:
                 entry["status"] = "inconclusive" if entry["status"] == "clean" else entry["status"]
@@ -2491,6 +2529,9 @@ def buildModel(jobs, login=None, language=None):
                 model["remedy"] = _joinRemedies(parts)
         except Exception as ex:                                            # Note: made out of the untrusted data, while everything else must stay available
             logger.debug("unable to make the advice ('%s')" % getSafeExString(ex))
+
+    if model["retest"]:
+        model["retest"]["untested"] = [_["name"] for _ in model.get("audit") or [] if _["status"] == "untested" and _["place"] not in (PLACE.COOKIE, PLACE.CUSTOM_HEADER)]
 
     for id_ in files:                                                      # Note: name of a table can't be None
         rows[(None, id_)] = files[id_]
@@ -2736,6 +2777,21 @@ def _getDoubt(log, url, method=None):
     def _path(value):                                                      # Note: location comes from the target, hence it doesn't have to be a valid URL
         return re.sub(r"\A(\w+:)?//[^/?#]*|[?#].*", "", value or "").rstrip("/")
 
+    log = list(log)
+
+    start = next((i for i, message in enumerate(log) if message.startswith("testing if the target URL content is stable")), len(log))
+    match = next((_ for _ in (re.search(r"\Agot a \d+ redirect to '([^']+)'", message) for message in log[start:]) if _ and _path(_.group(1)) != _path(url)), None)
+    changed = any(message.startswith("the target page is not the same any more") for message in log)
+
+    if changed and match:
+        return {"kind": "redirect", "message": "In the middle of the scan the target started to redirect to '%s', so the session has probably expired. Scan again with fresh cookies." % maskSecrets(match.group(1))}
+    elif changed:
+        return {"kind": "changed", "message": "The page is not the same as it was at the beginning of the scan. Either the session expired in the meantime, or the target started to block the requests. Check it in your browser, and scan again (with fresh cookies)."}
+
+    token = next((_.group(1) for _ in (re.search(r"parameter '([^']+)' appears to hold an anti-CSRF token", message) for message in log) if _), None)
+    if token:
+        return {"kind": "token", "token": token, "message": "Parameter '%s' looks like a token that works only once, so the target probably refused all of the requests after the first one. sqlmap can take a fresh one before each of the requests." % token}
+
     for message in log:
         match = re.search(r"\Agot a (\d+) redirect to '([^']+)'", message)
         if match and _path(match.group(2)) != _path(url) and (method in (None, HTTPMETHOD.GET) or re.search(r"(?i)log-?(in|on)|sign-?in|auth|sso", match.group(2))):
@@ -2746,7 +2802,14 @@ def _getDoubt(log, url, method=None):
             return {"kind": "error", "message": "The target responded with an HTTP error %s to a perfectly normal request. Such a page says little about its parameters, so check that it works in your browser first." % match.group(1)}
 
         if re.search(LOGIN_PAGE_REGEX, message):
-            return {"kind": "login", "message": "The page asks for a login, so probably only the login page was tested. Add the cookies of a logged in user."}
+            return {"kind": "login", "message": "The page asks for a login, so probably only the login page was tested. Add the (valid) cookies of a logged in user."}
+
+        if message == "false positive or unexploitable injection point detected" or re.search(r"\Aheuristic \(basic\) test shows that .+ might be SQL injectable", message):
+            return {"kind": "unconfirmed", "message": "One of the parameters looked injectable, but that could not be confirmed. Something could be blocking the requests (e.g. a WAF). Try a deeper scan or disguised payloads, or check it by hand."}
+
+        match = re.search(r"\b(40[36]|429|503) \([^)]*\) - (\d+) times", message) if message.startswith("HTTP error codes detected") else None
+        if match and int(match.group(2)) >= MIN_BLOCKED_REQUESTS:
+            return {"kind": "waf", "message": "%s requests were refused (HTTP error %s), so something in front of the application (e.g. a filter or a WAF) could be hiding the flaw." % (match.group(2), match.group(1))}
 
         if "detected that the target is protected by some kind of WAF" in message:
             return {"kind": "waf", "message": "Requests were blocked by some kind of WAF/IPS, so there could be more to it. Try again with the payloads disguised."}
@@ -2823,11 +2886,11 @@ def getOutcome(jobs, model):
 
 def _getOutcome(job, log, model):
     engine = getEngine(job.values)
-    critical = [_["message"] for _ in log if _["level"] == "CRITICAL" and not re.search(r"\Aall tested parameters|is protected by some kind of WAF|%s" % WAF_REGEX, _["message"])]
+    critical = [_["message"] for _ in log if _["level"] == "CRITICAL" and not re.search(r"\Aall tested parameters|is protected by some kind of WAF|is going to retry the request|%s" % WAF_REGEX, _["message"])]
     if engine != SQL:
         critical.extend(_["message"] for _ in log if re.search(UNTESTABLE_REGEX, _["message"]))
     scope = set(_["status"] for _ in model["scope"])
-    reason = kind = None
+    reason = kind = doubt = None
 
     if any(_["injections"] for _ in model["targets"]):
         state = "vulnerable"
@@ -2848,9 +2911,17 @@ def _getOutcome(job, log, model):
         reason, kind = (doubt["message"], doubt["kind"]) if doubt else (None, None)
 
     if state == "failed" and not reason:
-        reason = critical[-1] if critical else "The scan ended unexpectedly. See the log for details."
+        retried = [re.sub(r"\. sqlmap is going to retry the request.*", "", _["message"]) for _ in log if "is going to retry the request" in _["message"]]
+        reason = (critical or retried or ["The scan ended unexpectedly. See the log for details."])[-1]
+        if any(re.search(r"detected that the target is protected by some kind of WAF|%s" % WAF_REGEX, _["message"]) for _ in log) and re.search(r"(?i)connect|timed out|timeout", reason) and "refused" not in reason:
+            reason, kind = "The target is protected by a WAF/IPS, which drops the connections. Scanning again the same way is going to end the same.", "waf"
 
-    return {"state": state, "reason": reason[0].upper() + reason[1:] if reason else reason, "kind": kind}
+    if state in ("failed", "stopped"):
+        hits = OrderedDict((_.group(1), _.group(2)) for _ in (re.search(r"parameter '([^']+)' (?:appears to be|is) '(.+)' injectable", item["message"]) for item in log) if _)
+        if hits:
+            reason = "%sBefore that, parameter%s %s looked injectable (%s), so finish the scan to have it confirmed." % ("%s. " % reason.rstrip(".") if reason else "", "" if len(hits) == 1 else "s", ", ".join("'%s'" % _ for _ in hits), ", ".join(OrderedDict.fromkeys(hits.values())))
+
+    return {"state": state, "reason": reason[0].upper() + reason[1:] if reason else reason, "kind": kind, "token": doubt.get("token") if doubt else None}
 
 def getFacts(model):
     """
@@ -2876,7 +2947,7 @@ def _mergeAudit(audit, engine, entries):
             same["status"] = entry["status"]
         same["checks"].append({"engine": engine, "label": FLAWS[engine]["label"], "status": entry["status"]})
 
-def getAudit(log, target, engine=SQL, status=None):
+def getAudit(log, target, engine=SQL, status=None, options=None):
     """
     Returns outcome of the scan for each of the parameters
     """
@@ -2932,6 +3003,12 @@ def getAudit(log, target, engine=SQL, status=None):
             for name in ("JSON %s" % _ for _ in content if not isinstance(content[_], (dict, list))):
                 if not any(_["name"] == name for _ in retVal):
                     _set("(custom) POST", name, "untested")
+
+        # Note: tested only at the higher levels (or when asked for)
+        for place, separator, value in ((PLACE.COOKIE, "=", re.sub(r";\s*", "\n", getUnicode((options or {}).get("cookie") or ""))), (PLACE.CUSTOM_HEADER, ":", getUnicode((options or {}).get("headers") or ""))):
+            for name in (_.split(separator)[0].strip() for _ in re.split(r"\\n|\r?\n", value) if separator in _):
+                if name and not (place == PLACE.CUSTOM_HEADER and re.search(COMMON_HEADERS_REGEX, name)) and not any(_["name"].lower() == name.lower() for _ in retVal):
+                    _set(place, name, "untested")
 
     return retVal
 
@@ -3073,6 +3150,33 @@ def describeFlaw(model):
 
     return "%s in %s %s" % (model["advisory"]["name"], "argument" if all(_.get("engine") == "graphql" for _ in found) else "parameter" if len(names) == 1 else "parameters", ", ".join(names) if len(names) < 6 else "%s and %d more" % (", ".join(names[:4]), len(names) - 4))
 
+RETEST_LABELS = {"fixed": "Not found anymore", "vulnerable": "Still vulnerable", "inconclusive": "Couldn't tell"}
+
+def hideSecret(text):
+    """
+    Leaves out most of the guessed secret, as whoever has it can make tokens for any user
+
+    >>> hideSecret("HMAC secret recovered ('foobar')") == "HMAC secret recovered ('f%s')" % MASK
+    True
+    """
+
+    return re.sub(r"((?:secret recovered \(|signed with )')([^'])[^']*(?=')", lambda _: _.group(1) + _.group(2) + MASK, getUnicode(text))
+
+def getTicket(workspace):
+    """
+    Returns (Markdown) text with everything needed by whoever has to fix it
+    """
+
+    model, scan = workspace.model(), workspace.jobs[0]
+    if not model["remedy"]:
+        raise UIException("nothing to fix")
+
+    _date = lambda _: time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(_))
+    out = ["## %s" % describeFlaw(model), "", "- Page: `%s`" % (model["targets"][0]["shown"]["url"] if len(model["targets"]) == 1 else model["url"] or workspace.title), "- Severity: %s %s (`%s`)" % (model["severity"]["rating"], model["severity"]["score"], model["severity"]["vector"]), "- Classification: %s" % ", ".join(model["advisory"]["classification"]), "- Found: %s with sqlmap %s" % (_date(scan.started or time.time()), workspace.version)]
+    out.extend("- Checked again: %s, %s" % (_date(_["time"]), RETEST_LABELS[_["state"]].lower()) for _ in model["retests"] if _["state"] in RETEST_LABELS)
+
+    return hideSecret("%s\n\n%s\n\n%s" % ("\n".join(out), model["impact"], renderRemedy(model["remedy"], getRepeatable(workspace, True))))
+
 def _getRecords():
     return dict((scan["id"], entry) for entry in _getRemembered() for scan in entry.get("scans") or [])
 
@@ -3090,7 +3194,7 @@ def _getHistory(workspace, records):
         if (entry.get("found") or time.time()) < int(workspace.jobs[0].started or 0) - 60:
             retVal.append(("First found", _date(entry["found"])))
         if (entry.get("fixed") or 0) > ended:
-            retVal.append(("Fixed", "Yes. Scan from scratch on %s did not find it anymore" % _date(entry["fixed"])))
+            retVal.append(("Later", "Not found anymore on %s, when checked from scratch" % _date(entry["fixed"])))
         elif (entry.get("missed") or 0) > ended:
             retVal.append(("Later", "Not found anymore by the scan on %s" % _date(entry["missed"])))
 
@@ -3114,7 +3218,7 @@ def createReport(workspace, records=None):
     out = []
 
     def _add(template, *args):                                             # Note: everything originating from the target is untrusted
-        out.append(template % tuple(getUnicode(htmlEscape(getUnicode(_))) for _ in args))
+        out.append(template % tuple(getUnicode(htmlEscape(hideSecret(_))) for _ in args))
 
     def _section(title):
         sections.append(title)
@@ -3162,6 +3266,8 @@ def createReport(workspace, records=None):
     elif info.get("BACKEND"):
         meta.append(("Back-end", info["BACKEND"]))
     meta.append(("Tested with", "sqlmap %s" % version))
+    if model["retest"] and found:
+        meta.append(("Retested on %s" % time.strftime("%Y-%m-%d", time.gmtime(model["retest"]["time"])), RETEST_LABELS.get(model["retest"]["state"], "Not finished")))
     for label, value in meta:
         _add("<div><dt>%s</dt><dd>%s</dd></div>", label, value)
     out.append('</dl></header><div class="verdict">')
@@ -3284,8 +3390,10 @@ def createReport(workspace, records=None):
         _section("How to fix it")
         remedy, retest = model["remedy"], model["retest"]
 
-        if retest and retest["state"] in ("fixed", "vulnerable"):
-            _add('<div class="seal%%s">%s<div><b>%%s</b><span>%%s</span></div></div>' % _icon("proof" if retest["state"] == "fixed" else "alert", 44), "" if retest["state"] == "fixed" else " bad", "Fixed" if retest["state"] == "fixed" else "Not fixed yet", "Scanned again from scratch on %s, and sqlmap %s." % (time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(retest["time"])), "can't find it anymore" if retest["state"] == "fixed" else "still finds it%s" % (" in: %s" % ", ".join(retest["still"]) if retest.get("still") else "")))
+        if retest and retest["state"] in RETEST_LABELS:
+            _add('<div class="seal%%s">%s<div><b>%%s</b><span>%%s</span></div></div>' % _icon("proof" if retest["state"] == "fixed" else "alert", 44), "" if retest["state"] == "fixed" else " bad", RETEST_LABELS[retest["state"]], "Scanned again from scratch on %s. %s" % (time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(retest["time"])), {"fixed": "A filter can hide it too, so check that the code was really changed.%s" % (" Not tested at all: %s." % ", ".join(retest["untested"]) if retest.get("untested") else ""), "vulnerable": "sqlmap still finds it%s." % (" in: %s" % ", ".join(retest["still"]) if retest.get("still") else "")}.get(retest["state"], retest["reason"] or "")))
+            if len(model["retests"]) > 1:
+                _table(("Checked on", "Result"), [(time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(_["time"])), RETEST_LABELS.get(_["state"], "Not finished")) for _ in model["retests"]])
 
         for item in (remedy or {}).get("flaws", ()):
             if item.get("url"):
@@ -3328,7 +3436,7 @@ def createReport(workspace, records=None):
 
     settings = [("Tool", "sqlmap/%s (%s)" % (version, SITE)), ("Started", time.strftime("%Y-%m-%d %H:%M:%S UTC", started))]
     if scan.ended:
-        settings.append(("Finished", time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(max(_.ended or 0 for _ in workspace.jobs)))))
+        settings.append(("Finished", time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(max(_.ended or 0 for _ in workspace.jobs if _.kind != "retest")))))
     settings.extend(_getHistory(workspace, _getRecords() if records is None else records))
     if resumed:
         settings.append(("Continued", "from an earlier scan of the same target, with what was already known about it"))
@@ -3385,7 +3493,8 @@ def createAssessment(workspaces):
         versions.add(workspace.version)
         items[key] = {
             "address": address,
-            "note": "; ".join("%s: %s" % (label, value[0].lower() + value[1:]) for label, value in _getHistory(workspace, records)),
+            "gone": bool(found) and (model.get("retest") or {}).get("state") == "fixed",
+            "note": "; ".join("%s: %s" % (label, value[0].lower() + value[1:]) for label, value in _getHistory(workspace, records) + ([("Checked again on %s" % time.strftime("%Y-%m-%d", time.gmtime(model["retest"]["time"])), RETEST_LABELS[model["retest"]["state"]])] if found and (model.get("retest") or {}).get("state") in RETEST_LABELS else [])),
             "severity": model["severity"] if any(_["injections"] for _ in model["targets"]) else None,
             "title": re.search(r"<h1>(.*?)</h1>", report, re.S).group(1),  # Note: already escaped
             "content": re.search(r"<main>(.*)</main>", report, re.S).group(1),
@@ -3401,6 +3510,7 @@ def createAssessment(workspaces):
 
     version = ", ".join(sorted(versions))
     counted = [list(pages.values()).count(_) for _ in xrange(3)]
+    gone = sum(1 for _ in items if _["gone"])
     items.sort(key=lambda _: -float((_["severity"] or {}).get("score") or 0))
     vulnerable, clean = [_ for _ in items if _["severity"]], all(_["state"] == "clean" for _ in items)
     started, ended = min([_["started"] for _ in items if _["started"]] or [time.time()]), max(_["ended"] for _ in items) or time.time()
@@ -3409,7 +3519,7 @@ def createAssessment(workspaces):
     _add('<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="generator" content="%s"><title>sqlmap report: %s targets</title>', VERSION_STRING, len(items))
     out.append("<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\"><style>%s</style></head><body><div class=\"sheet\">" % REPORT_STYLE)
     out.append('<header class="cover"><div class="brand"><div class="logo">%s</div><div><b>sqlmap</b><span>%s</span></div><div class="link"><a href="%s">%s</a><br><span>version %s</span></div></div>' % (_icon("logo", 36), DESCRIPTION[0].upper() + DESCRIPTION[1:], SITE, SITE.split("//")[-1], version))
-    _add('<p class="kind">Security assessment report</p><h1>%s</h1><dl class="meta"><div><dt>Tested on</dt><dd>%s</dd></div><div><dt>Targets</dt><dd>%s</dd></div><div><dt>Tested with</dt><dd>sqlmap %s</dd></div></dl></header>', "%d of %d tested targets %s vulnerable" % (counted[2], counted[1] + counted[2], "is" if counted[2] == 1 else "are") if vulnerable else "Nothing found in %d targets" % counted[1] if clean else "Nothing found, but the result is not complete", first if first == last else "%s to %s" % (first, last), "%d%s" % (len(pages), ", with %d not (completely) tested" % counted[0] if counted[0] else ""), version)
+    _add('<p class="kind">Security assessment report</p><h1>%s</h1><dl class="meta"><div><dt>Tested on</dt><dd>%s</dd></div><div><dt>Targets</dt><dd>%s</dd></div><div><dt>Tested with</dt><dd>sqlmap %s</dd></div></dl></header>', ("Flaws were found in %d of %d tested targets, and are %s" % (counted[2], counted[1] + counted[2], "not found anymore" if gone >= counted[2] else "not found anymore in %d of them" % gone) if gone else "%d of %d tested targets %s vulnerable" % (counted[2], counted[1] + counted[2], "is" if counted[2] == 1 else "are")) if vulnerable else "Nothing found in %d targets" % counted[1] if clean else "Nothing found, but the result is not complete", first if first == last else "%s to %s" % (first, last), "%d%s" % (len(pages), ", with %d not (completely) tested" % counted[0] if counted[0] else ""), version)
 
     out.append('<div class="verdict">')
     if vulnerable:

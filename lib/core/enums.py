@@ -436,6 +436,7 @@ class CONTENT_TYPE(object):
     AUDIT = 29
     FINDINGS = 30
     RECORDS = 31
+    PAGE = 32
 
 class CONTENT_STATUS(object):
     IN_PROGRESS = 0

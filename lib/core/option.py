@@ -2448,6 +2448,7 @@ def _setKnowledgeBaseAttributes(flushAll=True):
     kb.trueAnswers = 0
     kb.trueLength = None
     kb.mergeCookies = None
+    kb.milestone = None
     kb.mysqlUtf8mb4 = None
     kb.multiThreadMode = False
     kb.multibit = {}                    # per injection point: absent=untried, False=unusable, else the row channel profile

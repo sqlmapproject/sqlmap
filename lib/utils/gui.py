@@ -30,13 +30,12 @@ from lib.core.settings import VERSION_STRING
 from lib.utils.flaws import FLAWS
 from lib.utils.flaws import SQL
 from lib.utils.remedy import LANGUAGES
-from lib.utils.remedy import renderRemedy
 from lib.utils.ui import createAssessment
 from lib.utils.ui import createReport
 from lib.utils.ui import Engine
 from lib.utils.ui import forgetTarget
 from lib.utils.ui import getHistory
-from lib.utils.ui import getRepeatable
+from lib.utils.ui import getTicket
 from lib.utils.ui import getTampers
 from lib.utils.ui import LOGINS
 from lib.utils.ui import UIException
@@ -295,10 +294,7 @@ def createApp(engine, tokens):
 
     @_api("/api/<id_>/remedy")
     def remedy(body, id_):
-        workspace = engine.get(id_)
-        if not workspace.model()["remedy"]:
-            raise UIException("nothing to fix")
-        return {"content": renderRemedy(workspace.model()["remedy"], getRepeatable(workspace, True))}
+        return {"content": getTicket(engine.get(id_))}
 
     @_api("/api/<id_>/close")
     def close(body, id_):

@@ -7,10 +7,12 @@ See the file 'LICENSE' for copying permission
 
 import copy
 import logging
+import os
 import random
 import re
 import socket
 import time
+import zlib
 
 from extra.beep.beep import beep
 from lib.core.agent import agent
@@ -24,6 +26,7 @@ from lib.core.common import findDynamicContent
 from lib.core.common import Format
 from lib.core.common import getFilteredPageContent
 from lib.core.common import getLastRequestHTTPError
+from lib.core.common import getPageWordSet
 from lib.core.common import getPublicTypeMembers
 from lib.core.common import getSafeExString
 from lib.core.common import getSortedInjectionTests
@@ -48,6 +51,7 @@ from lib.core.common import unArrayizeValue
 from lib.core.common import wasLastResponseDBMSError
 from lib.core.common import wasLastResponseHTTPError
 from lib.core.compat import xrange
+from lib.core.convert import getBytes
 from lib.core.convert import getUnicode
 from lib.core.data import conf
 from lib.core.data import kb
@@ -57,6 +61,7 @@ from lib.core.datatype import InjectionDict
 from lib.core.decorators import stackedmethod
 from lib.core.dicts import FROM_DUMMY_TABLE
 from lib.core.dicts import HEURISTIC_NULL_EVAL
+from lib.core.enums import CONTENT_TYPE
 from lib.core.enums import DBMS
 from lib.core.enums import HASHDB_KEYS
 from lib.core.enums import HEURISTIC_TEST
@@ -79,6 +84,7 @@ from lib.core.settings import BOUNDED_INJECTION_MARKER
 from lib.core.settings import CANDIDATE_SENTENCE_MIN_LENGTH
 from lib.core.settings import CHECK_INTERNET_ADDRESS
 from lib.core.settings import CHECK_INTERNET_CODE
+from lib.core.settings import CONSOLE_LOG_ENV
 from lib.core.settings import DEFAULT_COOKIE_DELIMITER
 from lib.core.settings import DEFAULT_GET_POST_DELIMITER
 from lib.core.settings import DUMMY_NON_SQLI_CHECK_APPENDIX
@@ -101,7 +107,9 @@ from lib.core.settings import IPS_WAF_CHECK_TIMEOUT
 from lib.core.settings import MAX_DIFFLIB_SEQUENCE_LENGTH
 from lib.core.settings import MAX_DYNAMIC_MARKINGS_CHECK
 from lib.core.settings import MAX_TOLERABLE_DYNAMICITY_LENGTH
+from lib.core.settings import MAX_PAGE_WORDS
 from lib.core.settings import MAX_STABILITY_DELAY
+from lib.core.settings import MIN_UNCHANGED_SIMILARITY
 from lib.core.settings import NON_SQLI_CHECK_PREFIX_SUFFIX_LENGTH
 from lib.core.settings import NOSQL_ERROR_REGEX
 from lib.core.settings import NULL_CONNECTION_LENGTH_TOLERANCE_HIGH
@@ -1896,6 +1904,31 @@ def checkWaf():
     return retVal
 
 @stackedmethod
+def checkUnchanged():
+    """
+    Checks that the target page is still the same one as at the beginning, as otherwise (e.g. expired session or blocked
+    access) a negative result says nothing
+    """
+
+    if conf.dummy or conf.offline or not kb.originalPage or kb.heavilyDynamic:
+        return True
+
+    retVal = True
+
+    try:
+        page, _, code = Request.queryPage(content=True, noteResponseTime=False)
+        first, second = (getPageWordSet(removeDynamicContent(_ or "")) for _ in (kb.originalPage, page))
+        retVal = code == kb.originalCode and len(first & second) >= MIN_UNCHANGED_SIMILARITY * len(first | second)
+    except SqlmapConnectionException:
+        retVal = False
+
+    if not retVal:
+        warnMsg = "the target page is not the same any more as at the beginning (e.g. expired "
+        warnMsg += "session or blocked access), so this result can not be trusted"
+        logger.warning(warnMsg)
+
+    return retVal
+
 def checkNullConnection():
     """
     Reference: https://www.wisec.it/sectou.php?id=472f952d79293
@@ -2078,10 +2111,13 @@ def checkConnection(suppressOutput=False):
         else:
             kb.errorIsNone = True
 
-        if not suppressOutput and not any((conf.cookie, conf.data, conf.authType)) and re.search(r"(?i)<input[^>]+\btype\s*=\s*[\"']?password\b", getUnicode(page or "")) and HTTP_HEADER.AUTHORIZATION.upper() not in (_[0].upper() for _ in conf.httpHeaders or []):
+        if not suppressOutput and not conf.data and re.search(r"(?i)<input[^>]+\btype\s*=\s*[\"']?password\b", getUnicode(page or "")):
             warnMsg = "the page asks for a login. If it should be tested as a logged in "
-            warnMsg += "user, provide the cookie(s) with option '--cookie'"
+            warnMsg += "user, provide the (valid) cookie(s) with option '--cookie'"
             logger.warning(warnMsg)
+
+        if conf.api and os.environ.get(CONSOLE_LOG_ENV):                   # Note: for telling if the page is still the same one (e.g. when checking if the flaw is fixed)
+            conf.dumper._sendData({"url": conf.url, "words": sorted(set(zlib.crc32(getBytes(_)) & 0xffffffff for _ in getPageWordSet(page)))[:MAX_PAGE_WORDS]}, CONTENT_TYPE.PAGE)
 
         if kb.choices.redirect == REDIRECTION.YES and threadData.lastRedirectURL and threadData.lastRedirectURL[0] == threadData.lastRequestUID:
             if (threadData.lastRedirectURL[1] or "").startswith("https://") and conf.hostname in getUnicode(threadData.lastRedirectURL[1]):

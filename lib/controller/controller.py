@@ -20,6 +20,7 @@ from lib.controller.checks import checkJWT
 from lib.controller.checks import checkNullConnection
 from lib.controller.checks import checkSqlInjection
 from lib.controller.checks import checkStability
+from lib.controller.checks import checkUnchanged
 from lib.controller.checks import checkWaf
 from lib.controller.checks import heuristicCheckSqlInjection
 from lib.core.agent import agent
@@ -84,6 +85,7 @@ from lib.core.settings import WAF_BLOCK_HTTP_CODES
 from lib.core.settings import WAF_BYPASS_MAX_TRIALS
 from lib.core.target import initTargetEnv
 from lib.core.target import setupTargetEnv
+from lib.core.target import storeMilestone
 from lib.utils.hash import crackHashFile
 
 def _selectInjection():
@@ -562,6 +564,8 @@ def start():
             if not any((conf.graphql,)) and not checkConnection(suppressOutput=conf.forms):
                 continue
 
+            storeMilestone()
+
             if conf.rParam and kb.originalPage:
                 kb.randomPool = dict(_ for _ in kb.randomPool.items() if isinstance(_[1], list))
 
@@ -861,6 +865,8 @@ def start():
                             errMsg += ". You are advised to rerun with '%s'" % ' '.join(advice)
                     raise SqlmapNoneDataException(errMsg)
                 else:
+                    checkUnchanged()
+
                     errMsg = "all tested parameters do not appear to be injectable."
 
                     if conf.level < 5 or conf.risk < 3:

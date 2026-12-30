@@ -582,7 +582,7 @@ def getFlawRemedy(injection, target, options, info, detected=None, language=None
             operator = '{"%s": "%s"}' % (match.group(1) or match.group(3), (match.group(2) if match.group(1) else match.group(4))[:40]) if match else payload
             normal, attack, fixed = ("{\"%s\": " % name, '"%s"' % value, "}"), ("{\"%s\": " % name, operator, "}"), ("{\"%s\": {\"$eq\": " % name, '"..."', "}}")
             title, why = "The value can be an object instead of a text", "Nothing checks its type, so an operator of the database (e.g. $ne, i.e. \"is not\") gets in, and the condition is always true."
-            steps.append(("Refuse operators for the whole application", "Requests never need names starting with $. This removes them before the code sees them.", {"Node.js": "// npm install express-mongo-sanitize\napp.use(mongoSanitize());\n\n// Mongoose\nmongoose.set(\"sanitizeFilter\", true);", "PHP": "array_walk_recursive($_GET, fn(&$_, $key) => str_starts_with((string) $key, '$') && exit(http_response_code(400)));"}))
+            steps.append(("Refuse operators for the whole application", "Requests never need names starting with $. This removes them before the code sees them.", {"Node.js": "// npm install express-mongo-sanitize (Express 4 only)\napp.use(mongoSanitize());\n\n// Mongoose\nmongoose.set(\"sanitizeFilter\", true);", "PHP": "array_walk_recursive($_GET, fn(&$_, $key) => str_starts_with((string) $key, '$') && exit(http_response_code(400)));"}))
             steps.append(("Turn off JavaScript inside of the database", "Operators like $where are rarely needed, while they let the attacker run a code.", "# mongod.conf\nsecurity:\n  javascriptEnabled: false"))
 
     elif engine == "graphql":
@@ -628,9 +628,10 @@ def getFlawRemedy(injection, target, options, info, detected=None, language=None
 
     elif engine == "xxe":
         assign, name = False, "xml"
-        text = getUnicode(target.get("data") or "")
+        text = getUnicode(target["shown"]["data"] if target.get("shown") else target.get("data") or "")
+        declaration, body = re.search(r"(?s)\A(\s*<\?xml.*?\?>)?(.*)", text or "").groups()
         match = re.search(r"<!DOCTYPE.*?\]>|<!DOCTYPE[^>]*>|<xi:include[^>]*>", payload, re.S)
-        normal, attack, fixed = ("", text[:300], ""), ("", re.sub(r"\s+", " ", match.group(0) if match else payload)[:300], " %s" % text[:200]), ("", "(document with a DOCTYPE is refused)", "")
+        normal, attack, fixed = ("", (text or "")[:300], ""), (declaration or "", re.sub(r"\s+", " ", match.group(0) if match else payload)[:300], " %s" % body.strip()[:200]), ("", "(document with a DOCTYPE is refused)", "")
         title, why = "The XML parser loads whatever the document asks for", "Entity is a shortcut for some other text, and an external one takes that text out of a file or an address. The parser has to be told not to do that."
         steps.append(("Limit where the server can connect to", "The same flaw lets the attacker send requests from the server (e.g. to the address with the credentials of the cloud). Allow only what is needed.", "# Metadata of the cloud should not be reachable by the application\niptables -A OUTPUT -d 169.254.169.254 -m owner --uid-owner www-data -j REJECT"))
 
