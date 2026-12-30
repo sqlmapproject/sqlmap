@@ -463,7 +463,7 @@ def getRule(place, name, check, path, flaw="SQL injection", id_=1008901):
         return None
 
     # Note: transformations are there because (e.g.) '//A.php' and '/%61.php' are the same page too
-    return "SecRule REQUEST_FILENAME \"@contains %s\" \\\n    \"id:%d,phase:2,t:none,t:urlDecodeUni,t:normalizePath,t:lowercase,deny,status:403,log,msg:'%s in %s (temporary rule)',chain\"\n    SecRule %s:%s \"%s\"" % (path.lower(), id_, flaw, name, collection, name, check)
+    return "SecRule REQUEST_FILENAME \"@contains %s\" \\\n    \"id:%d, phase:2, t:none, t:urlDecodeUni, t:normalizePath, t:lowercase, deny, status:403, log, msg:'%s in %s (temporary rule)', chain\"\n    SecRule %s:%s \"%s\"" % (path.lower(), id_, flaw, name, collection, name, check)
 
 def _getAccount(dbms, db):
     """

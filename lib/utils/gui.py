@@ -30,6 +30,7 @@ from lib.core.settings import VERSION_STRING
 from lib.utils.flaws import FLAWS
 from lib.utils.remedy import LANGUAGES
 from lib.utils.remedy import renderRemedy
+from lib.utils.ui import createAssessment
 from lib.utils.ui import createReport
 from lib.utils.ui import Engine
 from lib.utils.ui import getHistory
@@ -235,6 +236,13 @@ def createApp(engine, tokens):
     @_api("/api/<id_>/file")
     def file_(body, id_):
         return {"content": encodeBase64(engine.get(id_).file(body.get("job")), binary=False)}
+
+    @_api("/api/assessment")
+    def assessment(body):
+        workspaces = [_ for _ in engine.workspaces if _.jobs[0].status not in ("queued", "running", "stopping")]
+        if not workspaces:
+            raise UIException("nothing is finished yet")
+        return {"content": createAssessment(workspaces)}
 
     @_api("/api/<id_>/report")
     def report(body, id_):

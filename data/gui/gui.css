@@ -84,6 +84,7 @@ label.check { display: inline-flex; align-items: center; gap: 7px; cursor: point
 #top .new:hover { border-color: var(--accent-fill); }
 #top .new.on, #top .new.on:hover { background: var(--side-raised); border-color: var(--side-line); color: #fff; box-shadow: inset 3px 0 var(--accent-fill); }
 .targets { min-height: 0; overflow: auto; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 2px; }
+#top .assess:hover { border-color: var(--accent-fill); }
 .lookup { position: relative; display: block; flex: none; }
 .lookup .icon { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); margin: 0; color: var(--side-muted); pointer-events: none; }
 #lookup { width: 100%; padding: 7px 10px 7px 32px; background: var(--side-raised); border: 1px solid var(--side-line); border-radius: 7px; color: var(--side-text); }
@@ -158,6 +159,10 @@ main { flex: 1; min-height: 0; overflow: auto; }
 .method.get, .verb { color: var(--green); } .method.post { color: var(--amber); } .method.put, .method.patch { color: var(--blue); } .method.delete { color: var(--bad); }
 .under { padding: 0 14px 14px; min-height: 37px; }
 .accepts { display: flex; flex-wrap: wrap; gap: 6px 18px; color: var(--muted); font-size: 12.5px; }
+.hosts { gap: 6px; }
+.params.requests td:first-child { width: 70px; } .params.requests td:nth-child(3) { width: 110px; text-align: right; } .params.requests tr:first-child td { border-top: 0; }
+#fields:has(.requests) { max-height: 260px; overflow: auto; }
+body.dropping::after { content: "Drop it to scan it"; position: fixed; inset: 14px; z-index: 50; display: grid; place-items: center; font-size: 24px; font-weight: 700; border: 3px dashed var(--accent-fill); border-radius: 14px; background: color-mix(in srgb, var(--panel) 88%, transparent); pointer-events: none; }
 .accepts span { display: inline-flex; align-items: center; gap: 6px; }
 .panes, .ways { display: flex; gap: 2px; padding: 0 8px; border-block: 1px solid var(--line); background: var(--raised); overflow-x: auto; scrollbar-width: none; }
 .panes button, .ways button { display: flex; align-items: center; border: 0; border-radius: 0; background: none; padding: 9px 12px; color: var(--muted); }
@@ -494,6 +499,7 @@ table.grid { border-collapse: separate; border-spacing: 0; font: 12.5px var(--mo
 }
 @media (max-width: 760px) {
   .log .bar .row { flex-wrap: wrap; }
+  .scope .mono { white-space: normal; overflow-wrap: anywhere; }
   .chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
   .sheet .bar .find { flex: 1; }
   #bar > .row:first-child .grow { flex-basis: 100%; }

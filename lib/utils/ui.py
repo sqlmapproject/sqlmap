@@ -69,11 +69,13 @@ from lib.core.settings import UNICODE_ENCODING
 from lib.core.settings import VERSION_STRING
 from lib.parse.configfile import getConfigValue
 from lib.parse.configfile import readConfig
+from lib.parse.openapi import openApiTargets
 from lib.utils.api import DataStore
 from lib.utils.api import Database
 from lib.utils.api import scan_data
 from lib.utils.api import Task
 from lib.utils.flaws import describeToken
+from lib.utils.flaws import forgeToken
 from lib.utils.flaws import FLAWS
 from lib.utils.flaws import getFlawImpact
 from lib.utils.flaws import getFlawRemedy
@@ -91,6 +93,9 @@ from thirdparty.six.moves import urllib as _urllib
 
 # Options without a meaning inside of the user interface (e.g. those requiring an interactive terminal)
 UNSUPPORTED_DESTS = ("help", "advancedHelp", "showVersion", "sqlShell", "osShell", "osPwn", "osSmb", "osBof", "shell", "wizard", "gui", "tui", "updateAll", "dependencies", "listTampers", "purge", "saveConfig", "configFile", "batch", "beep", "eta", "disableColoring", "mnemonics", "reportJson", "api", "taskid", "database", "smokeTest", "fpTest", "payloadLint", "apiTest")
+
+# Maximum number of requests from an imported file to be listed
+MAX_SHOWN_REQUESTS = 200
 
 # Options producing more than one target (i.e. nothing to browse until one of them is picked)
 MULTI_TARGET_DESTS = ("logFile", "bulkFile", "googleDork", "openApiFile", "crawlDepth", "forms")
@@ -284,6 +289,8 @@ mark{background:#ffd766;color:#1c1300;border-radius:3px;padding:1px 3px;-webkit-
 main a{color:#1b57d1}
 .end{display:flex;gap:16px;align-items:center;background:#12151d;color:#a3abbd;padding:22px 48px;font-size:13.5px}.end .logo{width:42px;height:42px;border-radius:10px}.end b{color:#e8ebf2}.end a{color:#ffb000;font-weight:600;text-decoration:none}
 @media (max-width:720px){.sheet{margin:0;border:0;border-radius:0}main{padding:8px 20px 32px}.cover,.end{padding-left:20px;padding-right:20px}.brand{flex-wrap:wrap}.brand .link{margin:0;text-align:left}.verdict{display:block}.verdict>div{padding:16px 20px!important;border:0!important}.path{display:block}.path li{text-align:left;padding:0 0 14px 70px;min-height:68px}.path .node{position:absolute;left:0;top:0}.path li+li::before{display:none}table{display:block;overflow-x:auto}}
+.targets td:first-child{width:32px}.targets td:last-child{white-space:nowrap}
+.chapter{border-top:5px solid #12151d;margin-top:56px;padding-top:8px;break-before:page}.chapter>h1{font-size:26px}.chapter .kind{color:#a86b00}.chapter>h2:first-of-type{border:0;margin-top:14px}
 @page{size:A4;margin:16mm 14mm 18mm;@bottom-left{content:"sqlmap  |  https://sqlmap.org";font:9pt sans-serif;color:#5b6272}@bottom-right{content:"Page " counter(page) " of " counter(pages);font:9pt sans-serif;color:#5b6272}}
 @media print{body{background:#fff;font-size:13px}.sheet{margin:0;border:0;border-radius:0;max-width:none;overflow:visible}main{padding:0}.cover{border-radius:8px 8px 0 0}.verdict{border:1px solid #dfe2e9;border-top:0}h2{margin-top:26px}h2,h3,h4,h5,h6,h3+p{break-after:avoid}pre,tr,li,.path,.seal,.end,.verdict{break-inside:avoid}thead{display:table-header-group}p{orphans:3;widows:3}.end{display:none}}
 """
@@ -772,6 +779,67 @@ def getParameters(url, data=None):
 
     return retVal
 
+def _parseImport(text, directory):
+    """
+    Recognizes content of files with multiple requests: recorded traffic (HAR, Burp) and OpenAPI/Swagger specifications
+    """
+
+    if re.search(r"\A\s*\{", text) and '"entries"' in text and '"request"' in text or re.search(r"\A\s*(<\?xml|<!DOCTYPE items|<items\b)", text) and "<items" in text or re.search(r"\A={20,}\s", text):
+        kind, dest = "traffic", "logFile"
+    elif re.search(r"\A\s*\{", text) and re.search(r'"(openapi|swagger)"\s*:', text) and '"paths"' in text or re.search(r"(?m)^['\"]?(openapi|swagger)['\"]?\s*:", text) and re.search(r"(?m)^['\"]?paths['\"]?\s*:", text):
+        kind, dest = "openapi", "openApiFile"
+    else:
+        return None
+
+    handle, filename = tempfile.mkstemp(prefix=MKSTEMP_PREFIX.REQUEST, dir=directory)
+    os.close(handle)
+    with openFile(filename, "w+") as f:
+        f.write(text)
+
+    try:
+        requests = [_[:3] for _ in (openApiTargets(text) if kind == "openapi" else parseRequestFile(filename))]
+    except ValueError as ex:
+        raise UIException(getSafeExString(ex))
+
+    hosts, unique, seen = OrderedDict(), [], set()
+    for url, method, data in requests:
+        if not re.search(r"(?i)\Ahttps?://[^/]", url or "") or (url, method, data) in seen:
+            continue
+        seen.add((url, method, data))
+        host = re.sub(r"\A(http://.+):80\Z|\A(https://.+):443\Z", lambda _: _.group(1) or _.group(2), "://".join(_urllib.parse.urlsplit(url)[:2]).lower()).split("://")[-1].split("@")[-1]
+        hosts[host] = hosts.get(host, 0) + 1
+        unique.append({"host": host, "method": method or HTTPMETHOD.GET, "url": maskSecrets(url), "testable": bool(data or re.search(r"[?*]", url))})
+
+    if not unique:
+        raise UIException("there are no usable requests in this %s" % ("file" if kind == "traffic" else "specification. If it has no address of the server, set the option 'openapi-base' of sqlmap"))
+
+    return {
+        "kind": kind, "options": {dest: filename}, "url": None, "method": None, "parameters": [], "ignored": [], "local": [],
+        "count": len(unique), "hosts": [{"name": _, "count": hosts[_], "scope": r"\Ahttps?://%s%s([/?#]|\Z)" % (re.escape(_).replace("\\-", "-"), "" if ':' in _ else "(:(80|443))?")} for _ in hosts],
+        "requests": unique[:MAX_SHOWN_REQUESTS],
+    }
+
+def _findRequest(options, url, data):
+    """
+    Returns (url, method, data, headers) of the given target out of the used file with multiple requests (if any)
+    """
+
+    normalize = lambda value: re.sub(r"\A(http://[^/?]+):80(?=[/?]|\Z)|\A(https://[^/?]+):443(?=[/?]|\Z)", lambda _: _.group(1) or _.group(2), value or "")
+    found = []
+
+    try:
+        if options.get("logFile"):
+            found = [(_[0], _[1], _[2], _[4]) for _ in parseRequestFile(options["logFile"])]
+        elif options.get("openApiFile") and os.path.isfile(options["openApiFile"]):
+            with openFile(options["openApiFile"], "r") as f:
+                found = openApiTargets(getUnicode(f.read()))
+    except (IOError, OSError, ValueError, SqlmapBaseException):
+        pass
+
+    found = [(normalize(_[0]), _[1], _[2], _[3] or []) for _ in found if normalize(_[0]).replace("*", "") == normalize(url).replace("*", "")]
+
+    return next((_ for _ in found if (_[2] or "").replace("*", "") == (data or "").replace("*", "")), found[0] if found else None)
+
 def parseTarget(text, directory=None, extra=None):
     """
     Recognizes pasted content: URL(s), raw HTTP request, cURL command, sqlmap command, sqlmap configuration
@@ -795,7 +863,12 @@ def parseTarget(text, directory=None, extra=None):
 
     if not text:
         raise UIException("nothing to parse")
-    elif re.search(r"\A(\$\s+)?curl(\.exe)?\s", text):
+
+    imported = _parseImport(text, directory)
+    if imported:
+        return imported
+
+    if re.search(r"\A(\$\s+)?curl(\.exe)?\s", text):
         kind, options = "curl", _parseCurl(re.sub(r"\A\$\s+", "", text))
     elif isUrl and len(lines) == 1 and not (len(pieces) > 1 and all(re.search(r"\A(https?|wss?)://\S", _, re.I) for _ in pieces)):                                        # Note: has to precede the others as it can come from the target itself (e.g. crawled 'http://.../sqlmap --eval=...')
         kind, options = "url", {"url": text}
@@ -872,6 +945,7 @@ def rememberTargets(workspace, limit=500):
     remembered = _getRemembered()
 
     for url, data, method, target in entries:
+        engines = [_ for _ in FLAWS if any((injection.get("engine") or SQL) == _ for injection in target["injections"])] if target is not None else []
         try:
             directory = (_urllib.parse.urlsplit(url).hostname or "").lower()
         except ValueError:
@@ -886,8 +960,9 @@ def rememberTargets(workspace, limit=500):
             "method": (method or (HTTPMETHOD.POST if data else HTTPMETHOD.GET)).upper(),
             "time": int(time.time()),
             "vulnerable": target is not None,
-            "looks": [_["engine"] for _ in model["looks"]],
-            "flaw": model["advisory"]["name"] if target is not None else None,
+            "looks": engines if workspace.multiple and engines else [_["engine"] for _ in model["looks"]],
+            "flaw": mergeAdvisory(engines)["name"] if engines else None,
+            "severity": dict((_, target["severity"][_]) for _ in ("score", "rating")) if target is not None and target.get("severity") else None,
             "dbms": None,
             "dumps": 0,
             "directory": directory,
@@ -898,7 +973,7 @@ def rememberTargets(workspace, limit=500):
             entry["dbms"] = match.group(0) if match else model["info"].get("BACKEND") or (old["dbms"] if old else None)
             entry["dumps"] = max(sum(1 for tables in model["tables"].values() for _ in tables.values() if _["loaded"]), old["dumps"] if old else 0)
         elif old and model["outcome"]["state"] != "clean":                 # Note: unfinished scan doesn't change what was known before
-            entry.update((_, old.get(_)) for _ in ("vulnerable", "dbms", "dumps", "flaw"))
+            entry.update((_, old.get(_)) for _ in ("vulnerable", "dbms", "dumps", "flaw", "severity"))
         if old:
             remembered.remove(old)
         remembered.insert(0, entry)
@@ -1105,7 +1180,7 @@ class Workspace(object):
                     targets = self.model()["targets"]
                     return _urllib.parse.urlsplit(targets[0]["url"]).netloc.split("@")[-1] if targets else "HTTP request"
                 elif os.path.basename(value).startswith(MKSTEMP_PREFIX.REQUEST):
-                    return "%d targets" % self.count if self.count else "list of targets"
+                    return "%d targets" % self.count if self.count else {"logFile": "Recorded traffic", "openApiFile": "OpenAPI specification"}.get(dest, "list of targets")
                 return "%s" % (value if dest == "googleDork" else os.path.basename(value))
         return "scan"
 
@@ -1124,8 +1199,13 @@ class Workspace(object):
     @property
     def path(self):
         """
-        Path of the target (e.g. for telling apart scans of the same host)
+        Path of the target (e.g. for telling apart scans of the same host), or hosts in case of a file with multiple requests
         """
+
+        if not self.options.get("url") and self.options.get("scope"):
+            hosts = re.findall(r"\\Ahttps\?://(.+?)(?:\(:\(80\|443\)\)\?)?\(\[/\?#\]", self.options["scope"])   # Note: as made by _parseImport()
+            if hosts:
+                return " %s" % ", ".join(re.sub(r"\\(.)", r"\g<1>", _) for _ in hosts)
 
         return _urllib.parse.urlsplit(self.options.get("url") or "").path
 
@@ -1208,6 +1288,13 @@ class Workspace(object):
         """
 
         return [self] + [_ for _ in self.engine.workspaces if _ is not self and (None in (_.host, self.host) or _.host == self.host)]
+
+    def skipNone(self):
+        """
+        Returns options for testing everything in a multi-target run (Note: by default, all other URLs of the same host would be skipped after the first injectable one)
+        """
+
+        return {"answers": self._answers("skip further tests=N")} if any(self.options.get(_) for _ in ("bulkFile", "logFile", "openApiFile")) else {}
 
     def _answers(self, answer):
         return ",".join(_ for _ in (self.options.get("answers"), answer) if _)
@@ -1335,7 +1422,10 @@ class Workspace(object):
 
         job = next((_ for _ in self.jobs if _.kind in SCAN_KINDS and getEngine(_.values) == engine and _.status in ("queued", "running")), None)
 
-        return job or self.add("check", "Looking for %s" % FLAWS[engine]["name"], {engine: True} if engine != SQL else {}, background=True)
+        options = {engine: True} if engine != SQL else {}
+        options.update(self.skipNone())
+
+        return job or self.add("check", "Looking for %s" % FLAWS[engine]["name"], options, background=True)
 
     @property
     def running(self):
@@ -1741,7 +1831,7 @@ def buildModel(jobs, login=None, language=None):
             injection["kinds"].append(value.get("kind"))
 
         if not any(_["technique"] == technique for _ in injection["data"]):
-            injection["data"].append({"technique": technique, "title": title, "payload": describeToken(value) if engine == "jwt" else value.get("payload")})
+            injection["data"].append({"technique": technique, "title": title, "payload": describeToken(value) if engine == "jwt" else value.get("payload"), "forged": forgeToken(value) if engine == "jwt" else None})
 
     def _record(job, entry, value):
         """
@@ -2648,7 +2738,7 @@ def createReport(workspace):
     others = any(_["engine"] != SQL for _ in model["looks"])
     names = sorted(set((_.get("parameter") or _.get("place") or "-") for target in found for _ in target["injections"]))
     if found:
-        heading = "%s in %d of %d targets" % (flaw, len(found), max(len(found), len(model["scope"]) or len(model["targets"]))) if multiple else describeFlaw(model)
+        heading = "%s in %d of %d targets" % (flaw, len(found), max(len(found), len(model["scope"]) or len(model["targets"]))) if multiple and max(len(model["scope"]), len(model["targets"])) > 1 else describeFlaw(model)
     elif direct and outcome["state"] == "connected":
         heading = "Direct connection to the database"
     elif direct:
@@ -2865,6 +2955,63 @@ def createReport(workspace):
 
     return "\n".join(out)
 
+def createAssessment(workspaces):
+    """
+    Returns (standalone) HTML report about all of the given workspaces, with the worst findings first
+    """
+
+    version = VERSION_STRING.split('/')[-1]
+    items = []
+    out = []
+
+    def _add(template, *args):                                             # Note: everything originating from the target is untrusted
+        out.append(template % tuple(getUnicode(htmlEscape(getUnicode(_))) for _ in args))
+
+    for workspace in workspaces:
+        model = workspace.model()
+        report = createReport(workspace)
+        items.append({
+            "address": maskSecrets(workspace.options["url"]) if workspace.options.get("url") else workspace.title,
+            "severity": model["severity"] if any(_["injections"] for _ in model["targets"]) else None,
+            "title": re.search(r"<h1>(.*?)</h1>", report, re.S).group(1),  # Note: already escaped
+            "content": re.search(r"<main>(.*)</main>", report, re.S).group(1),
+            "state": "injectable" if any(_["injections"] for _ in model["targets"]) else "clean" if (model["outcome"] or {}).get("state") in ("clean", "connected") else "inconclusive",
+            "started": workspace.jobs[0].started,
+            "ended": max(_.ended or 0 for _ in workspace.jobs),
+        })
+
+    items.sort(key=lambda _: -float((_["severity"] or {}).get("score") or 0))
+    vulnerable, clean = [_ for _ in items if _["severity"]], all(_["state"] == "clean" for _ in items)
+    started, ended = min([_["started"] for _ in items if _["started"]] or [time.time()]), max(_["ended"] for _ in items) or time.time()
+    first, last = [time.strftime("%Y-%m-%d", time.gmtime(_)) for _ in (started, ended)]
+
+    _add('<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="generator" content="%s"><title>sqlmap report: %s targets</title>', VERSION_STRING, len(items))
+    out.append("<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\"><style>%s</style></head><body><div class=\"sheet\">" % REPORT_STYLE)
+    out.append('<header class="cover"><div class="brand"><div class="logo">%s</div><div><b>sqlmap</b><span>%s</span></div><div class="link"><a href="%s">%s</a><br><span>version %s</span></div></div>' % (_icon("logo", 36), DESCRIPTION[0].upper() + DESCRIPTION[1:], SITE, SITE.split("//")[-1], version))
+    _add('<p class="kind">Security assessment report</p><h1>%s</h1><dl class="meta"><div><dt>Tested on</dt><dd>%s</dd></div><div><dt>Targets</dt><dd>%s</dd></div><div><dt>Tested with</dt><dd>sqlmap %s</dd></div></dl></header>', "%d of %d targets are vulnerable" % (len(vulnerable), len(items)) if vulnerable else "Nothing found in %d targets" % len(items) if clean else "Nothing found, but the result is not complete", first if first == last else "%s to %s" % (first, last), len(items), version)
+
+    out.append('<div class="verdict">')
+    if vulnerable:
+        worst = vulnerable[0]["severity"]
+        counts = [(_, sum(1 for item in vulnerable if item["severity"]["rating"] == _)) for _ in ("Critical", "High", "Medium", "Low")]
+        _add('<div><div class="score %s">%s</div><div><b>%s</b><span>The worst CVSS 3.1 base score</span></div></div>', worst["rating"], worst["score"], worst["rating"])
+        _add('<div><div class="score">%s</div><div><b>Found by sqlmap</b><span>%%s</span></div></div>' % _icon("bug", 38), ", ".join("%d %s" % (count, name.lower()) for name, count in counts if count))
+    else:
+        _add('<div><div class="score %s">%s</div><div><b>Nothing found by sqlmap</b><span>%%s</span></div></div>' % ("good" if clean else "warn", _icon("proof" if clean else "alert", 38)), "With the settings listed for each of the targets" if clean else "Some of the targets could not be (completely) tested")
+
+    out.append('</div><main><h2>All targets</h2><table class="targets"><thead><tr><th>#</th><th>Target</th><th>Result</th><th>Severity</th></tr></thead>')
+    for i, item in enumerate(items, 1):
+        _add('<tr><td>%%s</td><td><a href="#target%%s"><code>%%s</code></a></td><td>%s</td><td class="%%s">%%s</td></tr>' % item["title"].replace("%", "%%"), i, i, item["address"], item["state"], "%s %s" % (item["severity"]["score"], item["severity"]["rating"]) if item["severity"] else "-")
+    out.append("</table>")
+
+    for i, item in enumerate(items, 1):
+        _add('<section class="chapter" id="target%%s"><p class="kind">Target %%s of %%s</p><h1>%s</h1><p><code>%%s</code></p>' % item["title"].replace("%", "%%"), i, i, len(items), item["address"])
+        out.append("%s</section>" % item["content"])
+
+    out.append('</main><footer class="end"><div class="logo">%s</div><div><b>sqlmap</b> is an open source penetration testing tool. <a href="%s">%s</a></div></footer></div></body></html>' % (_icon("logo", 26), SITE, SITE))
+
+    return "\n".join(out)
+
 def _mergeRows(rows, job, value, info):
     """
     Appends freshly dumped page to already retrieved rows of the same table (if being consecutive)
@@ -2970,14 +3117,12 @@ class Engine(object):
             options[looks[0]] = True
 
         workspace = Workspace(self, options)
-        # Note: by default, all other URLs of the same host would be skipped after the first injectable one
-        answers = {"answers": ",".join(_ for _ in (options.get("answers"), "skip further tests=N") if _)} if options.get("bulkFile") else {}
         base = dict(options)
 
         if not workspace.multiple and not options.get("direct"):
             workspace.overview = [_ for _ in OVERVIEW_OPTIONS if base.pop(_, None)]
 
-        workspace.add("scan", "Scan" if getEngine(options) == SQL else "Looking for %s" % FLAWS[getEngine(options)]["name"], answers, base=base)
+        workspace.add("scan", "Scan" if getEngine(options) == SQL else "Looking for %s" % FLAWS[getEngine(options)]["name"], workspace.skipNone(), base=base)
         if not options.get("direct"):
             for engine in looks[1:]:
                 workspace.check(engine)
@@ -2996,18 +3141,22 @@ class Engine(object):
             raise UIException("no such target")
 
         options = dict((key, value) for key, value in workspace.baseOptions().items() if key not in MULTI_TARGET_DESTS)
-        logFile = workspace.baseOptions().get("logFile")
+        options.pop("scope", None)
+        options["url"] = target["url"]
 
-        if logFile:                                                            # Note: the only place having the whole request (i.e. method, headers, cookie and JSON body)
-            options["logFile"] = logFile
-            url = re.sub(r"\A(\w+://[^/?]+?):(?:80|443)(?=[/?]|\Z)", r"\g<1>", target["url"])
-            host = re.search(r"\A(\w+://[^/?]+)?", url).group(0)
-            options["scope"] = r"\A%s(?::(?:80|443))?%s\Z" % (re.escape(host), re.escape(url[len(host):]))
-        else:
-            options["url"] = target["url"]
+        if target["data"]:
+            options["data"] = target["data"]
 
-            if target["data"]:
-                options["data"] = target["data"]
+        request = _findRequest(workspace.options, target["url"], target["data"])
+        if request:                                                            # Note: the only place having the whole request (i.e. method, headers, cookie and JSON body)
+            options["url"], method, data, headers = request
+            if data:
+                options["data"] = data
+            if method and method != (HTTPMETHOD.POST if data else HTTPMETHOD.GET):
+                options["method"] = method
+            if any(_[0].upper() == HTTP_HEADER.COOKIE.upper() for _ in headers):
+                options.pop("cookie", None)
+            _saveHeaders(options, headers)
 
         options.update(OVERVIEW_OPTIONS)
 

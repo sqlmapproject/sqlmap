@@ -359,6 +359,41 @@ class TestParseTarget(unittest.TestCase):
         result = ui.parseTarget("http://t/", None, {"data": "id=1", "cookie": "a=b"})
         self.assertEqual((result["method"], result["parameters"], result["options"]), ("POST", [{"place": "POST", "name": "id"}], {"url": "http://t/"}))
 
+    def _entry(self, url, method="GET", body=None):
+        request = {"method": method, "url": url, "httpVersion": "HTTP/1.1", "headers": [{"name": "Host", "value": url.split("/")[2]}]}
+        if body:
+            request["postData"] = {"mimeType": "application/x-www-form-urlencoded", "text": body}
+        return {"request": request, "response": {}}
+
+    def test_import(self):
+        directory = tempfile.mkdtemp()
+        try:
+            entries = [self._entry("http://www.target.com/?id=1"), self._entry("http://www.target.com/?id=1"), self._entry("http://www.target.com/login", "POST", "a=1"), self._entry("http://www.target.com/about"), self._entry("http://www.target.com/logo.png"), self._entry("https://cdn.other.com:8443/a?b=1")]
+            result = ui.parseTarget(json.dumps({"log": {"entries": entries}}), directory)
+            self.assertEqual((result["kind"], result["count"], list(result["options"])), ("traffic", 3, ["logFile"]))
+            self.assertEqual([(_["name"], _["count"]) for _ in result["hosts"]], [("www.target.com", 2), ("cdn.other.com:8443", 1)])
+            self.assertEqual([_["method"] for _ in result["requests"]], ["GET", "POST", "GET"])
+            scope = result["hosts"][0]["scope"]
+            self.assertEqual(ui.Workspace(None, {"logFile": "t.har", "scope": "|".join(_["scope"] for _ in result["hosts"])}).path, " www.target.com, cdn.other.com:8443")
+            for url, expected in (("http://www.target.com/?id=1", True), ("https://www.target.com:443/", True), ("http://www.target.com", True), ("http://www.target.com:8080/", False), ("http://www.target.com.evil.com/", False), ("http://wwwxtarget.com/", False), ("http://evil.com/http://www.target.com/", False)):
+                self.assertEqual(re.search(scope, url) is not None, expected, msg=url)
+
+            # Note: those without parameters are skipped by the parser itself
+            for specification in ('{"openapi": "3.0.0", "servers": [{"url": "http://api.target.com"}], "paths": {"/users": {"get": {"parameters": [{"name": "id", "in": "query", "schema": {"type": "integer"}}]}}}}', "openapi: 3.0.0\npaths: foobar"):
+                if specification.startswith("{"):
+                    result = ui.parseTarget(specification, directory)
+                    self.assertEqual((result["kind"], [_["name"] for _ in result["hosts"]], list(result["options"])), ("openapi", ["api.target.com"], ["openApiFile"]))
+                else:
+                    self.assertRaises(ui.UIException, ui.parseTarget, specification, directory)
+
+            for broken in ('{"log": {"entries": [{"request": {', '{"log": {"entries": [], "x": "request"}} "request"', '<?xml version="1.0"?><items burpVersion="1"></items>'):
+                self.assertRaises(ui.UIException, ui.parseTarget, broken, directory)
+        finally:
+            shutil.rmtree(directory)
+
+        # Note: body of an ordinary request
+        self.assertEqual(ui.parseTarget('POST /a HTTP/1.1\nHost: www.target.com\n\n{"entries": 1, "request": 2, "openapi": "3", "paths": 1}')["kind"], "request")
+
     def test_invalid(self):
         for text in ("", "foobar", "GET / HTTP/1.1\nFoo: bar", "[Target]\nurl", "sqlmap --help", "sqlmap -u", "sqlmap --no-such-option", "curl 'http://www.target.com"):
             self.assertRaises(ui.UIException, ui.parseTarget, text)
@@ -794,6 +829,52 @@ class TestWorkspace(unittest.TestCase):
             directory = "/tmp"
             groups = [{"options": [{"dest": dest, "flag": flag, "type": kind, "default": None} for dest, flag, kind in (("url", "-u", "string"), ("cookie", "--cookie", "string"), ("proxy", "--proxy", "string"), ("proof", "--proof", "bool"), ("flushSession", "--flush-session", "bool"), ("tamper", "--tamper", "string"), ("randomAgent", "--random-agent", "bool"), ("headers", "--headers", "string"))]}]
         return ui.Workspace(_Directory(), options)
+
+    def test_hostile(self):
+        evil = "<img src=x onerror=alert(1)>"
+        for engine in NONSQL_TECHNIQUES:
+            job = TestFlaws("test_all")._job(engine, [("RECORDS", {"engine": engine, "kind": kind, "title": evil, "columns": [evil], "rows": [[evil]], "text": evil, "note": evil}) for kind in ("table", "text", "file", "os", "note")], [("CRITICAL", "WAF/IPS identified as '%s'" % evil)], kind="scan")
+            job.started, job.ended = 1, 2
+            finding = next(_["value"] for _ in job.data() if _["type_name"] == "FINDINGS")
+            finding.update(title=finding["title"] + evil, parameter=finding["parameter"] + evil, backend="%s%s" % (finding["backend"], evil))
+            workspace = self._workspace(**job.values)
+            workspace.jobs = [job]
+            workspace.model = lambda: ui.buildModel([job])[0]
+            saved, ui.getRepeatable = ui.getRepeatable, lambda *args: ""   # Note: options of the test are not complete
+            try:
+                report = ui.createReport(workspace)
+            finally:
+                ui.getRepeatable = saved
+            self.assertIn("&lt;img", report)
+            self.assertNotIn("<img", report)
+
+    def test_assessment(self):
+        evil = "<img src=x onerror=alert(1)>%s"
+        workspaces = []
+        for engine, state in ((None, "clean"), ("xxe", "x"), ("ssti", "x"), (None, "stopped")):
+            job = TestFlaws("test_all")._job(engine or "ldap", log=None if engine else [("WARNING", "no parameter appears to be injectable via LDAP injection (1 tested)")] if state == "clean" else [], found=bool(engine), kind="scan")
+            job.started, job.ended, job.stopped = 1, 2, state == "stopped"
+            job.status = "stopped" if state == "stopped" else "done"
+            workspace = self._workspace(**dict(job.values, url="http://%s/?q=%s" % (engine or state, evil)))
+            workspace.jobs = [job]
+            workspace.model = lambda job=job: ui.buildModel([job])[0]
+            workspaces.append(workspace)
+        saved, ui.getRepeatable = ui.getRepeatable, lambda *args: ""       # Note: options of the test are not complete
+        try:
+            report = ui.createAssessment(workspaces)
+            nothing = ui.createAssessment(workspaces[:1])
+            partial = ui.createAssessment([workspaces[0], workspaces[3]])
+        finally:
+            ui.getRepeatable = saved
+        self.assertIn("2 of 4 targets are vulnerable", report)
+        self.assertIn("Nothing found in 1 target", nothing)
+        self.assertIn("the result is not complete", partial)
+        self.assertNotIn("<img", report)
+        self.assertEqual(report.count("<h1>"), 5)
+        rows = re.findall(r'href="#target\d+"><code>http://(\w+)/', report)
+        self.assertEqual((sorted(rows[:2]), sorted(rows[2:])), (["ssti", "xxe"], ["clean", "stopped"]))
+        scores = [float(_) for _ in re.findall(r'<td class="\w+">([\d.]+) ', report)]
+        self.assertEqual(scores[:2], sorted(scores[:2], reverse=True))
 
     def test_base_options(self):
         workspace = self._workspace(url="http://t/?id=1", cookie="a=b", getDbs=True, flushSession=True, proof=True, trafficFile="t.txt", harFile="t.har")
@@ -1296,17 +1377,25 @@ class TestJobs(unittest.TestCase):
 
                 def __init__(self, url, vulnerable, state):
                     self.options = {"url": url}
-                    self._model = {"targets": [{"url": url, "data": None, "injections": [{}], "info": {}}] if vulnerable else [], "outcome": {"state": state}, "info": {"DBMS": "MySQL >= 5.6"}, "looks": [{"engine": "sql"}], "advisory": {"name": "SQL injection"}, "tables": {"a": {"b": {"loaded": 1}, "c": {"loaded": 0}}}}
+                    self._model = {"targets": [{"url": url, "data": None, "injections": [{}], "info": {}, "severity": {"score": "7.5", "rating": "High", "vector": "x"}}] if vulnerable else [], "outcome": {"state": state}, "info": {"DBMS": "MySQL >= 5.6"}, "looks": [{"engine": "sql"}], "advisory": {"name": "SQL injection"}, "tables": {"a": {"b": {"loaded": 1}, "c": {"loaded": 0}}}}
 
                 def model(self):
                     return self._model
 
             ui.rememberTargets(_Workspace("http://t/a?id=1", True, "vulnerable"))
+            self.assertEqual([(_["severity"], _["flaw"]) for _ in ui.getHistory()], [({"score": "7.5", "rating": "High"}, "SQL injection")])
             ui.rememberTargets(_Workspace("http://t/b?id=1", False, "clean"))
             ui.rememberTargets(_Workspace("http://t/c?id=1", False, "running"))
             ui.rememberTargets(_Workspace("http://gone/?id=1", False, "clean"))
             ui.rememberTargets(_Workspace("http://t/a?id=1", False, "stopped"))
-            result = dict((_["url"], (_["vulnerable"], _["dbms"], _["dumps"])) for _ in ui.getHistory())
+            self.assertEqual(ui.getHistory()[0]["severity"]["score"], "7.5")
+            mixed = _Workspace("http://t/d", True, "vulnerable")
+            mixed.multiple = True
+            mixed._model["looks"].append({"engine": "ldap"})
+            mixed._model["targets"] = [{"url": "http://t/%s" % _, "data": None, "injections": [{"engine": _}], "info": {}} for _ in ("sql", "ldap")]
+            ui.rememberTargets(mixed)
+            self.assertEqual(sorted((_["url"], _["looks"], _["flaw"]) for _ in ui.getHistory() if _["url"].endswith("p") or _["url"].endswith("l")), [("http://t/ldap", ["ldap"], "LDAP injection"), ("http://t/sql", ["sql"], "SQL injection")])
+            result = dict((_["url"], (_["vulnerable"], _["dbms"], _["dumps"])) for _ in ui.getHistory() if "?" in _["url"])
             self.assertEqual(result, {"http://t/a?id=1": (True, "MySQL", 1), "http://t/b?id=1": (False, None, 0)})
 
             for content in ("", "{", "[1]", '[{"url": "x"}]'):
@@ -1341,29 +1430,57 @@ class TestJobs(unittest.TestCase):
             paths.SQLMAP_OUTPUT_PATH = saved
 
 
+    def test_scan_of_multiple_targets(self):
+        self.engine.groups = [{"options": [{"dest": dest, "flag": "--%s" % dest, "type": "string", "default": None} for dest in ("logFile", "answers", "url")]}]
+        workspace = self.engine.scan({"logFile": "t.har", "answers": "a=N"}, [ui.SQL, "ldap"])
+        self.assertEqual([_.values.get("answers") for _ in workspace.jobs], ["a=N,skip further tests=N"] * 2)
+        self.assertEqual([_.values.get("ldap") for _ in workspace.jobs], [None, True])
+        self.assertEqual(workspace.options["answers"], "a=N")
+
 class TestExplore(unittest.TestCase):
     def test_target_from_request_log(self):
         # method, headers, cookie and JSON body of such target are available only inside of the log
         class _Workspace(object):
-            def __init__(self, options, url):
-                self.options, self.url = options, url
+            def __init__(self, options, url, data=None):
+                self.options, self.url, self.data = options, url, data
 
             def baseOptions(self):
                 return self.options
 
             def model(self):
-                return {"targets": [{"url": self.url, "data": None, "injections": [{}]}]}
+                return {"targets": [{"url": self.url, "data": self.data, "injections": [{}]}]}
 
         engine = ui.Engine.__new__(ui.Engine)
         engine.scan = lambda options, looks: options
+        handle, filename = tempfile.mkstemp()
+        os.close(handle)
 
-        options = engine.explore(_Workspace({"logFile": "burp.log", "level": 2}, "http://www.target.com:80/a.php?id=1"), 0)
-        self.assertEqual((options["logFile"], options["level"], options.get("url")), ("burp.log", 2, None))
-        for url, expected in (("http://www.target.com:80/a.php?id=1", True), ("http://www.target.com/a.php?id=1", True), ("http://www.target.com/a.php?id=10", False), ("http://www.target.com/b.php?id=1", False)):
-            self.assertEqual(re.search(options["scope"], url) is not None, expected, msg=url)
+        def _write(content):
+            with open(filename, "w") as f:
+                f.write(content)
 
-        options = engine.explore(_Workspace({"bulkFile": "urls.txt"}, "http://www.target.com/?id=1"), 0)
-        self.assertEqual((options["url"], options.get("bulkFile")), ("http://www.target.com/?id=1", None))
+        def _request(method, url, body=None, **headers):
+            retVal = {"method": method, "url": url, "httpVersion": "HTTP/1.1", "headers": [{"name": "Host", "value": "www.target.com"}] + [{"name": _.replace("_", "-"), "value": headers[_]} for _ in sorted(headers)]}
+            if body:
+                retVal["postData"] = {"mimeType": "application/json", "text": body}
+            return {"request": retVal, "response": {}}
+
+        try:
+            _write(json.dumps({"log": {"entries": [_request("GET", "http://www.target.com/a?id=1", Cookie="a=b", X_Foo="bar"), _request("GET", "http://www.target.com/a?id=10"), _request("PUT", "http://www.target.com/b", '{"id": 1}')]}}))
+            options = engine.explore(_Workspace({"logFile": filename, "level": 2, "scope": "target", "cookie": "old=1"}, "http://www.target.com:80/a?id=1"), 0)
+            self.assertEqual(dict((_, options.get(_)) for _ in ("url", "level", "cookie", "headers", "method", "logFile", "scope")), {"url": "http://www.target.com/a?id=1", "level": 2, "cookie": "a=b", "headers": "X-Foo: bar", "method": None, "logFile": None, "scope": None})
+            options = engine.explore(_Workspace({"logFile": filename}, "http://www.target.com/b", '{"id": 1}'), 0)
+            self.assertEqual((options["url"], options["method"], options["data"]), ("http://www.target.com/b", "PUT", '{"id": 1}'))
+
+            _write('{"openapi": "3.0.0", "servers": [{"url": "http://www.target.com"}], "paths": {"/users/{id}": {"delete": {"parameters": [{"name": "id", "in": "path", "schema": {"type": "integer"}}]}}}}')
+            options = engine.explore(_Workspace({"openApiFile": filename}, "http://www.target.com:80/users/1"), 0)
+            self.assertEqual((options["url"], options["method"]), ("http://www.target.com/users/1*", "DELETE"))
+        finally:
+            os.remove(filename)
+
+        for dest in ("bulkFile", "logFile", "openApiFile"):                    # Note: file is not there anymore
+            options = engine.explore(_Workspace({dest: filename}, "http://www.target.com/?id=1", "a=1"), 0)
+            self.assertEqual((options["url"], options["data"], options.get(dest)), ("http://www.target.com/?id=1", "a=1", None))
 
 
 class TestTerminalKeys(unittest.TestCase):
@@ -1547,6 +1664,10 @@ class TestServer(unittest.TestCase):
         self.assertEqual(self._request("/api/parse", body, token)[0], 200)
         self.assertEqual(self._request("/api/parse", {"text": "foobar"}, token)[0], 400)
         self.assertEqual(self._request("/api/parse", {"text": "POST /?id=1 HTTP/1.1\nHost: www.target.com\n\na=%s" % ("x" * 200000)}, token)[0], 200)
+
+    def test_assessment(self):
+        self.assertEqual(self._request("/api/assessment", {})[0], 401)
+        self.assertEqual(self._request("/api/assessment", {}, self.tokens.session)[0], 400)
 
     def test_escaped_bytes_do_not_break_response(self):
         url = "http://www.target.com/?id=C:\\x64\\x22"

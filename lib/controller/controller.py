@@ -539,7 +539,7 @@ def start():
                         elif choice == 'Q':
                             break
                     else:
-                        pass
+                        logger.info(message)
 
                     infoMsg = "testing URL '%s'" % targetUrl
                     logger.info(infoMsg)

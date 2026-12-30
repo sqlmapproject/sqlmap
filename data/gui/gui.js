@@ -254,7 +254,7 @@ const flawOf = engine => S.flaws.find(_ => _.engine === engine) || { engine, lab
 // Tells if there is any sense in looking for the given kind of flaw
 function fits(engine, options) {
   const request = [options.url, options.data, options.cookie, options.headers].join("\n");
-  return options.direct ? engine === "sql" : options.requestFile ? true : engine === "xxe" ? /^\s*</.test(options.data || "") : engine === "jwt" ? /\beyJ[\w-]+\.eyJ/.test(request) : engine === "graphql" ? /graphql|\bgql\b/i.test(options.url || "") || /^\s*\{\s*"(query|operationName)"/.test(options.data || "") : true;
+  return options.direct ? engine === "sql" : options.requestFile || IMPORTS.some(_ => options[_]) ? true : engine === "xxe" ? /^\s*</.test(options.data || "") : engine === "jwt" ? /\beyJ[\w-]+\.eyJ/.test(request) : engine === "graphql" ? /graphql|\bgql\b/i.test(options.url || "") || /^\s*\{\s*"(query|operationName)"/.test(options.data || "") : true;
 }
 
 const UNFIT = { xxe: "Needs an XML body", jwt: "There is no JSON Web Token in the request", graphql: "Doesn't look like a GraphQL API" };
@@ -279,7 +279,7 @@ function updateTargets() {
   const open = item => S.state.workspaces.find(_ => _.url === item.url);
   paint($("known"), [items, S.history.length, items.map(_ => (open(_) || {}).id)], () => !items.length ? h("p", { class: "empty muted" }, S.history.length ? "Nothing matches that." : "No targets yet. They will show up in here after the first scan.")
     : h("table", { class: "known" }, h("thead", {}, h("tr", {}, ["", "Target", "Found", "Back-end", "Dumped tables", "Last scan", ""].map(_ => h("th", {}, _)))), h("tbody", {}, items.map(_ => h("tr", {}, h("td", {}, h("span", { class: "state " + (_.vulnerable ? "bad" : ""), title: _.vulnerable ? (_.flaw || "SQL injection") + " was found at this host" : "Nothing found (yet)" }, icon(_.vulnerable ? "bug" : "globe", 14))),
-      h("td", {}, h("div", { class: "mono ellipsis", title: _.url }, h("b", { class: "verb method " + _.method.toLowerCase() }, _.method), _.url)), h("td", {}, _.vulnerable ? _.flaw || "SQL injection" : ""), h("td", {}, _.dbms ? h("span", { class: "row nowrap" }, dbmsBadge(_.dbms), _.dbms) : ""), h("td", { class: "num" }, _.dumps || ""), h("td", { class: "muted", title: new Date(_.time * 1000).toLocaleString() }, ago(_.time)),
+      h("td", {}, h("div", { class: "mono ellipsis", title: _.url }, h("b", { class: "verb method " + _.method.toLowerCase() }, _.method), _.url)), h("td", {}, _.vulnerable && h("span", { class: "row nowrap" }, _.severity && h("span", { class: "severity " + _.severity.rating, title: _.severity.rating }, _.severity.score), _.flaw || "SQL injection")), h("td", {}, _.dbms ? h("span", { class: "row nowrap" }, dbmsBadge(_.dbms), _.dbms) : ""), h("td", { class: "num" }, _.dumps || ""), h("td", { class: "muted", title: new Date(_.time * 1000).toLocaleString() }, ago(_.time)),
       h("td", {}, h("div", { class: "row nowrap" }, h("button", { title: "Change the options first", onclick: () => reuse(_) }, "Edit"), open(_) ? h("button", { title: "It is already opened", onclick: () => { S.tab = "findings"; show(open(_).id); } }, "Open") : h("button", { title: "Scans it again, reusing what is already known", onclick: once(() => launch("scan", { options: Object.assign({ url: _.url }, OVERVIEW, recall(_)), looks: _.looks })) }, _.vulnerable ? "Continue" : "Scan again"))))))));
 }
 
@@ -293,13 +293,13 @@ const DEPTHS = [
 const OVERVIEW = { getBanner: true, getCurrentUser: true, getCurrentDb: true, isDba: true, getDbs: true };
 
 // Options describing the request itself (NOTE: must never end up at some other target)
-const REQUEST = ["data", "method", "cookie", "headers", "agent", "referer", "host", "authType", "authCred", "authFile", "testParameter", "forceSSL", "requestFile", "bulkFile", "logFile", "openApiFile", "googleDork"];
+const REQUEST = ["data", "method", "cookie", "headers", "agent", "referer", "host", "authType", "authCred", "authFile", "testParameter", "forceSSL", "requestFile", "bulkFile", "logFile", "openApiFile", "googleDork", "scope"];
 const CREDENTIALS = ["cookie", "headers", "authType", "authCred", "authFile"];
 const hostOf = url => { try { return new URL(url).host; } catch (ex) { return ""; } };
 
 function forget() {
   for (const dest of REQUEST) delete S.manual[dest];
-  S.params.clear(); S.host = ""; S.kept = null;
+  S.params.clear(); S.host = ""; S.kept = S.file = null; delete S.manual.scope;
 }
 
 function currentOptions() {
@@ -344,7 +344,8 @@ const parseNow = async pasted => {
     toast("Filled in from the pasted " + kind);
     return parseNow();
   }
-  if (parsed && S.manual.bulkFile) forget();
+  if (parsed && parsed.hosts) return imported(parsed);
+  if (parsed && IMPORTS.some(_ => S.manual[_])) forget();
   if (pasted === true && parsed && foreign(parsed)) {
     const old = S.host;
     forget();
@@ -360,6 +361,52 @@ const parseNow = async pasted => {
 };
 const parse = debounce(parseNow, 220);
 
+/* Files having many requests (e.g. recorded by the browser). There are always some for the third parties, hence hosts have to be picked */
+
+const IMPORTS = ["bulkFile", "logFile", "openApiFile"], FILES = {};
+
+function imported(file) {
+  forget();
+  S.text = S.done = S.error = S.recalled = ""; S.parsed = null; S.pane = "parameters";
+  Object.assign(S.manual, file.options);
+  FILES[Object.values(file.options)[0]] = file;
+  S.file = Object.assign(file, { chosen: new Set([(file.requests.find(_ => _.testable) || file.requests[0]).host]) });
+  if ($("paste")) { $("paste").value = ""; grow($("paste")); }
+  if ($("fields")) $("fields")._key = null;
+  pickHost();
+}
+
+function pickHost(name) {
+  const { chosen, hosts } = S.file;
+  if (name) chosen.has(name) && chosen.size > 1 ? chosen.delete(name) : chosen.add(name);
+  S.manual.scope = hosts.filter(_ => chosen.has(_.name)).map(_ => _.scope).join("|");
+  refreshComposer();
+}
+
+const openFile = guard(async file => {
+  if (!file) return;
+  if (S.view !== null) show(null);
+  let text = await file.text();
+  try {                                                                                        // answers can be huge, while only the requests are needed
+    const har = JSON.parse(text);
+    if (har.log && har.log.entries) text = JSON.stringify({ log: { entries: har.log.entries.map(_ => ({ request: _.request })) } });
+  } catch (ex) { /* not a HAR */ }
+  if (!text.trim()) throw new Error("The file is empty");
+  S.text = text;
+  await parseNow(true);
+  if (S.text === text && S.error) { const error = S.error; reset(""); show(null); refreshComposer(); throw new Error(file.name + ": " + error); }
+  if (S.text === text && $("paste")) { $("paste").value = text; grow($("paste")); }
+});
+
+window.addEventListener("dragover", e => { if ([...e.dataTransfer.types].includes("Files")) { e.preventDefault(); document.body.classList.add("dropping"); } });
+window.addEventListener("dragleave", e => { if (!e.relatedTarget) document.body.classList.remove("dropping"); });
+window.addEventListener("drop", e => { document.body.classList.remove("dropping"); if (e.dataTransfer.files.length) { e.preventDefault(); openFile(e.dataTransfer.files[0]); } });
+
+function pickFile() {
+  const input = h("input", { type: "file", onchange: () => openFile(input.files[0]) });
+  input.click();
+}
+
 // Tells if the filled in credentials were meant for some other host
 const foreign = parsed => S.host && parsed.url && hostOf(parsed.url) && hostOf(parsed.url) !== S.host && CREDENTIALS.some(_ => S.manual[_]);
 
@@ -373,8 +420,14 @@ const kindOf = p => ({ url: "URL", curl: "cURL command", request: "HTTP request"
 function showUnder() {
   const p = S.parsed, out = [], kept = S.kept || { local: [], ignored: [] }, local = [...kept.local, ...(p ? p.local : [])], ignored = [...kept.ignored, ...(p ? p.ignored : [])];
   if (S.error) return h("span", { class: "muted" }, "Not there yet: " + S.error);
-  if (!p && S.manual.bulkFile) return h("span", { class: "muted" }, "The same list of targets as before. Type or paste something to replace it.");
-  if (!p) return h("div", { class: "accepts" }, [["globe", "URLs"], ["file", "Raw HTTP request"], ["terminal", "\u201cCopy as cURL\u201d"], ["logo", "sqlmap command or .conf"], ["data", "mysql://user:pass@host/db"]].map(([name, label]) => h("span", {}, icon(name, 15), label)));
+  if (!p && S.file) {
+    const { file } = S, chosen = file.hosts.filter(_ => file.chosen.has(_.name));
+    return h("div", { class: "stack" }, h("div", { class: "row" }, h("span", { class: "badge" }, file.kind === "openapi" ? "OpenAPI specification" : "Recorded traffic"), h("span", { class: "grow" }, plural(chosen.reduce((all, _) => all + _.count, 0), "request") + " to test, one after another"), h("button", { class: "small", onclick: () => { forget(); $("fields")._key = null; refreshComposer(); } }, "Remove")),
+      file.hosts.length > 1 && h("div", { class: "row hosts" }, h("span", { class: "small muted" }, "Only send to:"), file.hosts.map(_ => h("button", { class: "chip", "aria-pressed": String(file.chosen.has(_.name)), title: plural(_.count, "request"), onclick: () => pickHost(_.name) }, _.name, " ", h("span", { class: "muted" }, _.count)))),
+      file.requests.some(_ => file.chosen.has(_.host) && !["GET", "HEAD", "OPTIONS"].includes(_.method)) && h("p", { class: "small CRITICAL" }, "Some of them can change data on the server (e.g. POST or DELETE), and each one gets sent many times."));
+  }
+  if (!p && IMPORTS.some(_ => S.manual[_])) return h("span", { class: "muted" }, "The same list of targets as before. Type or paste something to replace it.");
+  if (!p) return h("div", { class: "accepts" }, [["globe", "URLs"], ["file", "Raw HTTP request"], ["terminal", "\u201cCopy as cURL\u201d"], ["logo", "sqlmap command or .conf"], ["data", "mysql://user:pass@host/db"]].map(([name, label]) => h("span", {}, icon(name, 15), label)), h("button", { class: "link small", title: "Or drop it anywhere on the page", onclick: pickFile }, icon("download", 14), "Open a file (HAR, Burp, OpenAPI\u2026)"));
   if (p.kind !== "url") out.push(h("div", { class: "row" }, h("span", { class: "badge" }, kindOf(p)), h("span", { class: "mono grow ellipsis", title: p.url || "" }, p.url || p.options.direct || p.options.googleDork || (p.kind === "list" ? "Tested one after another" : ""))));
   if (foreign(p)) out.push(h("div", { class: "row small CRITICAL" }, "Cookies and headers in here belong to " + S.host + ".", h("button", { class: "small", onclick: () => { forget(); $("fields")._key = null; refreshComposer(); } }, "Remove them")));
   if (local.length) out.push(h("div", { class: "small CRITICAL" }, "Careful: " + local.join(", ") + " runs code on your own computer. Continue only if you trust the source of this."));
@@ -433,6 +486,7 @@ function area(dest, id, placeholder, rows, after) {
 const PANES = {
   parameters: ["Parameters", "list", () => {
     const p = S.parsed, values = {}, options = currentOptions();
+    if (S.file) return h("table", { class: "params requests" }, h("tbody", {}, S.file.requests.filter(_ => S.file.chosen.has(_.host)).map((_, i, all) => h("tr", { class: _.testable ? null : "muted" }, h("td", {}, h("b", { class: "verb method " + _.method.toLowerCase() }, _.method)), h("td", { class: "mono ellipsis", title: _.url }, _.url), all.some(_ => !_.testable) && h("td", { class: "small" }, _.testable ? "" : "no parameters")))));
     if (!p || p.kind === "direct" || p.kind === "list") return h("p", { class: "muted" }, p ? "Nothing to pick in here." : "Parameters of the target will show up in here. Everything can be typed in by hand too.");
     try { for (const [place, text] of [["GET", new URL(p.url).search.slice(1)], ["POST", options.data || ""]]) for (const [name, value] of new URLSearchParams(text)) values[place + name] = value; } catch (ex) { /* shown without values */ }
     const structured = /^\s*[\[{<]/.test(options.data || ""), pick = name => {
@@ -490,7 +544,7 @@ function drawRequest(options) {
   $("method").className = "method " + method.toLowerCase();
   $("method").disabled = !usable || !!(p && p.options.requestFile);
   paint($("panes"), [pane, filled], () => Object.entries(PANES).map(([name, [label, image]]) => h("button", { role: "tab", "aria-selected": String(name === pane), onclick: () => { S.pane = name; refreshComposer(); } }, icon(image, 15), label, typeof filled[name] === "number" && filled[name] > 0 ? h("span", { class: "count" }, filled[name]) : filled[name] && typeof filled[name] !== "number" ? h("span", { class: "dot on" }) : null)));
-  paint($("fields"), [pane, S.text, pane === "body" && options.method, pane === "cookies" && [!!options.cookie, options.level], pane === "parameters" && [p, [...S.params], options.data, options.forms, options.crawlDepth, options.mineParams]], PANES[pane][2]);
+  paint($("fields"), [pane, S.text, pane === "body" && options.method, pane === "cookies" && [!!options.cookie, options.level], pane === "parameters" && [p, S.file && [S.file.count, [...S.file.chosen]], [...S.params], options.data, options.forms, options.crawlDepth, options.mineParams]], PANES[pane][2]);
 }
 
 const DEPTH_ICONS = ["bolt", "layers", "flame"];
@@ -513,7 +567,7 @@ function refreshComposer() {
   takeLooks();
   const options = currentOptions();
   $("start").disabled = !hasTarget();
-  paint($("under"), [S.parsed, S.error, S.text === "", [...S.params], S.kept, S.host, !!options.data, /\*/.test(options.data || ""), !!S.manual.bulkFile, S.parsed && !!foreign(S.parsed), S.history.length, S.recalled, options.flushSession, /^\s*[\[{<]/.test(options.data || "")], showUnder);
+  paint($("under"), [S.parsed, S.error, S.text === "", [...S.params], S.kept, S.host, !!options.data, /\*/.test(options.data || ""), IMPORTS.some(_ => S.manual[_]), S.file && [S.file.count, [...S.file.chosen]], S.parsed && !!foreign(S.parsed), S.history.length, S.recalled, options.flushSession, /^\s*[\[{<]/.test(options.data || "")], showUnder);
   const direct = !!options.direct;
   $("panes").hidden = $("fields").hidden = $("method").hidden = direct;
   drawRequest(options);
@@ -559,7 +613,7 @@ const start = once(async () => {
 });
 
 function reset(text, manual) {
-  S.text = S.done = text; S.pane = ""; S.parsed = null; S.error = ""; S.params.clear(); S.manual = manual || {}; S.depth = 0; S.overview = true; S.host = ""; S.kept = null; S.recalled = ""; S.looks = new Set(["sql"]);
+  S.text = S.done = text; S.pane = ""; S.parsed = null; S.error = ""; S.params.clear(); S.manual = manual || {}; S.depth = 0; S.overview = true; S.host = ""; S.kept = S.file = null; S.recalled = ""; S.looks = new Set(["sql"]);
 }
 
 function fill(text, manual, looks) {
@@ -577,6 +631,8 @@ function edit(options, looks) {
   S.depth = Math.max(0, DEPTHS.findIndex(_ => (_[1].level || 1) === (manual.level || 1) && (_[1].risk || 1) === (manual.risk || 1)));
   if (S.depth || (!manual.level && !manual.risk)) { delete manual.level; delete manual.risk; }
   S.text = S.done = ""; S.pane = manual.data ? "body" : ""; S.error = ""; S.params.clear(); S.manual = manual; S.parsed = null; S.host = hostOf(manual.url); S.kept = null; S.recalled = "";
+  const file = FILES[manual.logFile || manual.openApiFile];
+  S.file = file ? Object.assign(file, { chosen: new Set(file.hosts.filter(_ => (manual.scope || _.scope).includes(_.scope)).map(_ => _.name)) }) : null;
   if (manual.url || manual.direct) { S.text = manual.url || manual.direct; delete manual.url; delete manual.direct; parseNow(); }
   show(null);
 }
@@ -808,7 +864,7 @@ function finding(target, injection, model) {
     h("header", {}, h("span", { class: "mark" }, icon("bug", 18)), h("h2", {}, { graphql: "Argument ", jwt: "", xxe: "" }[injection.engine] === undefined ? "Parameter " : { graphql: "Argument " }[injection.engine], h("code", {}, injection.parameter || "-")), h("span", { class: "badge" }, placeName(injection.place)), injection.engine && h("span", { class: "badge bad" }, injection.name), h("span", { class: "grow" }), h("span", { class: "small muted" }, (injection.engine ? "confirmed in " : "exploitable in ") + plural(ways.length, "way"))),
     h("div", { class: "ways", role: "tablist" }, ways.map((_, i) => { const [, image, speed] = TECHNIQUE_TRAITS[traitOf(_)] || [null, "sql"]; return h("button", { role: "tab", "aria-selected": String(_ === current), title: _.title, onclick: () => { S.technique[key] = i; $("findings")._key = null; updateFindings(); } }, icon(image, 15), _.technique[0].toUpperCase() + _.technique.slice(1), speed && h("small", { class: "muted" }, speed)); })),
     current && h("div", { class: "evidence" }, h("p", { class: "small muted" }, current.title), h("div", { class: "http" }, h("div", { class: "code" }, request ? request.lines.map(line => h("div", {}, line.map(([kind, text]) => kind === "mark" ? marked(text) : kind ? h("span", { class: kind }, text) : text || "\u00a0"))) : injection.engine ? current.payload || "" : markSql(current.payload || ""))),
-      h("div", { class: "row" }, h("button", { onclick: () => copy(current.payload, "Payload") }, icon("copy", 14), "Copy payload"), request && request.curl && h("button", { title: "Properly encoded and with the real cookies, hence can be run in a terminal", onclick: () => copy(request.curl, "Command") }, icon("terminal", 14), "Copy as cURL"),
+      h("div", { class: "row" }, current.forged && h("button", { title: "Has a mark of sqlmap in its content. If the target accepts it, anybody can make one with any content", onclick: () => copy(current.forged, "Token") }, icon("key", 14), "Copy forged token"), h("button", { onclick: () => copy(current.payload, "Payload") }, icon("copy", 14), injection.engine === "jwt" ? "Copy content" : "Copy payload"), request && request.curl && h("button", { title: "Properly encoded and with the real cookies, hence can be run in a terminal", onclick: () => copy(request.curl, "Command") }, icon("terminal", 14), "Copy as cURL"),
         h("button", { title: "Severity, request, impact and fix. Ready to be pasted into a report or a ticket", onclick: () => copy(findingText(target, injection, current, model), "Finding") }, icon("file", 14), "Copy as Markdown")),
       request && h("p", { class: "small muted" }, "Marked part is what sqlmap has added. Values are shown decoded. ", request && request.note && request.note + ".")));
 }
@@ -840,7 +896,7 @@ function updateFindings() {
   const feed = busy && log.job === scan.id ? log.lines.filter(_ => _.level !== "OUTPUT" && _.level !== "DEBUG").slice(-12) : [], progress = busy && log.job === scan.id ? follow(scan, log.lines) : null;
   paint($("findings"), [model, busy, more, scan.id, proving, checking, working("overview"), scan.status, progress && [progress.stage, progress.found.length]], () => {
     const found = model.targets.filter(_ => _.injections.length), out = [], aside = [], info = model.info, direct = !!options.direct && Object.keys(info).length > 0, usable = (found.length || options.direct) && !multiple && !busy;
-    const hits = progress ? [...new Set(progress.found.map(_ => _[0]))] : [], total = model.scope.length, [state, badge, heading] = found.length ? ["bad", "Vulnerable", multiple ? model.advisory.name + " in " + found.length + " of " + plural(Math.max(total, found.length), "target") : model.heading]
+    const hits = progress ? [...new Set(progress.found.map(_ => _[0]))] : [], total = model.scope.length, [state, badge, heading] = found.length ? ["bad", "Vulnerable", multiple && Math.max(total, found.length) > 1 ? model.advisory.name + " in " + found.length + " of " + plural(Math.max(total, found.length), "target") : model.heading]
       : direct ? ["good", "Connected", "Connected to " + (info.DBMS || "the database")] : { running: ["busy", scan.status === "queued" ? "Queued" : "Scanning", scan.status === "queued" ? "Waiting for its turn\u2026" : hits.length ? (hits.length === 1 ? "Parameter " : "Parameters ") + hits.join(", ") + (hits.length === 1 ? " looks" : " look") + " injectable" : "Looking for a way in\u2026"], stopped: ["", "Stopped", "Stopped before the end"], failed: ["warn", "Not tested", options.direct ? "Couldn't connect" : "The target couldn't be tested"], inconclusive: ["warn", "Inconclusive", "Nothing found, but don't rely on it"] }[outcome.state] || ["good", "Nothing found", others ? "None of the flaws found" : "No SQL injection found"];
     const danger = found.length > 0, target = found[0] || model.targets[0] || { data: options.data };
     const hero = h("section", { class: "hero " + state + (scan.status === "queued" ? " queued" : "") }, h("div", { class: "mark" }, icon({ bad: "bug", good: "proof", busy: scan.status === "queued" ? "clock" : hits.length ? "bug" : "search", warn: "alert" }[state] || "stop", 30)), h("div", { class: "grow" }, h("h1", {}, heading), !(danger && multiple) && h("p", { class: "mono url" }, options.direct || multiple ? null : h("b", { class: "verb method " + methodOf(options, target).toLowerCase() }, methodOf(options, target)), (target.shown && model.targets.length === 1 && target.shown.url) || model.url || title),
@@ -881,7 +937,7 @@ function updateFindings() {
     const failure = !model.proof && !proving && jobs.some(_ => _.kind === "proof" && _.status !== "stopped") && (model.warnings.find(_ => jobs.some(job => job.id === _.id && job.kind === "proof")) || { message: "No proof was produced. See the log for details." });
     if (failure) out.push(h("div", { class: "note" }, h("p", {}, failure.message)));
 
-    if (total) out.push(h("section", { class: "card" }, h("h2", {}, "Targets"), model.scope.map(_ => h("div", { class: "scope" }, h("div", { class: "grow" }, h("div", { class: "mono ellipsis", title: _.url }, _.url), _.message && h("div", { class: "small muted" }, _.message)), h("span", { class: "small " + _.status }, busy && _.status === "incomplete" ? "testing\u2026" : AUDIT[_.status]),
+    if (total) out.push(h("section", { class: "card" }, h("h2", {}, "Targets"), model.scope.map(_ => h("div", { class: "scope" }, h("div", { class: "grow" }, h("div", { class: "mono ellipsis", title: _.url }, _.url), _.message && h("div", { class: "small muted" }, _.message)), h("span", { class: "small " + _.status }, busy && _.status === "incomplete" ? "testing\u2026" : _.index !== null && model.targets[_.index] ? [...new Set(model.targets[_.index].injections.map(_ => _.name || "SQL injection"))].join(", ") : AUDIT[_.status]),
       _.index !== null && !busy && h("button", { onclick: once(() => launch(S.view + "/explore", { index: _.index })) }, "Explore")))));
 
     for (const target of found) out.push(h("section", { class: "stack" },
@@ -1318,6 +1374,7 @@ function drawTop() {
         h("div", { class: "name" }, h("button", { onclick: () => { if (S.view !== _.id) S.tab = "findings"; show(_.id); }, title: _.title + (_.path || "") }, state(_), h("span", { class: "ellipsis" }, _.title, _.path && _.path !== "/" && h("span", { class: "where muted ellipsis" }, _.path))),
           h("button", { class: "x", "aria-label": "Close " + _.title, onclick: guard(e => close(_, e)) }, icon("clear", 13))),
         S.view === _.id && h("div", { class: "sections", role: "tablist" }, tabsOf(S.active).map(([id, label, image]) => h("button", { role: "tab", id: "tab-" + id, "aria-selected": String(S.tab === id), onclick: () => openTab(id) }, icon(image), label, counts[id] > 0 && h("span", { class: "count" + (id === "findings" ? " bad" : "") }, counts[id]))))))),
+    S.state.workspaces.filter(_ => !_.busy && !_.queued).length > 1 && h("button", { class: "all assess", title: "One HTML file with the findings and the fixes for each of the opened targets, the worst ones first", onclick: guard(async () => save("sqlmap-assessment-" + today() + ".html", (await api("assessment")).content, "text/html")) }, icon("download"), "Report on all of them"),
     others.length > 0 && h("nav", { class: "previous", "aria-label": "Previous targets" }, h("div", { class: "caption", title: "What is already known about them is reused, so picking up where you left off is quick" }, "Previous targets"),
       others.slice(0, words.length ? 200 : 30).map(_ => { const [, host, path] = /^(?:\w+:\/\/)?([^\/?]*)(.*)$/.exec(_.url); return h("button", { title: _.url + (_.data ? "\n\nHas a body (" + plural(_.data.length, "character") + ")" : "") + (_.vulnerable ? "\n\n" + (_.flaw || "SQL injection") + " was found at this host" : ""), class: S.view === null && S.recalled === _.url ? "on" : null, onclick: () => reuse(_) },
         h("span", { class: "state " + (_.vulnerable ? "was" : "") }, icon(_.vulnerable ? "bug" : "globe", 14)), h("span", { class: "ellipsis" }, host, h("span", { class: "where muted ellipsis" }, ago(_.time) + (path.length > 1 ? " \u00b7 " + path : "")))); })),

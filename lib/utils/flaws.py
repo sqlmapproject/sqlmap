@@ -9,6 +9,8 @@ import re
 
 from lib.core.common import decodeBase64
 from lib.core.convert import getUnicode
+from lib.utils.jwt import forgeJWT
+from lib.utils.jwt import parseJWT
 from lib.utils.remedy import getSource
 from lib.utils.remedy import getRule
 from lib.utils.remedy import getValue
@@ -404,6 +406,33 @@ def describeToken(value):
 
     return retVal
 
+def forgeToken(value):
+    """
+    Returns working token with the changed content (i.e. with a harmless mark), or None if the given weakness is not enough for it
+
+    >>> token = "eyJhbGciOiJIUzI1NiJ9.eyJ1c2VyIjoiYSJ9.AAAA"
+    >>> parseJWT(forgeToken({"kind": "alg-none-accepted", "payload": token}))["payload"] == {"user": "a", "forged": "sqlmap"}
+    True
+    >>> forgeToken({"kind": "expired-accepted", "payload": token}) is None
+    True
+    """
+
+    data, kind = parseJWT(getUnicode(value.get("payload") or "")), value.get("kind")
+    secret = re.search(r"\('(.*)'\)", getUnicode(value.get("title") or ""), re.S)
+
+    if not data or not isinstance(data["payload"], dict):
+        return None
+
+    payload = dict(data["payload"], forged="sqlmap")
+
+    try:
+        if kind == "alg-none-accepted":
+            return forgeJWT(dict(data["header"], alg="none"), payload)
+        elif kind == "weak-hmac-secret" and secret:
+            return forgeJWT(data["header"], payload, secret.group(1))
+    except ValueError:
+        pass
+
 def isFlaw(value):
     """
     Tells if the reported finding is something to act upon (i.e. not just a remark)
@@ -700,9 +729,9 @@ def getFlawRemedy(injection, target, options, info, detected=None, language=None
 
     rule = check = None
     if engine == "xxe":
-        rule = "SecRule REQUEST_FILENAME \"@contains %s\" \\\n    \"id:1008911,phase:2,t:none,t:urlDecodeUni,t:normalizePath,t:lowercase,deny,status:403,log,msg:'XXE (temporary rule)',chain\"\n    SecRule REQUEST_BODY \"@rx (?i)<!(?:DOCTYPE|ENTITY)|XInclude\"" % path.lower() if re.search(r"\A/[\w./~-]*\Z", path) else None
+        rule = "SecRule REQUEST_FILENAME \"@contains %s\" \\\n    \"id:1008911, phase:2, t:none, t:urlDecodeUni, t:normalizePath, t:lowercase, deny, status:403, log, msg:'XXE (temporary rule)', chain\"\n    SecRule REQUEST_BODY \"@rx (?i)<!(?:DOCTYPE|ENTITY)|XInclude\"" % path.lower() if re.search(r"\A/[\w./~-]*\Z", path) else None
     elif engine == "nosql" and "[$" in payload:
-        rule = "SecRule ARGS_NAMES \"@rx \\[\\$\" \\\n    \"id:1008912,phase:2,t:none,t:urlDecodeUni,deny,status:403,log,msg:'NoSQL operator (temporary rule)'\""
+        rule = "SecRule ARGS_NAMES \"@rx \\[\\$\" \\\n    \"id:1008912, phase:2, t:none, t:urlDecodeUni, deny, status:403, log, msg:'NoSQL operator (temporary rule)'\""
     elif _MARKS.get(engine, (None,))[0]:
         check, rule = "@rx %s" % _MARKS[engine][0], None
         rule = getRule(place, parameter, check, path, flaw["name"], 1008913 + sorted(_MARKS).index(engine))
