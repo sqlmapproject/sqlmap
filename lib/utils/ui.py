@@ -26,6 +26,7 @@ from lib.core.common import getSafeExString
 from lib.core.common import openFile
 from lib.core.common import parseRequestFile
 from lib.core.common import saveConfig
+from lib.core.common import unArrayizeValue
 from lib.core.compat import xrange
 from lib.core.convert import dejsonize
 from lib.core.convert import encodeBase64
@@ -38,6 +39,7 @@ from lib.core.data import logger
 from lib.core.data import paths
 from lib.core.datatype import AttribDict
 from lib.core.defaults import defaults
+from lib.core.dicts import DBMS_DICT
 from lib.core.enums import HTTP_HEADER
 from lib.core.enums import HTTPMETHOD
 from lib.core.enums import MKSTEMP_PREFIX
@@ -130,6 +132,12 @@ AUDIT_LABELS = {"injectable": "injectable", "clean": "not injectable", "skipped"
 # Known facts about the target (label, name inside of the model)
 FACTS = (("DBMS", "DBMS"), ("Version", "BANNER"), ("User", "CURRENT_USER"), ("Administrator", "IS_DBA"), ("Database", "CURRENT_DB"), ("Host name", "HOSTNAME"), ("OS", "OS"), ("Technology", "TECHNOLOGY"), ("WAF/IPS", "WAF"))
 
+# Values offered to the user instead of typing
+OPTION_CHOICES = {"dbms": sorted(DBMS_DICT, key=lambda _: _.lower()), "level": [str(_) for _ in xrange(1, 6)], "risk": [str(_) for _ in xrange(1, 4)]}
+
+# Maximum size of the retrieved file to be shown (in bytes)
+MAX_FILE_SIZE = 16 * 1024 * 1024
+
 # Default number of rows to be retrieved at once
 DEFAULT_LIMIT = 50
 
@@ -170,9 +178,6 @@ def _optDest(option):
 
 def _optHelp(option):
     return getattr(option, "help", "") or ""
-
-def _optChoices(option):
-    return getattr(option, "choices", None)
 
 def _optTakesValue(option):
     if hasattr(option, "takes_value"):                                     # optparse Option
@@ -224,10 +229,29 @@ def getOptionGroups(parser):
                     "help": _optHelp(option),
                     "type": _optValueType(option) if _optTakesValue(option) else "bool",
                     "default": defaults.get(dest),
+                    "choices": OPTION_CHOICES.get(dest),
                 })
 
         if options:
             retVal.append({"title": _groupTitle(group), "description": _groupDescription(group), "options": options})
+
+    return retVal
+
+def getTampers():
+    """
+    Returns names of available tamper scripts along with their descriptions
+
+    >>> "space2comment" in [_["name"] for _ in getTampers()]
+    True
+    """
+
+    retVal = []
+
+    for filename in sorted(glob.glob(os.path.join(getattr(glob, "escape", lambda _: _)(paths.SQLMAP_TAMPER_PATH), "*.py"))):
+        with openFile(filename, "r") as f:
+            match = re.search(r'(?s)__priority__.+?"""(.+?)(?:\n\s*\n|""")', getUnicode(f.read()))
+        if match:
+            retVal.append({"name": os.path.splitext(os.path.basename(filename))[0], "help": re.sub(r"\s+", " ", match.group(1)).strip()})
 
     return retVal
 
@@ -812,6 +836,14 @@ class Workspace(object):
         return "scan"
 
     @property
+    def path(self):
+        """
+        Path of the target (e.g. for telling apart scans of the same host)
+        """
+
+        return _urllib.parse.urlsplit(self.options.get("url") or "").path
+
+    @property
     def host(self):
         """
         Hostname of the target, as the session file is shared between all of the runs against the same host
@@ -912,6 +944,8 @@ class Workspace(object):
                 options["col"] = ",".join(columns)
             if where:
                 options["dumpWhere"] = where
+        elif kind == "dump":
+            label, options = "Everything in %s" % name, {"dumpTable": True}
         elif kind == "search" and value:
             # Note: by default, content of all found columns would be automatically dumped
             answers = ",".join(_ for _ in (self.options.get("answers"), "do you want to dump found=N") if _)
@@ -1012,14 +1046,58 @@ class Workspace(object):
 
             return self._model
 
-    def rows(self, db, table, offset=0, limit=200):
+    def file(self, jobid):
+        """
+        Returns content of the file retrieved from the target
+        """
+
+        for entry in self.model()["history"]:
+            if entry["id"] == jobid and entry["kind"] == "file" and entry["output"]:
+                filename = re.sub(r" \((same file|size differs from remote file)\)\Z", "", unArrayizeValue(entry["output"]))
+                if os.path.isfile(filename):
+                    with openFile(filename, "rb") as f:
+                        return f.read(MAX_FILE_SIZE)
+
+        raise UIException("file is not available (anymore)")
+
+    def rows(self, db, table, offset=0, limit=200, sort=None, reverse=False, text=None):
+        """
+        Returns (part of) already retrieved rows, optionally sorted by the given column and/or having only those containing the given text
+        """
+
         self.model()
         result = self._rows.get((db or "", table))
 
         if not result:
             return None
 
-        return {"columns": result["columns"], "rows": result["rows"][offset:offset + limit if limit else None], "total": len(result["rows"]), "first": result["first"], "where": result["where"]}
+        rows = list(enumerate(result["rows"], result["first"]))
+
+        if text:
+            text = getUnicode(text)
+            rows = [_ for _ in rows if any(value is not None and text.lower() in getUnicode(value).lower() for value in _[1])]
+
+        if sort in result["columns"]:
+            index = result["columns"].index(sort)
+            rows.sort(key=lambda _: _sortKey(_[1][index]), reverse=bool(reverse))
+
+        total = len(rows)
+        rows = rows[offset:offset + limit if limit else None]
+
+        return {"columns": result["columns"], "rows": [_[1] for _ in rows], "numbers": [_[0] for _ in rows], "total": total, "first": result["first"], "where": result["where"]}
+
+def _sortKey(value):
+    """
+    Sorts numbers by their value, before the text (Note: with NULL being the first one)
+
+    >>> sorted(["b", "10", None, "9", "A"], key=_sortKey) == [None, "9", "10", "A", "b"]
+    True
+    """
+
+    if value is None:
+        return (0, 0, "")
+
+    return (1, float(value), "") if re.search(r"\A-?\d+(\.\d+)?\Z", value) else (2, 0, value.lower())
 
 def _dbName(value):
     """
@@ -1111,7 +1189,7 @@ def buildModel(jobs):
             elif name == "DUMP_TABLE" and isinstance(value, dict):
                 _mergeRows(rows, job, value, _table(value.get("db"), value.get("table")))
             elif name in ("SQL_QUERY", "OS_CMD", "FILE_READ") and entry:
-                entry["output"] = value
+                entry["output"] = value if entry["output"] is None else ([entry["output"]] if not isinstance(entry["output"], list) else entry["output"]) + (value if isinstance(value, list) else [value])     # Note: e.g. multiple SQL statements
             elif value not in (None, "", [], {}):
                 model["lists"][name or "OTHER"] = value
 

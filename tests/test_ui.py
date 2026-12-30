@@ -119,12 +119,11 @@ class TestArgparseBackend(unittest.TestCase):
         self.assertEqual(ui._optValueType(url), "string")
         self.assertIn("--url", ui._optionLabel(url))
 
-    def test_int_type_and_choices(self):
+    def test_int_type(self):
         opts = ui._groupOptions(self.group)
         by_dest = dict((ui._optDest(o), o) for o in opts)
         level = by_dest["level"]
         self.assertEqual(ui._optValueType(level), "int")
-        self.assertEqual(ui._optChoices(level), [1, 2, 3])
 
     def test_store_true_takes_no_value(self):
         opts = ui._groupOptions(self.group)
@@ -758,9 +757,36 @@ class TestJobs(unittest.TestCase):
         self.assertIs(workspace.model(), workspace.model())
         self.assertIsNone(workspace.rows("shop", "users"))
         api.DataStore.current_db.execute("INSERT INTO data VALUES(NULL, ?, ?, ?, ?)", (job.taskid, 1, api.CONTENT_TYPE.DUMP_TABLE, json.dumps({"__infos__": {"db": "shop", "table": "users", "count": 3}, "id": {"length": 2, "values": ["1", "2", "3"]}})))
-        self.assertEqual(workspace.rows("shop", "users"), {"columns": ["id"], "rows": [["1"], ["2"], ["3"]], "total": 3, "first": 1, "where": None})
+        self.assertEqual(workspace.rows("shop", "users"), {"columns": ["id"], "rows": [["1"], ["2"], ["3"]], "numbers": [1, 2, 3], "total": 3, "first": 1, "where": None})
         self.assertEqual(workspace.rows("shop", "users", 1, 1)["rows"], [["2"]])
         self.assertEqual(workspace.rows("shop", "users", 1, None)["rows"], [["2"], ["3"]])
+
+    def test_retrieved_file(self):
+        workspace = self._workspace(url="http://t/?id=1")
+        job = workspace.action("file", value="/etc/passwd")
+        self.assertRaises(ui.UIException, workspace.file, job.jobid)
+        filename = os.path.join(self.engine.directory, "_etc_passwd")
+        with open(filename, "wb") as f:
+            f.write(b"root\x00\xff\n")
+        api._storeData(api.DataStore.current_db, job.taskid, ["%s (same file)" % filename], api.CONTENT_STATUS.COMPLETE, api.CONTENT_TYPE.FILE_READ)
+        self.assertEqual(workspace.file(job.jobid), b"root\x00\xff\n")
+        os.remove(filename)
+        self.assertRaises(ui.UIException, workspace.file, job.jobid)
+        self.assertRaises(ui.UIException, workspace.file, None)
+
+    def test_sorted_and_filtered_rows(self):
+        workspace = self._workspace(url="http://t/?id=1")
+        job = workspace.action("dump", "shop")
+        self.assertEqual((job.label, job.options["dumpTable"], job.options["db"], job.options.get("tbl")), ("Everything in shop", True, "shop", None))
+        for table, names in (("users", ["Bob", " ", "alice", "10"]), ("cards", ["1", "2", "3", "4"])):
+            api._storeData(api.DataStore.current_db, job.taskid, {"__infos__": {"db": "shop", "table": table, "count": 4}, "id": {"length": 2, "values": ["1", "2", "10", "9"]}, "name": {"length": 5, "values": names}}, api.CONTENT_STATUS.COMPLETE, api.CONTENT_TYPE.DUMP_TABLE)
+        rows = lambda **kwargs: workspace.rows("shop", "users", **kwargs)
+        self.assertEqual([_[0] for _ in rows(sort="id")["rows"]], ["1", "2", "9", "10"])
+        self.assertEqual([_[1] for _ in rows(sort="name", reverse=True)["rows"]], ["Bob", "alice", "10", None])
+        self.assertEqual(rows(sort="id", offset=2)["numbers"], [4, 3])
+        self.assertEqual((rows(text="ALI")["numbers"], rows(text="ALI")["total"], rows(text="nothing")["total"]), ([3], 1, 0))
+        self.assertEqual(rows(sort="missing")["numbers"], [1, 2, 3, 4])
+        self.assertEqual(workspace.rows("shop", "cards")["total"], 4)
 
     def test_scan(self):
         self.engine.groups = [{"options": [{"dest": "url", "flag": "--url", "type": "string", "default": None}, {"dest": "getDbs", "flag": "--dbs", "type": "bool", "default": None}]}]
