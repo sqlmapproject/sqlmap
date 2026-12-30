@@ -429,6 +429,7 @@ table.grid { border-collapse: separate; border-spacing: 0; font: 12.5px var(--mo
 .null { color: var(--muted); font-style: italic; }
 .cracked { background: var(--mark); color: var(--mark-ink); border-radius: 4px; padding: 0 6px; font-weight: 600; margin-left: 6px; }
 .cracked.alone { margin-left: 0; }
+.grid .n button { all: unset; cursor: pointer; display: block; width: 100%; } .grid .n button:hover { color: var(--accent); text-decoration: underline; } .grid .n button:focus-visible { outline: 2px solid var(--accent); }
 .entry table.grid { min-width: 100%; }
 .entry .grid :is(th, td):last-child { width: 100%; border-right: 0; }
 .entry .grid tr:last-child td { border-bottom: 0; }
@@ -511,6 +512,21 @@ table.grid { border-collapse: separate; border-spacing: 0; font: 12.5px var(--mo
 .ask h2 { font-size: 18px; overflow-wrap: anywhere; }
 .ask p { margin: 8px 0 20px; color: var(--muted); }
 .ask .row { justify-content: flex-end; }
+.popup { width: min(920px, 94vw); max-height: 88vh; padding: 0; }
+.popup[open] { display: flex; flex-direction: column; }
+.popup > h2 { padding: 18px 60px 0 22px; }
+.popup > p { margin: 4px 22px 14px; overflow-wrap: anywhere; }
+.popup > .row { padding: 12px 22px; border-top: 1px solid var(--line); }
+.popup > .close { position: absolute; top: 12px; right: 12px; }
+.record, .exchanges { margin: 0; overflow: auto; min-height: 0; border-top: 1px solid var(--line); }
+.record { display: grid; grid-template-columns: minmax(110px, max-content) minmax(0, 1fr); font: 12.5px/1.55 var(--mono); }
+.record dt, .record dd { margin: 0; padding: 7px 22px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.record dt { color: var(--muted); background: var(--raised); max-width: 260px; } .record dt small { display: block; font-size: 11px; }
+.record dd { white-space: pre-wrap; cursor: copy; } .record dd:hover { background: var(--raised); } .record .null { color: var(--muted); font-style: italic; }
+.exchanges summary { display: flex; gap: 10px; align-items: center; padding: 8px 22px; font-weight: 400; font-size: 12.5px; }
+.exchanges .verb { margin: 0; font: 700 12.5px var(--mono); }
+.exchanges details { border-bottom: 1px solid var(--line); } .exchanges details[open] > summary { background: var(--raised); }
+.exchanges pre { margin: 0; padding: 12px 22px; border-top: 1px solid var(--line); font: 12px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 #toast { position: fixed; bottom: 50px; left: 50%; transform: translateX(-50%); background: var(--term); color: var(--term-text); border: 1px solid var(--term-line); border-radius: 8px; padding: 9px 16px; max-width: min(640px, 92vw); opacity: 0; pointer-events: none; transition: opacity .15s; z-index: 9; overflow-wrap: anywhere; }
 #toast.on { opacity: 1; }
 

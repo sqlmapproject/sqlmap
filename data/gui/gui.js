@@ -210,6 +210,16 @@ function ask(title, text, action) {
   });
 }
 
+// Shows something over the page (Note: draw gets the function which draws it again, e.g. for the next row)
+function popup(label, draw) {
+  const box = h("dialog", { class: "ask popup", "aria-label": label, onclose: () => box.remove(), onclick: e => { if (e.target === box) box.close(); } });
+  const redraw = () => box.replaceChildren(...[draw(redraw), h("button", { class: "plain close", title: "Close", "aria-label": "Close", onclick: () => box.close() }, icon("clear"))].flat(Infinity).filter(_ => _));
+  redraw();
+  document.body.append(box);
+  box.showModal();
+  return box;
+}
+
 function debounce(action, delay) {
   let timer;
   return (...args) => { clearTimeout(timer); timer = setTimeout(() => action(...args), delay); };
@@ -906,8 +916,9 @@ function follow(scan, lines) {
   for (const { id, message, level } of lines) {
     if (id <= state.last || level === "OUTPUT") continue;
     state.last = id;
-    if (/^\[\d+\/(\d+|\?)\] (URL|Form):/.test(message)) Object.assign(state, { stage: 0, found: [] });  // next one of the targets
+    if (/^\[\d+\/(\d+|\?)\] (URL|Form):/.test(message)) Object.assign(state, { stage: 0, found: [], login: false });  // next one of the targets
     (scan.stages || STAGES).forEach(([, regex], i) => { if (regex.test(message)) state.stage = Math.max(state.stage, i); });
+    if (/^the page asks for a login/.test(message)) state.login = true;
     const match = /parameter '([^']+)' (appears to be|is) '(.+)' injectable/.exec(message);
     const other = /parameter '([^']+)' is vulnerable to (.+?) \(/.exec(message);
     if (other && !state.found.some(_ => _[0] === other[1])) state.found.push([other[1], other[2]]);
@@ -1010,13 +1021,32 @@ function fixCard(model, options, checking) {
       h("span", { class: "grow" }), S.active.model.advisory.references.map(_ => h("a", { class: "small", href: _, target: "_blank", rel: "noreferrer" }, /definitions\/(\d+)/.test(_) ? "CWE-" + /definitions\/(\d+)/.exec(_)[1] : "OWASP"))));
 }
 
+function changeCookies(options) {
+  edit(options, looksOf(S.active));
+  S.pane = "cookies";
+  refreshComposer();
+  if ($("cookie")) $("cookie").focus();
+}
+
+// Requests and responses of the proof, one by one
+async function showTraffic(title) {
+  const MAX_SHOWN = 200, MAX_LENGTH = 50000, content = (await api(S.view + "/traffic")).content, text = _ => _.length > MAX_LENGTH ? _.slice(0, MAX_LENGTH) + "\n\u2026 the rest is in the saved file" : _;
+  const items = content.split(/^#{76}\r?$/m).map(_ => /HTTP request \[#\d+\]:\r?\n([\s\S]*?)\r?\n(?:HTTP response \[#\d+\] \((.*?)\):\r?\n([\s\S]*))?$/.exec(_.trim())).filter(_ => _);
+  popup("HTTP traffic", () => [h("h2", {}, "HTTP traffic"), h("p", {}, plural(items.length, "request") + " of the proof, as sent. Contains the real cookies and tokens." + (items.length > MAX_SHOWN ? " Only the first " + MAX_SHOWN + " are shown." : "")),
+    h("div", { class: "exchanges" }, items.slice(0, MAX_SHOWN).map(([, request, status, response]) => {
+      const [, method, path] = /^(\S+) (\S+)/.exec(request) || [null, "", request], item = h("details", { ontoggle: () => { if (item.open && item.childElementCount === 1) item.append(h("pre", {}, text(request.trim())), h("pre", {}, response ? text(response.trim()) : "No response")); } }, h("summary", { title: path }, h("b", { class: "verb method " + method.toLowerCase() }, method), h("span", { class: "mono grow ellipsis" }, path), h("span", { class: "small muted" }, status || "no response")));
+      return item;
+    })),
+    h("div", { class: "row" }, h("button", { onclick: () => save("sqlmap-http-" + slug(title) + "-" + today() + ".txt", "HTTP traffic of the proof of exploitation, made with " + signature() + "\n\n" + content, "text/plain") }, icon("download"), "Save"))]);
+}
+
 function updateFindings() {
   const { model, multiple, jobs, options, log } = S.active;
   const active = _ => ["queued", "running", "stopping"].includes(_.status), scans = jobs.filter(_ => ["scan", "check"].includes(_.kind)), scan = scans.find(_ => ["running", "stopping"].includes(_.status)) || (active(jobs[0]) ? jobs[0] : scans.find(active)) || jobs[0];
   const busy = active(jobs[0]) || (scans.some(active) && !model.targets.some(_ => _.injections.length)), more = !busy && scans.some(active), others = model.looks.some(_ => _.engine !== "sql"), proving = working("proof"), checking = working("retest"), title = (S.state.workspaces.find(_ => _.id === S.view) || { title: hostOf(options.url) || "" }).title, outcome = model.outcome;
   scan.stages = (model.looks.find(_ => _.id === scan.id) || {}).engine === "sql" || !others ? STAGES : OTHER_STAGES;
   const feed = busy && log.job === scan.id ? log.lines.filter(_ => _.level !== "OUTPUT" && _.level !== "DEBUG").slice(-12) : [], progress = busy && log.job === scan.id ? follow(scan, log.lines) : null;
-  paint($("findings"), [model, busy, more, scan.id, proving, checking, working("overview"), scan.status, progress && [progress.stage, progress.found.length]], () => {
+  paint($("findings"), [model, busy, more, scan.id, proving, checking, working("overview"), scan.status, progress && [progress.stage, progress.found.length, progress.login]], () => {
     const found = model.targets.filter(_ => _.injections.length), out = [], aside = [], info = model.info, direct = !!options.direct && Object.keys(info).length > 0, usable = (found.length || options.direct) && !multiple && !busy;
     const hits = progress ? [...new Set(progress.found.map(_ => _[0]))] : [], total = model.scope.length, all = Math.max(total, found.length, busy ? model.total || 0 : 0), [state, badge, heading] = found.length ? ["bad", "Vulnerable", multiple && all > 1 ? model.advisory.name + " in " + found.length + " of " + plural(all, "target") : model.heading]
       : direct ? ["good", "Connected", "Connected to " + (info.DBMS || "the database")] : { running: ["busy", scan.status === "queued" ? "Queued" : "Scanning", scan.status === "queued" ? "Waiting for its turn\u2026" : hits.length ? (hits.length === 1 ? "Parameter " : "Parameters ") + hits.join(", ") + (hits.length === 1 ? " looks" : " look") + " injectable" : "Looking for a way in\u2026"], stopped: ["", "Stopped", "Stopped before the end"], failed: ["warn", "Not tested", options.direct ? "Couldn't connect" : "The target couldn't be tested"], inconclusive: ["warn", "Inconclusive", "Nothing found, but don't rely on it"] }[outcome.state] || ["good", "Nothing found", others ? "None of the flaws found" : "No SQL injection found"];
@@ -1040,6 +1070,9 @@ function updateFindings() {
     if (model.looks.length > 1 && (busy || more)) out.push(lookCard(model));
     if (progress && scan.status !== "queued" && (progress.found.length || !multiple && !options.direct)) out.push(h("section", { class: "stack" }, !multiple && !options.direct && h("ol", { class: "steps" }, scan.stages.map(([name], i) => h("li", { class: i < progress.stage ? "done" : i === progress.stage ? "now" : "" }, h("span", { class: "bullet" }, i < progress.stage ? icon("check", 12) : i + 1), name))),
       progress.found.length > 0 && h("div", { class: "card" }, h("h2", {}, "Found so far"), progress.found.map(([parameter, name]) => h("div", { class: "hit" }, h("span", { class: "badge bad" }, parameter), h("span", { class: "small" }, name))))));
+
+    if (progress && progress.login && !progress.found.length && !multiple && scan.status === "running") out.push(h("div", { class: "note" }, h("p", {}, "The page asks for a login. If this isn't the page you want to test, " + (options.cookie ? "the cookies are probably not valid anymore." : "add the cookies of a logged in user.")), h("div", { class: "row" },
+      h("button", { onclick: once(async () => { await api(S.view + "/stop", { job: scan.id }); changeCookies(options); }) }, options.cookie ? "Stop and change cookies\u2026" : "Stop and add cookies\u2026"))));
 
     if (usable) {
       const admin = info.IS_DBA === false ? "Needs an administrator" : null, server = !info.NO_USERS, can = model.can, tile = (name, label, note, action, extra) => h("button", Object.assign({ class: "tile do-" + name, onclick: action }, extra), h("span", { class: "mark" }, icon(name, 20)), h("b", {}, label), h("span", { class: "small muted" }, note));
@@ -1069,7 +1102,7 @@ function updateFindings() {
       target.injections.map(injection => finding(target, injection, model))));
 
     if (model.proof) out.push(h("div", { class: "entry", id: "proof" }, h("header", {}, h("span", { class: "badge " + (model.proof.proven ? "good" : "bad") }, model.proof.proven ? "proven" : "not proven"), h("b", { class: "grow" }, "Proof of exploitation by sqlmap"),
-      jobs.some(_ => _.kind === "proof") && h("button", { class: "plain small", title: "Raw requests and responses, ready to be replayed elsewhere. Contains the real cookies and tokens", onclick: guard(async () => save("sqlmap-http-" + slug(title) + "-" + today() + ".txt", "HTTP traffic of the proof of exploitation, made with " + signature() + "\n\n" + (await api(S.view + "/traffic")).content, "text/plain")) }, "Save HTTP traffic"),
+      jobs.some(_ => _.kind === "proof") && h("button", { class: "plain small", title: "Raw requests and responses, ready to be replayed elsewhere. Contains the real cookies and tokens", onclick: once(() => showTraffic(title)) }, "HTTP traffic"),
       h("button", { class: "plain small", title: "Ready to be pasted into a report or a ticket", onclick: () => copy(model.proof.text + "\n", "Proof") }, "Copy as Markdown")), h("div", { class: "doc" }, markdown(model.proof.text))));
 
     if (model.remedy && !busy) out.push(fixCard(model, options, checking));
@@ -1294,7 +1327,7 @@ async function drawGrid(key, info, columns, loading, name) {
     // First click sorts, second one reverses, while the third one restores the original order
     const order = _ => { S.sort[key] = sort.column !== _ ? { column: _ } : sort.reverse ? {} : { column: _, reverse: true }; S.page = 0; updateSheet(); };
     return [h("table", { class: "grid" }, h("thead", {}, h("tr", {}, h("th", { class: "n" }, "#"), result.columns.map((_, i) => h("th", { class: numeric[i] ? "num" : null, "aria-sort": sort.column !== _ ? null : sort.reverse ? "descending" : "ascending" }, h("button", { title: "Sort", onclick: () => order(_) }, SENSITIVE_COLUMN.test(_) && h("span", { class: "hot", title: "Could hold sensitive data" }, icon("key", 12)), _, sort.column === _ && h("span", { class: "arrow" }, sort.reverse ? " \u25be" : " \u25b4")), h("small", {}, info.columns[_] || ""))))),
-      h("tbody", {}, result.rows.map((row, i) => h("tr", {}, h("td", { class: "n" }, result.numbers[i]), row.map((_, i) => cell(_, numeric[i])))))),
+      h("tbody", {}, result.rows.map((row, i) => h("tr", {}, h("td", { class: "n" }, h("button", { title: "Show the whole row", onclick: () => showRow(name, result, i, info.columns) }, result.numbers[i])), row.map((_, i) => cell(_, numeric[i])))))),
     !result.total && h("p", { class: "empty muted" }, "None of the retrieved rows contains that."),
     result.total > PAGE && h("div", { class: "row empty" }, h("div", { class: "row" }, h("button", { disabled: !S.page, onclick: () => { S.page--; updateSheet(); } }, "Previous"), h("span", { class: "small muted" }, "Showing " + (S.page * PAGE + 1) + "\u2013" + Math.min(result.total, (S.page + 1) * PAGE) + " of " + result.total.toLocaleString() + " retrieved"), h("button", { disabled: (S.page + 1) * PAGE >= result.total, onclick: () => { S.page++; updateSheet(); } }, "Next"))), loading && incoming];
   });
@@ -1308,6 +1341,16 @@ function cell(value, numeric) {
   if (value === null) return h("td", { class: "null", onclick: () => copy("", "Empty value") }, "NULL");
   const match = CRACKED.exec(value), shown = value.replace(/\r\n|[\r\n]/g, "\u21b5").replace(/\t/g, "\u21e5").replace(/[\x00-\x1f]/g, "\ufffd");
   return h("td", { class: numeric === true ? "num" : null, title: value.length > 40 || shown !== value ? value : null, onclick: () => copy(value, "Value") }, match ? [match[1], h("span", { class: "cracked", title: "Cracked password" }, match[2])] : shown);
+}
+
+// One row with a column per line, as the wide ones don't fit into the table
+function showRow(name, result, i, types) {
+  popup("Row", redraw => [h("h2", {}, "Row " + result.numbers[i]), h("p", { class: "mono" }, name),
+    h("dl", { class: "record" }, result.columns.map((column, x) => {
+      const value = result.rows[i][x], match = value !== null && CRACKED.exec(value);
+      return [h("dt", {}, column, h("small", {}, types[column] || "")), h("dd", { class: value === null || value === "" ? "null" : null, title: "Click to copy", onclick: () => copy(value || "", "Value") }, value === null ? "NULL" : value === "" ? "(empty)" : match ? [match[1], " ", h("span", { class: "cracked", title: "Cracked password" }, match[2])] : value)];
+    })),
+    h("div", { class: "row" }, h("button", { disabled: !i, onclick: () => { i--; redraw(); } }, "Previous"), h("button", { disabled: i + 1 >= result.rows.length, onclick: () => { i++; redraw(); } }, "Next"))]);
 }
 
 const exportRows = guard(async type => {
