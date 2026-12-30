@@ -437,6 +437,24 @@ class _Job(object):
 
 
 class TestModel(unittest.TestCase):
+    def test_whole_table(self):
+        # whole table is one click away after looking only at some of its rows (or columns)
+        jobs = [self._page(1, None, ["a", "b\\nc", "d\\\\ne"]), self._page(1, 2, ["a"], dumpWhere="id=1", tbl="users", db="shop"), self._page(1, 2, ["d"], col="name", tbl="users", db="shop")]
+        model, rows = ui.buildModel(jobs)
+        self.assertEqual((model["tables"]["shop"]["users"]["whole"], model["tables"]["shop"]["users"]["loaded"]), (3, 1))
+        for job in jobs[1:]:
+            job.dismissed = True
+        model, rows = ui.buildModel(jobs)
+        self.assertEqual((model["tables"]["shop"]["users"]["whole"], model["tables"]["shop"]["users"]["loaded"]), (0, 3))
+        self.assertEqual([_[1] for _ in rows[("shop", "users")]["rows"]], ["a", "b\nc", "d\\ne"])
+
+    def test_statement_rows(self):
+        # comma inside of the value is not the one between the columns
+        job = _Job("sql", [("SQL_ROWS", {"columns": ["id", "name"], "rows": [["1", "Smith, Jr."], ["2", None]]}), ("SQL_QUERY", ["1,Smith, Jr.", "2,None"])])
+        self.assertEqual(ui.buildModel([job])[0]["history"][0]["rows"], {"columns": ["id", "name"], "rows": [["1", "Smith, Jr."], ["2", None]]})
+        job = _Job("sql", [("SQL_QUERY", ["", ""])], [("WARNING", "all retrieved values are blank. Please check if the SQL query provided is valid (e.g. names of columns)"), ("WARNING", "something else")])
+        self.assertIn("all retrieved values are blank", ui.buildModel([job])[0]["history"][0]["message"])
+
     def _page(self, first, last, names, **values):
         return _Job("rows", [("DUMP_TABLE", {"db": "shop", "table": "users", "columns": {"name": names, "id": [str(_) for _ in range(first, first + len(names))]}})], limitStart=first, limitStop=last, **values)
 
@@ -766,6 +784,12 @@ class TestRemedy(unittest.TestCase):
         log = [{"level": "WARNING", "message": "GET parameter 'id' does not seem to be injectable"}]
         audit = ui.getAudit(log, target, options={"cookie": "SID=1; tenant=2", "headers": "Accept: */*\nX-Tenant: 1"})
         self.assertEqual([(_["name"], _["status"]) for _ in audit], [("id", "clean"), ("SID", "untested"), ("tenant", "untested"), ("X-Tenant", "untested")])
+
+    def test_hidden_secret(self):
+        # whoever has the guessed secret can make tokens for any user, hence it doesn't belong to a report
+        text = ui.hideSecret("weak HMAC secret recovered ('s3cr3tvalue'), token signed with 's3cr3tvalue'")
+        self.assertNotIn("s3cr3tvalue", text)
+        self.assertEqual(text.count("('s" + ui.MASK), 1)
 
     def test_later_proof(self):
         # expired session must not turn a proven flaw into an unproven one
@@ -1357,6 +1381,7 @@ class TestJobs(unittest.TestCase):
         self.assertEqual(options["answers"], "skip further tests=N")
         for url, expected in (("http://t/a?id=1", True), ("http://t:80/a?id=1", True), ("http://t:80/c?id=1", True), ("http://t/b?id=1", False), ("http://t/a?id=10", False)):
             self.assertEqual(re.search(options["scope"], url) is not None, expected, msg=url)
+        del workspace.model
 
     def test_background(self):
         # basic information is retrieved after the scan and gives way to everything else
@@ -1367,6 +1392,12 @@ class TestJobs(unittest.TestCase):
         for kind, value in ((0, {"url": "http://t/", "query": "id=1", "data": None}), (1, [{"place": "GET", "parameter": "id", "data": [{"technique": "time-based blind", "payload": "1"}]}])):
             api.DataStore.current_db.execute("INSERT INTO data VALUES(NULL, ?, ?, ?, ?)", (scan.taskid, 1, kind, json.dumps(value)))
         self.assertTrue(workspace.slow)
+        saved = []
+        workspace.save = lambda: saved.append(scan.status)
+        for _ in range(3):
+            workspace.tick()
+        self.assertEqual(saved, ["running"])                               # Note: stored as soon as found, in case of a crash
+        del workspace.save
         scan.process.returncode = 0
         workspace.tick()
         jobs = workspace.jobs[1:]

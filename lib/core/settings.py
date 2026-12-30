@@ -1796,6 +1796,12 @@ CONSOLE_LOG_ENV = "SQLMAP_CONSOLE_LOG"
 # Maximum number of (hashed) words describing the tested page (used only by the user interfaces)
 MAX_PAGE_WORDS = 256
 
+# Number of blank rows after which it is checked that the (user provided) query is valid at all (e.g. misspelled name of a column)
+BLANK_ROWS_CHECK = 5
+
+# Number of rows without any answer after which the technique is considered as not usable for the (user provided) query
+MAX_FAILED_ROWS = 10
+
 # Similarity of words under which the original page is considered to be changed in the meantime (e.g. expired session)
 MIN_UNCHANGED_SIMILARITY = 0.8
 

@@ -877,7 +877,7 @@ function updateChoice() {
 const AUDIT = { injectable: "injectable", clean: "not injectable", skipped: "skipped", incomplete: "not finished", untested: "not tested", failed: "could not be tested", inconclusive: "inconclusive" };
 
 // The very same scan from scratch. Previous one stays, so that they can be compared
-const rerun = once(() => launch("scan", { options: Object.assign({}, S.active.options, { flushSession: true }), looks: looksOf(S.active) }));
+const rerun = once(async () => S.active && launch("scan", { options: Object.assign({}, S.active.options, { flushSession: true }), looks: looksOf(S.active) }));
 
 const resume = once(async () => {
   const old = S.active, options = Object.assign({}, old.options);
@@ -1214,8 +1214,8 @@ function updateSheet() {
   if (S.active.model.sources[S.db]) return drawRecords(info);
   const key = tableKey(S.db, S.table), name = fullName(S.db, S.table), chosen = S.columns[key] || (S.columns[key] = []), columns = Object.keys(info.columns).sort((a, b) => (b.toLowerCase() === "id") - (a.toLowerCase() === "id"));
   const loading = working("rows", name) || working("dump", fullName(S.db)), waiting = working("columns", name), counting = working("count", name) || working("count", fullName(S.db));
-  const step = slow() ? 5 : 50, hashes = info.loaded > 0 && !info.cracked && S.hashes[key], cracking = working("crack", name), same = (S.where[key] || "") === (info.where || "") && [...chosen].sort().join() === [...(info.selected || [])].sort().join();
-  const get = (start, limit) => { S.page = 0; act("rows", { db: S.db, table: S.table, start, limit, columns: chosen.length ? columns.filter(_ => chosen.includes(_)) : null, where: (S.where[key] || "").trim() || null }); };
+  const step = slow() ? 5 : 50, hashes = info.loaded > 0 && !info.cracked && S.hashes[key], cracking = working("crack", name), whole = info.loaded > 0 && info.next === null && info.first === 1 && !info.where && !info.selected, same = (S.where[key] || "") === (info.where || "") && (whole || [...chosen].sort().join() === [...(info.selected || [])].sort().join());
+  const get = (start, limit, fresh) => { S.page = 0; act("rows", { db: S.db, table: S.table, start, limit, fresh: !!fresh, columns: chosen.length && !(whole && same) ? columns.filter(_ => chosen.includes(_)) : null, where: (S.where[key] || "").trim() || null }); };
   const next = () => act("rows", { db: S.db, table: S.table, start: info.next, limit: step, columns: info.selected, where: info.where });
   const shown = S.wide[key] || columns.length <= 14 ? columns : columns.filter((_, i) => i < 12 || chosen.includes(_)), total = info.where ? null : rowsOf(info), nothing = !loading && !info.loaded && info.next === null && !info.where;
 
@@ -1228,8 +1228,9 @@ function updateSheet() {
       shown.map(_ => h("button", { class: "chip", title: info.columns[_] || "", "aria-pressed": String(chosen.includes(_)), onclick: () => { S.columns[key] = chosen.includes(_) ? chosen.filter(x => x !== _) : [...chosen, _]; updateSheet(); } }, _)),
       columns.length > 14 && h("button", { class: "link small", onclick: () => { S.wide[key] = !S.wide[key]; updateSheet(); } }, S.wide[key] ? "fewer" : "+" + (columns.length - shown.length) + " more")),
     h("div", { class: "row" }, h("input", { type: "text", class: "mono grow", placeholder: "WHERE\u2026 (optional, e.g. role='admin')", "aria-label": "Condition", value: S.where[key] || "", oninput: e => { S.where[key] = e.target.value; }, onkeydown: e => { if (e.key === "Enter") get(1, step); } }),
-      h("button", { class: info.loaded || nothing ? "" : "primary", disabled: loading || waiting, onclick: () => get(1, same ? Math.max(step, info.loaded) : step) }, info.loaded || nothing ? "Reload" : "Get first " + step + " rows"),
+      h("button", { class: info.loaded || nothing ? "" : "primary", disabled: loading || waiting, title: info.loaded && same ? "Retrieves the same rows again, as they could have changed in the meantime" : null, onclick: () => get(1, !same ? step : info.loaded && info.next === null && info.first === 1 ? 0 : Math.max(step, info.loaded), same && (info.loaded || nothing)) }, (info.loaded || nothing) && same ? "Reload" : info.loaded ? "Apply" : "Get first " + step + " rows"),
       info.loaded > 0 && info.next && (info.where || info.count === null || info.next <= info.count) && h("button", { class: "primary", disabled: loading, onclick: next }, "Next " + step),
+      info.whole > 0 && h("button", { disabled: loading, title: "They are still here, so nothing gets sent to the target", onclick: guard(async () => { S.where[key] = ""; S.columns[key] = []; S.page = 0; await api(S.view + "/dismiss", { db: S.db, table: S.table }); $("bar")._key = null; await poll(); }) }, "Back to all " + plural(info.whole, "row")),
       !(same && info.loaded && info.next === null) && h("button", { disabled: loading || waiting, title: "Retrieves the whole table", onclick: () => get(1, 0) }, "Get all"),
       (hashes || cracking) && h("button", { disabled: cracking, title: "Tries the retrieved hashes against a wordlist. Nothing is sent to the target. Can take long for the strong ones", onclick: () => act("crack", { db: S.db, table: S.table, start: info.first, limit: info.loaded, columns: info.selected, where: info.where }) }, icon("key"), cracking ? "Cracking\u2026" : "Crack hashes")),
     slow() && h("p", { class: "small muted slow" }, icon("clock", 14), "Only a time-based technique works here, so every letter takes seconds. Pick just the columns you need, or use a condition."),
@@ -1266,13 +1267,22 @@ function soFar(kinds, name) {
   return [...values, ...(current.partial && !/^\d+$/.test(current.partial) ? [current.partial + "\u2026"] : [])];
 }
 
+// Columns that are already here don't have to be retrieved again
+function onlyChosen(result) {
+  const chosen = S.columns[tableKey(S.db, S.table)] || [], keep = result.columns.map((_, i) => i).filter(i => chosen.includes(result.columns[i]));
+  if (!keep.length) return;
+  result.columns = keep.map(i => result.columns[i]);
+  result.rows = result.rows.map(row => keep.map(i => row[i]));
+}
+
 async function drawGrid(key, info, columns, loading, name) {
-  const last = S.active.jobs.filter(_ => _.kind === "rows" && _.label.endsWith(" of " + name)).pop(), stopped = last && last.status === "stopped", so = soFar(["columns", "rows"], name), sort = S.sort[key] || {}, text = S.find[key] || "", stamp = [so, stopped, key, info.loaded, info.columns, S.page, loading, sort, text, (S.active.jobs.filter(_ => ["rows", "crack"].includes(_.kind) && ["done", "stopped"].includes(_.status)).length)];
+  const last = S.active.jobs.filter(_ => _.kind === "rows" && _.label.endsWith(" of " + name)).pop(), stopped = last && last.status === "stopped", so = soFar(["columns", "rows"], name), sort = S.sort[key] || {}, text = S.find[key] || "", stamp = [so, stopped, key, info.loaded, info.columns, S.page, loading, sort, text, S.columns[key], (S.active.jobs.filter(_ => ["rows", "crack"].includes(_.kind) && ["done", "stopped"].includes(_.status)).length)];
   if ($("grid")._key === JSON.stringify(stamp)) return;
   const serial = ++gridSerial, view = S.view;
   let result = null;
   if (info.loaded) try { result = (await api(view + "/rows", { db: S.db, table: S.table, offset: S.page * PAGE, limit: PAGE, sort: sort.column, reverse: sort.reverse, text })).result; } catch (ex) { return toast(ex.message); }
   if (serial !== gridSerial || view !== S.view) return;
+  if (result) onlyChosen(result);
   const numeric = result ? result.columns.map((_, i) => result.rows.some(row => row[i]) && result.rows.every(row => row[i] === null || isNumber(row[i]))) : [];
   if (result) S.hashes[key] = result.rows.some(row => row.some(_ => _ && HASH.test(_)));
   paint($("grid"), stamp, () => {
@@ -1286,7 +1296,7 @@ async function drawGrid(key, info, columns, loading, name) {
     return [h("table", { class: "grid" }, h("thead", {}, h("tr", {}, h("th", { class: "n" }, "#"), result.columns.map((_, i) => h("th", { class: numeric[i] ? "num" : null, "aria-sort": sort.column !== _ ? null : sort.reverse ? "descending" : "ascending" }, h("button", { title: "Sort", onclick: () => order(_) }, SENSITIVE_COLUMN.test(_) && h("span", { class: "hot", title: "Could hold sensitive data" }, icon("key", 12)), _, sort.column === _ && h("span", { class: "arrow" }, sort.reverse ? " \u25be" : " \u25b4")), h("small", {}, info.columns[_] || ""))))),
       h("tbody", {}, result.rows.map((row, i) => h("tr", {}, h("td", { class: "n" }, result.numbers[i]), row.map((_, i) => cell(_, numeric[i])))))),
     !result.total && h("p", { class: "empty muted" }, "None of the retrieved rows contains that."),
-    result.total > PAGE && h("div", { class: "row empty" }, h("div", { class: "row" }, h("button", { disabled: !S.page, onclick: () => { S.page--; updateSheet(); } }, "Previous"), h("span", { class: "small muted" }, "Showing " + (S.page * PAGE + 1) + "\u2013" + Math.min(result.total, (S.page + 1) * PAGE) + " of " + result.total.toLocaleString() + " retrieved"), h("button", { disabled: (S.page + 1) * PAGE >= result.total, onclick: () => { S.page++; updateSheet(); } }, "Next")))];
+    result.total > PAGE && h("div", { class: "row empty" }, h("div", { class: "row" }, h("button", { disabled: !S.page, onclick: () => { S.page--; updateSheet(); } }, "Previous"), h("span", { class: "small muted" }, "Showing " + (S.page * PAGE + 1) + "\u2013" + Math.min(result.total, (S.page + 1) * PAGE) + " of " + result.total.toLocaleString() + " retrieved"), h("button", { disabled: (S.page + 1) * PAGE >= result.total, onclick: () => { S.page++; updateSheet(); } }, "Next"))), loading && incoming];
   });
 }
 
@@ -1296,12 +1306,15 @@ const HASH = new RegExp("^" + HASHES + "$"), CRACKED = new RegExp("^(" + HASHES 
 
 function cell(value, numeric) {
   if (value === null) return h("td", { class: "null", onclick: () => copy("", "Empty value") }, "NULL");
-  const match = CRACKED.exec(value);
-  return h("td", { class: numeric === true ? "num" : null, title: value.length > 40 ? value : null, onclick: () => copy(value, "Value") }, match ? [match[1], h("span", { class: "cracked", title: "Cracked password" }, match[2])] : value);
+  const match = CRACKED.exec(value), shown = value.replace(/\r\n|[\r\n]/g, "\u21b5").replace(/\t/g, "\u21e5").replace(/[\x00-\x1f]/g, "\ufffd");
+  return h("td", { class: numeric === true ? "num" : null, title: value.length > 40 || shown !== value ? value : null, onclick: () => copy(value, "Value") }, match ? [match[1], h("span", { class: "cracked", title: "Cracked password" }, match[2])] : shown);
 }
 
 const exportRows = guard(async type => {
-  const { result } = await api(S.view + "/rows", { db: S.db, table: S.table, limit: 0 });
+  const key = tableKey(S.db, S.table), sort = S.sort[key] || {}, text = S.find[key] || "", { result } = await api(S.view + "/rows", { db: S.db, table: S.table, limit: 0, sort: sort.column, reverse: sort.reverse, text });
+  if (!result.rows.length) return toast("There is nothing to save, as none of the rows contains \u201c" + text + "\u201d");
+  if (text) toast("Only the " + plural(result.rows.length, "row") + " containing \u201c" + text + "\u201d got saved");
+  onlyChosen(result);
   // Cracked passwords get a column of their own, so that the hashes can be used elsewhere (e.g. in hashcat)
   for (let i = result.columns.length - 1; i >= 0; i--) {
     if (!result.rows.some(row => CRACKED.test(row[i] || ""))) continue;
@@ -1309,8 +1322,10 @@ const exportRows = guard(async type => {
     for (const row of result.rows) { const match = CRACKED.exec(row[i] || ""); row.splice(i, 1, match ? match[1] : row[i], match ? match[2] : null); }
   }
   // Note: a value looking like a formula would be run by a spreadsheet, hence the apostrophe in front of it (JSON has the exact values)
-  const name = slug(fullName(S.db, S.table)), safe = _ => /^[=@\t\r]|^[+-](?![\d .()-]*$)/.test(_) ? "'" + _ : String(_), quote = _ => _ === null ? "" : /[",\r\n]/.test(safe(_)) ? '"' + safe(_).replace(/"/g, '""') + '"' : safe(_);
-  if (type === "csv") save(name + ".csv", [result.columns, ...result.rows].map(_ => _.map(quote).join(",")).join("\r\n") + "\r\n", "text/csv");
+  const name = slug(fullName(S.db, S.table)), safe = _ => /^[=@\t\r]|^[+-](?![\d .()-]*$)/.test(_) ? "'" + _ : String(_), quote = _ => _ === null ? "" : _ === "" ? '""' : /[",\r\n]/.test(safe(_)) ? '"' + safe(_).replace(/"/g, '""') + '"' : safe(_);
+  // Note: without the mark in front of it, Excel garbles everything but English
+  const mark = /[^\x00-\x7f]/.test(JSON.stringify([result.columns, result.rows])) ? "\ufeff" : "";
+  if (type === "csv") save(name + ".csv", mark + [result.columns, ...result.rows].map(_ => _.map(quote).join(",")).join("\r\n") + "\r\n", "text/csv");
   else save(name + ".json", JSON.stringify(result.rows.map(row => Object.fromEntries(result.columns.map((_, i) => [_, row[i]]))), null, 2), "application/json");
 });
 
@@ -1373,9 +1388,15 @@ function fileOutput(item) {
 }
 
 function output(item) {
-  if (item.output === null || item.output === "" || item.output.length === 0) return h("pre", { class: "muted" }, { queued: "Waiting\u2026", running: "Running\u2026", stopped: "Stopped" }[item.status] || (item.kind === "sql" && Array.isArray(item.output) ? "The statement is fine, but it returned no rows." : item.kind === "sql" && CHANGES.test(item.input) && !stacked() ? "Not executed. Only reading (SELECT) works through this injection, so nothing was changed." : item.kind === "sql" ? "No output. Either there are no matching rows, or the statement is not valid for this DBMS." : item.kind === "file" ? "Nothing came back. Either there is no such file, or the database server is not allowed to read it." : "No output. Either the command prints nothing, or the database user is not allowed to run it."));
+  if (item.output === null || item.output === "" || item.output.length === 0) return h("pre", { class: "muted" }, { queued: "Waiting\u2026", running: "Running\u2026", stopped: "Stopped" }[item.status] || (item.kind === "sql" && Array.isArray(item.output) ? "The statement is fine, but it returned no rows." : item.kind === "sql" && CHANGES.test(item.input) && !stacked() ? "Not executed. Only reading (SELECT) works through this injection, so nothing was changed." : item.kind === "sql" && /^it was not possible to retrieve/.test(item.message || "") ? item.message[0].toUpperCase() + item.message.slice(1) : item.kind === "sql" ? "No output. Either there are no matching rows, or the statement is not valid for this DBMS." : item.kind === "file" ? "Nothing came back. Either there is no such file, or the database server is not allowed to read it." : "No output. Either the command prints nothing, or the database user is not allowed to run it."));
   if (item.kind === "file") return fileOutput(item);
   const rows = Array.isArray(item.output) ? item.output : [item.output];
+  if (item.rows && item.rows.rows && item.rows.rows.length) {
+    const width = item.rows.rows[0].length, numeric = item.rows.rows[0].map((_, i) => item.rows.rows.every(row => row[i] === null || isNumber(row[i]))), header = item.rows.columns && item.rows.columns.length === width ? item.rows.columns : columnNames(item.input, width);
+    return [item.message && h("p", { class: "small failed" }, item.message[0].toUpperCase() + item.message.slice(1)), h("div", { class: "gridwrap" }, h("table", { class: "grid" }, header && h("thead", {}, h("tr", {}, h("th", { class: "n" }, "#"), header.map((_, i) => h("th", { title: _, class: numeric[i] ? "num" : null }, _)))), h("tbody", {}, item.rows.rows.map((row, i) => h("tr", {}, h("td", { class: "n" }, i + 1), row.map((_, i) => cell(_, numeric[i])))))))];
+  }
+  // Note: a single column stays as it is, as otherwise it would be split at the commas inside of the values
+  if (item.kind === "sql" && item.output.every && (columnNames(item.input, 1) || []).length === 1) return [item.message && h("p", { class: "small failed" }, item.message[0].toUpperCase() + item.message.slice(1)), h("pre", {}, rows.map(_ => _ === " " ? "NULL" : String(_)).join("\n"))];
   const names = item.kind === "sql" && rows.length ? columnNames(item.input, String(Array.isArray(rows[0]) ? rows[0].join(",") : rows[0]).split(",").length) : null;
   const split = rows.map(_ => String(Array.isArray(_) ? _.join(",") : _).split(","));
   // Note: columns are joined with a comma. If that is ambiguous, output is shown as is

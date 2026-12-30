@@ -7,6 +7,7 @@ See the file 'LICENSE' for copying permission
 
 from __future__ import print_function
 
+import os
 import re
 import sys
 
@@ -31,13 +32,16 @@ from lib.core.common import zeroDepthSearch
 from lib.core.compat import xrange
 from lib.core.convert import getUnicode
 from lib.core.data import conf
+from lib.core.data import kb
 from lib.core.data import logger
 from lib.core.dicts import SQL_STATEMENTS
 from lib.core.enums import AUTOCOMPLETE_TYPE
+from lib.core.enums import CONTENT_TYPE
 from lib.core.enums import DBMS
 from lib.core.enums import PAYLOAD
 from lib.core.exception import SqlmapConnectionException
 from lib.core.exception import SqlmapNoneDataException
+from lib.core.settings import CONSOLE_LOG_ENV
 from lib.core.settings import METADB_SUFFIX
 from lib.core.settings import NULL
 from lib.core.settings import PARAMETER_SPLITTING_REGEX
@@ -60,6 +64,7 @@ class Custom(object):
     def sqlQuery(self, query):
         output = None
         sqlType = None
+        kb.expandedColumns = None
         query = (cleanStatement(query) if not conf.direct else normalizeStrings(query)).rstrip(';')
         query = re.sub(r"(?i)\A(SELECT)(?=[*(\"'`\[])", r"\g<1> ", query)       # e.g. 'select*from users'
 
@@ -135,6 +140,9 @@ class Custom(object):
                     warnMsg = "all retrieved values are blank. Please check if the SQL "
                     warnMsg += "query provided is valid (e.g. names of columns)"
                     logger.warning(warnMsg)
+
+                if conf.api and os.environ.get(CONSOLE_LOG_ENV) and output and isListLike(output) and any(isListLike(_) for _ in output):     # Note: otherwise a comma inside of the value could not be distinguished from the one between the columns
+                    conf.dumper._sendData({"columns": kb.expandedColumns, "rows": [[None if __ == " " else "" if __ is None else getUnicode(__) for __ in (_ if isListLike(_) else [_])] for _ in output]}, CONTENT_TYPE.SQL_ROWS)
 
                 # Note: NULLs are represented with ' ' (cf. DUMP_REPLACEMENTS)
                 if isListLike(output):

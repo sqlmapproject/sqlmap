@@ -47,6 +47,7 @@ from lib.core.data import paths
 from lib.core.datatype import AttribDict
 from lib.core.defaults import defaults
 from lib.core.dicts import DBMS_DICT
+from lib.core.enums import CONTENT_TYPE
 from lib.core.enums import DBMS
 from lib.core.enums import HTTP_HEADER
 from lib.core.enums import HTTPMETHOD
@@ -1272,6 +1273,7 @@ class Job(Task):
         self.stopped = False
         self.background = False                                            # Note: has to give way to everything asked by the user
         self.paused = False
+        self.dismissed = False                                             # Note: user went back to the results from before
         self.configFile = None
         self.output = None
         self.returncode = None                                             # Note: known only for those from the saved scans
@@ -1389,6 +1391,7 @@ class Workspace(object):
         self.language = None                                               # Note: one of LANGUAGES
         self.overview = []                                                 # Note: names of options left for after the initial run
         self._signature = None
+        self._found = 0
         self._model = None
         self._rows = {}
         self._lock = threading.RLock()
@@ -1525,7 +1528,7 @@ class Workspace(object):
     def _answers(self, answer):
         return ",".join(_ for _ in (self.options.get("answers"), answer) if _)
 
-    def action(self, kind, db=None, table=None, columns=None, where=None, start=1, limit=DEFAULT_LIMIT, value=None):
+    def action(self, kind, db=None, table=None, columns=None, where=None, start=1, limit=DEFAULT_LIMIT, value=None, fresh=False):
         """
         Queues retrieval of the given kind
         """
@@ -1605,6 +1608,8 @@ class Workspace(object):
         elif kind == "rows" and table:
             # Note: hashes are cracked only on demand, as it can take much longer than the retrieval itself
             label, options = "Rows of %s" % name, {"dumpTable": True, "answers": self._answers("crack them via a dictionary-based attack=N")}
+            if fresh:                                                      # Note: otherwise the ones retrieved earlier would be presented as the current ones
+                options["freshQueries"] = True
             if limit:
                 start, limit = max(1, int(start)), max(1, int(limit))
                 options.update({"limitStart": start, "limitStop": start + limit - 1})
@@ -1675,6 +1680,13 @@ class Workspace(object):
 
                     if job.kind in SCAN_KINDS and getEngine(job.values) == SQL and job.status == "done" and self.overview:
                         self._addOverview()
+
+            # Note: long scan (e.g. of many targets) must not lose everything in case of a crash
+            if self.jobs and self.jobs[0].status == "running":
+                found = DataStore.current_db.execute("SELECT COUNT(*) FROM data WHERE taskid = ? AND content_type IN (?, ?)", (self.jobs[0].taskid, CONTENT_TYPE.TECHNIQUES, CONTENT_TYPE.FINDINGS))[0][0]
+                if found != self._found:
+                    self._found = found
+                    self.save()
 
             queued = sorted((_ for _ in self.jobs if _.status == "queued"), key=lambda _: (_.background, _.kind == "check"))
 
@@ -1835,6 +1847,9 @@ class Workspace(object):
                     job.stopped = True
                     if job.started and not job.paused:
                         job.terminate()
+                    elif not job.started:                                  # Note: otherwise its report would always have the current time
+                        job.ended = time.time()
+                        self.save()
                     job.paused = False
 
     def kill(self):
@@ -1881,7 +1896,7 @@ class Workspace(object):
         """
 
         with self._lock:
-            signature = [self.login, self.language] + [(_.status, _.signature()) for _ in self.jobs]
+            signature = [self.login, self.language] + [(_.status, _.dismissed, _.signature()) for _ in self.jobs]
 
             if self.multiple:                                              # Note: what is being tested is known only from the log
                 signature.append(DataStore.current_db.execute("SELECT MAX(id) FROM logs WHERE taskid = ? AND (message LIKE '[%] URL:%' OR message LIKE '[%] Form:%' OR message LIKE '%skipping %')", (self.jobs[0].taskid,)))
@@ -1891,6 +1906,15 @@ class Workspace(object):
                 self._signature = signature
 
             return self._model
+
+    def dismiss(self, db, table):
+        """
+        Goes back to the whole table (Note: retrieved before the one with only some of its rows or columns)
+        """
+
+        for job in self.jobs:
+            if job.kind in ("rows", "crack") and job.ended and job.values.get("tbl") == table and _dbName(job.values.get("db")) == _dbName(db) and (job.values.get("dumpWhere") or job.values.get("col")):
+                job.dismissed = True
 
     def content(self, id_):
         """
@@ -1980,6 +2004,16 @@ def _unescape(value):
         return [_unescape(_) for _ in value]
     else:
         return value.replace("\\\\", "\\") if isinstance(value, six.string_types) else value
+
+def _decode(value):
+    """
+    Returns original form of the retrieved value (Note: other control characters are left escaped, as those can't be told apart from the same text)
+
+    >>> _decode("a\\nb\\\\\\\\nc") == "a" + chr(10) + "b\\\\nc"
+    True
+    """
+
+    return re.sub(r"\\([\\nrt])", lambda _: {"n": "\n", "r": "\r", "t": "\t"}.get(_.group(1), "\\"), value) if isinstance(value, six.string_types) else value
 
 def _getRating(score):
     """
@@ -2227,7 +2261,7 @@ def buildModel(jobs, login=None, language=None):
             else:
                 current = next((_ for _ in model["history"] if _["id"].startswith("%s." % job.jobid) and _["input"] == title), None)
                 if current is None:
-                    current = {"id": "%s.%d" % (job.jobid, len(model["history"])), "kind": "file" if kind == "file" else "os", "input": title, "status": "done", "output": None, "message": None, "warnings": 0}
+                    current = {"id": "%s.%d" % (job.jobid, len(model["history"])), "kind": "file" if kind == "file" else "os", "input": title, "status": "done", "output": None, "rows": None, "message": None, "warnings": 0}
                     model["history"].append(current)
             current["output"] = title if kind == "file" else text
             if kind == "file":
@@ -2242,9 +2276,12 @@ def buildModel(jobs, login=None, language=None):
             table = _table(source, title)
             table["columns"] = dict((_, None) for _ in columns)
             table.update({"count": len(page), "engine": engine, "note": value.get("note"), "text": kind == "text"})
-            rows[(source, title)] = {"columns": columns, "rows": [row + [None] * (len(columns) - len(row)) for row in page], "first": 1, "where": None, "selected": None, "complete": True, "cracked": False}
+            rows[(source, title)] = {"whole": None, "columns": columns, "rows": [row + [None] * (len(columns) - len(row)) for row in page], "first": 1, "where": None, "selected": None, "complete": True, "cracked": False}
 
     for job in jobs:
+        if getattr(job, "dismissed", False):
+            continue
+
         entry = None
         target = None
         log = job.log(limit=100000)
@@ -2274,7 +2311,7 @@ def buildModel(jobs, login=None, language=None):
             continue
 
         if job.kind in ("sql", "os", "file"):
-            entry = {"id": job.jobid, "kind": job.kind, "input": job.label, "status": job.status, "output": None, "message": None, "warnings": 0}
+            entry = {"id": job.jobid, "kind": job.kind, "input": job.label, "status": job.status, "output": None, "rows": None, "message": None, "warnings": 0}
             model["history"].append(entry)
 
         elif job.kind == "search":
@@ -2339,6 +2376,9 @@ def buildModel(jobs, login=None, language=None):
                 _mergeRows(rows, job, value, _table(value.get("db"), value.get("table")))
             elif name == "SQL_QUERY" and job.kind == "statement":
                 model["statement"] = _unescape(unArrayizeValue(value))
+            elif name == "SQL_ROWS":
+                if entry:                                                  # Note: only in case of a single statement
+                    entry["rows"] = {"columns": value["columns"], "rows": [[_decode(_) for _ in row] for row in value["rows"]]} if entry["rows"] is None else {}
             elif name in ("SQL_QUERY", "OS_CMD", "FILE_READ") and entry:
                 value = _unescape(value) if entry["kind"] == "sql" else value
                 entry["output"] = value if entry["output"] is None else ([entry["output"]] if not isinstance(entry["output"], list) else entry["output"]) + (value if isinstance(value, list) else [value])     # Note: e.g. multiple SQL statements
@@ -2390,7 +2430,7 @@ def buildModel(jobs, login=None, language=None):
         if entry and job.status in ("done", "failed"):
             warnings = [_["message"] for _ in log if _["level"] == "WARNING" and not re.search(r"\Areflective value|\Aturning off pre-connect", _["message"])]
             entry["warnings"] = len(warnings)
-            entry["message"] = critical[-1] if critical else (warnings[-1] if warnings and not entry["output"] else None)
+            entry["message"] = critical[-1] if critical else next((_ for _ in warnings if "query provided is valid" in _), warnings[-1] if warnings and not entry["output"] else None)
 
         if job.kind == "search":
             model["found"]["message"] = critical[-1] if critical and job.status in ("done", "failed") else None
@@ -2510,7 +2550,7 @@ def buildModel(jobs, login=None, language=None):
                     check["status"] = "inconclusive" if check["status"] == "clean" else check["status"]
 
     for (db, name), result in rows.items():
-        _table(db, name).update({"loaded": len(result["rows"]), "next": None if result["complete"] else result["first"] + len(result["rows"]), "first": result["first"], "cracked": result["cracked"], "selected": result["selected"], "where": result["where"]})
+        _table(db, name).update({"loaded": len(result["rows"]), "next": None if result["complete"] else result["first"] + len(result["rows"]), "first": result["first"], "cracked": result["cracked"], "selected": result["selected"], "where": result["where"], "whole": len(result["whole"]["rows"]) if result["whole"] else 0})
 
     if vulnerable and not jobs[0].values.get("direct"):
         try:
@@ -3213,7 +3253,7 @@ def createReport(workspace, records=None):
     proven = bool(found and proof and proof["proven"])
     outcome = model["outcome"] or {"state": "clean", "reason": None}
     version = workspace.version
-    started = time.gmtime(scan.started or time.time())
+    started = time.gmtime(scan.started or scan.ended or time.time())
     sections = []
     out = []
 
@@ -3555,7 +3595,7 @@ def _mergeRows(rows, job, value, info):
     first = job.values.get("limitStart") or 1
     where = job.values.get("dumpWhere")
     count = max([len(_ or []) for _ in columns.values()] or [0])
-    page = [[_unescape(columns[name][i] if i < len(columns[name] or []) else None) for name in order] for i in range(count)]
+    page = [[_decode(columns[name][i] if i < len(columns[name] or []) else None) for name in order] for i in range(count)]
     complete = not job.stopped and (not job.values.get("limitStop") or count < job.values["limitStop"] - first + 1)
     key = (_dbName(value.get("db")), value.get("table"))
     existing = rows.get(key)
@@ -3574,7 +3614,8 @@ def _mergeRows(rows, job, value, info):
         existing["complete"] = complete
         existing["cracked"] = cracked
     else:
-        rows[key] = {"columns": order, "rows": page, "first": first, "where": where, "selected": job.values["col"].split(",") if job.values.get("col") else None, "complete": existing["complete"] if existing and job.kind == "crack" else complete, "cracked": cracked}
+        whole = existing if existing and existing["complete"] and not (existing["where"] or existing["selected"]) else existing and existing["whole"]
+        rows[key] = {"whole": whole if where or job.values.get("col") else None, "columns": order, "rows": page, "first": first, "where": where, "selected": job.values["col"].split(",") if job.values.get("col") else None, "complete": existing["complete"] if existing and job.kind == "crack" else complete, "cracked": cracked}
 
 class Engine(object):
     """

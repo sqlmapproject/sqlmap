@@ -240,8 +240,12 @@ def createApp(engine, tokens):
 
     @_api("/api/<id_>/action")
     def action(body, id_):
-        arguments = dict((_, body[_]) for _ in ("db", "table", "columns", "where", "start", "limit", "value") if _ in body)
+        arguments = dict((_, body[_]) for _ in ("db", "table", "columns", "where", "start", "limit", "value", "fresh") if _ in body)
         return {"job": engine.get(id_).action(body.get("kind"), **arguments).jobid}
+
+    @_api("/api/<id_>/dismiss")
+    def dismiss(body, id_):
+        engine.get(id_).dismiss(body.get("db"), body.get("table"))
 
     @_api("/api/<id_>/rows")
     def rows(body, id_):

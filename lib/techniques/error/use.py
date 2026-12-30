@@ -19,6 +19,7 @@ from lib.core.common import decodeIdentificator
 from lib.core.common import decodeDbmsHexValue
 from lib.core.common import extractRegexResult
 from lib.core.common import firstNotNone
+from lib.core.common import flattenValue
 from lib.core.common import getConsoleWidth
 from lib.core.common import getPartRun
 from lib.core.common import getTechnique
@@ -52,6 +53,7 @@ from lib.core.exception import SqlmapDataException
 from lib.core.settings import CHECK_ZERO_COLUMNS_THRESHOLD
 from lib.core.settings import DUMP_SCALAR_REGEX
 from lib.core.settings import MAX_ERROR_CHUNK_LENGTH
+from lib.core.settings import MAX_FAILED_ROWS
 from lib.core.settings import MIN_ERROR_CHUNK_LENGTH
 from lib.core.settings import PARTIAL_VALUE_MARKER
 from lib.core.settings import ROTATING_CHARS
@@ -503,6 +505,9 @@ def errorUse(expression, dump=False):
                                     threadData.shared.lastFlushed += 1
                                     threadData.shared.value.append(threadData.shared.buffered[0][1])
                                     del threadData.shared.buffered[0]
+
+                                if not kb.dumpTable and threadData.shared.counter >= MAX_FAILED_ROWS and all(_ is None for _ in flattenValue([threadData.shared.value, [_[1] for _ in threadData.shared.buffered]])):
+                                    break
 
                     runThreads(numThreads, errorThread)
 

@@ -2042,6 +2042,7 @@ def expandAsteriskForColumns(expression):
             columns = list(columnsDict[conf.db][conf.tbl].keys())
             columns.sort()
             columnsStr = ", ".join(column for column in columns)
+            kb.expandedColumns = [unsafeSQLIdentificatorNaming(_) for _ in columns]
             expression = expression.replace('*', columnsStr, 1)
 
             infoMsg = "the query with expanded column name(s) is: "
@@ -4930,6 +4931,8 @@ def foldIdentificatorCase(names):
     'USERS,"userLogs"'
     >>> getText(foldIdentificatorCase('users, Order Items'))
     'USERS, Order Items'
+    >>> getText(foldIdentificatorCase('it"s "quoted" table'))
+    'it"s "quoted" table'
     >>> kb.forcedDbms = DBMS.MYSQL
     >>> getText(foldIdentificatorCase('users'))
     'users'
@@ -4947,7 +4950,7 @@ def foldIdentificatorCase(names):
                 # Note: names with a space or a hyphen are always created as quoted ones (i.e. in their original letter case)
                 return match.group(0).upper() if Backend.getIdentifiedDbms() in UPPER_CASE_DBMSES and not re.search(r"[\s-]", match.group(0)) else match.group(0)
 
-        retVal = re.sub(r"(?s)(?<![^,.\s])(\"(?:[^\"]|\"\")+\"|`(?:[^`]|``)+`|\[(?:[^\]]|\]\])+\])(?![^,.\s])|[^,.\s]+(?:[^\S\r\n]+[^,.\s\"`\[]+)*|[,.\s]+", _, names)
+        retVal = re.sub(r"(?s)(?<![^,.\s])(\"(?:[^\"]|\"\")+\"|`(?:[^`]|``)+`|\[(?:[^\]]|\]\])+\])(?![^,.\s])|[^,.\s]+(?:[^\S\r\n]+[^,.\s]+)*|[,.\s]+", _, names)
 
     return retVal
 

@@ -34,6 +34,7 @@ from lib.core.common import hashDBRetrieve
 from lib.core.common import hashDBWrite
 from lib.core.common import initTechnique
 from lib.core.common import isDigit
+from lib.core.common import isListLike
 from lib.core.common import isNoneValue
 from lib.core.common import isNumPosStrValue
 from lib.core.common import isTechniqueAvailable
@@ -63,6 +64,7 @@ from lib.core.exception import SqlmapConnectionException
 from lib.core.exception import SqlmapDataException
 from lib.core.exception import SqlmapNotVulnerableException
 from lib.core.exception import SqlmapUserQuitException
+from lib.core.settings import BLANK_ROWS_CHECK
 from lib.core.settings import DERIVABLE_TABLE_REGEX
 from lib.core.settings import GET_VALUE_UPPERCASE_KEYWORDS
 from lib.core.settings import IS_TTY
@@ -324,6 +326,16 @@ def _goInferenceProxy(expression, fromUser=False, batch=False, unpack=True, char
                         for num in xrange(startLimit or 0, stopLimit or 0):
                             output = _goInferenceFields(expression, expressionFields, expressionFieldsList, payload, num=num, charsetType=charsetType, firstChar=firstChar, lastChar=lastChar, dump=dump)
                             outputs.append(output)
+
+                            # Note: otherwise requests would be wasted for each of the rows
+                            if fromUser and len(outputs) == BLANK_ROWS_CHECK:
+                                for field in (expressionFieldsList[i] for i in xrange(len(expressionFieldsList)) if not any(_[i] if isListLike(_) and i < len(_) else _ for _ in outputs)):
+                                    countField = queries[Backend.getIdentifiedDbms()].count.query % agent.nullAndCastField(field)
+                                    if not isDigit(_goInference(payload, stripOrderBy(agent.replaceField(expression, expressionFields, countField)), charsetType=CHARSET_TYPE.DIGITS)):
+                                        warnMsg = "it was not possible to retrieve '%s'. Please check " % field
+                                        warnMsg += "if the SQL query provided is valid (e.g. names of columns)"
+                                        logger.warning(warnMsg)
+                                        return None
                     except OverflowError:
                         errMsg = "boundary limits (%d,%d) are too large. Please rerun " % (startLimit, stopLimit)
                         errMsg += "with switch '--fresh-queries'"

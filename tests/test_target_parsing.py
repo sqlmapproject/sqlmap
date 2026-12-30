@@ -68,6 +68,7 @@ from lib.core.target import _setHashDB
 from lib.core.target import _setRequestParams
 from lib.core.target import _setResultsFile
 from lib.core.target import initTargetEnv
+from lib.core.target import storeMilestone
 
 SCRATCH = tempfile.mkdtemp(prefix="sqlmap-tests-")   # per-run temp dir (portable; replaces a stale hardcoded path)
 atexit.register(lambda: shutil.rmtree(SCRATCH, ignore_errors=True))
@@ -683,12 +684,14 @@ class TestSetHashDB(_TargetTestBase):
         os.makedirs(out)
         retVal = []
 
-        def _open(path, flushSession):
+        def _open(path, flushSession, responds=True):
             if conf.hashDB:
                 conf.hashDB.closeAll()
             getCurrentThreadData().hashDBCursor = conf.hashDBFile = None
             conf.path, conf.flushSession = path, flushSession
             _setHashDB()
+            if responds:
+                storeMilestone()
 
         try:
             conf.hashDB = conf.sessionFile = None
@@ -696,6 +699,12 @@ class TestSetHashDB(_TargetTestBase):
             for path in ("/a", "/b"):
                 _open(path, False)
                 hashDBWrite("foo", path)
+            if api:                                                     # Note: target is down, hence nothing gets lost
+                kb.flushed = set()
+                _open("/a", True, False)
+                self.assertIsNone(hashDBRetrieve("foo"))
+                _open("/a", False, False)
+                self.assertEqual(hashDBRetrieve("foo"), "/a")
             kb.flushed = set()
             for path, flushSession in (("/a", True), ("/a", False), ("/b", False)):
                 _open(path, flushSession)

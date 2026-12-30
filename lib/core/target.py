@@ -515,12 +515,14 @@ def _setHashDB():
     if conf.flushSession and conf.api:                                      # Note: session file is shared between all targets from the same host, hence only data of the current one gets abandoned
         conf.hashDB = HashDB(conf.hashDBFile)
         target = (conf.hashDBFile, conf.hostname, conf.path, conf.port, conf.get("dbmsDb"))
+        kb.milestone = None
 
         try:
             if target not in kb.flushed:
                 logger.info("flushing session data of the current target")
+                hashDBRetrieve(HASHDB_KEYS.MILESTONE)                       # Note: check for an unusable session file
                 kb.flushed.add(target)
-                conf.hashDB.milestone = kb.milestone = randomStr()
+                conf.hashDB.milestone = kb.milestone = getUnicode(randomStr())   # Note: same type as when read back (as it is a part of the hashed keys)
                 if conf.direct:
                     storeMilestone()
             else:
