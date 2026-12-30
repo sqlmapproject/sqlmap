@@ -39,10 +39,12 @@ TRACEBACK = "TypeError"
 PROMPT = "automatically create a new (anonymized) issue"
 
 
-def _run(jit, cpu=None):
+def _run(jit, cpu=None, syntaxError=None):
     env = dict(os.environ)
     env["PYTHON_JIT"] = jit
     driver = DRIVER.replace("sqlmap.main()", "lib.core.common.getCpuInfo = lambda: %r\nsqlmap.main()" % cpu) if cpu else DRIVER
+    if syntaxError:
+        driver = driver.replace("sqlmap.main()", "def _(): raise SyntaxError(%r)\nlib.core.option.loadPayloads = _\nsqlmap.main()" % syntaxError)
     proc = subprocess.Popen([sys.executable, "-c", driver], cwd=ROOT, env=env,
                             stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT)
@@ -74,6 +76,13 @@ class TestJitGuard(unittest.TestCase):
             self.assertIn("CPU: %s" % cpu, out)
             self.assertEqual("Vmin Shift" in out, expected)
             self.assertIn(PROMPT, out)
+
+    # Regression (#6225): text pasted into a source file was being reported as an issue
+    def test_damaged_source_is_not_reported(self):
+        for message, expected in (("invalid character '?' (U+FF1A)", True), ("invalid non-printable character U+00A0", True), ("invalid syntax", False)):
+            out = _run('0', syntaxError=message)
+            self.assertEqual("corrupted installation detected" in out, expected)
+            self.assertEqual(PROMPT in out, not expected)
 
 
 # Tool id 3 is unused by CPython's own well-known ids (DEBUGGER=0, COVERAGE=1, PROFILER=2, OPTIMIZER=5)
