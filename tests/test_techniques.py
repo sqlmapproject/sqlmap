@@ -34,6 +34,7 @@ from _testutils import bootstrap, set_dbms, reset_dbms, save_attrs, restore_attr
 bootstrap()
 
 from lib.core.data import conf, kb
+from lib.utils.nonsql import grid
 from lib.core.datatype import AttribDict
 from lib.core.common import decodeDbmsHexValue
 from lib.core.common import getCurrentThreadData
@@ -1053,11 +1054,11 @@ class TestLdapPureHelpers(unittest.TestCase):
         self.assertIsNone(ldap._fingerprintByError(None))
 
     def test_grid_renders_table(self):
-        grid = ldap._grid(["a", "bb"], [["1", "2"], ["33", "4"]])
-        self.assertIn("| a  | bb |", grid)
-        self.assertIn("| 33 | 4  |", grid)
+        output = grid(["a", "bb"], [["1", "2"], ["33", "4"]])
+        self.assertIn("| a  | bb |", output)
+        self.assertIn("| 33 | 4  |", output)
         # header + 2 rows + 4 separators (top, under-header, ... actually 3 borders + n rows)
-        self.assertEqual(grid.count("+----+----+"), 3)
+        self.assertEqual(output.count("+----+----+"), 3)
 
     def test_charset_includes_metachars_escaped(self):
         # filter metacharacters ARE extractable - _ldapLiteral() escapes them, so a value containing
@@ -1635,11 +1636,8 @@ class TestGraphqlParseRows(unittest.TestCase):
     def test_parse_rows_non_json(self):
         self.assertIsNone(gql._parseRows("not json", None))
 
-    def test_grid_empty(self):
-        self.assertEqual(gql._grid([], []), "(empty)")
-
     def test_grid_renders(self):
-        out = gql._grid(["a", "b"], [["1", "22"]])
+        out = grid(["a", "b"], [["1", "22"]])
         self.assertIn("| a | b  |", out)
         self.assertIn("| 1 | 22 |", out)
 

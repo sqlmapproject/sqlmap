@@ -13,8 +13,10 @@ in one place rather than drifting across six files.
 
 import re
 
+from lib.core.common import dataToOutFile
 from lib.core.common import escapePostHintValue
 from lib.core.common import extractRegexResult
+from lib.core.common import getSafeExString
 from lib.core.common import intersect
 from lib.core.common import jsonValueParts
 from lib.core.common import isNumber
@@ -28,8 +30,11 @@ from lib.core.convert import getUnicode
 from lib.core.convert import htmlUnescape
 from lib.core.data import conf
 from lib.core.data import kb
+from lib.core.data import logger
+from lib.core.enums import CONTENT_TYPE
 from lib.core.enums import PLACE
 from lib.core.enums import POST_HINT
+from lib.core.settings import NONSQL_TECHNIQUES
 from lib.core.settings import REFLECTED_VALUE_MARKER
 from lib.core.settings import UPPER_RATIO_BOUND
 from lib.core.threads import _SequenceMatcher
@@ -326,3 +331,113 @@ def customPostPayload(place, parameter, value):
     if bare and value != raw and not isNumber(value):
         replacement = ("'%s'" if kb.get("postHint") == POST_HINT.JSON_LIKE else '"%s"') % replacement
     return body[:start] + replacement + body[index + len(mark):]
+
+
+def grid(columns, rows):
+    """
+    Renders results as a table
+
+    >>> print(grid(["a", "b"], [["1", None]]))
+    +---+------+
+    | a | b    |
+    +---+------+
+    | 1 | None |
+    +---+------+
+    """
+
+    columns = [getUnicode(_) for _ in columns]
+    rows = [[getUnicode(_) for _ in row] for row in rows]
+    widths = [max([len(columns[index])] + [len(row[index]) for row in rows if index < len(row)]) for index in xrange(len(columns))]
+    separator = "+%s+" % "+".join("-" * (width + 2) for width in widths)
+
+    def line(cells):
+        return "| %s |" % " | ".join((cells[index] if index < len(cells) else "").ljust(widths[index]) for index in xrange(len(columns)))
+
+    return "\n".join([separator, line(columns), separator] + [line(row) for row in rows] + [separator])
+
+
+def _store(content_type, **values):
+    """Passes a structured result to the REST API and '--report-json' (Note: console has already got the readable one)"""
+
+    if conf.get("api") or conf.get("reportCollector") is not None:
+        values["engine"] = next((_ for _ in NONSQL_TECHNIQUES if conf.get(_)), None)
+        conf.dumper._sendData(values, content_type)
+        conf.dumper._reportData(values, content_type)
+
+
+def storeFinding(parameter, place, kind, title, payload, backend=None, severity=None, name=None):
+    """
+    Stores a finding. Here, 'name' is the changed name of the parameter inside of the payload, if any (e.g. 'id[$ne]')
+    """
+
+    if conf.get("api") or conf.get("reportCollector") is not None:
+        from lib.controller.controller import _targetInfo
+
+        full = customPostPayload(place, parameter, payload) if place == PLACE.CUSTOM_POST and not name else None
+        _store(CONTENT_TYPE.FINDINGS, target=_targetInfo(), parameter=parameter, place=place, kind=kind, title=title, payload=full or ("%s=%s" % (name or parameter, payload) if place else payload), backend=backend, severity=severity)
+
+
+def reportFinding(parameter, place, kind, title, payload, backend=None, extra=(), name=None):
+    """
+    Reports a confirmed injection point
+    """
+
+    lines = ["---", "Parameter: %s (%s)" % (parameter, place), "    Type: %s" % kind, "    Title: %s" % title]
+    lines += ["    Payload: %s=%s" % (name or parameter, payload)] + ["    %s" % _ for _ in extra] + ["---"]
+    conf.dumper.singleString("\n".join(lines))
+    storeFinding(parameter, place, kind, title, payload, backend, name=name)
+
+
+def reportRecords(header, title, columns, rows, note=None):
+    """
+    Reports retrieved records. Here, 'header' is for the console, while 'title' is just the name of what was retrieved
+    """
+
+    if rows:
+        conf.dumper.singleString("%s:\n%s" % (header, grid(columns, rows)))
+        _store(CONTENT_TYPE.RECORDS, kind="table", title=title, columns=[getUnicode(_) for _ in columns], rows=[[None if _ is None else getUnicode(_) for _ in row] for row in rows], note=note)
+
+
+def reportText(header, title, text, kind="text", note=None, shown=None):
+    """
+    Reports retrieved text (e.g. output of an OS command). Here, 'shown' is its form for the console, if different
+    """
+
+    conf.dumper.singleString("%s%s" % (header, text if shown is None else shown))
+    _store(CONTENT_TYPE.RECORDS, kind=kind, title=title, text=getUnicode(text), note=note)
+
+
+def storeAbility(name):
+    """
+    Stores what can be done through the found flaw, apart from reading the data ("os" for running commands, "file" for reading files)
+    """
+
+    _store(CONTENT_TYPE.RECORDS, kind="ability", title=name)
+
+
+def saveFile(remoteFile, content):
+    """
+    Saves the retrieved file to the output directory. Returns its local path (None if not possible)
+    """
+
+    try:
+        retVal = dataToOutFile(remoteFile, getBytes(content))
+    except Exception as ex:
+        logger.debug("could not save the retrieved file to disk ('%s')" % getSafeExString(ex))
+        retVal = None
+
+    _store(CONTENT_TYPE.RECORDS, kind="file", title=remoteFile, text=getUnicode(content), note=None)
+
+    return retVal
+
+
+def reportFile(header, remoteFile, content):
+    """
+    Saves the retrieved file and reports it (parity with '--file-read'), or just shows it if it can't be saved
+    """
+
+    localPath = saveFile(remoteFile, content)
+    if localPath:
+        conf.dumper.rFile([localPath])
+    else:
+        conf.dumper.singleString("%s file read ('%s'):\n%s" % (header, remoteFile, content))

@@ -29,9 +29,10 @@ from lib.core.settings import CONSOLE_LOG_LEVEL
 from lib.core.settings import UNICODE_ENCODING
 from lib.core.settings import VERSION_STRING
 from lib.utils.remedy import renderRemedy
-from lib.utils.ui import ADVISORY
+from lib.utils.flaws import SQL
 from lib.utils.ui import AUDIT_LABELS
 from lib.utils.ui import createReport
+from lib.utils.ui import describeFlaw
 from lib.utils.ui import DEFAULT_LIMIT
 from lib.utils.ui import Engine
 from lib.utils.ui import getFacts
@@ -399,7 +400,7 @@ class Tui(object):
         common = "F10 quit   %s   n new%s" % ("x stop" if busy else "Tab view", "   w next scan" if len(self.engine.workspaces) > 1 else "")
 
         if self.tab == 0:
-            return "%s   Up/Down scroll%s" % (common, "   r continue" if self.scan().status == "stopped" else "   r scan deeper   s report" if self.failed() else "" if busy else "   p prove   s report")
+            return "%s   Up/Down scroll%s" % (common, "   r continue" if self.scan().status == "stopped" else "   r scan deeper   s report" if self.failed() else "" if busy else "   p prove   s report" if self.workspace.model()["sql"] else "   s report")
         elif self.tab == 1 and self.focus == "grid":
             return "arrows move   g more rows   a all rows   f where   k crack hashes   e export   Enter show value   Esc tables"
         elif self.tab == 1:
@@ -739,12 +740,7 @@ class Tui(object):
         if len(found) > 1:
             title = "%d vulnerable targets" % len(found)
         elif found:
-            names = []
-            for injection in found[0]["injections"]:
-                name = injection.get("parameter") or injection.get("place") or "?"
-                if name not in names:
-                    names.append(name)
-            title = "%s is injectable" % ", ".join(names)
+            title = describeFlaw(model)
         else:
             title = "Looking for a way in..." if busy else "Stopped" if scan.stopped else "Connected" if self.usable(model) else {"failed": "Not tested", "inconclusive": "Inconclusive"}.get(model["outcome"]["state"], "Nothing found")
 
@@ -765,9 +761,9 @@ class Tui(object):
             if self.workspace.multiple:
                 lines.append([("[%s] " % "abcdefghij"[index] if index < 10 else "    ", "accent"), (target["url"], "bold")])
             for injection in target["injections"]:
-                lines.append([("%s " % (injection.get("parameter") or "-"), "bad"), ("(%s)" % injection.get("place"), "muted")])
+                lines.append([("%s " % (injection.get("parameter") or "-"), "bad"), ("(%s)" % injection.get("place"), "muted")] + ([("  %s" % injection["name"], "bold")] if injection.get("engine") else []))
                 for technique in injection.get("data") or []:
-                    lines.append([("  %-22s" % technique.get("technique"), "bold"), (technique.get("title") or "", None)])
+                    lines.append([("  %-22s " % technique.get("technique"), "bold"), (technique.get("title") or "", None)])
                     lines.extend([[("    %s" % _, "accent")] for _ in wrapText(technique.get("payload") or "", width - 8)])
                 lines.append([])
 
@@ -781,17 +777,28 @@ class Tui(object):
             if model["remedy"]:
                 lines.extend([[("  %s" % _, None)] for line in renderRemedy(model["remedy"]).split("\n") for _ in wrapText(line, width - 6) or [""]])
                 lines.append([])
-            for item in ADVISORY["fix"]:
+            for item in model["advisory"]["fix"]:
                 lines.extend([[("%s %s" % ("  " if i else " -", _), None)] for i, _ in enumerate(wrapText(item, width - 8))])
             lines.append([])
 
         if model["audit"] and not busy:
             lines.append([("What was tested", "bold")])
-            lines.extend([[("  %-22s" % _["name"], None), ("%-14s" % _["place"], "muted"), (AUDIT_LABELS[_["status"]], {"injectable": "bad", "clean": "good"}.get(_["status"], "muted"))] for _ in model["audit"]])
+            lines.extend([[("  %-22s" % _["name"], None), ("%-14s" % _["place"], "muted"), (AUDIT_LABELS[_["status"]], {"injectable": "bad", "clean": "good"}.get(_["status"], "muted"))] + ([("  (%s)" % ", ".join("%s: %s" % (check["label"], AUDIT_LABELS[check["status"]]) for check in _["checks"]), "muted")] if any(check["engine"] != SQL for check in _["checks"]) else []) for _ in model["audit"]])
+            lines.append([])
+
+        for note in model["notes"]:
+            lines.extend([[(_, "muted")] for _ in wrapText("%s. %s" % (note["title"], note["text"]), width - 4)])
+
+        for hint in model["hints"]:
+            lines.append([("Could be %s too%s. " % (hint["name"], " (parameter %s)" % hint["parameter"] if hint["parameter"] else ""), "accent"), ("Press c to check it", "good")])
+
+        if model["hints"] or model["notes"]:
             lines.append([])
 
         if found and self.workspace.multiple:
             lines.append([("Press a letter to explore the target", "muted")])
+        elif found and not model["sql"] and not busy:
+            lines.append([("Press 2 for the retrieved data%s, s to save a report" % (", 3 for files and commands (<file or !command)" if model["abilities"] else ""), "good")])
         elif self.usable(model) and not busy:
             lines.append([("Press 2 to browse the data, 3 to run SQL, p to prove it, s to save a report", "good")])
         elif busy:
@@ -818,7 +825,10 @@ class Tui(object):
 
         if self.scrollKeys(key):
             return True
-        elif key == "p" and any(_["injections"] for _ in self.workspace.model()["targets"]):
+        elif key == "c" and self.workspace.model()["hints"]:
+            self.workspace.action("check", value=self.workspace.model()["hints"][0]["engine"])
+            return True
+        elif key == "p" and self.workspace.model()["sql"]:
             self.workspace.action("proof")
             return True
         elif key == "s" and self.scan().ended is not None:
@@ -1093,6 +1103,8 @@ class Tui(object):
         for item in reversed(model["history"]):
             lines.append([({"sql": "SQL> ", "os": "OS> ", "file": "FILE> "}[item["kind"]], "accent"), (item["input"], "bold")])
             output = item["output"]
+            if item["kind"] == "file" and self.workspace.content(item["id"]) is not None:
+                output = self.workspace.content(item["id"])
             if not output:
                 text = {"queued": "waiting...", "running": "running..."}.get(item["status"]) or item["message"] or "no output"
                 lines.extend([[("  %s" % _, "muted")] for _ in wrapText(text, width - 6)])

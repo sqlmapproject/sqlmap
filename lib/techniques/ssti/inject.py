@@ -26,12 +26,15 @@ from lib.core.enums import PLACE
 from lib.core.settings import SSTI_ERROR_SIGNATURES
 from lib.core.settings import UPPER_RATIO_BOUND
 from lib.request.connect import Connect as Request
-from lib.utils.nonsql import ratio as _ratio
 from lib.utils.nonsql import blockedStatus
 from lib.utils.nonsql import customPostOriginalValue
 from lib.utils.nonsql import customPostPayload
-from lib.utils.nonsql import skipParameter
 from lib.utils.nonsql import quote as _quote
+from lib.utils.nonsql import ratio as _ratio
+from lib.utils.nonsql import reportFinding
+from lib.utils.nonsql import reportText
+from lib.utils.nonsql import skipParameter
+from lib.utils.nonsql import storeAbility
 
 
 SSTI_PLACES = (PLACE.GET, PLACE.POST, PLACE.COOKIE, PLACE.CUSTOM_POST)
@@ -679,10 +682,8 @@ def sstiScan():
         logger.info("%s header is vulnerable to SSTI (back-end: 'Struts2 (OGNL)', CVE-2017-5638)" % HTTP_HEADER.CONTENT_TYPE)
         if conf.beep:
             beep()
-        report = ("---\nParameter: %s ((custom) HEADER)\n    Type: SSTI\n"
-                  "    Title: Struts2 OGNL injection via Content-Type header (CVE-2017-5638)\n"
-                  "    Payload: %s: %%{(#_memberAccess=...).(...)}\n---" % (HTTP_HEADER.CONTENT_TYPE, HTTP_HEADER.CONTENT_TYPE))
-        conf.dumper.singleString(report)
+        reportFinding(HTTP_HEADER.CONTENT_TYPE, PLACE.CUSTOM_HEADER, "SSTI", "Struts2 OGNL injection via Content-Type header (CVE-2017-5638)", "%{(#_memberAccess=...).(...)}", "Struts2 (OGNL)")
+        storeAbility("os")
         if not any(conf.get(_) for _ in ("osCmd", "osShell")):
             logger.info("the back-end 'Struts2 (OGNL)' allows OS command execution via this injection. "
                         "You are advised to try switch '--os-shell' (interactive) or option '--os-cmd' (single command)")
@@ -727,8 +728,7 @@ def sstiScan():
                 else:
                     payload = _originalValue(place, parameter) + engine.booleanTrue
                 title = "SSTI %s injection" % engine.name
-                report = "---\nParameter: %s (%s)\n    Type: SSTI\n    Title: %s\n    Payload: %s=%s\n---" % (parameter, place, title, parameter, payload)
-                conf.dumper.singleString(report)
+                reportFinding(parameter, place, "SSTI", title, payload, engine.name)
 
                 if evidence.get("arithmetic"):
                     logger.info("template expression evaluation confirmed (arithmetic)")
@@ -760,6 +760,7 @@ def sstiScan():
         for pl, pr, en, ev in candidates:
             if _probeRce(pl, pr, en):
                 rceSlot = (pl, pr, en, ev)
+                storeAbility("os")
                 break
 
         # `--ssti` is an auxiliary, self-contained switch, so once SSTI is confirmed we AUTOMATICALLY
@@ -1076,14 +1077,14 @@ def _executeCommand(place, parameter, engine, cmd):
                         out = htmlUnescape(out[len("&lt;"):]).strip()
                     elif out.startswith("<"):       # raw output
                         out = out[len("<"):].strip()
-                conf.dumper.singleString("\nos-shell (%s) [%s]:\n%s" % (cmd, description, out))
+                reportText("\nos-shell (%s) [%s]:\n" % (cmd, description), cmd, out, "command")
                 return
 
     # (2) file-based capture (JDK-hardened Java engines) - reflection-proof (reads a file we wrote)
     output = _fileRceCapture(place, parameter, engine, original, cmd,
                              lambda readPayload, page: _commandOutput(page, baseline, original, readPayload, engine))
     if output is not None:
-        conf.dumper.singleString("\nos-shell (%s) [file-based]:\n%s" % (cmd, output))
+        reportText("\nos-shell (%s) [file-based]:\n" % cmd, cmd, output, "command")
         return
 
     # (3) LAST resort: unframed payload + baseline diff. This channel is NOT reflection-proof - a
@@ -1097,7 +1098,7 @@ def _executeCommand(place, parameter, engine, cmd):
         if output is not None:
             logger.warning("command execution confirmed, but its output could not be reliably "
                            "retrieved (text below might contain unrelated page content)")
-            conf.dumper.singleString("\nos-shell (%s) [%s, UNVERIFIED diff]:\n%s" % (cmd, description, output))
+            reportText("\nos-shell (%s) [%s, UNVERIFIED diff]:\n" % (cmd, description), cmd, output, "command", "The command was run, but this could be just a part of the page")
             return
 
     logger.warning("no output received for OS command '%s'" % cmd)
@@ -1191,6 +1192,6 @@ def _dumpS2045(url, cmd):
     """Run one command via the S2-045 vector and report its output (or a no-output warning)."""
     output = _executeStruts2Header(url, cmd)
     if output is not None:
-        conf.dumper.singleString("\nos-shell (%s) [S2-045 Content-Type]:\n%s" % (cmd, output))
+        reportText("\nos-shell (%s) [S2-045 Content-Type]:\n" % cmd, cmd, output, "command")
     else:
         logger.warning("no output received for OS command '%s'" % cmd)

@@ -36,19 +36,21 @@ from lib.core.data import conf
 from lib.core.data import logger
 from lib.core.enums import CUSTOM_LOGGING
 from lib.core.enums import PLACE
-from lib.utils.nonsql import InconclusiveError
-from lib.utils.nonsql import resolveBit
-from lib.utils.nonsql import sqlErrorPresent
-from lib.utils.nonsql import stripReflection
 from lib.utils.nonsql import blockedStatus
-from lib.utils.nonsql import evaluated
 from lib.utils.nonsql import customPostOriginalValue
 from lib.utils.nonsql import customPostPayload
+from lib.utils.nonsql import evaluated
+from lib.utils.nonsql import InconclusiveError
 from lib.utils.nonsql import ratio as _ratio
-from lib.utils.nonsql import userDecision
-from lib.utils.nonsql import twinOperands
-from lib.utils.nonsql import userOracleActive
+from lib.utils.nonsql import reportFinding
+from lib.utils.nonsql import reportRecords
+from lib.utils.nonsql import resolveBit
 from lib.utils.nonsql import skipParameter
+from lib.utils.nonsql import sqlErrorPresent
+from lib.utils.nonsql import stripReflection
+from lib.utils.nonsql import twinOperands
+from lib.utils.nonsql import userDecision
+from lib.utils.nonsql import userOracleActive
 from lib.core.settings import HUFFMAN_PRIOR_WEIGHTS
 from lib.core.settings import ODATA_CHAR_MAX
 from lib.core.settings import ODATA_CHAR_MIN
@@ -527,24 +529,6 @@ def _inferField(oracle, key, keyValue, field, maxLen=ODATA_MAX_LENGTH, useIn=Non
     return "".join(chars)
 
 
-def _grid(columns, rows):
-    columns = [getUnicode(_) for _ in columns]
-    rows = [[getUnicode(_) for _ in row] for row in rows]
-    widths = []
-    for index, column in enumerate(columns):
-        width = len(column)
-        for row in rows:
-            if index < len(row):
-                width = max(width, len(getUnicode(row[index])))
-        widths.append(width)
-    separator = "+-" + "-+-".join("-" * _ for _ in widths) + "-+"
-
-    def line(cells):
-        return "| " + " | ".join((getUnicode(cells[index]) if index < len(cells) else "").ljust(widths[index]) for index in xrange(len(columns))) + " |"
-
-    return "\n".join([separator, line(columns), separator] + [line(row) for row in rows] + [separator])
-
-
 def _dumpEntities(place, parameter, boundary, emptyPage):
     """Find a key and the entities that exist, enumerate which common string properties are reachable,
     then blind-read them for each entity - reaching properties the endpoint never $select-ed. A fresh
@@ -594,8 +578,7 @@ def _dumpEntities(place, parameter, boundary, emptyPage):
         rows.append(row)
 
     if rows:
-        conf.dumper.singleString("OData: entities dumped through '$filter' (%d)\n%s"
-                                 % (len(rows), _grid(fields, rows)))
+        reportRecords("OData: entities dumped through '$filter' (%d)" % len(rows), "Entities", fields, rows)
 
 
 def odataScan():
@@ -646,9 +629,7 @@ def odataScan():
             versionMsg = " %s" % version if version else ""
             logger.info("%s parameter '%s' is vulnerable to OData injection (framework: '%s'%s)"
                         % (place, parameter, backend, versionMsg))
-            conf.dumper.singleString("---\nParameter: %s (%s)\n    Type: OData injection\n"
-                                     "    Title: OData $filter boolean-based blind\n    Payload: %s=%s\n---"
-                                     % (parameter, place, parameter, payload))
+            reportFinding(parameter, place, "OData injection", "OData $filter boolean-based blind", payload, "%s%s" % (backend, versionMsg))
 
             if detectOracle is None:
                 logger.info("data extraction disabled (true and false responses are not reliably distinguishable)")

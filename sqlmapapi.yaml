@@ -912,7 +912,12 @@ components:
             techniques each named via a "technique" field (matchRatio/trueCode/falseCode/
             trueLength/templatePayload/where/conf are not exposed); DUMP_TABLE is
             {db, table, count, columns: {column: [values]}} (the internal __infos__ wrapper and
-            per-column length are not exposed).
+            per-column length are not exposed); FINDINGS is a list of flaws other than SQL
+            injection (e.g. found with the option "ssti"), as
+            {engine, target, parameter, place, kind, title, payload, backend, severity};
+            RECORDS is a list of the data retrieved through them, as
+            {engine, kind, title, columns, rows, note} (or "text" in place of "columns"
+            and "rows").
       additionalProperties: true
 
     ScanDataResponse:

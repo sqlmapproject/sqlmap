@@ -28,10 +28,14 @@ bootstrap()
 from lib.core.common import getSafeExString
 from lib.core.data import paths
 from lib.core.settings import CONSOLE_LOG_LEVEL
+from lib.core.settings import NONSQL_TECHNIQUES
 from lib.utils import api
 from lib.utils import gui
 from lib.utils import tui
 from lib.utils import ui
+from lib.utils.flaws import FLAWS
+from lib.utils.flaws import getFlawRemedy
+from lib.utils.flaws import SQL
 from lib.utils.remedy import LANGUAGES
 from lib.utils.remedy import renderRemedy
 from thirdparty.six.moves import http_client as _http_client
@@ -492,7 +496,7 @@ class TestModel(unittest.TestCase):
 
         injections = ("TECHNIQUES", [{"place": "GET", "parameter": "a", "data": []}])
         model, _ = ui.buildModel([_Job("scan", [injections], log[:1], url="http://t/?a=1")])
-        self.assertEqual(model["audit"], [{"place": "GET", "name": "a", "status": "injectable"}])
+        self.assertEqual(model["audit"], [{"place": "GET", "name": "a", "status": "injectable", "checks": [{"engine": "sql", "label": "SQL", "status": "injectable"}]}])
 
     def test_search(self):
         model, _ = ui.buildModel([_Job("search", [("COLUMNS", {"password": {"shop": ["users", "users"]}})], col="password")])
@@ -672,6 +676,118 @@ class TestRemedy(unittest.TestCase):
         self.assertIsNone(ui.buildModel(jobs)[0]["remedy"])
 
 
+class TestFlaws(unittest.TestCase):
+    TOKEN = "eyJhbGciOiJIUzI1NiJ9.eyJ1c2VyIjoiZ3Vlc3QifQ.c2lnbmF0dXJl"
+
+    CASES = {                                                              # engine: (parameter, place, title, payload, back-end, body)
+        "graphql": ("Query.user(username:)", None, "SQL injection via GraphQL (boolean-based)", "{user:user(username:\"' OR '1'='1\") { id }}", "GraphQL", None),
+        "nosql": ("q", "GET", "MongoDB operator injection", "q[$ne]=abcd", "MongoDB", None),
+        "ldap": ("q", "GET", "LDAP in-band data exposure", "q=x*)(objectClass=*", "OpenLDAP", None),
+        "xpath": ("q", "GET", "XPath boolean-based blind", "q=x') or true() or ('", "Generic XPath", None),
+        "ssti": ("q", "GET", "SSTI Jinja2 injection", "q=x{{ 7*7 }}", "Jinja2", None),
+        "xxe": ("XML body", None, "In-band file read ('/etc/passwd')", "<!DOCTYPE root [\n<!ENTITY a SYSTEM \"file:///etc/passwd\">\n]>\n<root><q>x&a;</q></root>", None, "<root><q>x</q></root>"),
+        "xslt": ("q", "GET", "XSLT in-band (engine fingerprint)", "q=<xsl:value-of select=\"system-property('xsl:vendor')\"/>", "libxslt", None),
+        "hql": ("q", "GET", "HQL boolean-based blind", "q=x' OR '1'='1", "Hibernate", None),
+        "sparql": ("q", "GET", "SPARQL boolean-based blind", "q=abcd\" || (1=1) || \"\"!=\"", "Apache Jena / Fuseki", None),
+        "odata": ("q", "GET", "OData $filter boolean-based blind", "q=abcd' or (1 eq 1) or '1' eq '2", "Microsoft OData (WebAPI/.NET) v4", None),
+        "jwt": ("JSON Web Token", None, "server accepts an unsigned ('alg':'none') token", TOKEN, "any claim can be forged without a key", None),
+    }
+
+    def _job(self, engine, data=(), log=None, kind="check", found=True):
+        parameter, place, title, payload, backend, body = self.CASES[engine]
+        target = {"url": "http://t/search", "query": "q=x", "data": body}
+        finding = {"engine": engine, "target": target, "parameter": parameter, "place": place, "kind": {"jwt": "alg-none-accepted", "xxe": "XXE injection"}.get(engine, title), "title": title, "payload": payload, "backend": backend, "severity": None}
+        retVal = _Job(kind, [("TARGET", target)] + ([("FINDINGS", finding)] if found else []) + list(data), log)
+        retVal.values = {"url": "http://t/search?q=x", "data": body, engine: True}
+        return retVal
+
+    def test_all(self):
+        self.assertEqual(set(self.CASES), set(NONSQL_TECHNIQUES))
+        self.assertEqual(set(FLAWS), set(NONSQL_TECHNIQUES) | set((SQL,)))
+
+        for engine in NONSQL_TECHNIQUES:
+            model, _ = ui.buildModel([self._job(engine)])
+            injection = model["targets"][0]["injections"][0]
+            self.assertEqual((engine, injection["engine"], injection["name"]), (engine, engine, FLAWS[engine]["name"]))
+            self.assertFalse(model["sql"], engine)
+            self.assertEqual(model["outcome"]["state"], "vulnerable", engine)
+            self.assertTrue(model["severity"]["score"] and model["impact"] and model["behind"]["reach"] and model["heading"], engine)
+            self.assertIn(re.search(r"CWE-(\d+)", " ".join(model["advisory"]["classification"])).group(1), " ".join(model["advisory"]["references"]))
+            self.assertEqual(model["audit"][0]["checks"][0]["status"], "injectable", engine)
+
+            for language in model["remedy"]["languages"]:
+                remedy = ui.buildModel([self._job(engine)], None, language)[0]["remedy"]
+                flaw = remedy["flaws"][0]
+                self.assertEqual(remedy["language"], language)
+                self.assertTrue(flaw["before"] and flaw["after"] and flaw["before"] != flaw["after"], (engine, language))
+                self.assertNotEqual(flaw["attack"], flaw["fixed"], (engine, language))
+                self.assertIsNone(re.search(r"@[A-Z_]+@", renderRemedy(remedy)), (engine, language))
+
+    def test_context(self):
+        # shown statement and code have to be the ones that the payload breaks out of
+        def _flaw(engine, payload, language):
+            return getFlawRemedy({"engine": engine, "place": "GET", "parameter": "name", "data": [{"payload": "name=%s" % payload}]}, {"url": "http://t/?name=5", "data": None}, {}, {}, None, language)["flaw"]
+
+        def _text(parts):
+            return "".join(_[1] for _ in parts)
+
+        flaw = _flaw("xpath", "5') or true() or ('", "PHP")
+        self.assertEqual(_text(flaw["attack"]), "//user[contains(name,'5') or true() or ('')]")
+        self.assertEqual(_text(flaw["fixed"]), "//user[contains(name,$value)]")
+        self.assertIn("\"//user[contains(name,'\" . $name . \"')]\"", flaw["before"])
+        self.assertIn("str_contains(", flaw["after"])
+
+        flaw = _flaw("xpath", "5\" or \"1\"=\"1", "Java")
+        self.assertEqual(_text(flaw["attack"]), "//user[name=\"5\" or \"1\"=\"1\"]")
+        self.assertIn("\"//user[name=\\\"\" + name + \"\\\"]\"", flaw["before"])
+
+        flaw = _flaw("hql", "5 OR 1=1", "Java")
+        self.assertEqual((_text(flaw["attack"]), _text(flaw["fixed"])), ("from User e where e.name = 5 OR 1=1", "from User e where e.name = :value"))
+        self.assertIn("e.name = \" + name + \"\"", flaw["before"])
+        self.assertIn("number", flaw["why"])
+
+        flaw = _flaw("sparql", "5' || (1=1) || ''!='", "C#")
+        self.assertIn("FILTER(str(?o) = '\" + name + \"')", flaw["before"])
+
+        flaw = _flaw("odata", "5\" or (1 eq 1) or \"1\" eq \"2", "C#")
+        self.assertEqual(_text(flaw["fixed"]), "$filter=Name eq \"5\"\" or (1 eq 1) or \"\"1\"\" eq \"\"2\"")
+        self.assertIn("name.Replace(\"\\\"\", \"\\\"\\\"\")", flaw["after"])
+
+    def test_request(self):
+        def _marked(engine):
+            request = ui.buildModel([self._job(engine)])[0]["targets"][0]["injections"][0]["data"][0]["request"]
+            return request and [text for line in request["lines"] for kind, text in line if kind == "mark"]
+
+        self.assertEqual(_marked("ssti"), ["{{ 7*7 }}"])
+        self.assertEqual(_marked("nosql"), ["[$ne]=abcd"])
+        self.assertEqual(_marked("xxe"), ["<!DOCTYPE root [\n<!ENTITY a SYSTEM \"file:///etc/passwd\">\n]>\n", "&a;"])
+        self.assertFalse(_marked("jwt"))
+
+    def test_records(self):
+        model, rows = ui.buildModel([self._job("ldap", [("RECORDS", {"engine": "ldap", "kind": "table", "title": "Directory entries", "columns": ["uid", "mail"], "rows": [["a", None], ["b", "c"]], "note": None})])])
+        (source, tables), = model["tables"].items()
+        self.assertEqual(model["sources"], {source: "ldap"})
+        self.assertEqual(tables["Directory entries"]["count"], 2)
+        self.assertEqual(rows[(source, "Directory entries")]["rows"], [["a", None], ["b", "c"]])
+
+    def test_mixed(self):
+        scan = _Job("scan", [("TARGET", {"url": "http://t/search", "query": "q=x", "data": None})], [("INFO", "testing if GET parameter 'q' is dynamic"), ("WARNING", "GET parameter 'q' does not seem to be injectable"), ("CRITICAL", "all tested parameters do not appear to be injectable.")], url="http://t/search?q=x")
+        self.assertEqual(ui.buildModel([scan])[0]["outcome"]["state"], "clean")
+
+        model, _ = ui.buildModel([scan, self._job("ldap"), self._job("xpath", found=False)])
+        self.assertEqual([_["engine"] for _ in model["looks"]], [SQL, "ldap", "xpath"])
+        self.assertEqual(model["outcome"]["state"], "vulnerable")
+        self.assertFalse(model["sql"])
+        self.assertEqual(model["advisory"]["name"], "LDAP injection")
+        self.assertIn((SQL, "clean"), [(_["engine"], _["status"]) for _ in model["audit"][0]["checks"]])
+
+    def test_protection(self):
+        job = self._job("ssti", log=[("CRITICAL", "WAF/IPS identified as 'CloudFlare'")], found=False)
+        model, _ = ui.buildModel([job])
+        self.assertEqual(model["info"].get("WAF_NAME"), "CloudFlare")
+        self.assertNotIn("CloudFlare", model["outcome"]["reason"] or "")   # Note: it doesn't mean that the target couldn't be tested
+
+
 class TestWorkspace(unittest.TestCase):
     def _workspace(self, **options):
         class _Directory(object):
@@ -687,7 +803,7 @@ class TestWorkspace(unittest.TestCase):
         workspace = self._workspace(url="http://t/?id=1")
         workspace.add = lambda kind, label, options: options
         for dbs, expected in ((["shop", "mysql", "sys"], "shop"), (["a b"], None), ([], None), (["db%d" % _ for _ in range(100)], None)):
-            workspace.model = lambda: {"dbs": dbs, "info": {}}
+            workspace.model = lambda: {"dbs": dbs, "info": {}, "targets": [], "sources": {}, "abilities": {}, "sql": True}
             options = workspace.action("search", value="password")
             self.assertEqual((options.get("db"), options.get("excludeSysDbs")), (expected, None if expected else True))
 
@@ -954,6 +1070,15 @@ class TestJobs(unittest.TestCase):
     def _log(self, job, message, level="INFO"):
         api.DataStore.current_db.execute("INSERT INTO logs VALUES(NULL, ?, ?, ?, ?)", (job.taskid, "00:00:00", level, message))
 
+    def test_check(self):
+        workspace = self._workspace(url="http://t/?id=1")
+        workspace.action("databases")
+        first = workspace.action("check", value="ldap")
+        self.assertEqual((first.kind, first.values.get("ldap")), ("check", True))
+        self.assertIs(workspace.action("check", value="ldap"), first)
+        self.assertIsNot(workspace.action("check", value="xpath"), first)
+        self.assertRaises(ui.UIException, workspace.action, "check", value="foobar")
+
     def test_queue(self):
         workspace, other, foreign = self._workspace(url="http://t/?id=1", cookie="secret"), self._workspace(url="http://T:81/"), self._workspace(url="http://u/")
         first, second = workspace.action("databases"), workspace.action("tables")
@@ -1171,7 +1296,7 @@ class TestJobs(unittest.TestCase):
 
                 def __init__(self, url, vulnerable, state):
                     self.options = {"url": url}
-                    self._model = {"targets": [{"url": url, "data": None, "injections": [{}], "info": {}}] if vulnerable else [], "outcome": {"state": state}, "info": {"DBMS": "MySQL >= 5.6"}, "tables": {"a": {"b": {"loaded": 1}, "c": {"loaded": 0}}}}
+                    self._model = {"targets": [{"url": url, "data": None, "injections": [{}], "info": {}}] if vulnerable else [], "outcome": {"state": state}, "info": {"DBMS": "MySQL >= 5.6"}, "looks": [{"engine": "sql"}], "advisory": {"name": "SQL injection"}, "tables": {"a": {"b": {"loaded": 1}, "c": {"loaded": 0}}}}
 
                 def model(self):
                     return self._model
@@ -1208,7 +1333,7 @@ class TestJobs(unittest.TestCase):
                     f.write(content)
             os.mkdir(os.path.join(paths.SQLMAP_OUTPUT_PATH, "e"))
             os.mkdir(os.path.join(paths.SQLMAP_OUTPUT_PATH, "e", "target.txt"))     # Note: something that can't be read
-            expected = [{"url": "http://d/", "data": None, "method": "PUT", "vulnerable": False, "dbms": None, "time": 1003, "dumps": 1}, {"url": "http://b/", "data": "id=1\n\nx", "method": "POST", "vulnerable": True, "dbms": "MySQL", "time": 1001, "dumps": 1}, {"url": "http://a/?id=1", "data": None, "method": "GET", "vulnerable": False, "dbms": None, "time": 1000, "dumps": 1}]
+            expected = [{"url": "http://d/", "data": None, "method": "PUT", "vulnerable": False, "flaw": None, "looks": ["sql"], "dbms": None, "time": 1003, "dumps": 1}, {"url": "http://b/", "data": "id=1\n\nx", "method": "POST", "vulnerable": True, "flaw": "SQL injection", "looks": ["sql"], "dbms": "MySQL", "time": 1001, "dumps": 1}, {"url": "http://a/?id=1", "data": None, "method": "GET", "vulnerable": False, "flaw": None, "looks": ["sql"], "dbms": None, "time": 1000, "dumps": 1}]
             if hasattr(ui.glob, "escape"):      # Note: missing in Python 2
                 self.assertEqual(ui.getHistory(), expected)
                 self.assertEqual(ui.getHistory(1), expected[:1])
@@ -1227,10 +1352,10 @@ class TestExplore(unittest.TestCase):
                 return self.options
 
             def model(self):
-                return {"targets": [{"url": self.url, "data": None}]}
+                return {"targets": [{"url": self.url, "data": None, "injections": [{}]}]}
 
         engine = ui.Engine.__new__(ui.Engine)
-        engine.scan = lambda options: options
+        engine.scan = lambda options, looks: options
 
         options = engine.explore(_Workspace({"logFile": "burp.log", "level": 2}, "http://www.target.com:80/a.php?id=1"), 0)
         self.assertEqual((options["logFile"], options["level"], options.get("url")), ("burp.log", 2, None))

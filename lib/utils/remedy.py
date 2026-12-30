@@ -77,13 +77,13 @@ def getLanguage(info, url, cookie=None):
 
     return next((language for language, regex in LANGUAGE_REGEXES if re.search(regex, text, re.I)), None)
 
-def _getValue(target, injection, options):
+def getValue(target, injection, options):
     """
     Returns original value of the parameter
 
-    >>> _getValue({"url": "http://www.target.com/?id=1&a=b", "data": None}, {"place": "GET", "parameter": "id"}, {}) == "1"
+    >>> getValue({"url": "http://www.target.com/?id=1&a=b", "data": None}, {"place": "GET", "parameter": "id"}, {}) == "1"
     True
-    >>> _getValue({"url": "http://www.target.com/", "data": '{"id": 7}'}, {"place": "(custom) POST", "parameter": "JSON id"}, {}) == "7"
+    >>> getValue({"url": "http://www.target.com/", "data": '{"id": 7}'}, {"place": "(custom) POST", "parameter": "JSON id"}, {}) == "7"
     True
     """
 
@@ -280,7 +280,7 @@ def _literal(value, extra=""):
 
     return '"%s"' % value
 
-def _getSource(language, place, name):
+def getSource(language, place, name):
     """
     Returns code used for getting the value sent by the user
     """
@@ -315,6 +315,21 @@ def _getSource(language, place, name):
         "Perl": {"cookie": "$q->cookie(%s)", "header": '$ENV{"%s"}' % cgi},
     }["PHP" if language == "WordPress" else language].get(kind, {"Java": "request.getParameter(%s)", "Ruby": "params[%s]", "Go": "r.FormValue(%s)", "Perl": "$q->param(%s)"}.get(language, "")).replace("%s", text)
 
+def getVariable(name, place=None):
+    """
+    Returns name of the variable for the given parameter
+
+    >>> getVariable("JSON user-name") == "user_name" and getVariable("id") == "id" and getVariable("class") == "user_class"
+    True
+    """
+
+    retVal = re.sub(r"\W+", "_", (name or "").split(" ")[-1] if place != "URI" else "id").strip("_") or "value"
+
+    if re.search(r"(?i)\A(\d|(in|is|or|and|if|for|from|class|new|function|def|return|type|end|case|do|this|self|import|select|string|int|long|sql|body|request|result|user_agent|statement|command|rows|allowed|func|package|var|range|my|sort|order|default|public|with|del|not|lambda|switch|goto|map|next|print|q|s|y|m|tr|x|filter|query|document|page|base|client|key|transform|template)\Z)", retVal):
+        retVal = "user_%s" % retVal
+
+    return retVal
+
 def getCode(language, dbms, context, place, name, value, choices=()):
     """
     Returns vulnerable and fixed code of the application. Here, 'context' is the result of _describe()
@@ -325,11 +340,8 @@ def getCode(language, dbms, context, place, name, value, choices=()):
     """
 
     kind, head, tail, before, after, quote = context
-    source = _getSource(language, place, name)
-    var = re.sub(r"\W+", "_", (name or "").split(" ")[-1] if place != "URI" else "id").strip("_") or "value"
-
-    if re.search(r"(?i)\A(\d|(in|is|or|and|if|for|from|class|new|function|def|return|type|end|case|do|this|self|import|select|string|int|long|sql|body|request|result|user_agent|statement|command|rows|allowed|func|package|var|range|my|sort|order|default|public|with|del|not|lambda|switch|goto|map|next|print|q|s|y|m|tr|x)\Z)", var):
-        var = "user_%s" % var
+    source = getSource(language, place, name)
+    var = getVariable(name, place)
 
     integer = kind == "number" and re.search(r"\A\s*-?\d{1,18}\s*\Z", value) is not None
     choices = [_ for _ in ([value] if re.search(r"\A\w+\Z", value) and not value.isdigit() else []) + [_ for _ in choices if re.search(r"\A\w+\Z", _) and _ != value][:3]]
@@ -439,7 +451,7 @@ def getCode(language, dbms, context, place, name, value, choices=()):
         return old, "%s\nif !regexp.MustCompile(`^\\d+(,\\d+)*$`).MatchString(%s) {\n    http.Error(w, \"Bad Request\", http.StatusBadRequest)\n    return\n}\n%s" % (assign, var, execute)
     return old, "%s\nrows, err := db.Query(%s, %s)" % (assign, lit(_sql(numbered)), bound)
 
-def _getRule(place, name, value, kind, path):
+def getRule(place, name, check, path, flaw="SQL injection", id_=1008901):
     """
     Returns rule of the ModSecurity (i.e. virtual patch) for the given parameter (None if not possible)
     """
@@ -450,17 +462,8 @@ def _getRule(place, name, value, kind, path):
     if not collection or not re.search(r"\A[\w-]+\Z", name) or not re.search(r"\A/[\w./~-]*\Z", path):
         return None
 
-    if kind == "number":
-        check = "!@rx ^-?[0-9.]*$"
-    elif kind == "list":
-        check = "!@rx ^[0-9, -]*$"
-    elif kind == "name":
-        check = "!@rx ^[A-Za-z0-9_]*$"
-    else:
-        check = "@detectSQLi"
-
     # Note: transformations are there because (e.g.) '//A.php' and '/%61.php' are the same page too
-    return "SecRule REQUEST_FILENAME \"@contains %s\" \\\n    \"id:1008901,phase:2,t:none,t:urlDecodeUni,t:normalizePath,t:lowercase,deny,status:403,log,msg:'SQL injection in %s (temporary rule)',chain\"\n    SecRule %s:%s \"%s\"" % (path.lower(), name, collection, name, check)
+    return "SecRule REQUEST_FILENAME \"@contains %s\" \\\n    \"id:%d,phase:2,t:none,t:urlDecodeUni,t:normalizePath,t:lowercase,deny,status:403,log,msg:'%s in %s (temporary rule)',chain\"\n    SecRule %s:%s \"%s\"" % (path.lower(), id_, flaw, name, collection, name, check)
 
 def _getAccount(dbms, db):
     """
@@ -519,7 +522,7 @@ def getRemedy(model, target, options, rows=None, language=None):
 
     for injection in target["injections"]:
         place, name = injection.get("place") or "", injection.get("parameter") or ""
-        value = _getValue(target, injection, options)
+        value = getValue(target, injection, options)
         marks = []
         for _ in injection.get("data") or []:
             if isinstance(_, dict):
@@ -555,7 +558,7 @@ def getRemedy(model, target, options, rows=None, language=None):
             "before": old, "after": new,
         })
 
-        rule = _getRule(place, name, value, kind, path)
+        rule = getRule(place, name, {"number": "!@rx ^-?[0-9.]*$", "list": "!@rx ^[0-9, -]*$", "name": "!@rx ^[A-Za-z0-9_]*$"}.get(kind, "@detectSQLi"), path)
         if rule:
             text = "Can't change the code today? This rule for ModSecurity (Apache, nginx, IIS) lets only %s through for '%s' on this page." % ({"number": "numbers", "list": "numbers and commas"}.get(kind, "letters, digits and underscores"), name) if kind not in ("string", "like") else "Can't change the code today? This rule for ModSecurity (Apache, nginx, IIS) blocks what looks like SQL in '%s' on this page. It can be bypassed, so it only buys some time." % name
             retVal["steps"].append({"title": "Block it until then (parameter %s)" % name, "text": text, "code": rule})
@@ -604,15 +607,16 @@ def renderRemedy(remedy, command=None):
     out = []
 
     for flaw in remedy["flaws"]:
-        out.extend(("### Fix for parameter `%s`" % flaw["parameter"], "", "%s. %s" % (flaw["title"], flaw["why"]), ""))
-        out.extend(("Statement of the application%s:" % ("" if flaw["exact"] else " (inferred, so the names can be different)"), ""))
-        out.extend(_code("".join(_[1] for _ in flaw["normal"]), "sql"))
+        language, kind = flaw.get("language") or remedy["language"], "" if flaw.get("engine") else "sql"
+        out.extend(("### Fix for %s`%s`" % ("" if flaw.get("engine") in ("xxe", "jwt", "graphql") else "parameter ", flaw["parameter"]), "", "%s. %s" % (flaw["title"], flaw["why"]), ""))
+        out.extend(("%s%s:" % ({"xxe": "Usual document", "jwt": "Usual token"}.get(flaw.get("engine"), "Statement of the application"), "" if flaw["exact"] else " (inferred, so the names can be different)"), ""))
+        out.extend(_code("".join(_[1] for _ in flaw["normal"]), kind))
         out.extend(("The same one under attack:", ""))
-        out.extend(_code("".join(_[1] for _ in flaw["attack"]), "sql"))
-        out.extend(("Vulnerable (%s):" % remedy["language"], ""))
-        out.extend(_code(flaw["before"], remedy["language"].lower()))
+        out.extend(_code("".join(_[1] for _ in flaw["attack"]), kind))
+        out.extend(("Vulnerable (%s):" % language, ""))
+        out.extend(_code(flaw["before"], language.lower()))
         out.extend(("Fixed:", ""))
-        out.extend(_code(flaw["after"], remedy["language"].lower()))
+        out.extend(_code(flaw["after"], language.lower()))
 
     for number, step in enumerate(remedy["steps"], 1):
         out.extend(("%d. **%s.** %s" % (number, step["title"], step["text"]), ""))

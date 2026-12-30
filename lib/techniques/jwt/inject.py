@@ -31,6 +31,7 @@ from lib.utils.nonsql import EXTRACT_MATCH_MARGIN
 from lib.utils.nonsql import leansTrue
 from lib.utils.nonsql import ratio
 from lib.utils.nonsql import sqlErrorPresent
+from lib.utils.nonsql import storeFinding
 from lib.utils.nonsql import stripReflection
 from thirdparty import six
 
@@ -382,6 +383,7 @@ def _report(findings):
         marker = "confirmed" if confirmed else "candidate"
         message = "JWT %s [%s]: %s (%s)" % (marker, severity, summary, detail)
         (logger.info if severity == "info" else logger.warning)(message)
+        storeFinding("JSON Web Token", None, fid, summary, _TOKEN, detail, severity if confirmed else "info")
 
     if conf.beep:
         beep()

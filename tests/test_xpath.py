@@ -20,6 +20,7 @@ from _testutils import compared
 bootstrap()
 
 import lib.techniques.xpath.inject as xpath
+from lib.utils.nonsql import grid
 
 
 SENTINEL = xpath.SENTINEL
@@ -205,13 +206,13 @@ class TestGridAndTable(unittest.TestCase):
     def test_grid(self):
         columns = ["Path", "Element", "Value"]
         rows = [["/*", "root", ""], ["/*[1]", "child", "text"]]
-        grid = xpath._grid(columns, rows)
-        self.assertIn("Path", grid)
-        self.assertIn("root", grid)
+        result = grid(columns, rows)
+        self.assertIn("Path", result)
+        self.assertIn("root", result)
 
     def test_grid_empty(self):
-        grid = xpath._grid([], [])
-        self.assertIn("+", grid)
+        result = grid([], [])
+        self.assertIn("+", result)
 
     def test_tree_to_table(self):
         node = {

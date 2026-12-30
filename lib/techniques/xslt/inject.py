@@ -36,13 +36,10 @@ driven - a write is destructive and belongs to '--file-write'.
 """
 
 import re
-from collections import namedtuple
 
 from lib.core.common import beep
-from lib.core.common import dataToOutFile
 from lib.core.common import randomStr
 from lib.core.common import urldecode
-from lib.core.convert import getBytes
 from lib.core.convert import getText
 from lib.core.convert import getUnicode
 from lib.core.data import conf
@@ -63,7 +60,11 @@ from lib.core.settings import XSLT_VENDOR_PROPERTIES
 from lib.request.connect import Connect as Request
 from lib.utils.nonsql import customPostOriginalValue
 from lib.utils.nonsql import customPostPayload
+from lib.utils.nonsql import reportFile
+from lib.utils.nonsql import reportFinding
+from lib.utils.nonsql import reportText
 from lib.utils.nonsql import skipParameter
+from lib.utils.nonsql import storeAbility
 # NOT lib.core.common.urlencode: that one keeps '&', '=' and '%' safe by design, which is exactly what
 # has to be escaped here. Imported under a distinct name because _quote() below is the XPath literal.
 from lib.utils.nonsql import quote as _urlquote
@@ -86,7 +87,6 @@ XSLT_PLACES = (PLACE.GET, PLACE.POST, PLACE.CUSTOM_POST)
 CONTEXT_ELEMENT = "element"     # between elements: whole XSLT instructions can be introduced
 CONTEXT_VALUE = "value"         # inside an attribute value: an XPath expression only
 
-Slot = namedtuple("Slot", ("place", "parameter", "context", "vendor", "payload"))
 
 
 def _delim(place):
@@ -536,30 +536,6 @@ def _osShell(execFn):
         execFn(command.strip())
 
 
-def _dumpFileRead(remoteFile, content):
-    try:
-        localPath = dataToOutFile(remoteFile, getBytes(content))
-    except Exception as ex:
-        logger.debug("could not save the XSLT-read file to disk: %s" % getUnicode(ex))
-        localPath = None
-    if localPath:
-        conf.dumper.rFile([localPath])
-    else:
-        conf.dumper.singleString("XSLT file read ('%s'):\n%s" % (remoteFile, content))
-
-
-def _report(slot, title, extra=None):
-    lines = ["---", "Parameter: %s (%s)" % (slot.parameter, slot.place),
-             "    Type: XSLT injection", "    Title: %s" % title,
-             "    Payload: %s=%s" % (slot.parameter, slot.payload)]
-    if slot.vendor:
-        lines.append("    Engine: %s" % slot.vendor)
-    for line in (extra or []):
-        lines.append("    %s" % line)
-    lines.append("---")
-    conf.dumper.singleString("\n".join(lines))
-
-
 def xsltScan():
     global SENTINEL
     SENTINEL = randomStr(length=10, lowercase=True)
@@ -611,7 +587,6 @@ def xsltScan():
                 beep()
 
             vendor = vendor or _vendorFromError(baseline) or "Generic XSLT"
-            slot = Slot(place=place, parameter=parameter, context=context, vendor=vendor, payload=payload)
             logger.info("%s parameter '%s' is vulnerable to XSLT injection (engine: '%s', %s context)"
                         % (place, parameter, vendor, context))
 
@@ -631,7 +606,10 @@ def xsltScan():
             if advisories:
                 extra.append("Extensions available (NOT exercised): %s" % ", ".join(advisories))
 
-            _report(slot, title, extra)
+            reportFinding(parameter, place, "XSLT injection", title, payload, vendor, ["Engine: %s" % vendor] + extra)
+            storeAbility("file")
+            if execBridge:
+                storeAbility("os")
 
             wantsExec = any(conf.get(_) for _ in ("osCmd", "osShell"))
 
@@ -649,8 +627,7 @@ def xsltScan():
                 else:
                     if conf.get("osCmd"):
                         output = _bridgeExec(place, parameter, execBridge, conf.osCmd)
-                        conf.dumper.singleString("XSLT os-cmd ('%s') via %s:\n%s"
-                                                 % (conf.osCmd, execBridge[0], output if output is not None else "(no output captured)"))
+                        reportText("XSLT os-cmd ('%s') via %s:\n" % (conf.osCmd, execBridge[0]), conf.osCmd, output if output is not None else "(no output captured)", "command")
                     if conf.get("osShell"):
                         _osShell(lambda command: conf.dumper.singleString(
                             "%s\n%s" % (command, _bridgeExec(place, parameter, execBridge, command) or "(no output captured)")))
@@ -669,7 +646,7 @@ def xsltScan():
                     if how.startswith("string(document("):
                         logger.warning("file was read through document() (XML parsing), so its "
                                        "content might differ from the raw file")
-                    _dumpFileRead(conf.fileRead, content)
+                    reportFile("XSLT", conf.fileRead, content)
                 else:
                     logger.warning("XSLT file read of '%s' failed. Without an extension function, document() "
                                    "only reads well-formed XML and unparsed-text() needs an XSLT 2.0+ engine "
@@ -678,13 +655,13 @@ def xsltScan():
                 source = _dumpSourceDocument(place, parameter, context)
                 if source:
                     logger.info("dumping the XML document the stylesheet transforms (%d characters)" % len(source))
-                    conf.dumper.singleString("XSLT: %s parameter '%s' source document\n%s" % (place, parameter, source))
+                    reportText("XSLT: %s parameter '%s' source document\n" % (place, parameter), "Source document", source)
 
                 logger.info("harvesting reachable files through the XSLT engine")
                 harvested = _harvestFiles(place, parameter, context, bridges=bridges)
                 for path, content, how in harvested:
                     logger.info("read '%s' via %s (%d characters)" % (path, how, len(content)))
-                    _dumpFileRead(path, content)
+                    reportFile("XSLT", path, content)
                 if not harvested:
                     logger.info("no file could be read automatically (without an extension function, "
                                 "document() needs well-formed XML and unparsed-text() needs XSLT 2.0+)")

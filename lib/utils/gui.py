@@ -27,9 +27,9 @@ from lib.core.settings import GUI_DEFAULT_PORT
 from lib.core.settings import IS_WIN
 from lib.core.settings import LOCALHOST
 from lib.core.settings import VERSION_STRING
+from lib.utils.flaws import FLAWS
 from lib.utils.remedy import LANGUAGES
 from lib.utils.remedy import renderRemedy
-from lib.utils.ui import ADVISORY
 from lib.utils.ui import createReport
 from lib.utils.ui import Engine
 from lib.utils.ui import getHistory
@@ -168,7 +168,7 @@ def createApp(engine, tokens):
 
     @_api("/api/init")
     def init(body):
-        return {"version": VERSION_STRING.split('/')[-1], "groups": engine.groups, "tampers": getTampers(), "history": getHistory(), "advisory": ADVISORY}
+        return {"version": VERSION_STRING.split('/')[-1], "groups": engine.groups, "tampers": getTampers(), "history": getHistory(), "flaws": [{"engine": _, "label": FLAWS[_]["label"], "name": FLAWS[_]["name"], "about": FLAWS[_]["about"]} for _ in FLAWS]}
 
     @_api("/api/parse")
     def parse(body):
@@ -180,7 +180,7 @@ def createApp(engine, tokens):
 
     @_api("/api/scan")
     def scan(body):
-        return {"id": engine.scan(body.get("options") or {}).id}
+        return {"id": engine.scan(body.get("options") or {}, body.get("looks")).id}
 
     @_api("/api/state")
     def state(body):
@@ -208,13 +208,14 @@ def createApp(engine, tokens):
             })
 
             if workspace.id == body.get("id"):
-                jobs = [_ for _ in workspace.jobs if _.jobid == body.get("job")] or workspace.jobs[-1:]
+                current = workspace.current()
+                jobs = [_ for _ in workspace.jobs if _.jobid == (body.get("job") or (current or {}).get("id"))] or workspace.jobs[-1:]
                 retVal["active"] = {
                     "id": workspace.id,
                     "options": workspace.options,
                     "multiple": workspace.multiple,
                     "jobs": [_.describe() for _ in workspace.jobs],
-                    "current": workspace.current(),
+                    "current": current,
                     "model": workspace.model(),
                     "log": {"job": jobs[0].jobid, "lines": jobs[0].log(int(body.get("last") or 0) if jobs[0].jobid == body.get("job") else 0)},
                 }

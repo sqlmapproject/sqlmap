@@ -43,19 +43,21 @@ from lib.core.data import conf
 from lib.core.data import logger
 from lib.core.enums import CUSTOM_LOGGING
 from lib.core.enums import PLACE
-from lib.utils.nonsql import InconclusiveError
-from lib.utils.nonsql import resolveBit
-from lib.utils.nonsql import sqlErrorPresent
-from lib.utils.nonsql import stripReflection
 from lib.utils.nonsql import blockedStatus
-from lib.utils.nonsql import evaluated
 from lib.utils.nonsql import customPostOriginalValue
 from lib.utils.nonsql import customPostPayload
+from lib.utils.nonsql import evaluated
+from lib.utils.nonsql import InconclusiveError
 from lib.utils.nonsql import ratio as _ratio
-from lib.utils.nonsql import userDecision
-from lib.utils.nonsql import twinOperands
-from lib.utils.nonsql import userOracleActive
+from lib.utils.nonsql import reportFinding
+from lib.utils.nonsql import reportRecords
+from lib.utils.nonsql import resolveBit
 from lib.utils.nonsql import skipParameter
+from lib.utils.nonsql import sqlErrorPresent
+from lib.utils.nonsql import stripReflection
+from lib.utils.nonsql import twinOperands
+from lib.utils.nonsql import userDecision
+from lib.utils.nonsql import userOracleActive
 from lib.core.settings import SPARQL_CHAR_MAX
 from lib.core.settings import SPARQL_CHAR_MIN
 from lib.core.settings import SPARQL_ERROR_REGEX
@@ -459,24 +461,6 @@ def _inferString(truth, inner, maxLen=SPARQL_MAX_LENGTH):
     return "".join(chars)
 
 
-def _grid(columns, rows):
-    columns = [getUnicode(_) for _ in columns]
-    rows = [[getUnicode(_) for _ in row] for row in rows]
-    widths = []
-    for index, column in enumerate(columns):
-        width = len(column)
-        for row in rows:
-            if index < len(row):
-                width = max(width, len(getUnicode(row[index])))
-        widths.append(width)
-    separator = "+-" + "-+-".join("-" * _ for _ in widths) + "-+"
-
-    def line(cells):
-        return "| " + " | ".join((getUnicode(cells[index]) if index < len(cells) else "").ljust(widths[index]) for index in xrange(len(columns))) + " |"
-
-    return "\n".join([separator, line(columns), separator] + [line(row) for row in rows] + [separator])
-
-
 def _dumpGraph(truth):
     """Schema-agnostic blind dump of the default graph: distinct predicates, then a sample of the triple
     objects (see the module note on why objects rather than whole triples)."""
@@ -501,8 +485,7 @@ def _dumpGraph(truth):
             break
         predRows.append([offset + 1, iri])
     if predRows:
-        conf.dumper.singleString("SPARQL: distinct predicates in the default graph\n%s"
-                                 % _grid(["#", "predicate"], predRows))
+        reportRecords("SPARQL: distinct predicates in the default graph", "Predicates", ["#", "predicate"], predRows)
 
     limit = min(triples, SPARQL_MAX_RECORDS)
     objRows = []
@@ -512,8 +495,7 @@ def _dumpGraph(truth):
             break
         objRows.append([offset + 1, value])
     if objRows:
-        conf.dumper.singleString("SPARQL: objects in the default graph (first %d, ordered)\n%s"
-                                 % (len(objRows), _grid(["#", "object"], objRows)))
+        reportRecords("SPARQL: objects in the default graph (first %d, ordered)" % len(objRows), "Objects", ["#", "object"], objRows)
     if triples > limit:
         logger.info("dumped only the first %d of %d triples (record limit reached)" % (limit, triples))
 
@@ -563,9 +545,7 @@ def sparqlScan():
             backend = backendHint or "Generic SPARQL"
             logger.info("%s parameter '%s' is vulnerable to SPARQL injection (back-end: '%s')"
                         % (place, parameter, backend))
-            conf.dumper.singleString("---\nParameter: %s (%s)\n    Type: SPARQL injection\n"
-                                     "    Title: SPARQL boolean-based blind\n    Payload: %s=%s\n---"
-                                     % (parameter, place, parameter, payload))
+            reportFinding(parameter, place, "SPARQL injection", "SPARQL boolean-based blind", payload, backend)
 
             oracle = _makeOracle(place, parameter, boundary)
             if oracle is None:

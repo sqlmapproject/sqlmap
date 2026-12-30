@@ -17,6 +17,7 @@ from _testutils import bootstrap
 bootstrap()
 
 import lib.techniques.graphql.inject as gi
+from lib.utils.nonsql import grid
 
 # --- Mock helpers -----------------------------------------------------------
 
@@ -414,7 +415,7 @@ class TestGraphqlGrid(unittest.TestCase):
     """ASCII table rendering"""
 
     def test_grid(self):
-        output = gi._grid(["id", "name"], [["1", "luther"], ["2", "fluffy"]])
+        output = grid(["id", "name"], [["1", "luther"], ["2", "fluffy"]])
         self.assertIn("id", output)
         self.assertIn("luther", output)
         self.assertIn("fluffy", output)

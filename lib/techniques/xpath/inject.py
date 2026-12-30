@@ -10,30 +10,33 @@ import re
 from collections import namedtuple
 
 from lib.core.common import beep
-from lib.core.common import dataToOutFile
 from lib.core.common import randomStr
 from lib.core.common import removeReflectiveValues
 from lib.core.common import urldecode
-from lib.core.convert import getBytes
 from lib.core.convert import getUnicode
 from lib.core.data import conf
 from lib.core.data import logger
 from lib.core.enums import CUSTOM_LOGGING
 from lib.core.enums import PLACE
-from lib.utils.nonsql import INCONCLUSIVE_MARK
-from lib.utils.nonsql import userDecision
-from lib.utils.nonsql import InconclusiveError
-from lib.utils.nonsql import resolveBit
-from lib.utils.nonsql import stripReflection
-from lib.utils.nonsql import sqlErrorPresent
 from lib.utils.nonsql import blockedStatus
-from lib.utils.nonsql import evaluated
 from lib.utils.nonsql import customPostOriginalValue
 from lib.utils.nonsql import customPostPayload
+from lib.utils.nonsql import evaluated
+from lib.utils.nonsql import INCONCLUSIVE_MARK
+from lib.utils.nonsql import InconclusiveError
 from lib.utils.nonsql import ratio as _ratio
-from lib.utils.nonsql import twinOperands
-from lib.utils.nonsql import userOracleActive
+from lib.utils.nonsql import reportFile
+from lib.utils.nonsql import reportFinding
+from lib.utils.nonsql import reportRecords
+from lib.utils.nonsql import reportText
+from lib.utils.nonsql import resolveBit
 from lib.utils.nonsql import skipParameter
+from lib.utils.nonsql import sqlErrorPresent
+from lib.utils.nonsql import storeAbility
+from lib.utils.nonsql import stripReflection
+from lib.utils.nonsql import twinOperands
+from lib.utils.nonsql import userDecision
+from lib.utils.nonsql import userOracleActive
 from lib.core.settings import UPPER_RATIO_BOUND
 from lib.core.settings import XPATH_CHAR_MAX
 from lib.core.settings import XPATH_CHAR_MIN
@@ -684,19 +687,6 @@ def _xqueryFileRead(oracle, builder, path, quiet=False, maxLen=XQUERY_MAX_FILE_L
                         ords=_FILE_ORDS, literal=_FILE_LITERAL)
 
 
-def _dumpFileRead(remoteFile, content):
-    """Save an XQuery-read file to the output directory (parity with '--file-read')."""
-    try:
-        localPath = dataToOutFile(remoteFile, getBytes(content))
-    except Exception as ex:
-        logger.debug("could not save the XQuery-read file to disk: %s" % getUnicode(ex))
-        localPath = None
-    if localPath:
-        conf.dumper.rFile([localPath])
-    else:
-        conf.dumper.singleString("XQuery file read ('%s'):\n%s" % (remoteFile, content))
-
-
 def _walkTree(oracle, builder, path="/*", depth=0):
     """Recursively walk the XML tree from a given XPath expression.
     Returns a dict: {name, path, children, attributes, text} or None."""
@@ -795,31 +785,6 @@ def _treeToTable(node):
     return columns, [_ for _ in rows if _[3] or _[2] not in ("", "text()")]
 
 
-def _grid(columns, rows):
-    columns = [getUnicode(_) for _ in columns]
-    rows = [[getUnicode(_) for _ in row] for row in rows]
-
-    widths = []
-    for index, column in enumerate(columns):
-        width = len(column)
-        for row in rows:
-            if index < len(row):
-                width = max(width, len(getUnicode(row[index])))
-        widths.append(width)
-
-    separator = "+-" + "-+-".join("-" * _ for _ in widths) + "-+"
-
-    def line(cells):
-        return "| " + " | ".join((getUnicode(cells[index]) if index < len(cells) else "").ljust(widths[index]) for index in xrange(len(columns))) + " |"
-
-    return "\n".join([separator, line(columns), separator] + [line(row) for row in rows] + [separator])
-
-
-def _dumpTable(title, columns, rows):
-    if rows:
-        conf.dumper.singleString("%s:\n%s" % (title, _grid(columns, rows)))
-
-
 def xpathScan():
     global SENTINEL
     SENTINEL = randomStr(length=10, lowercase=True)
@@ -865,7 +830,7 @@ def xpathScan():
                         # fabricated tree data from an unstable oracle)
                         logger.info("%s parameter '%s' is vulnerable to XPath injection (back-end: '%s'), but "
                                     "data extraction is disabled (true and false responses are not reliably distinguishable)" % (place, parameter, backend))
-                        conf.dumper.singleString("---\nParameter: %s (%s)\n    Type: XPath injection\n    Title: XPath boolean-based blind (extraction unavailable)\n    Payload: %s\n---" % (parameter, place, payload))
+                        reportFinding(parameter, place, "XPath injection", "XPath boolean-based blind (extraction unavailable)", payload, backend)
                         continue
                     logger.info("%s parameter '%s' is vulnerable to XPath injection (back-end: '%s')" % (place, parameter, backend))
                     slots.append(Slot(place=place, parameter=parameter, backend=backend,
@@ -884,7 +849,7 @@ def xpathScan():
                     logger.info("%s parameter '%s' is vulnerable to XPath injection (detection-only, back-end: '%s')" % (place, parameter, backendHint or "Generic XPath"))
                 if conf.beep:
                     beep()
-                conf.dumper.singleString("---\nParameter: %s (%s)\n    Type: XPath injection\n    Title: %s\n    Payload: %s=%s\n---" % (parameter, place, title, parameter, payload))
+                reportFinding(parameter, place, "XPath injection", title, payload, backendHint)
                 continue
 
             if backendHint:
@@ -932,9 +897,11 @@ def xpathScan():
             slot = slot._replace(backend="Generic XQuery / XPath 2.0+")
 
     title = "XQuery boolean-based blind" if isXQuery else "XPath boolean-based blind"
-    conf.dumper.singleString("---\nParameter: %s (%s)\n    Type: %s injection\n    Title: %s\n    Payload: %s=%s\n---" % (slot.parameter, slot.place, "XQuery" if isXQuery else "XPath", title, slot.parameter, slot.payload))
+    reportFinding(slot.parameter, slot.place, "%s injection" % ("XQuery" if isXQuery else "XPath"), title, slot.payload, slot.backend)
 
     if isXQuery:
+        storeAbility("file")
+
         # A confirmed XQuery back-end is exploited automatically, like every other non-SQL engine: the
         # tree walk below is the data dump, and fn:unparsed-text() is the file-read impact. An explicit
         # '--file-read' overrides the harvest and is honoured verbatim instead.
@@ -943,7 +910,7 @@ def xpathScan():
             content = _xqueryFileRead(oracle, builder, conf.fileRead)
             if content:
                 logger.info("XQuery file read succeeded (%d characters)" % len(content))
-                _dumpFileRead(conf.fileRead, content)
+                reportFile("XQuery", conf.fileRead, content)
             else:
                 logger.warning("XQuery file read of '%s' failed" % conf.fileRead)
         else:
@@ -963,9 +930,8 @@ def xpathScan():
                 sample = _xqueryFileRead(oracle, builder, readable[0], quiet=True, maxLen=XQUERY_HARVEST_CHARS)
                 if sample:
                     logger.info("read the first %d characters of '%s'" % (len(sample), readable[0]))
-                    _dumpFileRead(readable[0], sample)
-                conf.dumper.singleString("XQuery: readable through fn:unparsed-text():\n%s"
-                                         % "\n".join("  %s" % _ for _ in readable))
+                    reportFile("XQuery", readable[0], sample)
+                reportText("XQuery: readable through fn:unparsed-text():\n", "Readable files", "\n".join("  %s" % _ for _ in readable))
                 logger.info("use option '--file-read' to retrieve any of these files in full")
             else:
                 logger.info("no file could be read automatically through fn:unparsed-text()")
@@ -979,7 +945,7 @@ def xpathScan():
     if root:
         columns, rows = _treeToTable(root)
         logger.info("extracted %d node(s) from XML tree" % (len(rows)))
-        _dumpTable("XPath: %s parameter '%s' XML tree" % (slot.place, slot.parameter), columns, rows)
+        reportRecords("XPath: %s parameter '%s' XML tree" % (slot.place, slot.parameter), "XML document", columns, rows)
     else:
         warnMsg = "XPath injection is confirmed, but the XML tree could not be walked. "
         warnMsg += "This may indicate a restricted XPath context (subtree, scalar, or predicate-only)"

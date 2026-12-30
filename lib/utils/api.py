@@ -99,7 +99,7 @@ CONTENT_TYPE_NAMES = dict((v, k) for k, v in vars(CONTENT_TYPE).items() if not k
 REPORT_TASKID = 0
 
 # Results that can be reported multiple times in a single run (e.g. one per dumped table)
-MULTI_RESULT_TYPES = (CONTENT_TYPE.DUMP_TABLE, CONTENT_TYPE.SQL_QUERY)
+MULTI_RESULT_TYPES = (CONTENT_TYPE.DUMP_TABLE, CONTENT_TYPE.SQL_QUERY, CONTENT_TYPE.FINDINGS, CONTENT_TYPE.RECORDS)
 
 def _storeData(cursor, taskid, value, status=CONTENT_STATUS.IN_PROGRESS, content_type=None):
     """

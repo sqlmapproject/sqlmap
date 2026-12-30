@@ -20,19 +20,21 @@ from lib.core.data import conf
 from lib.core.data import logger
 from lib.core.enums import CUSTOM_LOGGING
 from lib.core.enums import PLACE
-from lib.utils.nonsql import InconclusiveError
-from lib.utils.nonsql import INCONCLUSIVE_MARK
-from lib.utils.nonsql import userDecision
-from lib.utils.nonsql import resolveBit
-from lib.utils.nonsql import stripReflection
-from lib.utils.nonsql import sqlErrorPresent
 from lib.utils.nonsql import blockedStatus
-from lib.utils.nonsql import evaluated
 from lib.utils.nonsql import customPostOriginalValue
 from lib.utils.nonsql import customPostPayload
+from lib.utils.nonsql import evaluated
+from lib.utils.nonsql import INCONCLUSIVE_MARK
+from lib.utils.nonsql import InconclusiveError
 from lib.utils.nonsql import ratio as _ratio
-from lib.utils.nonsql import userOracleActive
+from lib.utils.nonsql import reportFinding
+from lib.utils.nonsql import reportRecords
+from lib.utils.nonsql import resolveBit
 from lib.utils.nonsql import skipParameter
+from lib.utils.nonsql import sqlErrorPresent
+from lib.utils.nonsql import stripReflection
+from lib.utils.nonsql import userDecision
+from lib.utils.nonsql import userOracleActive
 from lib.core.settings import LDAP_CHAR_MAX
 from lib.core.settings import LDAP_CHAR_MIN
 from lib.core.settings import LDAP_ERROR_REGEX
@@ -627,7 +629,7 @@ def _dumpInband(oracle, slot):
         rows = [tuple(r[i] for i in populated) for r in rows]
 
     logger.info("in-band data exposure: %d record(s)" % len(rows))
-    _dumpTable("LDAP: %s parameter '%s' in-band entries" % (slot.place, slot.parameter),
+    reportRecords("LDAP: %s parameter '%s' in-band entries" % (slot.place, slot.parameter), "Directory entries",
                columns, rows)
     return True
 
@@ -712,7 +714,7 @@ def _dumpEntries(oracle, builder, place, parameter):
 
     completeness = " (partial, entry enumeration aborted due to inconclusive responses)" if partial else ""
     logger.info("dumped %d entr%s%s" % (len(rows), "y" if len(rows) == 1 else "ies", completeness))
-    _dumpTable("LDAP: %s parameter '%s' directory entries%s" % (place, parameter, completeness), columns, tableRows)
+    reportRecords("LDAP: %s parameter '%s' directory entries%s" % (place, parameter, completeness), "Directory entries", columns, tableRows, completeness.strip(" ()") or None)
     return True
 
 
@@ -735,36 +737,11 @@ def _dumpMultiValues(oracle, builder, place, parameter):
         if value:
             logger.info("recovered one matching value of multi-valued attribute '%s' "
                         "(other values cannot be reliably enumerated)" % attr)
-            _dumpTable("LDAP: %s parameter '%s' '%s' (one matching value, other values not enumerated)" % (place, parameter, attr),
+            reportRecords("LDAP: %s parameter '%s' '%s' (one matching value, other values not enumerated)" % (place, parameter, attr), "Attribute '%s'" % attr,
                        [attr], [(value,)])
             dumped = True
 
     return dumped
-
-
-def _grid(columns, rows):
-    columns = [getUnicode(_) for _ in columns]
-    rows = [[getUnicode(_) for _ in row] for row in rows]
-
-    widths = []
-    for index, column in enumerate(columns):
-        width = len(column)
-        for row in rows:
-            if index < len(row):
-                width = max(width, len(row[index]))
-        widths.append(width)
-
-    separator = "+-" + "-+-".join("-" * _ for _ in widths) + "-+"
-
-    def line(cells):
-        return "| " + " | ".join((cells[index] if index < len(cells) else "").ljust(widths[index]) for index in xrange(len(columns))) + " |"
-
-    return "\n".join([separator, line(columns), separator] + [line(row) for row in rows] + [separator])
-
-
-def _dumpTable(title, columns, rows):
-    if rows:
-        conf.dumper.singleString("%s:\n%s" % (title, _grid(columns, rows)))
 
 
 def ldapScan():
@@ -812,7 +789,7 @@ def ldapScan():
                     # separable -> report the finding WITHOUT dumping (never fabricate directory data)
                     logger.info("%s parameter '%s' is vulnerable to LDAP injection (back-end: '%s'), but "
                                 "data extraction is disabled (true and false responses are not reliably distinguishable)" % (place, parameter, backend or "Generic"))
-                    conf.dumper.singleString("---\nParameter: %s (%s)\n    Type: LDAP injection\n    Title: LDAP boolean-based blind (extraction unavailable)\n    Payload: %s\n---" % (parameter, place, payload))
+                    reportFinding(parameter, place, "LDAP injection", "LDAP boolean-based blind (extraction unavailable)", payload, backend)
                     continue
                 logger.info("%s parameter '%s' is vulnerable to LDAP injection (back-end: '%s')" % (place, parameter, backend or "Generic"))
                 slots.append(Slot(place=place, parameter=parameter, backend=backend, oracle=oracle, template=oracle.template, payload=payload, breakout=breakout))
@@ -846,7 +823,7 @@ def ldapScan():
     # Print auth-bypass reports.
     for slot in slots:
         if slot.bypass:
-            conf.dumper.singleString("---\nParameter: %s (%s)\n    Type: LDAP injection\n    Title: LDAP auth bypass (wildcard)\n    Payload: %s=%s\n---" % (slot.parameter, slot.place, slot.parameter, slot.bypass))
+            reportFinding(slot.parameter, slot.place, "LDAP injection", "LDAP auth bypass (wildcard)", slot.bypass, slot.backend)
 
     # Select the first oracle-bearing slot for fingerprint + enumeration.
     slot = next((_ for _ in slots if _.oracle and _.breakout), None)
@@ -877,7 +854,7 @@ def ldapScan():
             pass
 
     title = "LDAP in-band data exposure" if inband else "LDAP boolean-based blind"
-    conf.dumper.singleString("---\nParameter: %s (%s)\n    Type: LDAP injection\n    Title: %s\n    Payload: %s=%s\n---" % (slot.parameter, slot.place, title, slot.parameter, slot.payload))
+    reportFinding(slot.parameter, slot.place, "LDAP injection", title, slot.payload, slot.backend)
 
     logger.info("probing RootDSE-style directory metadata")
     _probeRootDSE(oracle, builder)

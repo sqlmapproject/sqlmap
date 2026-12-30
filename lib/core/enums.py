@@ -433,6 +433,8 @@ class CONTENT_TYPE(object):
     PROCEDURES = 27
     LINKS = 28
     AUDIT = 29
+    FINDINGS = 30
+    RECORDS = 31
 
 class CONTENT_STATUS(object):
     IN_PROGRESS = 0

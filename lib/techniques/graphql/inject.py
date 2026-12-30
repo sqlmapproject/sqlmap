@@ -36,7 +36,10 @@ from lib.utils.nonsql import Decision as _Decision
 from lib.utils.nonsql import evaluated
 from lib.utils.nonsql import InconclusiveError
 from lib.utils.nonsql import ratio as _ratio
+from lib.utils.nonsql import reportRecords
+from lib.utils.nonsql import reportText
 from lib.utils.nonsql import resolveBit
+from lib.utils.nonsql import storeFinding
 from lib.utils.nonsql import twinOperands
 from lib.utils.xrange import xrange
 from thirdparty.six import unichr as _unichr
@@ -1481,26 +1484,6 @@ def _parseRows(page, slot):
     return None
 
 
-def _grid(columns, rows):
-    # Render a simple ASCII table
-    if not columns or not rows:
-        return "(empty)"
-    widths = []
-    for i, c in enumerate(columns):
-        w = len("%s" % (c,))
-        for r in rows:
-            w = max(w, len("%s" % (r[i] if i < len(r) else "",)))
-        widths.append(w)
-    sep = "+-" + "-+-".join("-" * w for w in widths) + "-+"
-    header = "| " + " | ".join(("%s" % (c,)).ljust(w) for c, w in zip(columns, widths)) + " |"
-    lines = [sep, header, sep]
-    for row in rows:
-        lines.append("| " + " | ".join(("%s" % (row[i] if i < len(row) else "",)).ljust(w)
-                                        for i, w in enumerate(widths)) + " |")
-    lines.append(sep)
-    return "\n".join(lines)
-
-
 def _renderTypeStr(chain):
     # Render a GraphQL type chain: String!, [User], [String!]!, [[Int]!]! ... `chain` is outermost->
     # innermost (see _unwrapType), so wrap the named type INSIDE-OUT (reversed) - composing each
@@ -1551,8 +1534,7 @@ def _dumpSchema(schema, endpoint):
                 rows.append([kind, name + rootTag, fName, typeStr, "", "", ""])
 
     if rows:
-        conf.dumper.singleString("GraphQL schema (%s):\n%s" % (endpoint,
-            _grid(["Kind", "Type", "Field", "Return", "Argument", "ArgType", "Strategy"], rows)))
+        reportRecords("GraphQL schema (%s)" % endpoint, "Schema", ["Kind", "Type", "Field", "Return", "Argument", "ArgType", "Strategy"], rows)
 
 
 # --- Orchestration ----------------------------------------------------------
@@ -1620,6 +1602,7 @@ def _testSlot(slot, endpoint):
     report = ("---\nParameter: %s (%s)\n    Type: %s\n    Title: %s\n    Transport: GraphQL\n%s"
               "    Payload: %s\n---") % (location, slot.strategy, vulnClass, title, impactLine, _escapeGraphQLString(payload))
     conf.dumper.singleString(report)
+    storeFinding(location, None, vulnClass, title, payload, "GraphQL")
     if conf.beep:
         beep()
 
@@ -1629,8 +1612,7 @@ def _testSlot(slot, endpoint):
         if rows:
             columns, dataRows = rows
             logger.info("in-band data exposure: %d record(s)" % len(dataRows))
-            conf.dumper.singleString("GraphQL in-band data for %s.%s(%s:):\n%s" % (
-                slot.parentType, slot.fieldName, slot.targetArg, _grid(columns, dataRows)))
+            reportRecords("GraphQL in-band data for %s" % location, "%s.%s" % (slot.parentType, slot.fieldName), columns, dataRows)
 
     if kind in ("boolean", "time"):
         truth, truthBatch = _makeOracle(slot, endpoint, dbmsHint, threshold)
@@ -1654,7 +1636,7 @@ def _enumerate(oracle):
 
     dialect = DIALECTS[dbms]
     logger.info("back-end DBMS: '%s'" % dbms)
-    conf.dumper.singleString("GraphQL back-end DBMS: %s" % dbms)
+    reportText("GraphQL back-end DBMS: ", "DBMS", dbms, "info")
 
     infer = _inferrer(truth, truthBatch, dialect)
 
@@ -1666,7 +1648,7 @@ def _enumerate(oracle):
         value = infer(expr)
         if value:
             logger.info("%s: '%s'" % (label, value))
-            conf.dumper.singleString("GraphQL %s: %s" % (label, value))
+            reportText("GraphQL %s: " % label, label, value, "info")
 
     tables = _catList(infer, dialect, dialect.tableCol, dialect.tableFrom)
     if not tables:
@@ -1674,8 +1656,7 @@ def _enumerate(oracle):
         return
 
     logger.info("retrieved database tables")
-    conf.dumper.singleString("GraphQL database tables [%d]:\n%s" % (
-        len(tables), _grid(["table"], [[_] for _ in tables])))
+    reportRecords("GraphQL database tables [%d]" % len(tables), "Tables", ["table"], [[_] for _ in tables])
 
     # Note: honoring -T (as in case of regular SQL enumeration)
     if conf.tbl:
@@ -1713,8 +1694,7 @@ def _enumerate(oracle):
             finally:
                 kb.data.dumpedTable = oldDumpedTable
 
-        conf.dumper.singleString("GraphQL dump of table '%s' [%d]:\n%s" % (
-            table, len(rows), _grid(columns, rows)))
+        reportRecords("GraphQL dump of table '%s' [%d]" % (table, len(rows)), table, columns, rows)
 
 
 def graphqlScan():

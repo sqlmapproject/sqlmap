@@ -9,11 +9,9 @@ import re
 import time
 
 from lib.core.common import beep
-from lib.core.common import dataToOutFile
 from lib.core.common import randomStr
 from lib.core.common import readInput
 from lib.core.common import singleTimeWarnMessage
-from lib.core.convert import getBytes
 from lib.core.convert import getText
 from lib.core.convert import getUnicode
 from lib.core.convert import htmlUnescape
@@ -41,6 +39,10 @@ from lib.core.settings import XXE_TIME_THRESHOLD
 from lib.core.settings import UPPER_RATIO_BOUND
 from lib.request.connect import Connect as Request
 from lib.utils.nonsql import ratio as _ratio
+from lib.utils.nonsql import reportFile
+from lib.utils.nonsql import saveFile
+from lib.utils.nonsql import storeAbility
+from lib.utils.nonsql import storeFinding
 from lib.utils.xrange import xrange
 from thirdparty.six.moves import urllib as _urllib
 
@@ -355,26 +357,9 @@ def _report(title, payload, vulnType="XXE injection"):
         beep()
     place = conf.method or HTTPMETHOD.POST
     conf.dumper.singleString("---\nParameter: XML body (%s)\n    Type: %s\n    Title: %s\n    Payload: %s\n---" % (place, vulnType, title, payload))
-
-
-def _saveFileRead(remoteFile, content):
-    """Save an XXE-read file to the output directory (parity with '--file-read') and
-    return its local path, or None if it could not be written."""
-    try:
-        return dataToOutFile(remoteFile, getBytes(content))
-    except Exception as ex:
-        logger.debug("could not save XXE-read file to disk: %s" % getUnicode(ex))
-        return None
-
-
-def _dumpFileRead(remoteFile, content):
-    """Save a single XXE-read file and list it; fall back to a console dump if the
-    file cannot be written."""
-    localPath = _saveFileRead(remoteFile, content)
-    if localPath:
-        conf.dumper.rFile([localPath])
-    else:
-        conf.dumper.singleString("XXE file read ('%s'):\n%s" % (remoteFile, content))
+    storeFinding("XML body", None, vulnType, title, payload)
+    if vulnType == "XXE injection":
+        storeAbility("file")
 
 
 def _harvestFiles(xml, rootName):
@@ -986,7 +971,7 @@ def xxeScan():
                 found = True
                 logger.info("in-band XXE file read of '%s' succeeded" % conf.fileRead)
                 _report("In-band file read ('%s')" % conf.fileRead, readPayload)
-                _dumpFileRead(conf.fileRead, content)
+                reportFile("XXE", conf.fileRead, content)
         else:
             # No targeted '--file-read': AUTO-HARVEST a curated set of high-value files (the data
             # stays in the response, no third party). `--xxe` is an auxiliary, self-contained switch
@@ -1003,7 +988,7 @@ def xxeScan():
                 saved = []
                 for path, content, _ in harvested:
                     logger.info("read remote file '%s' (%d bytes)" % (path, len(content)))
-                    localPath = _saveFileRead(path, content)
+                    localPath = saveFile(path, content)
                     if localPath:
                         saved.append(localPath)
                     else:
@@ -1060,7 +1045,7 @@ def xxeScan():
             found = True
             logger.info("error-based in-band XXE file read of '%s' succeeded" % fileName)
             _report("Error-based in-band file read ('%s')" % fileName, "<error-based exfiltration of '%s'>" % fileName)
-            _dumpFileRead(fileName, content)
+            reportFile("XXE", fileName, content)
 
     # T4: XInclude fallback (no DOCTYPE/entity control needed). Reflection never latched a location
     # here, so sweep the leaf text nodes (a schema-rejected or non-parsed first leaf otherwise hides it).
@@ -1106,7 +1091,7 @@ def xxeScan():
                 if exfil["content"]:
                     logger.info("blind XXE out-of-band file read of '%s' succeeded" % exfil["filename"])
                     _report("Out-of-band blind file read ('%s')" % exfil["filename"], exfil["payload"])
-                    _dumpFileRead(exfil["filename"], exfil["content"])
+                    reportFile("XXE", exfil["filename"], exfil["content"])
                 else:
                     logger.info("blind XXE confirmed (out-of-band, target fetched the hosted DTD)")
                     _report("Out-of-band blind (hosted-DTD callback)", exfil["payload"])

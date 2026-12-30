@@ -21,6 +21,7 @@ from _testutils import compared
 bootstrap()
 
 import lib.techniques.hql.inject as hql
+from lib.utils.nonsql import grid
 
 
 class TestHelpers(unittest.TestCase):
@@ -329,7 +330,7 @@ class TestMultiRow(unittest.TestCase):
 
 class TestGrid(unittest.TestCase):
     def test_grid(self):
-        out = hql._grid(["id", "name"], [["1", "alice"]])
+        out = grid(["id", "name"], [["1", "alice"]])
         self.assertIn("alice", out)
         self.assertIn("+--", out)
 
@@ -343,7 +344,7 @@ class TestConclusion(unittest.TestCase):
             def __getattr__(self, name):
                 return messages.append
 
-        names = ("_probeError", "_detectBoolean", "_leakEntity", "_makeOracle", "_originalValue", "skipParameter", "logger", "conf")
+        names = ("_probeError", "_detectBoolean", "_leakEntity", "_makeOracle", "_originalValue", "skipParameter", "logger", "conf", "reportFinding")
         old = dict((_, getattr(hql, _)) for _ in names)
         try:
             hql._probeError = lambda *args: ("Hibernate", "")
@@ -352,7 +353,8 @@ class TestConclusion(unittest.TestCase):
             hql._originalValue = lambda *args: "x"
             hql.skipParameter = lambda *args: False
             hql.logger = _Logger()
-            hql.conf = type("C", (), {"paramDict": {"GET": {"q": "x"}}, "beep": False, "dumper": type("D", (), {"singleString": lambda self, _: None})()})()
+            hql.conf = type("C", (), {"paramDict": {"GET": {"q": "x"}}, "beep": False})()
+            hql.reportFinding = lambda *args: None
             hql.hqlScan()
         finally:
             for _ in old:

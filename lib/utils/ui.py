@@ -60,6 +60,7 @@ from lib.core.settings import IS_WIN
 from lib.core.settings import METADB_SUFFIX
 from lib.core.settings import MSSQL_SYSTEM_DBS
 from lib.core.settings import MYSQL_SYSTEM_DBS
+from lib.core.settings import NONSQL_TECHNIQUES
 from lib.core.settings import PGSQL_SYSTEM_DBS
 from lib.core.settings import SITE
 from lib.core.settings import SLEEP_TIME_MARKER
@@ -72,7 +73,17 @@ from lib.utils.api import DataStore
 from lib.utils.api import Database
 from lib.utils.api import scan_data
 from lib.utils.api import Task
+from lib.utils.flaws import describeToken
+from lib.utils.flaws import FLAWS
+from lib.utils.flaws import getFlawImpact
+from lib.utils.flaws import getFlawRemedy
+from lib.utils.flaws import getTechnique
+from lib.utils.flaws import isFlaw
+from lib.utils.flaws import mergeAdvisory
+from lib.utils.flaws import SQL
+from lib.utils.remedy import getLanguage
 from lib.utils.remedy import getRemedy
+from lib.utils.remedy import LANGUAGES
 from lib.utils.remedy import STATEMENT_QUERIES
 from thirdparty import six
 from thirdparty.six.moves import configparser as _configparser
@@ -149,11 +160,18 @@ PROOF_REGEX = r"(?s)\A(sqlmap (?:could NOT prove|proved) exploitation of [^\n]+)
 AUDIT_REGEXES = (
     ("incomplete", r"\Atesting for SQL injection on (?:(.+?) )?parameter '(.+)'\Z"),
     ("clean", r"\A(?:(.+?) )?parameter '(.+)' does not seem to be injectable\Z"),
+    ("incomplete", r"\Atesting (?:%s)(?: injection)? on (?:(.+?) )?parameter '(.+)'\Z" % "|".join(re.escape(FLAWS[_]["label"]) for _ in NONSQL_TECHNIQUES)),
+    ("incomplete", r"\Atesting (?:mutation )?(argument) (\S+\(\w+:\))"),
+    ("incomplete", r"\Atesting XXE injection on the (XML) (request body)"),
+    ("incomplete", r"\Afound a (JSON Web Token) in the (.+?) \("),
     ("skipped", r"\A(?:skipping|ignoring) (?:randomizing |static |anti-CSRF token )?(?:(?!previously processed)(.+?) )?parameter '(.+)'\Z"),
 )
 
 # Mark of a found injection inside of the log file (Note: second one is for those made by the user interfaces of some earlier revisions)
 HISTORY_REGEX = r"(?m)^sqlmap (?:identified|resumed) the following injection point|^\[?\{.*'place': "
+
+# The same for the other kinds of flaws
+FLAW_REGEX = r"(?m)^    Type: ((?:%s) injection|SSTI)$" % "|".join(re.escape(FLAWS[_]["label"]) for _ in NONSQL_TECHNIQUES)
 
 # Targets scanned from the user interface (inside of the output directory)
 HISTORY_FILE = "targets.json"
@@ -170,28 +188,33 @@ MASK = u"\u2022" * 4
 # Options changing the request further on its way to the target (i.e. it can't be shown, nor replayed as is)
 REQUEST_CHANGING_OPTIONS = (("tamper", "--tamper"), ("csrfToken", "--csrf-token"), ("evalCode", "--eval"), ("randomize", "--randomize"), ("hpp", "--hpp"), ("chunked", "--chunked"), ("base64Parameter", "--base64"), ("preprocess", "--preprocess"))
 
-# Explanation of the finding (used both in the interface and report)
-ADVISORY = {
-    "classification": ("CWE-89", "OWASP A05:2025 Injection"),
-    "impact": "The value sent by the user becomes a part of an SQL statement. Anybody who can send such a request may be able to read everything that the application's database account can.",
-    "admin": "The account in use is a database administrator, so this is not limited to the data of this application. Changing data, reading files and running commands on the database server may be possible too.",
-    "limited": "The account in use is not a database administrator, which limits the damage mostly to the data that this application works with. Depending on its privileges, changing that data may be possible too.",
-    "sqlite": "The database is SQLite, which has no accounts, so this covers the whole database file. Changing data may be possible too.",
-    "fix": (
-        "Use parameterized queries (prepared statements) everywhere a value reaches the database. Filtering or escaping the input by hand is not a replacement.",
-        "Names of tables and columns, or the sort order, can't be parameterized. Pick them from a fixed list of allowed values.",
-        "Give the application a database account that has only the privileges it needs.",
-        "Don't rely on a WAF. It slows an attacker down, while the flaw stays.",
-    ),
-    "references": ("https://cwe.mitre.org/data/definitions/89.html", "https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html"),
-}
-
-# CVSS 3.1 and 4.0 base scores of an SQL injection per required privileges (none, low, high) depending on whether the attacker can change data too
+# CVSS 3.1 and 4.0 base scores per required privileges (none, low, high) depending on whether the attacker can only read, do everything, act as somebody else, or just use up the resources
 # Reference: https://www.first.org/cvss/v4-0/examples (Note: CVE-2023-30545, where SQL injection used for reading only is rated with 'C:H/I:N/A:N')
 CVSS_SCORES = {
-    False: {"N": ("7.5", "8.7"), "L": ("6.5", "7.1"), "H": ("4.9", "6.9")},
-    True: {"N": ("9.8", "9.3"), "L": ("8.8", "8.7"), "H": ("7.2", "8.6")},
+    "read": {"N": ("7.5", "8.7"), "L": ("6.5", "7.1"), "H": ("4.9", "6.9")},
+    "all": {"N": ("9.8", "9.3"), "L": ("8.8", "8.7"), "H": ("7.2", "8.6")},
+    "forge": {"N": ("9.1", "9.3"), "L": ("8.1", "8.6"), "H": ("6.5", "8.5")},
+    "stop": {"N": ("5.3", "6.9"), "L": ("4.3", "5.3"), "H": ("2.7", "5.1")},
 }
+
+# Impact on the confidentiality, integrity and availability for each of those
+CVSS_VALUES = {"H": "High", "L": "Low", "N": "None"}
+CVSS_IMPACTS = {"read": "HNN", "all": "HHH", "forge": "HHN", "stop": "NNL"}
+
+# Kinds of runs that look for flaws
+SCAN_KINDS = ("scan", "check")
+
+# Facts retrieved through the flaws other than SQL injection
+RECORD_FACTS = {"dbms": "DBMS", "banner": "BANNER", "current user": "CURRENT_USER", "current database": "CURRENT_DB"}
+
+# Log lines pointing to some other kind of flaw
+HINT_REGEX = r"\Aheuristic \([^)]+\) test shows that (?:.*?parameter '(.+?)' )?.+\(rerun with switch '--(%s)'\)" % "|".join(NONSQL_TECHNIQUES)
+
+# Name of the protection (Note: not a problem by itself)
+WAF_REGEX = r"\AWAF/IPS identified as '(.+)'"
+
+# Reasons because of which there was nothing to test (Note: only for the flaws other than SQL injection)
+UNTESTABLE_REGEX = r"\Ano (?:parameter\(s\) found|parameters found|XML body found|JSON Web Token found|GraphQL endpoint found|testable arguments found)|\A(?:could not locate the document root|the XML body is not)"
 
 # Who can reach the vulnerable page, as told by the user (Note: that can't be known for sure from the requests)
 LOGINS = {"none": "N", "user": "L", "admin": "H"}
@@ -271,7 +294,7 @@ REPORT_LOCAL_OPTIONS = ("getBanner", "getCurrentUser", "getCurrentDb", "isDba", 
 AUDIT_LABELS = {"injectable": "injectable", "clean": "not injectable", "skipped": "skipped", "incomplete": "not finished", "untested": "not tested", "failed": "could not be tested", "inconclusive": "inconclusive"}
 
 # Known facts about the target (label, name inside of the model)
-FACTS = (("DBMS", "DBMS"), ("Version", "BANNER"), ("User", "CURRENT_USER"), ("Administrator", "IS_DBA"), ("Database", "CURRENT_DB"), ("Host name", "HOSTNAME"), ("OS", "OS"), ("Technology", "TECHNOLOGY"), ("WAF/IPS", "WAF"))
+FACTS = (("Back-end", "BACKEND"), ("DBMS", "DBMS"), ("Version", "BANNER"), ("User", "CURRENT_USER"), ("Administrator", "IS_DBA"), ("Database", "CURRENT_DB"), ("Host name", "HOSTNAME"), ("OS", "OS"), ("Technology", "TECHNOLOGY"), ("WAF/IPS", "WAF"), ("Protection", "WAF_NAME"))
 
 # Values offered to the user instead of typing
 OPTION_CHOICES = {"dbms": sorted(DBMS_DICT, key=lambda _: _.lower()), "level": [str(_) for _ in xrange(1, 6)], "risk": [str(_) for _ in xrange(1, 4)]}
@@ -863,6 +886,8 @@ def rememberTargets(workspace, limit=500):
             "method": (method or (HTTPMETHOD.POST if data else HTTPMETHOD.GET)).upper(),
             "time": int(time.time()),
             "vulnerable": target is not None,
+            "looks": [_["engine"] for _ in model["looks"]],
+            "flaw": model["advisory"]["name"] if target is not None else None,
             "dbms": None,
             "dumps": 0,
             "directory": directory,
@@ -870,10 +895,10 @@ def rememberTargets(workspace, limit=500):
         old = next((_ for _ in remembered if all(_[key] == entry[key] for key in ("url", "data", "method"))), None)
         if target is not None:
             match = re.search(r"\w[\w ]*\w", (target["info"].get("DBMS_FINGERPRINT") if len(model["targets"]) > 1 else model["info"].get("DBMS")) or "")
-            entry["dbms"] = match.group(0) if match else old["dbms"] if old else None
+            entry["dbms"] = match.group(0) if match else model["info"].get("BACKEND") or (old["dbms"] if old else None)
             entry["dumps"] = max(sum(1 for tables in model["tables"].values() for _ in tables.values() if _["loaded"]), old["dumps"] if old else 0)
         elif old and model["outcome"]["state"] != "clean":                 # Note: unfinished scan doesn't change what was known before
-            entry.update((_, old[_]) for _ in ("vulnerable", "dbms", "dumps"))
+            entry.update((_, old.get(_)) for _ in ("vulnerable", "dbms", "dumps", "flaw"))
         if old:
             remembered.remove(old)
         remembered.insert(0, entry)
@@ -903,12 +928,16 @@ def getHistory(limit=500):
                     with openFile(os.path.join(directory, "log"), "r") as f:
                         log = getUnicode(f.read(256 * 1024))
                 dbms = re.search(r"(?m)^back-end DBMS: (\w[\w ]*\w)", log)
+                flaw = re.search(FLAW_REGEX, log)
+                sql = re.search(HISTORY_REGEX, log)
                 retVal.append({
                     "url": match.group(1),
                     "data": content.split("\n\n", 1)[1] if match.group(2) != HTTPMETHOD.GET and "\n\n" in content else None,
                     "method": match.group(2),
                     "time": int(os.path.getmtime(filename)),
-                    "vulnerable": re.search(HISTORY_REGEX, log) is not None,
+                    "vulnerable": bool(sql or flaw),
+                    "flaw": FLAWS[SQL]["name"] if sql else flaw.group(1).replace("SSTI", FLAWS["ssti"]["name"]) if flaw else None,
+                    "looks": [SQL] if sql or not flaw else [_ for _ in NONSQL_TECHNIQUES if flaw.group(1).startswith(FLAWS[_]["label"])],
                     "dbms": dbms.group(1) if dbms else None,
                     "dumps": len(glob.glob(os.path.join(escape(directory), "dump", "*", "*"))),
                 })
@@ -1140,7 +1169,7 @@ class Workspace(object):
         """
 
         skip = set(_ for family in ACTION_FAMILIES for _ in optDict[family]) - set(KEEP_DESTS)
-        return dict((key, value) for key, value in self.options.items() if key not in skip and key not in ONE_TIME_DESTS)
+        return dict((key, value) for key, value in self.options.items() if key not in skip and key not in ONE_TIME_DESTS and key not in NONSQL_TECHNIQUES)
 
     @property
     def slow(self):
@@ -1148,7 +1177,7 @@ class Workspace(object):
         Tells if only the slowest of techniques can be used
         """
 
-        techniques = set(_.get("technique") for target in self.model()["targets"] for injection in target["injections"] for _ in injection.get("data") or [] if isinstance(_, dict))
+        techniques = set(_.get("technique") for target in self.model()["targets"] for injection in target["injections"] if not injection.get("engine") for _ in injection.get("data") or [] if isinstance(_, dict))
         return bool(techniques) and all(_ in SLOW_TECHNIQUES for _ in techniques)
 
     def add(self, kind, label, options, base=None, background=False):
@@ -1191,10 +1220,16 @@ class Workspace(object):
         if self.multiple:
             raise UIException("please pick one of the found targets first")
 
+        if db in self.model()["sources"]:
+            raise UIException("everything that could be retrieved is already here")
+
         if "," in (table or ""):                                           # Note: would be treated as a list of tables
             raise UIException("tables with a comma in the name can't be opened. Please use 'Run SQL' instead")
 
         scope = {}
+        model = self.model()
+        others = any(_["injections"] for _ in model["targets"]) and not model["sql"]
+        via = model["abilities"].get(kind)                                 # Note: confirmed way of doing it, hence preferred
 
         if _dbName(db):
             scope["db"] = db
@@ -1204,7 +1239,26 @@ class Workspace(object):
 
         name = ".".join(_ for _ in (scope.get("db"), table) if _) or "current database"
 
-        if kind == "overview":
+        if kind == "check" and value in FLAWS:
+            return self.check(value)
+        elif kind == "retest":
+            # Note: everything already known is left out, while (real) session file stays as it is
+            directory, job = tempfile.mkdtemp(prefix="retest", dir=self.engine.directory), None
+            found = [_ for target in model["targets"] for _ in target["injections"]]
+            for engine in [_ for _ in FLAWS if any((injection.get("engine") or SQL) == _ for injection in found)]:
+                names = [_.get("parameter") for _ in found if (_.get("engine") or SQL) == engine]
+                options = {"outputDir": directory}
+                if engine != SQL:
+                    options[engine] = True
+                if engine not in ("graphql", "jwt", "xxe") and all(re.search(r"\A[\w.-]+\Z", _ or "") for _ in names):
+                    options["testParameter"] = ",".join(sorted(set(names)))
+                job = self.add(kind, "Checking if it is fixed", options)
+            if job is None:
+                raise UIException("nothing to check")
+            return job
+        elif kind not in ("os", "file") and others:
+            raise UIException("that is possible only through an SQL injection")
+        elif kind == "overview":
             label, options = "Basic information", dict(OVERVIEW_OPTIONS)
         elif kind == "databases":
             label, options = "Databases", {"getDbs": True}
@@ -1254,12 +1308,6 @@ class Workspace(object):
                 options["excludeSysDbs"] = True
         elif kind == "statement":
             label, options = "Vulnerable statement", {"sqlQuery": self._statementQuery()}
-        elif kind == "retest":
-            # Note: everything already known is left out, while (real) session file stays as it is
-            names = [_.get("parameter") for target in self.model()["targets"] for _ in target["injections"]]
-            label, options = "Checking if it is fixed", {"outputDir": tempfile.mkdtemp(prefix="retest", dir=self.engine.directory)}
-            if names and all(re.search(r"\A[\w.-]+\Z", _ or "") for _ in names):
-                options["testParameter"] = ",".join(sorted(set(names)))
         elif kind == "proof":
             label, options = "Proof of exploitation", {"proof": True, "trafficFile": self.trafficFile}
         elif kind == "sql" and value:
@@ -1271,9 +1319,23 @@ class Workspace(object):
         else:
             raise UIException("invalid action")
 
+        if via:
+            options[via] = True
+        elif kind in ("os", "file") and others:
+            raise UIException("the found flaw doesn't allow that")
+
         options.update(scope)
 
         return self.add(kind, label, options)
+
+    def check(self, engine):
+        """
+        Queues search for the given kind of flaw
+        """
+
+        job = next((_ for _ in self.jobs if _.kind in SCAN_KINDS and getEngine(_.values) == engine and _.status in ("queued", "running")), None)
+
+        return job or self.add("check", "Looking for %s" % FLAWS[engine]["name"], {engine: True} if engine != SQL else {}, background=True)
 
     @property
     def running(self):
@@ -1293,10 +1355,10 @@ class Workspace(object):
                     except (IOError, OSError, SqlmapBaseException) as ex:
                         logger.debug("unable to remember the target ('%s')" % getSafeExString(ex))
 
-                    if job is self.jobs[0] and job.status == "done" and self.overview:
+                    if job.kind in SCAN_KINDS and getEngine(job.values) == SQL and job.status == "done" and self.overview:
                         self._addOverview()
 
-            queued = sorted((_ for _ in self.jobs if _.status == "queued"), key=lambda _: _.background)
+            queued = sorted((_ for _ in self.jobs if _.status == "queued"), key=lambda _: (_.background, _.kind == "check"))
 
             rivals = self.rivals() if queued else []
 
@@ -1316,7 +1378,7 @@ class Workspace(object):
         """
 
         model = self.model()
-        techniques = [_.get("technique") for target in model["targets"] for injection in target["injections"] for _ in injection.get("data") or [] if isinstance(_, dict)]
+        techniques = [_.get("technique") for target in model["targets"] for injection in target["injections"] if not injection.get("engine") for _ in injection.get("data") or [] if isinstance(_, dict)]
         dbms = (model["info"].get("DBMS") or "").lower()
 
         return next((query for name, query in STATEMENT_QUERIES.items() if dbms.startswith(name.lower())), None) if any(_ in ("UNION query", "error-based") for _ in techniques) else None
@@ -1326,7 +1388,7 @@ class Workspace(object):
         Queues retrieval of the basic information (Note: apart from the initial run, so that the finding is presented, and other things done, without waiting for it)
         """
 
-        if any(_["injections"] for _ in self.model()["targets"]):
+        if self.model()["sql"]:
             for label, names in SLOW_OVERVIEW if self.slow else (("Basic information", tuple(OVERVIEW_OPTIONS)),):
                 options = dict((_, True) for _ in names if _ in self.overview)
                 if options:
@@ -1403,10 +1465,24 @@ class Workspace(object):
 
             return self._model
 
+    def content(self, id_):
+        """
+        Returns content of the file retrieved through a flaw other than SQL injection (None if there isn't any)
+        """
+
+        self.model()
+
+        return self._rows.get((None, id_))
+
     def file(self, jobid):
         """
         Returns content of the file retrieved from the target
         """
+
+        content = self.content(jobid)
+
+        if content is not None:
+            return getBytes(content)
 
         for entry in self.model()["history"]:
             if entry["id"] == jobid and entry["kind"] == "file" and entry["output"]:
@@ -1488,10 +1564,10 @@ def _getRating(score):
 
     return next(rating for limit, rating in ((9, "Critical"), (7, "High"), (4, "Medium"), (0, "Low")) if float(score) >= limit)
 
-def getSeverity(change, login=None, options=None):
+def getSeverity(change, login=None, options=None, kind=None, reads=None):
     """
     Returns CVSS score, along with the explanation for each of its metrics. Only what was shown by the scan is counted
-    (Note: 'change' is the reason why the attacker can change data too, if any)
+    (Note: 'change' is the reason why the attacker can change data too, if any, while 'kind' is one of the CVSS_SCORES)
 
     >>> [getSeverity(None)[_] for _ in ("rating", "score", "vector")] == ["High", "7.5", "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N"]
     True
@@ -1502,8 +1578,9 @@ def getSeverity(change, login=None, options=None):
     options = options or {}
     authenticated = any(options.get(_) for _ in ("authType", "authCred", "authFile")) or re.search(r"(?i)(?:\A|\n|\\n)\s*Authorization:", options.get("headers") or "") is not None
     privileges = LOGINS.get(login) or ("L" if authenticated else "N")
-    impact = "H" if change else "N"
-    score, score4 = CVSS_SCORES[bool(change)][privileges]
+    sql, kind = kind is None, kind or ("all" if change else "read")
+    impacts = CVSS_IMPACTS[kind]
+    score, score4 = CVSS_SCORES[kind][privileges]
 
     if login in LOGINS:
         why = {"none": "Anybody can reach it, without a login", "user": "An ordinary account is needed to reach it", "admin": "An administrator's account is needed to reach it"}[login]
@@ -1515,8 +1592,8 @@ def getSeverity(change, login=None, options=None):
         why = "The scan was made without any login"
 
     return {
-        "rating": _getRating(score), "score": score, "vector": "CVSS:3.1/AV:N/AC:L/PR:%s/UI:N/S:U/C:H/I:%s/A:%s" % (privileges, impact, impact),
-        "rating4": _getRating(score4), "score4": score4, "vector4": "CVSS:4.0/AV:N/AC:L/AT:N/PR:%s/UI:N/VC:H/VI:%s/VA:%s/SC:N/SI:N/SA:N" % (privileges, impact, impact),
+        "rating": _getRating(score), "score": score, "vector": "CVSS:3.1/AV:N/AC:L/PR:%s/UI:N/S:U/C:%s/I:%s/A:%s" % ((privileges,) + tuple(impacts)),
+        "rating4": _getRating(score4), "score4": score4, "vector4": "CVSS:4.0/AV:N/AC:L/AT:N/PR:%s/UI:N/VC:%s/VI:%s/VA:%s/SC:N/SI:N/SA:N" % ((privileges,) + tuple(impacts)),
         "login": login if login in LOGINS else None,
         "privileges": privileges,
         "metrics": [
@@ -1524,22 +1601,94 @@ def getSeverity(change, login=None, options=None):
             {"name": "Attack complexity", "value": "Low", "why": "It works each time, without any special conditions"},
             {"name": "Privileges required", "value": {"N": "None", "L": "Low", "H": "High"}[privileges], "why": why},
             {"name": "User interaction", "value": "None", "why": "Nobody has to click on anything"},
-            {"name": "Scope", "value": "Unchanged", "why": "The application and its database count as one (as advised by FIRST)"},
-            {"name": "Confidentiality", "value": "High", "why": "Everything that the database account can read is exposed"},
-            {"name": "Integrity", "value": "High" if change else "None", "why": change or "Changing data was not shown, only reading"},
-            {"name": "Availability", "value": "High" if change else "None", "why": "Whoever can do that can delete the data or stop the database too" if change else "Stopping the service was not shown"},
+            {"name": "Scope", "value": "Unchanged", "why": "The application and its database count as one (as advised by FIRST)" if sql else "The application and what is behind it count as one"},
+            {"name": "Confidentiality", "value": CVSS_VALUES[impacts[0]], "why": (reads or FLAWS[SQL]["reads"]) if impacts[0] != "N" else "Reading of anything was not shown"},
+            {"name": "Integrity", "value": CVSS_VALUES[impacts[1]], "why": change or "Changing data was not shown, only reading" if impacts[0] != "N" else "Changing of anything was not shown"},
+            {"name": "Availability", "value": CVSS_VALUES[impacts[2]], "why": "Whoever can do that can delete the data or stop the %s too" % ("database" if sql else "application") if kind == "all" else "Such requests can use up the memory of the server" if kind == "stop" else "Stopping the service was not shown"},
         ],
-        "note": "Only what was shown by the scan is counted." + ("" if change else " If the vulnerable statement itself changes data (i.e. INSERT, UPDATE or DELETE), the score is %s." % CVSS_SCORES[True][privileges][0]),
+        "note": "Only what was shown by the scan is counted." + ("" if change or not sql else " If the vulnerable statement itself changes data (i.e. INSERT, UPDATE or DELETE), the score is %s." % CVSS_SCORES["all"][privileges][0]),
     }
+
+def getEngine(options):
+    """
+    Returns kind of the flaw that is being looked for
+
+    >>> getEngine({"ldap": True}) == "ldap" and getEngine({"url": "http://www.target.com/"}) == "sql"
+    True
+    """
+
+    return next((_ for _ in NONSQL_TECHNIQUES if options.get(_)), SQL)
+
+def _getRequest(target, injection, payload, options):
+    """
+    Returns arguments for the describeRequest(). In case of the GraphQL payload is a query, hence there is no trace of it inside of the original request
+    """
+
+    if injection.get("engine") != "graphql":
+        return target, injection, payload, options
+
+    options = dict((_, options[_]) for _ in options if _ != "method")
+
+    return {"url": target["url"], "data": '{"query": ""}'}, {"place": "(custom) POST", "parameter": injection["parameter"]}, json.dumps({"query": payload}), options
+
+def _getReach(model):
+    """
+    Returns what was retrieved through the flaw other than SQL injection, as (name, note)
+    """
+
+    tables = [table for source in model["sources"] for name, table in model["tables"].get(source, {}).items() if name not in ("Schema", "Tables")]
+    counts = [(len([_ for _ in model["history"] if _["kind"] == "file" and _["output"]]), "file"), (sum(_["count"] or 0 for _ in tables if not _["text"]), "record"), (len([_ for _ in tables if _["text"]]), "value")]
+    reach = ["%d %s%s" % (count, noun, "" if count == 1 else "s") for count, noun in counts if count]
+
+    if "os" in model["abilities"]:
+        return "The whole server", ", ".join(["commands can be run"] + reach)
+
+    if any(look["engine"] == "jwt" for look in model["looks"]) and not reach:
+        return "Any account", "including administrators"
+
+    return ", ".join(reach) or ("Files of the server" if "file" in model["abilities"] else "Data"), "already retrieved" if reach else ""
+
+def _getRemedies(model, target, options, rows, language):
+    """
+    Returns everything needed for fixing all of the found flaws
+    """
+
+    others = [_ for _ in target["injections"] if _.get("engine")]
+    detected = getLanguage(model["info"], target["url"], getUnicode(options.get("cookie") or ""))
+    parts = [getFlawRemedy(_, target, options, model["info"], detected, language, [name for source in model["sources"] for name in model["tables"].get(source, {})]) for _ in others]
+    detected = detected or next((_["detected"] for _ in parts if _["detected"]), None)
+    retVal = None
+
+    if len(others) != len(target["injections"]):
+        retVal = getRemedy(model, dict(target, injections=[_ for _ in target["injections"] if not _.get("engine")]), options, dict((_, rows[_]) for _ in rows if _[0] not in model["sources"]), language or detected)
+        retVal["detected"] = detected
+
+    for part in parts:
+        part["flaw"]["language"] = part["language"]
+        if retVal is None:
+            retVal = {"language": part["language"], "detected": part["detected"], "languages": [], "flaws": [], "steps": []}
+        retVal["languages"] = [_ for _ in LANGUAGES if _ in retVal["languages"] or _ in part["languages"]]
+        retVal["flaws"].append(part["flaw"])
+        for step in part["steps"]:
+            same = next((_ for _ in retVal["steps"] if _["title"] == step["title"]), None)
+            if same is None:
+                retVal["steps"].append(step)
+            elif step["code"] and same["code"] and step["code"] not in same["code"]:
+                same["code"] = "%s\n\n%s" % (same["code"], step["code"])
+
+    return retVal
 
 def buildModel(jobs, login=None, language=None):
     """
     Merges results of all runs into a single structure
     """
 
-    model = {"targets": [], "info": {}, "dbs": [], "tables": {}, "listed": [], "found": None, "proof": None, "severity": None, "impact": None, "bypass": {}, "url": None, "outcome": None, "scope": [], "audit": [], "lists": {}, "history": [], "warnings": [], "statement": None, "remedy": None, "retest": None}
+    model = {"targets": [], "info": {}, "dbs": [], "tables": {}, "listed": [], "found": None, "proof": None, "severity": None, "impact": None, "bypass": {}, "url": None, "outcome": None, "advisory": mergeAdvisory([SQL]), "sql": False, "sources": {}, "abilities": {}, "notes": [], "hints": [], "looks": [], "behind": None, "heading": None, "scope": [], "audit": [], "lists": {}, "history": [], "warnings": [], "statement": None, "remedy": None, "retest": None}
     rows = {}
+    files = {}
+    retests = OrderedDict()
     scan = None                                                            # Note: log of the initial run
+    multiple = bool(jobs) and any(jobs[0].values.get(_) for _ in MULTI_TARGET_DESTS)
 
     def _table(db, name):
         return model["tables"].setdefault(_dbName(db), {}).setdefault(name, {"count": None, "columns": {}, "loaded": 0})
@@ -1554,19 +1703,100 @@ def buildModel(jobs, login=None, language=None):
                 if isinstance(columns, dict):
                     _table(db, name)["columns"].update(columns)
 
+    def _target(job, url, data):
+        target = next((_ for _ in model["targets"] if _["url"] == url and _["data"] == data), None)
+        if target is None:
+            target = {"url": url, "data": data, "injections": [], "info": {}}
+            model["targets"].append(target)
+        return target
+
+    def _finding(job, value):
+        """
+        Takes over a flaw other than SQL injection, in the very same form
+        """
+
+        engine = value.get("engine")
+        technique, title = getTechnique(value)
+
+        if not isFlaw(value):
+            if not any(_["title"] == technique and _["text"] == title for _ in model["notes"]):
+                model["notes"].append({"engine": engine, "title": technique, "text": title})
+            return
+
+        where = value.get("target") or {}
+        url = "%s%s" % (where.get("url") or "", "?%s" % where["query"] if where.get("query") and engine != "graphql" else "")
+        target = model["targets"][0] if model["targets"] and not multiple else _target(job, url, where.get("data"))
+        target.setdefault("options", job.values)
+        place = value.get("place") or {"xxe": "(custom) POST", "graphql": "argument", "jwt": "token"}.get(engine, "")
+        name = _parameterName(place, value.get("parameter"))
+        injection = next((_ for _ in target["injections"] if (_.get("engine"), _.get("place"), _.get("parameter")) == (engine, place, name)), None)
+
+        if injection is None:
+            injection = {"engine": engine, "name": FLAWS[engine]["name"], "place": place, "parameter": name, "kinds": [], "backend": None if engine == "jwt" else value.get("backend"), "data": []}
+            if engine == "xxe" and value.get("kind") != "XXE injection":
+                injection["name"] = "Unsafe XML parser"
+            target["injections"].append(injection)
+
+        if value.get("kind") not in injection["kinds"]:
+            injection["kinds"].append(value.get("kind"))
+
+        if not any(_["technique"] == technique for _ in injection["data"]):
+            injection["data"].append({"technique": technique, "title": title, "payload": describeToken(value) if engine == "jwt" else value.get("payload")})
+
+    def _record(job, entry, value):
+        """
+        Takes over what was retrieved through a flaw other than SQL injection
+        """
+
+        engine, kind, title, text = value.get("engine"), value.get("kind"), getUnicode(value.get("title") or ""), value.get("text")
+
+        if engine not in FLAWS:
+            return
+        elif kind == "ability":
+            model["abilities"].setdefault(title, engine)
+        elif kind == "info":
+            if title.lower() in RECORD_FACTS:
+                model["info"][RECORD_FACTS[title.lower()]] = text
+        elif kind in ("file", "command"):
+            if entry and entry["output"] is None:
+                current = entry
+            else:
+                current = next((_ for _ in model["history"] if _["id"].startswith("%s." % job.jobid) and _["input"] == title), None)
+                if current is None:
+                    current = {"id": "%s.%d" % (job.jobid, len(model["history"])), "kind": "file" if kind == "file" else "os", "input": title, "status": "done", "output": None, "message": None, "warnings": 0}
+                    model["history"].append(current)
+            current["output"] = title if kind == "file" else text
+            if kind == "file":
+                files[current["id"]] = text
+        elif kind in ("table", "text"):
+            source = FLAWS[engine]["back"]
+            columns, page = (value.get("columns") or [], value.get("rows") or []) if kind == "table" else ([title], [[text]])
+            if columns[:1] == ["#"]:                                       # Note: just an ordinal number
+                columns, page = columns[1:], [_[1:] for _ in page]
+            model["sources"][source] = engine
+            _listed(source)
+            table = _table(source, title)
+            table["columns"] = dict((_, None) for _ in columns)
+            table.update({"count": len(page), "engine": engine, "note": value.get("note"), "text": kind == "text"})
+            rows[(source, title)] = {"columns": columns, "rows": [row + [None] * (len(columns) - len(row)) for row in page], "first": 1, "where": None, "selected": None, "complete": True, "cracked": False}
+
     for job in jobs:
         entry = None
         target = None
         log = job.log(limit=100000)
+        engine = getEngine(job.values)
+
+        if job.kind in SCAN_KINDS:
+            model["looks"].append({"engine": engine, "id": job.jobid, "status": job.status})
 
         if scan is None:
             scan = log
 
         if job.kind == "retest":                                           # Note: has nothing to do with the results of other runs
-            found = any(_["type_name"] == "TECHNIQUES" and _["value"] for _ in job.data())
-            outcome = getOutcome(job, log, {"targets": [], "scope": []})
+            found = any(_["type_name"] == "TECHNIQUES" and _["value"] or _["type_name"] == "FINDINGS" and isFlaw(_["value"]) for _ in job.data())
+            outcome = getOutcome([job], {"targets": [], "scope": []})
             state = "vulnerable" if found else {"clean": "fixed", "running": "running", "stopped": "stopped"}.get(outcome["state"], "inconclusive")
-            model["retest"] = {"state": state, "reason": outcome["reason"] if state == "inconclusive" else None, "time": int(job.ended or 0)}
+            retests.setdefault(job.values.get("outputDir"), []).append({"state": state, "reason": outcome["reason"] if state == "inconclusive" else None, "time": int(job.ended or 0)})
             continue
 
         if job.kind in ("sql", "os", "file"):
@@ -1583,22 +1813,24 @@ def buildModel(jobs, login=None, language=None):
                 continue
 
             if name == "TARGET" and isinstance(value, dict):
-                url = "%s%s" % (value.get("url") or "", "?%s" % value["query"] if value.get("query") else "")
-                target = next((_ for _ in model["targets"] if _["url"] == url and _["data"] == value.get("data")), None)
-                if target is None:
-                    target = {"url": url, "data": value.get("data"), "injections": [], "info": {}}
-                    model["targets"].append(target)
+                url = "%s%s" % (value.get("url") or "", "?%s" % value["query"] if value.get("query") and engine != "graphql" else "")
+                target = _target(job, url, value.get("data"))
             elif name == "TECHNIQUES" and isinstance(value, list):
                 if target is None:
-                    target = {"url": job.values.get("url") or job.values.get("direct") or "", "data": job.values.get("data"), "injections": [], "info": {}}
-                    model["targets"].append(target)
-                target["injections"] = value
+                    target = _target(job, job.values.get("url") or job.values.get("direct") or "", job.values.get("data"))
+                target["injections"] = value + [_ for _ in target["injections"] if _.get("engine")]
                 target["options"] = job.values
                 for injection in value:
                     injection["parameter"] = _parameterName(injection.get("place"), injection.get("parameter"))
                     for technique in injection.get("data") or []:
                         if isinstance(technique, dict) and technique.get("payload"):
                             technique["payload"] = technique["payload"].replace(SLEEP_TIME_MARKER, str(job.values.get("timeSec") or defaults.timeSec))
+            elif name == "FINDINGS" and isinstance(value, dict):
+                _finding(job, value)
+            elif name == "RECORDS" and isinstance(value, dict):
+                _record(job, entry, value)
+            elif name == "FILE_READ" and engine != SQL:                    # Note: content is already a part of the records
+                continue
             elif name in ("BANNER", "CURRENT_USER", "CURRENT_DB", "HOSTNAME", "IS_DBA", "DBMS_FINGERPRINT"):
                 if value not in (None, "", []):
                     value = _unescape(value)
@@ -1646,7 +1878,7 @@ def buildModel(jobs, login=None, language=None):
                     keep = [injection.get("parameter") for target in model["targets"] for injection in target["injections"]]
                     model["proof"] = {"text": maskSecrets("# %s\n\n%s" % match.groups(), keep, True), "proven": re.search(r"(?m)^\*\*NOT PROVEN\*\*", match.group(2)) is None}
 
-        if not model["info"].get("DBMS") or job.kind == "scan":
+        if engine == SQL and (not model["info"].get("DBMS") or job.kind == "scan"):
             text = "\n".join(_["message"] for _ in log if _["level"] in (CONSOLE_LOG_LEVEL, "INFO"))
             text = "%s\n%s" % (model["info"].pop("DBMS_FINGERPRINT", ""), text)
 
@@ -1662,7 +1894,15 @@ def buildModel(jobs, login=None, language=None):
                 if match.group(1):
                     model["bypass"]["tamper"] = match.group(1)
 
-        critical = [_["message"] for _ in log if _["level"] in ("CRITICAL", "ERROR")]
+            match = re.search(HINT_REGEX, _["message"])
+            if match and not any(hint["engine"] == match.group(2) for hint in model["hints"]):
+                model["hints"].append({"engine": match.group(2), "label": FLAWS[match.group(2)]["label"], "name": FLAWS[match.group(2)]["name"], "parameter": _parameterName(None, match.group(1))})
+
+            match = re.search(WAF_REGEX, _["message"])
+            if match:
+                model["info"]["WAF_NAME"] = match.group(1)
+
+        critical = [_["message"] for _ in log if _["level"] in ("CRITICAL", "ERROR") and not re.search(WAF_REGEX, _["message"])]
         if any("is protected by some kind of WAF" in _ for _ in critical):
             model["info"]["WAF"] = True
             critical = [_ for _ in critical if "is protected by some kind of WAF" not in _]
@@ -1692,15 +1932,22 @@ def buildModel(jobs, login=None, language=None):
     elif model["info"].get("WAF") and model["info"].get("IS_DBA") is False and not any(_.values.get("tamper") for _ in jobs):
         model["info"]["IS_DBA"] = None                                     # Note: blocked request looks the same as a negative answer
 
+    if retests:                                                            # Note: there is a run for each of the found kinds, while only the last round counts
+        last = list(retests.values())[-1]
+        model["retest"] = next(_ for state in ("vulnerable", "running", "inconclusive", "stopped", "fixed") for _ in last if _["state"] == state)
+
+    model["hints"] = [_ for _ in model["hints"] if not any(look["engine"] == _["engine"] for look in model["looks"])]
+    model["sql"] = bool(jobs and jobs[0].values.get("direct")) or any(not _.get("engine") for target in model["targets"] for _ in target["injections"])
+
     product = next((_ for _ in DBMS_DICT if re.search(r"(?i)\A%s\b" % re.escape(_), model["info"].get("DBMS") or "")), None)
-    model["can"] = dict((name, product is None or product in dbmses) for name, dbmses in (("file", FILE_DBMSES), ("os", COMMAND_DBMSES), ("passwords", HASH_DBMSES)))
+    model["can"] = dict((name, name in model["abilities"] or model["sql"] and (product is None or product in dbmses)) for name, dbmses in (("file", FILE_DBMSES), ("os", COMMAND_DBMSES), ("passwords", HASH_DBMSES)))
 
     if jobs and any(jobs[0].values.get(_) for _ in MULTI_TARGET_DESTS):
         model["scope"] = getScope(jobs[0], scan, model["targets"])
 
     if jobs:
         model["url"] = maskSecrets(jobs[0].values["url"]) if jobs[0].values.get("url") else None
-        model["outcome"] = getOutcome(jobs[0], scan, model)
+        model["outcome"] = getOutcome([_ for _ in jobs if _.kind in SCAN_KINDS] or jobs[:1], model)
 
     settings = {}
     for target in model["targets"]:
@@ -1711,23 +1958,32 @@ def buildModel(jobs, login=None, language=None):
         for injection in target["injections"]:
             for technique in injection.get("data") or []:
                 if isinstance(technique, dict) and technique.get("payload"):
-                    technique["request"] = describeRequest(target, injection, technique["payload"], dict(values, **model["bypass"]))
+                    technique["request"] = describeRequest(*_getRequest(target, injection, technique["payload"], dict(values, **model["bypass"])))
 
         if target["injections"]:
             target["admin"] = bool(target["info"].get("IS_DBA")) and re.search(r"(?i)\bsqlite\b", target["info"].get("DBMS_FINGERPRINT") or "") is None
             single = len(model["targets"]) == 1
-            techniques = set(_.get("technique") for injection in target["injections"] for _ in injection.get("data") or [] if isinstance(_, dict))
+            others = [_ for _ in target["injections"] if _.get("engine")]
+            techniques = set(_.get("technique") for injection in target["injections"] if not injection.get("engine") for _ in injection.get("data") or [] if isinstance(_, dict))
             info = model["info"] if single else target["info"]
             change = None
 
             if "stacked queries" in techniques:
                 change = "Stacked queries work, so any statement can be run (e.g. UPDATE or DELETE)"
-            elif single and any(_["kind"] == "os" and _["output"] for _ in model["history"]):
+            elif single and "os" not in model["abilities"] and any(_["kind"] == "os" and _["output"] for _ in model["history"]):
                 change = "A command was run on the database server"
             elif (info.get("IS_DBA") if single else target["admin"]) and re.search(ADMIN_WRITE_REGEX, info.get("DBMS") or info.get("DBMS_FINGERPRINT") or ""):
                 change = "The database account is an administrator, who can change data and files even from inside of a query"
 
-            target["severity"] = getSeverity(change, login, values)
+            severities = [getSeverity(change, login, values)] if len(others) != len(target["injections"]) else []
+            target["impact"] = []
+
+            if others:
+                kind, change, target["impact"] = getFlawImpact(others, model["abilities"])
+                engines = sorted(set(_["engine"] for _ in others))
+                severities.append(getSeverity(change, login, values, kind, ". ".join(FLAWS[_]["reads"] for _ in engines)))
+
+            target["severity"] = max(severities, key=lambda _: float(_["score"]))
 
     vulnerable = [_ for _ in model["targets"] if _["injections"]]
     if vulnerable:
@@ -1735,25 +1991,50 @@ def buildModel(jobs, login=None, language=None):
         extra = None
         if len(model["targets"]) == 1:
             extra = "sqlite" if model["info"].get("NO_USERS") else {True: "admin", False: "limited"}.get(model["info"].get("IS_DBA"))
-        model["impact"] = " ".join(ADVISORY[_] for _ in ("impact", extra) if _)
+        impacts = [FLAWS[SQL][_] for _ in ("impact", extra) if _] if any(not _.get("engine") for target in vulnerable for _ in target["injections"]) else []
+        for target in vulnerable:
+            impacts.extend(_ for _ in target.pop("impact") if _ not in impacts)
+        model["impact"] = " ".join(impacts)
+
+        found = [_ for target in vulnerable for _ in target["injections"]]
+        engines = [_ for _ in (SQL,) + NONSQL_TECHNIQUES if any((injection.get("engine") or SQL) == _ for injection in found)]
+        model["advisory"] = mergeAdvisory(engines)
+        names = [_ for _ in OrderedDict((_.get("name") or FLAWS[SQL]["name"], None) for _ in found)]
+        if len(names) < 3:
+            model["advisory"]["name"] = " and ".join(names)
+        model["heading"] = describeFlaw(model)
+
+        if len(engines) == 1 and engines[0] != SQL:
+            backends = [_ for _ in OrderedDict((_["backend"], None) for _ in found) if _]
+            if engines[0] != "graphql" and backends and len(model["targets"]) == 1:
+                model["info"]["BACKEND"] = ", ".join(backends)
+            model["behind"] = {"label": FLAWS[engines[0]]["back"], "name": ", ".join(backends) or FLAWS[engines[0]].get("does") or FLAWS[engines[0]]["label"], "reach": _getReach(model)}
 
     if len(model["targets"]) > 1:                                          # Note: otherwise details of different targets would be mixed up
         model["info"], model["dbs"] = {}, []
     elif jobs and not any(jobs[0].values.get(_) for _ in MULTI_TARGET_DESTS):
         # Note: target is reported only in case of a finding
-        model["audit"] = getAudit(scan, model["targets"][0] if model["targets"] else {"url": jobs[0].values.get("url"), "data": jobs[0].values.get("data"), "injections": []})
+        target = model["targets"][0] if model["targets"] else {"url": jobs[0].values.get("url"), "data": jobs[0].values.get("data"), "injections": []}
+        for job in [_ for _ in jobs if _.kind in SCAN_KINDS] or jobs[:1]:
+            if job.status != "queued":
+                _mergeAudit(model["audit"], getEngine(job.values), getAudit(job.log(limit=100000), target, getEngine(job.values), job.status))
         if model["outcome"]["state"] == "inconclusive":                    # Note: otherwise it would contradict the outcome
             for entry in model["audit"]:
                 entry["status"] = "inconclusive" if entry["status"] == "clean" else entry["status"]
+                for check in entry["checks"]:
+                    check["status"] = "inconclusive" if check["status"] == "clean" else check["status"]
 
     for (db, name), result in rows.items():
         _table(db, name).update({"loaded": len(result["rows"]), "next": None if result["complete"] else result["first"] + len(result["rows"]), "first": result["first"], "cracked": result["cracked"], "selected": result["selected"], "where": result["where"]})
 
     if len(model["targets"]) == 1 and vulnerable and not jobs[0].values.get("direct"):
         try:
-            model["remedy"] = getRemedy(model, vulnerable[0], settings[vulnerable[0]["url"]], rows, language)
+            model["remedy"] = _getRemedies(model, vulnerable[0], settings[vulnerable[0]["url"]], rows, language)
         except Exception as ex:                                            # Note: made out of the untrusted data, while everything else must stay available
             logger.debug("unable to make the advice ('%s')" % getSafeExString(ex))
+
+    for id_ in files:                                                      # Note: name of a table can't be None
+        rows[(None, id_)] = files[id_]
 
     return model, rows
 
@@ -1885,12 +2166,19 @@ def describeRequest(target, injection, payload, options):
             before, original, after = original[:old.start(1)], old.group(1), original[old.end(1):]
             payload = new.group(1)
             replaced = True
+        elif old and re.search(r"(?s)\A%s\[[^=]*\]=" % re.escape(name), payload):     # Note: changed name of the parameter (e.g. 'id[$ne]=1')
+            start = old.start(1) - len(name) - 1
+            before, original, after = original[:start], original[start:old.end(1)], original[old.end(1):]
+            replaced = True
 
     original = _readable(original)
+    prologue = re.search(r"(?s)\A(<!DOCTYPE.+?\]>\s*)?", payload).group(0)  # Note: put in front of the document that is otherwise the same
+    document, payload = payload, payload[len(prologue):]
     limit = min(len(original), len(payload))
     head = next((i for i in xrange(limit) if original[i] != payload[i]), limit)
     tail = next((i for i in xrange(limit - head) if original[-1 - i] != payload[-1 - i]), limit - head)
     segments = (payload[:head], payload[head:len(payload) - tail], payload[len(payload) - tail:])
+    payload = document
 
     # Request to be shown
 
@@ -1898,7 +2186,7 @@ def describeRequest(target, injection, payload, options):
         return _maskHeader(header or HTTP_HEADER.COOKIE, value, (name, header)) if part in ("cookie", "header") else maskSecrets(value, (name,))
 
     def _marked():
-        return [_ for _ in (("", _readable(_masked(before)) + _masked(segments[0])), ("mark", segments[1]), ("", _masked(segments[2]) + _readable(_masked(after)))) if _[1]]
+        return [_ for _ in (("mark", prologue), ("", _readable(_masked(before)) + _masked(segments[0])), ("mark", segments[1]), ("", _masked(segments[2]) + _readable(_masked(after)))) if _[1]]
 
     if options.get("method"):
         method = getUnicode(options["method"]).upper()
@@ -2028,11 +2316,11 @@ def getScope(job, log, targets):
             retVal.append(pending)
         elif pending:
             messages.append(message)
-            if message.startswith("all tested parameters do not appear"):
+            if re.search(r"\Aall tested parameters do not appear|\Ano parameter appears to be injectable via|\Ano JWT weaknesses|\Ano injectable arguments|the XML (?:body does not appear|parser is reachable but appears hardened)", message):
                 pending["status"] = "clean"
             elif re.search(r"\A(.+ is vulnerable\. Do you want|sqlmap resumed the following injection)", message):
                 pending["status"] = "injectable"
-            elif pending["status"] == "incomplete" and item["level"] in ("ERROR", "CRITICAL") and re.search(r", skipping to the next (target|URL|form)", message):
+            elif pending["status"] == "incomplete" and item["level"] in ("ERROR", "CRITICAL") and re.search(r", skipping to the next (target|URL|form)|%s" % UNTESTABLE_REGEX, message):
                 pending.update({"status": "failed", "message": re.sub(r", skipping to the next.*", "", message)})
 
     _finish()
@@ -2058,12 +2346,24 @@ def getScope(job, log, targets):
 
     return retVal
 
-def getOutcome(job, log, model):
+def getOutcome(jobs, model):
     """
-    Returns the way how the scan ended, along with the explanation (if there is any)
+    Returns the way how the scan ended, along with the explanation (if there is any). In case of multiple runs (i.e. one for each kind
+    of the flaw), those that had nothing to test (e.g. there is no XML body) don't change the outcome of the others
     """
 
-    critical = [_["message"] for _ in log if _["level"] == "CRITICAL" and not re.search(r"\Aall tested parameters|is protected by some kind of WAF", _["message"])]
+    outcomes = [_getOutcome(job, job.log(limit=100000), model) for job in jobs]
+
+    for state in ("vulnerable", "running", "stopped", "inconclusive", "clean", "connected", "failed"):
+        retVal = next((_ for _ in outcomes if _["state"] == state), None)
+        if retVal:
+            return retVal
+
+def _getOutcome(job, log, model):
+    engine = getEngine(job.values)
+    critical = [_["message"] for _ in log if _["level"] == "CRITICAL" and not re.search(r"\Aall tested parameters|is protected by some kind of WAF|%s" % WAF_REGEX, _["message"])]
+    if engine != SQL:
+        critical.extend(_["message"] for _ in log if re.search(UNTESTABLE_REGEX, _["message"]))
     scope = set(_["status"] for _ in model["scope"])
     reason = kind = None
 
@@ -2098,12 +2398,28 @@ def getFacts(model):
     [('Version', '8.0'), ('Administrator', 'unknown (the check was blocked)')]
     """
 
-    return [(label, {True: "yes", False: "no", None: "unknown (the check was blocked)"}[model["info"][name]] if name in ("IS_DBA", "WAF") else model["info"][name]) for label, name in FACTS if name in model["info"]]
+    return [(label, {True: "yes", False: "no", None: "unknown (the check was blocked)"}[model["info"][name]] if name in ("IS_DBA", "WAF") else model["info"][name]) for label, name in FACTS if name in model["info"] and not (name == "WAF" and model["info"].get("WAF_NAME"))]
 
-def getAudit(log, target):
+def _mergeAudit(audit, engine, entries):
+    """
+    Adds outcome of a single run, as the same parameter can be tested for different kinds of flaws
+    """
+
+    for entry in entries:
+        same = next((_ for _ in audit if (_["name"], _["place"]) == (entry["name"], entry["place"])), None)
+        if same is None:
+            same = dict(entry, checks=[])
+            audit.append(same)
+        elif entry["status"] == "injectable" or same["status"] == "untested":
+            same["status"] = entry["status"]
+        same["checks"].append({"engine": engine, "label": FLAWS[engine]["label"], "status": entry["status"]})
+
+def getAudit(log, target, engine=SQL, status=None):
     """
     Returns outcome of the scan for each of the parameters
     """
+
+    injections = [_ for _ in target["injections"] if (_.get("engine") or SQL) == engine]
 
     retVal = []
 
@@ -2124,8 +2440,21 @@ def getAudit(log, target):
                 _set(match.group(1) or match.group(2), match.group(2), status)
                 break
 
-    if retVal or target["injections"]:
-        for injection in target["injections"]:
+    if engine != SQL:
+        failed = any(re.search(UNTESTABLE_REGEX, _["message"]) for _ in log)
+        for entry in retVal:
+            if entry["status"] == "incomplete" and status not in ("running", "stopping", "stopped"):
+                entry["status"] = "failed" if failed or status == "failed" else "clean"
+        if engine in ("jwt", "graphql", "xxe"):
+            names = {"jwt": ("token", "JSON Web Token"), "xxe": ("(custom) POST", "XML body")}
+            for entry in retVal:
+                entry["place"], entry["name"] = names.get(engine, ("argument", entry["name"]))
+        for injection in injections:
+            _set(injection.get("place"), injection.get("parameter"), "injectable")
+        return retVal
+
+    if retVal or injections:
+        for injection in injections:
             _set(injection.get("place"), injection.get("parameter"), "injectable")
 
         # Note: by default sqlmap stops at the first injectable one
@@ -2251,13 +2580,36 @@ def getRepeatable(workspace, retest=False):
 
     if retest:
         options["flushSession"] = True
-    elif (workspace.model()["proof"] or {}).get("proven"):
+    elif workspace.model()["sql"] and (workspace.model()["proof"] or {}).get("proven"):
         options["proof"] = True
 
     if workspace.model()["bypass"]:                                        # Note: otherwise it would have to be found again
         options.update(workspace.model()["bypass"])
 
-    return buildCommand(workspace.engine.groups, options)
+    model = workspace.model()
+    engines = [_ for _ in FLAWS if any((injection.get("engine") or SQL) == _ for target in model["targets"] for injection in target["injections"])] or [_["engine"] for _ in model["looks"]] or [SQL]
+    base = dict((_, options[_]) for _ in options if _ not in NONSQL_TECHNIQUES)
+
+    return "\n".join(buildCommand(workspace.engine.groups, dict(base, **({_: True} if _ != SQL else {}))) for _ in engines)
+
+def describeFlaw(model):
+    """
+    Returns short description of what was found in a (single) target
+
+    >>> describeFlaw({"advisory": {"name": "SQL injection"}, "targets": [{"injections": [{"parameter": "id"}, {"parameter": "id"}]}]}) == "SQL injection in parameter id"
+    True
+    """
+
+    found = [_ for target in model["targets"] for _ in target["injections"]]
+    names = [_ for _ in OrderedDict(((_.get("parameter") or _.get("place") or "-"), None) for _ in found)]
+
+    if len(names) > 1 and all(_.get("engine") == "graphql" for _ in found):
+        return "%s in %d arguments" % (model["advisory"]["name"], len(names))
+
+    if set(_.get("engine") for _ in found) <= set(("jwt", "xxe")):         # Note: there is no parameter
+        return model["advisory"]["name"]
+
+    return "%s in %s %s" % (model["advisory"]["name"], "argument" if all(_.get("engine") == "graphql" for _ in found) else "parameter" if len(names) == 1 else "parameters", ", ".join(names) if len(names) < 6 else "%s and %d more" % (", ".join(names[:4]), len(names) - 4))
 
 def createReport(workspace):
     """
@@ -2292,15 +2644,17 @@ def createReport(workspace):
     def _status(status):
         return '<span class="%s">%s</span>' % (status, AUDIT_LABELS[status])
 
+    advisory, flaw = model["advisory"], model["advisory"]["name"]
+    others = any(_["engine"] != SQL for _ in model["looks"])
     names = sorted(set((_.get("parameter") or _.get("place") or "-") for target in found for _ in target["injections"]))
     if found:
-        heading = "SQL injection in %d of %d targets" % (len(found), max(len(found), len(model["scope"]) or len(model["targets"]))) if multiple else "SQL injection in %s %s" % ("parameter" if len(names) == 1 else "parameters", ", ".join(names))
+        heading = "%s in %d of %d targets" % (flaw, len(found), max(len(found), len(model["scope"]) or len(model["targets"]))) if multiple else describeFlaw(model)
     elif direct and outcome["state"] == "connected":
         heading = "Direct connection to the database"
     elif direct:
         heading = {"failed": "Connection to the database failed", "stopped": "The connection was stopped"}.get(outcome["state"], "Not connected yet")
     else:
-        heading = {"failed": "The target could not be tested", "stopped": "The scan was stopped", "running": "The scan is still running", "inconclusive": "Nothing found, but the result is inconclusive"}.get(outcome["state"], "No SQL injection found")
+        heading = {"failed": "The target could not be tested", "stopped": "The scan was stopped", "running": "The scan is still running", "inconclusive": "Nothing found, but the result is inconclusive"}.get(outcome["state"], "No flaws found" if others else "No SQL injection found")
 
     if found and not multiple:
         address = found[0]["shown"]["url"]
@@ -2312,7 +2666,7 @@ def createReport(workspace):
     _add('<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="generator" content="%s"><title>sqlmap report: %s</title>', VERSION_STRING, workspace.title)
     out.append("<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\"><style>%s</style></head><body><div class=\"sheet\">" % REPORT_STYLE)
     out.append('<header class="cover"><div class="brand"><div class="logo">%s</div><div><b>sqlmap</b><span>%s</span></div><div class="link"><a href="%s">%s</a><br><span>version %s</span></div></div>' % (_icon("logo", 36), DESCRIPTION[0].upper() + DESCRIPTION[1:], SITE, SITE.split("//")[-1], version))
-    _add('<p class="kind">SQL injection report</p><h1>%s</h1>%s<dl class="meta">' % ("%s", "" if multiple and found else "<code>%s</code>"), *((heading,) if multiple and found else (heading, address)))
+    _add('<p class="kind">%s report</p><h1>%s</h1>%s<dl class="meta">' % ("Security test" if others else "SQL injection", "%s", "" if multiple and found else "<code>%s</code>"), *((heading,) if multiple and found else (heading, address)))
     meta = [("Tested on", time.strftime("%Y-%m-%d %H:%M UTC", started))]
     resumed = bool(found) and any(re.search(r"\Aresuming (?:back-end DBMS|injection point)|^sqlmap resumed the following", _["message"]) for _ in scan.log(limit=100000))
     if scan.started and scan.ended and not resumed:                        # Note: otherwise it would say nothing about the time needed
@@ -2320,6 +2674,8 @@ def createReport(workspace):
         meta.append(("Duration", "%s%d s" % ("%d min " % minutes if minutes else "", seconds)))
     if info.get("DBMS"):
         meta.append(("Database", _getProduct(info)))
+    elif info.get("BACKEND"):
+        meta.append(("Back-end", info["BACKEND"]))
     meta.append(("Tested with", "sqlmap %s" % version))
     for label, value in meta:
         _add("<div><dt>%s</dt><dd>%s</dd></div>", label, value)
@@ -2332,7 +2688,7 @@ def createReport(workspace):
         elif proof:
             _add('<div><div class="score warn">%s</div><div><b>Found, but not proven</b><span>%%s</span></div></div>' % _icon("alert", 38), "The additional check could not confirm the exploitation")
         else:
-            _add('<div><div class="score">%s</div><div><b>Found by sqlmap</b><span>%%s</span></div></div>' % _icon("bug", 38), "Injectable with %s" % ", ".join(sorted(set(_["technique"] for target in found for injection in target["injections"] for _ in injection.get("data") or [] if isinstance(_, dict) and _.get("technique")))))
+            _add('<div><div class="score">%s</div><div><b>Found by sqlmap</b><span>%%s</span></div></div>' % _icon("bug", 38), "Confirmed by %s" % ", ".join(sorted(set(_["technique"] for target in found for injection in target["injections"] for _ in injection.get("data") or [] if isinstance(_, dict) and _.get("technique")))))
     else:
         good = outcome["state"] == "clean" or direct and outcome["state"] == "connected"
         _add('<div><div class="score %%s">%s</div><div><b>%%s</b><span>%%s</span></div></div>' % _icon("proof" if good else "alert", 38), "good" if good else "warn", "Connected" if direct and good else {"clean": "Nothing found by sqlmap", "failed": "Not tested", "stopped": "Not finished", "running": "Not finished", "inconclusive": "Inconclusive"}.get(outcome["state"], outcome["state"]),
@@ -2343,8 +2699,8 @@ def createReport(workspace):
 
     _section("Summary")
     if found:
-        _add("<p><b>%s</b></p><p>%s</p>", "sqlmap found %s%s." % (heading if multiple else "SQL injection in %s" % ("parameter '%s'" % names[0] if len(names) == 1 else "parameters %s" % ", ".join("'%s'" % _ for _ in names)), " and proved that it can be exploited" if proven else ""), model["impact"])
-        rows = [("Severity", severity["rating"]), ("CVSS 3.1", "%s  %s" % (severity["score"], severity["vector"])), ("CVSS 4.0", "%s  %s" % (severity["score4"], severity["vector4"])), ("Classification", ", ".join(ADVISORY["classification"]))]
+        _add("<p><b>%s</b></p><p>%s</p>", "sqlmap found %s%s." % (heading if multiple else "%s in %s" % (flaw, ("the XML body" if names[0] == "XML body" else "parameter '%s'" % names[0]) if len(names) == 1 else "parameters %s" % ", ".join("'%s'" % _ for _ in names)), " and proved that it can be exploited" if proven else ""), model["impact"])
+        rows = [("Severity", severity["rating"]), ("CVSS 3.1", "%s  %s" % (severity["score"], severity["vector"])), ("CVSS 4.0", "%s  %s" % (severity["score4"], severity["vector4"])), ("Classification", ", ".join(advisory["classification"]))]
         _table(("", ""), rows, "facts")
         _add("<h3>How it was scored%s</h3>", " (the worst target)" if len(found) > 1 else "")
         _table(("Metric", "Value", "Why"), [(_["name"], _["value"], _["why"]) for _ in severity["metrics"]], "metrics")
@@ -2354,8 +2710,8 @@ def createReport(workspace):
     elif direct:
         out.append("<p>sqlmap was connected directly to the database. No web application was tested.</p>")
     else:
-        verdict = {"failed": "The target was not tested.", "stopped": "The scan was stopped before it finished, so this says nothing about the target.", "running": "The scan is still running.", "inconclusive": "The result is inconclusive: no SQL injection was found, but the test was not a fair one."}
-        _add("<p><b>%s</b></p><p>%s</p>", verdict.get(outcome["state"], "sqlmap found no SQL injection with the used settings."), outcome["reason"] or ("That is not a guarantee that there is none." if outcome["state"] == "clean" else ""))
+        verdict = {"failed": "The target was not tested.", "stopped": "The scan was stopped before it finished, so this says nothing about the target.", "running": "The scan is still running.", "inconclusive": "The result is inconclusive: nothing was found, but the test was not a fair one."}
+        _add("<p><b>%s</b></p><p>%s</p>", verdict.get(outcome["state"], "sqlmap found %s with the used settings." % ("none of the flaws that it was looking for" if others else "no SQL injection")), outcome["reason"] or ("That is not a guarantee that there is none." if outcome["state"] == "clean" else ""))
 
     if model["scope"]:
         _section("Targets")
@@ -2370,14 +2726,15 @@ def createReport(workspace):
         tables = sum(len(_) for _ in model["tables"].values())
         reach = ["%d %s%s" % (count, noun, "" if count == 1 else "s") for count, noun in ((len([_ for _ in model["dbs"] if _.lower() not in SYSTEM_DBS]), "database"), (tables, "table")) if count]
         rows = sum(_.get("loaded") or 0 for tables_ in model["tables"].values() for _ in tables_.values())
+        behind = model["behind"]
         technology = sorted((info.get("TECHNOLOGY") or "Application").split(", "), key=lambda _: re.search(r"(?i)\A(apache|nginx|microsoft iis|litespeed|caddy)", _) is None)
         out.append('<ol class="path">')
         for kind, image, label, name, note in (
             ("", "user", "Attacker", "%s request" % (workspace.options.get("method") or (HTTPMETHOD.POST if found[0]["data"] else HTTPMETHOD.GET)).upper(), _splitUrl(found[0]["shown"]["url"]).path),
             ("bad", "bug", "Parameter", ", ".join(names), "%d technique%s" % (ways, "" if ways == 1 else "s")),
             ("", "server", "Web server", technology[0], ", ".join(technology[1:] + [_ for _ in (info.get("OS"),) if _])),
-            ("", "data", "Database server", _getProduct(info) or "DBMS", info.get("CURRENT_USER") or ""),
-            ("bad", "data", "Within reach", ", ".join(reach) or info.get("CURRENT_DB") or "Data", ", ".join(_ for _ in ({True: "administrator", False: "limited account"}.get(None if info.get("NO_USERS") else info.get("IS_DBA")), "%d rows read" % rows if rows else None) if _)),
+            ("", "data", "Database server", _getProduct(info) or "DBMS", info.get("CURRENT_USER") or "") if not behind else ("", "server" if "os" in model["abilities"] else "data", behind["label"], behind["name"], info.get("DBMS") or ""),
+            ("bad", "data", "Within reach") + tuple(behind["reach"]) if behind else ("bad", "data", "Within reach", ", ".join(reach) or info.get("CURRENT_DB") or "Data", ", ".join(_ for _ in ({True: "administrator", False: "limited account"}.get(None if info.get("NO_USERS") else info.get("IS_DBA")), "%d rows read" % rows if rows else None) if _)),
         ):
             _add('<li class="%%s"><div class="node">%s</div>%%s<b>%%s</b>%%s</li>' % _icon(image), kind, label, name, note)
         out.append("</ol>")
@@ -2388,7 +2745,7 @@ def createReport(workspace):
     for target in found:
         for injection in target["injections"]:
             number += 1
-            _add("<h3>%s%s %s (%s)</h3>", "%d.%d  " % (len(sections), number) if total > 1 else "", "%s, parameter" % (_splitUrl(target["shown"]["url"]).path or "/") if multiple else "Parameter", injection.get("parameter") or "-", (injection.get("place") or "-").replace("(custom) ", ""))
+            _add("<h3>%s%s%s %s (%s)</h3>", "%d.%d  " % (len(sections), number) if total > 1 else "", "%s: " % (injection.get("name") or FLAWS[SQL]["name"]) if others else "", "%s, parameter" % (_splitUrl(target["shown"]["url"]).path or "/") if multiple else "Parameter", injection.get("parameter") or "-", (injection.get("place") or "-").replace("(custom) ", ""))
             _add("<p><code>%s</code></p>", target["shown"]["url"])
             if multiple:
                 _add("<p>Severity: <b>%s (%s)</b>%s%s</p>", target["severity"]["rating"], target["severity"]["score"], ", database user: %s" % target["info"]["CURRENT_USER"] if target["info"].get("CURRENT_USER") else "", " (administrator)" if target["admin"] else "")
@@ -2410,6 +2767,13 @@ def createReport(workspace):
             _add('<div class="seal">%s<div><b>Exploitation proven by sqlmap</b><span>%%s</span></div></div>' % _icon("proof", 44), "Numbers were drawn at random after the scan, and only the database could compute the answer.%s" % (" Verified on %s." % verified.group(1) if verified else ""))
         out.append(renderMarkdown(proof["text"]))
 
+    if model["notes"]:
+        _section("Remarks")
+        out.append("<ul>")
+        for _ in model["notes"]:
+            _add("<li><b>%s.</b> %s</li>", _["title"], _["text"])
+        out.append("</ul>")
+
     facts = getFacts(model)
     if facts:
         _section("What was learned about the target")
@@ -2427,7 +2791,7 @@ def createReport(workspace):
         for _ in tables:
             (known if _[2]["loaded"] or _[2]["count"] is not None or _[2].get("next", 0) is None else others).append(_)
         if known:
-            _table(("Table", "Rows", "Retrieved during the test"), [("%s%s" % ("%s." % db if db else "", name), (table["loaded"] if table.get("next", 0) is None and not table.get("where") else "not counted") if table["count"] is None else table["count"], "%d row%s" % (table["loaded"], "" if table["loaded"] == 1 else "s") if table["loaded"] else "-") for db, name, table in known])
+            _table(("Table", "Rows", "Retrieved during the test"), [("%s%s" % ("%s." % db if db and db not in model["sources"] else "", name), (table["loaded"] if table.get("next", 0) is None and not table.get("where") else "not counted") if table["count"] is None else table["count"], "%d row%s" % (table["loaded"], "" if table["loaded"] == 1 else "s") if table["loaded"] else "-") for db, name, table in known])
         if others:
             _add("<p>%s: <code>%s</code></p>", "Other tables (%d)" % len(others) if known else "Tables (%d)" % len(others), ", ".join("%s%s" % ("%s." % db if db else "", name) for db, name, _ in others))
 
@@ -2438,13 +2802,13 @@ def createReport(workspace):
         if retest and retest["state"] in ("fixed", "vulnerable"):
             _add('<div class="seal%%s">%s<div><b>%%s</b><span>%%s</span></div></div>' % _icon("proof" if retest["state"] == "fixed" else "alert", 44), "" if retest["state"] == "fixed" else " bad", "Fixed" if retest["state"] == "fixed" else "Not fixed yet", "Scanned again from scratch on %s, and sqlmap %s." % (time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(retest["time"])), "can't find it anymore" if retest["state"] == "fixed" else "still finds it"))
 
-        for flaw in (remedy or {}).get("flaws", ()):
-            _add("<h3>Parameter %s</h3><p><b>%s.</b> %s</p>", flaw["parameter"], flaw["title"], flaw["why"])
+        for item in (remedy or {}).get("flaws", ()):
+            _add("<h3>%s</h3><p><b>%s.</b> %s</p>", item["parameter"] if item.get("engine") in ("xxe", "jwt", "graphql") else "Parameter %s" % item["parameter"], item["title"], item["why"])
             out.append('<table class="statements">')
-            for label, key in (("Statement", "normal"), ("Under attack", "attack"), ("Fixed", "fixed")):
-                _add('<tr class="%%s"><th>%%s</th><td><code>%s</code></td></tr>' % "".join("<mark>%s</mark>" if kind else "%s" for kind, _ in flaw[key]), key, label, *[_[1] for _ in flaw[key]])
-            _add('</table><p class="muted">%s</p>', "This is the statement of the application, as reported by the database itself." if flaw["exact"] else "The statement is inferred from the payload that works and from the names, so the names can be different.")
-            _add('<h4>Vulnerable (%s)</h4><pre class="old">%s</pre><h4>Fixed</h4><pre class="new">%s</pre>', remedy["language"], flaw["before"], flaw["after"])
+            for label, key in (({"xxe": "Document", "jwt": "Token"}.get(item.get("engine"), "Statement"), "normal"), ("Under attack", "attack"), ("Fixed", "fixed")):
+                _add('<tr class="%%s"><th>%%s</th><td><code>%s</code></td></tr>' % "".join("<mark>%s</mark>" if kind else "%s" for kind, _ in item[key]), key, label, *[_[1] for _ in item[key]])
+            _add('</table><p class="muted">%s</p>', "This is the statement of the application, as reported by the database itself." if item["exact"] else "This is inferred from the payload that works and from the names, so the names can be different.")
+            _add('<h4>Vulnerable (%s)</h4><pre class="old">%s</pre><h4>Fixed</h4><pre class="new">%s</pre>', item.get("language") or remedy["language"], item["before"], item["after"])
 
         if remedy:
             if not remedy["detected"]:
@@ -2460,10 +2824,10 @@ def createReport(workspace):
             _add("<h3>The rules</h3>")
 
         out.append("<ol>")
-        for _ in ADVISORY["fix"]:
+        for _ in advisory["fix"]:
             _add("<li>%s</li>", _)
         out.append("</ol><h4>References</h4><ul>")
-        for _ in ADVISORY["references"]:
+        for _ in advisory["references"]:
             _add('<li><a href="%s">%s</a></li>', _, _)
         out.append("</ul>")
 
@@ -2471,7 +2835,7 @@ def createReport(workspace):
     if model["audit"]:
         out.append("<table><thead><tr><th>Parameter</th><th>Place</th><th>Result</th></tr></thead>")
         for _ in model["audit"]:
-            _add("<tr><td>%%s</td><td>%%s</td><td>%s</td></tr>" % _status(_["status"]), _["name"], (_["place"] or "-").replace("(custom) ", ""))
+            _add("<tr><td>%%s</td><td>%%s</td><td>%s</td></tr>" % ("<br>".join("%s: %s" % (check["label"], _status(check["status"])) for check in _["checks"]) if others else _status(_["status"])), _["name"], (_["place"] or "-").replace("(custom) ", ""))
         out.append("</table>")
 
     settings = [("Tool", "%s (%s)" % (VERSION_STRING, SITE)), ("Started", time.strftime("%Y-%m-%d %H:%M:%S UTC", started))]
@@ -2481,6 +2845,8 @@ def createReport(workspace):
         settings.append(("Continued", "from an earlier scan of the same target, with what was already known about it"))
     if not direct:
         settings.append(("User-Agent", maskSecrets(workspace.options["agent"]) if workspace.options.get("agent") else "of a random browser" if workspace.options.get("randomAgent") or model["bypass"] else DEFAULT_USER_AGENT))
+        if others:
+            settings.append(("Looked for", ", ".join(FLAWS[_["engine"]]["name"] for _ in model["looks"])))
         settings.append(("Level and risk", "%s of 5, %s of 3" % (workspace.options.get("level") or defaults.level, workspace.options.get("risk") or defaults.risk)))
         settings.extend((label, workspace.options[dest]) for label, dest in (("Only parameters", "testParameter"), ("Techniques", "technique"), ("Tamper scripts", "tamper")) if workspace.options.get(dest))
         if model["bypass"].get("tamper"):
@@ -2495,7 +2861,7 @@ def createReport(workspace):
         if MASK in command:
             _add('<p class="muted">Replace %s with the real values.</p>', MASK)
 
-    out.append('</main><footer class="end"><div class="logo">%s</div><div><b>sqlmap</b> is an open source penetration testing tool for detecting and exploiting SQL injection flaws, developed since 2006.<br><a href="%s">%s</a></div></footer></div></body></html>\n' % (_icon("logo", 26), SITE, SITE))
+    out.append('</main><footer class="end"><div class="logo">%s</div><div><b>sqlmap</b> is an open source penetration testing tool for detecting and exploiting SQL injection and similar flaws, developed since 2006.<br><a href="%s">%s</a></div></footer></div></body></html>\n' % (_icon("logo", 26), SITE, SITE))
 
     return "\n".join(out)
 
@@ -2586,9 +2952,9 @@ class Engine(object):
     def command(self, options):
         return buildCommand(self.groups, options)
 
-    def scan(self, options):
+    def scan(self, options, looks=None):
         """
-        Creates a new workspace and starts the initial run
+        Creates a new workspace and starts the initial run, followed by one for each of the other wanted kinds of flaws
         """
 
         options = normalizeOptions(self.groups, options)
@@ -2598,6 +2964,11 @@ class Engine(object):
 
         _splitUrl(options.get("url"))                                      # Note: otherwise state of all workspaces would become unavailable
 
+        looks = [_ for _ in FLAWS if _ in (looks or [getEngine(options)])] or [SQL]
+        options = dict((_, options[_]) for _ in options if _ not in NONSQL_TECHNIQUES)
+        if looks[0] != SQL and not options.get("direct"):
+            options[looks[0]] = True
+
         workspace = Workspace(self, options)
         # Note: by default, all other URLs of the same host would be skipped after the first injectable one
         answers = {"answers": ",".join(_ for _ in (options.get("answers"), "skip further tests=N") if _)} if options.get("bulkFile") else {}
@@ -2606,7 +2977,10 @@ class Engine(object):
         if not workspace.multiple and not options.get("direct"):
             workspace.overview = [_ for _ in OVERVIEW_OPTIONS if base.pop(_, None)]
 
-        workspace.add("scan", "Scan", answers, base=base)
+        workspace.add("scan", "Scan" if getEngine(options) == SQL else "Looking for %s" % FLAWS[getEngine(options)]["name"], answers, base=base)
+        if not options.get("direct"):
+            for engine in looks[1:]:
+                workspace.check(engine)
         self.workspaces.append(workspace)
 
         return workspace
@@ -2637,7 +3011,7 @@ class Engine(object):
 
         options.update(OVERVIEW_OPTIONS)
 
-        return self.scan(options)
+        return self.scan(options, [_.get("engine") or SQL for _ in target["injections"]])
 
     def get(self, id_):
         for workspace in self.workspaces:

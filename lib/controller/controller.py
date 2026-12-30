@@ -579,8 +579,8 @@ def start():
                 from lib.utils.paraminer import mineParameters
                 mineParameters()
 
-            if any(conf.get(_) for _ in NONSQL_TECHNIQUES) and (conf.reportJson or conf.resultsFile):
-                singleTimeWarnMessage("'--report-json'/'--results-file' do not (yet) capture non-SQL technique (%s) findings, which are reported on the console only" % '/'.join("--%s" % _ for _ in NONSQL_TECHNIQUES))
+            if any(conf.get(_) for _ in NONSQL_TECHNIQUES) and conf.resultsFile:
+                singleTimeWarnMessage("'--results-file' does not (yet) capture non-SQL technique (%s) findings (Note: option '--report-json' does)" % '/'.join("--%s" % _ for _ in NONSQL_TECHNIQUES))
 
             if conf.graphql:
                 from lib.techniques.graphql.inject import graphqlScan

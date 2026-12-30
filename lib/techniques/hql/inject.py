@@ -17,20 +17,22 @@ from lib.core.data import conf
 from lib.core.data import logger
 from lib.core.enums import CUSTOM_LOGGING
 from lib.core.enums import PLACE
-from lib.utils.nonsql import InconclusiveError
-from lib.utils.nonsql import INCONCLUSIVE_MARK
-from lib.utils.nonsql import userDecision
-from lib.utils.nonsql import resolveBit
-from lib.utils.nonsql import sqlErrorPresent
-from lib.utils.nonsql import stripReflection
 from lib.utils.nonsql import blockedStatus
-from lib.utils.nonsql import evaluated
 from lib.utils.nonsql import customPostOriginalValue
 from lib.utils.nonsql import customPostPayload
+from lib.utils.nonsql import evaluated
+from lib.utils.nonsql import INCONCLUSIVE_MARK
+from lib.utils.nonsql import InconclusiveError
 from lib.utils.nonsql import ratio as _ratio
-from lib.utils.nonsql import twinOperands
-from lib.utils.nonsql import userOracleActive
+from lib.utils.nonsql import reportFinding
+from lib.utils.nonsql import reportRecords
+from lib.utils.nonsql import resolveBit
 from lib.utils.nonsql import skipParameter
+from lib.utils.nonsql import sqlErrorPresent
+from lib.utils.nonsql import stripReflection
+from lib.utils.nonsql import twinOperands
+from lib.utils.nonsql import userDecision
+from lib.utils.nonsql import userOracleActive
 from lib.core.settings import HQL_CHAR_MAX
 from lib.core.settings import HQL_CHAR_MIN
 from lib.core.settings import HQL_COMMON_ENTITIES
@@ -501,26 +503,6 @@ def _inferValue(truth, entity, attribute, pin, after=None, maxLen=HQL_MAX_LENGTH
     return "".join(chars)
 
 
-def _grid(columns, rows):
-    columns = [getUnicode(_) for _ in columns]
-    rows = [[getUnicode(_) for _ in row] for row in rows]
-
-    widths = []
-    for index, column in enumerate(columns):
-        width = len(column)
-        for row in rows:
-            if index < len(row):
-                width = max(width, len(getUnicode(row[index])))
-        widths.append(width)
-
-    separator = "+-" + "-+-".join("-" * _ for _ in widths) + "-+"
-
-    def line(cells):
-        return "| " + " | ".join((getUnicode(cells[index]) if index < len(cells) else "").ljust(widths[index]) for index in xrange(len(columns))) + " |"
-
-    return "\n".join([separator, line(columns), separator] + [line(row) for row in rows] + [separator])
-
-
 def _dumpEntity(oracle, place, parameter, entity):
     """Enumerate an entity's mapped attributes and blindly dump all of its rows."""
 
@@ -573,7 +555,7 @@ def _dumpEntity(oracle, place, parameter, entity):
         partial = True                              # a truncated cap is NOT a complete dump
 
     completeness = ", partial due to aborted row enumeration" if partial else ""
-    conf.dumper.singleString("HQL: %s parameter '%s' entity '%s' (%d record%s%s, ordered by %s):\n%s" % (place, parameter, entity, len(rows), "s" if len(rows) != 1 else "", completeness, pin, _grid(columns, rows)))
+    reportRecords("HQL: %s parameter '%s' entity '%s' (%d record%s%s, ordered by %s)" % (place, parameter, entity, len(rows), "s" if len(rows) != 1 else "", completeness, pin), entity, columns, rows, completeness.strip(", ") or None)
 
 
 def hqlScan():
@@ -638,7 +620,7 @@ def hqlScan():
                 # report the finding WITHOUT dumping (never fabricate entity/field data)
                 logger.info("%s parameter '%s' is vulnerable to HQL injection (back-end: '%s'%s), but "
                             "data extraction is disabled (true and false responses are not reliably distinguishable)" % (place, parameter, backend, ", entity: '%s'" % entity if entity else ""))
-                conf.dumper.singleString("---\nParameter: %s (%s)\n    Type: HQL injection\n    Title: HQL boolean-based blind (extraction unavailable)\n    Payload: %s=%s\n---" % (parameter, place, parameter, payload))
+                reportFinding(parameter, place, "HQL injection", "HQL boolean-based blind (extraction unavailable)", payload, backend)
                 continue
             logger.info("%s parameter '%s' is vulnerable to HQL injection (back-end: '%s'%s)" % (place, parameter, backend, ", entity: '%s'" % entity if entity else ""))
             slots.append(Slot(place=place, parameter=parameter, backend=backend,
@@ -655,7 +637,7 @@ def hqlScan():
         return
 
     for slot in slots:
-        conf.dumper.singleString("---\nParameter: %s (%s)\n    Type: HQL injection\n    Title: HQL boolean-based blind\n    Payload: %s=%s\n---" % (slot.parameter, slot.place, slot.parameter, slot.payload))
+        reportFinding(slot.parameter, slot.place, "HQL injection", "HQL boolean-based blind", slot.payload, slot.backend)
 
     # Blind extraction covers as much of the mapped model as reachable: the error-leaked
     # entity (if any) plus every common entity the boolean oracle confirms is mapped.

@@ -15,6 +15,7 @@ from _testutils import bootstrap
 bootstrap()
 
 import lib.techniques.ldap.inject as ldap
+from lib.utils.nonsql import grid
 
 # several setUps here write these conf keys without restoring them; snapshot/restore at the module
 # boundary so they can't leak into later test modules (order-dependent flakiness)
@@ -165,7 +166,7 @@ class TestGrid(unittest.TestCase):
     def test_grid_simple(self):
         cols = ["attr", "value"]
         rows = [("uid", "admin"), ("cn", "Admin User")]
-        output = ldap._grid(cols, rows)
+        output = grid(cols, rows)
         self.assertIn("attr", output)
         self.assertIn("uid", output)
         self.assertIn("admin", output)
@@ -173,13 +174,13 @@ class TestGrid(unittest.TestCase):
         self.assertIn("Admin User", output)
 
     def test_grid_empty(self):
-        output = ldap._grid(["a"], [])
+        output = grid(["a"], [])
         self.assertIn("a", output)
 
     def test_grid_single_row(self):
         cols = ["col"]
         rows = [("val",)]
-        output = ldap._grid(cols, rows)
+        output = grid(cols, rows)
         self.assertIn("col", output)
         self.assertIn("val", output)
 
@@ -361,7 +362,7 @@ class TestExtraction(unittest.TestCase):
 
 class TestDumpEntriesEmptyValue(unittest.TestCase):
     def test_confirmed_empty_attribute_is_not_marked_inconclusive(self):
-        saved = (ldap._enumerateEntryKeys, ldap._exists, ldap._dumpTable)
+        saved = (ldap._enumerateEntryKeys, ldap._exists, ldap.reportRecords)
         captured = {}
 
         class EmptyOracle(object):
@@ -371,10 +372,10 @@ class TestDumpEntriesEmptyValue(unittest.TestCase):
         try:
             ldap._enumerateEntryKeys = lambda oracle, builder: ("uid", ["u1"], False)
             ldap._exists = lambda oracle, builder, attr, constraint=None, exclusions=None: attr == "cn"
-            ldap._dumpTable = lambda title, columns, rows: captured.update(columns=columns, rows=rows)
+            ldap.reportRecords = lambda header, title, columns, rows, note=None: captured.update(columns=columns, rows=rows)
             dumped = ldap._dumpEntries(EmptyOracle(), ldap._ProbeBuilder(")"), "GET", "q")
         finally:
-            ldap._enumerateEntryKeys, ldap._exists, ldap._dumpTable = saved
+            ldap._enumerateEntryKeys, ldap._exists, ldap.reportRecords = saved
 
         self.assertTrue(dumped)
         self.assertIn("cn", captured["columns"])
@@ -386,10 +387,10 @@ class TestMultiValueDump(unittest.TestCase):
     the whole entry and mixes entries) - recover ONE matching value and label it honestly."""
 
     def setUp(self):
-        self._exists, self._infer, self._dumpTable = ldap._exists, ldap._inferAttribute, ldap._dumpTable
+        self._exists, self._infer, self._reportRecords = ldap._exists, ldap._inferAttribute, ldap.reportRecords
 
     def tearDown(self):
-        ldap._exists, ldap._inferAttribute, ldap._dumpTable = self._exists, self._infer, self._dumpTable
+        ldap._exists, ldap._inferAttribute, ldap.reportRecords = self._exists, self._infer, self._reportRecords
 
     def test_reports_one_value_and_never_excludes(self):
         captured = {}
@@ -400,7 +401,7 @@ class TestMultiValueDump(unittest.TestCase):
             exclusionsSeen.append(exclusions)
             return "cn=alice,dc=x" if attr == "member" else None
         ldap._inferAttribute = fakeInfer
-        ldap._dumpTable = lambda title, cols, rows: captured.update(title=title, cols=cols, rows=rows)
+        ldap.reportRecords = lambda header, title, cols, rows, note=None: captured.update(title=header, cols=cols, rows=rows)
 
         dumped = ldap._dumpMultiValues(object(), ldap._ProbeBuilder(")"), "GET", "q")
         self.assertTrue(dumped)

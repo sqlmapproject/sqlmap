@@ -19,18 +19,21 @@ from lib.core.common import urldecode
 from lib.core.common import urlencode
 from lib.core.compat import RecursionError
 from lib.core.convert import getUnicode
-from lib.utils.nonsql import userDecision
-from lib.utils.nonsql import sqlErrorPresent
 from lib.utils.nonsql import blockedStatus
 from lib.utils.nonsql import customPostOriginalValue
 from lib.utils.nonsql import customPostPayload
 from lib.utils.nonsql import evaluated
+from lib.utils.nonsql import INCONCLUSIVE_MARK
+from lib.utils.nonsql import InconclusiveError
 from lib.utils.nonsql import quote as _quote
 from lib.utils.nonsql import ratio as _ratio
+from lib.utils.nonsql import reportFinding
+from lib.utils.nonsql import reportRecords
+from lib.utils.nonsql import reportText
+from lib.utils.nonsql import sqlErrorPresent
 from lib.utils.nonsql import twinOperands
+from lib.utils.nonsql import userDecision
 from lib.utils.nonsql import userOracleActive
-from lib.utils.nonsql import InconclusiveError
-from lib.utils.nonsql import INCONCLUSIVE_MARK
 from thirdparty import six
 from lib.utils.nonsql import resolveBit
 from lib.utils.nonsql import stripReflection
@@ -1267,24 +1270,16 @@ def _records(page):
 
     return None
 
-def _grid(columns, rows):
-    """Renders (columns, rows) as a sqlmap-style ASCII table"""
-
-    widths = [max([len(columns[index])] + [len(row[index]) for row in rows if index < len(row)]) for index in xrange(len(columns))]
-    separator = '+' + '+'.join('-' * (width + 2) for width in widths) + '+'
-    line = lambda cells: "| " + " | ".join((cells[index] if index < len(cells) else "").ljust(widths[index]) for index in xrange(len(columns))) + " |"
-    return "\n".join([separator, line(columns), separator] + [line(row) for row in rows] + [separator])
-
 def _dumpInband(place, key, page):
     """Renders in-band records as a regular sqlmap-style table, or falls back to cleaned text"""
 
     parsed = _records(page)
     if parsed:
         columns, rows = parsed
-        conf.dumper.singleString("NoSQL: %s parameter '%s' in-band records [%d]:\n%s" % (place, key, len(rows), _grid(columns, rows)))
+        reportRecords("NoSQL: %s parameter '%s' in-band records [%d]" % (place, key, len(rows)), "Records", columns, rows)
     else:
         text = re.sub(r"\s+", " ", re.sub(r"(?s)<[^>]+>", " ", page)).strip()
-        conf.dumper.singleString("NoSQL: %s parameter '%s' in-band data: %s" % (place, key, text[:NOSQL_DUMP_LIMIT]))
+        reportText("NoSQL: %s parameter '%s' in-band data: " % (place, key), "Response", text[:NOSQL_DUMP_LIMIT])
 
 def nosqlScan():
     """Entry point for '--nosql': detects NoSQL injection (MongoDB/CouchDB operator, Lucene
@@ -1332,18 +1327,18 @@ def nosqlScan():
 
             # standard sqlmap-style injection-point summary (reproducible vector)
             if vector.bypass == '{"$ne": null}':
-                title, payload = "operator injection", "%s[$ne]=%s" % (key, NOSQL_SENTINEL)
+                title, name, value = "operator injection", "%s[$ne]" % key, NOSQL_SENTINEL
             elif vector.bypass == '*':
-                title, payload = "Lucene query_string injection", "%s=*" % key
+                title, name, value = "Lucene query_string injection", key, "*"
             elif vector.bypass:
                 context = "numeric" if vector.bypass[:1].isdigit() else "string"
-                title, payload = "boolean-based blind (%s)" % context, "%s=%s" % (key, vector.bypass)
+                title, name, value = "boolean-based blind (%s)" % context, key, vector.bypass
             elif vector.dump is not None:
-                title, payload = "time-based blind (server-side JavaScript $where)", "%s=' || (sleep loop) || '" % key
+                title, name, value = "time-based blind (server-side JavaScript $where)", key, "' || (sleep loop) || '"
             else:
-                title, payload = "error-based", "%s=%s'" % (key, _originalValue(place, parameter) or "1")
-            report = "---\nParameter: %s (%s)\n    Type: NoSQL injection\n    Title: %s %s\n    Payload: %s\n---" % (key, place, vector.dbms, title, payload)
-            conf.dumper.singleString(report)
+                title, name, value = "error-based", key, "%s'" % (_originalValue(place, parameter) or "1")
+            payload = "%s=%s" % (name, value)
+            reportFinding(key, place, "NoSQL injection", "%s %s" % (vector.dbms, title), value, vector.dbms, name=name)
 
             if vector.bypass:
                 # report the payload ACTUALLY tested (e.g. '[$ne]=<sentinel>'), not an idealized form
@@ -1375,7 +1370,7 @@ def nosqlScan():
                         logger.warning("the document dump is incomplete")
                     header = "documents" if len(rows) != 1 else "document"
                     tag = (" [%s]" % "; ".join(status)) if status else " [COMPLETE]"
-                    conf.dumper.singleString("NoSQL: %s parameter '%s' %s%s:\n%s" % (place, key, header, tag, _grid(columns, rows)))
+                    reportRecords("NoSQL: %s parameter '%s' %s%s" % (place, key, header, tag), "Documents", columns, rows, "; ".join(status) or None)
                     dumped, single = True, len(rows) == 1
 
             if (not dumped or single) and vector.template is not None:
@@ -1397,7 +1392,7 @@ def nosqlScan():
                     value = _extract(vector.template, vector.fetch, vector.lengthValue, vector.charValue,
                                      vector.truth, falseModel=vector.falseModel, tail=vector.tail)
                     if value is not None:
-                        conf.dumper.singleString("NoSQL: %s parameter '%s' -> %s" % (place, key, repr(value)))
+                        reportText("NoSQL: %s parameter '%s' -> " % (place, key), "Value of '%s'" % key, value, shown=repr(value))
                         dumped = True
 
             if not dumped:
