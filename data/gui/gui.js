@@ -11,10 +11,10 @@ const S = {
   token: null, groups: [], history: [], version: "", advisory: null,
   view: null,          // id of the opened workspace (null for the new scan)
   tab: "findings", state: { workspaces: [] }, active: null,
-  text: "", parsed: null, error: "", params: new Set(), manual: {}, overview: true, depth: 0,
+  text: "", parsed: null, done: "", error: "", params: new Set(), manual: {}, overview: true, depth: 0,
   db: null, table: null, open: {}, filter: "", columns: {}, where: {}, page: 0,
   job: null, follow: true, lines: [], sql: "", os: "", file: "", busy: {}, finished: "",
-  tampers: [], sort: {}, find: {}, files: {}, opened: {}, progress: {}, needle: "", problems: false,
+  tampers: [], sort: {}, find: {}, files: {}, opened: {}, progress: {}, needle: "", problems: false, pane: "", technique: {},
 };
 
 function h(tag, props, ...children) {
@@ -47,6 +47,25 @@ const ICONS = {
   clear: "M6 6l12 12M18 6L6 18",
   stop: "M7 7h10v10H7z",
   play: "M8 5l11 7-11 7z",
+  plus: "M12 5v14M5 12h14",
+  bug: "M8 9a4 4 0 0 1 8 0v6a4 4 0 0 1-8 0zM8 12H3.5M20.5 12H16M8 9L4.5 6.5M16 9l3.5-2.5M8 15l-3.5 3M16 15l3.5 3M12 11v8",
+  globe: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3 3 3.5 6 3.5 9s-.5 6-3.5 9c-3-3-3.5-6-3.5-9s.5-6 3.5-9z",
+  server: "M4 4h16v7H4zM4 13h16v7H4zM7.5 7.5h.5M7.5 16.5h.5M12 7.5h5M12 16.5h5",
+  user: "M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM4.5 20.5c.8-4 3.7-6 7.5-6s6.7 2 7.5 6",
+  bolt: "M13 3L5 13.5h6L10 21l9-11h-6.5z",
+  layers: "M12 3l9 5-9 5-9-5zM3 12.5l9 5 9-5M3 16.5l9 5 9-5",
+  flame: "M12 3c1 3.5 5.5 5.5 5.5 11a5.5 5.5 0 0 1-11 0c0-2 1-3.5 2-4.5 0 2 .8 3 2 3 .5-3-.5-6 1.5-9.5z",
+  speed: "M4 17a8.5 8.5 0 1 1 16 0M12 14.5l4-5M12 14v1",
+  list: "M9 6h11M9 12h11M9 18h11M4.5 6h.5M4.5 12h.5M4.5 18h.5",
+  gear: "M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4",
+  cookie: "M20.5 12.5A8.5 8.5 0 1 1 11.5 3.5c0 2.5 1.5 4 3.5 4 0 3 2 5 5.5 5zM9 9.5v.5M8 14.5v.5M13 15.5v.5",
+  lock: "M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3M12 14.5v2",
+  clock: "M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17zM12 7.5V12l3 2.5",
+  arrow: "M4 12h15M13.5 6.5L19 12l-5.5 5.5",
+  edit: "M4 20l1-4.5L16 4.5l3.5 3.5L8.5 19z",
+  copy: "M8 8h12v12H8zM16 8V4H4v12h4",
+  eye: "M2.5 12C5 7.5 8.5 5.5 12 5.5s7 2 9.5 6.5c-2.5 4.5-6 6.5-9.5 6.5S5 16.5 2.5 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
+  chip: "M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4",
   sun: "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M5 5l1.7 1.7M17.3 17.3L19 19M19 5l-1.7 1.7M6.7 17.3L5 19",
   moon: "M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z",
 };
@@ -57,6 +76,32 @@ function icon(name, size = 16) {
   path.setAttribute("d", ICONS[name]);
   el.append(path);
   return el;
+}
+
+// Marks the parts of an SQL statement
+const SQL_REGEX = /(--[^\n]*|\/\*[\s\S]*?\*\/)|('(?:[^'\\]|\\.)*'?|"(?:[^"\\]|\\.)*"?)|(\b0x[\da-f]+\b|\b\d+(?:\.\d+)?\b)|\b(select|from|where|and|or|not|union|all|null|order|group|by|having|limit|offset|case|when|then|else|end|as|in|is|like|between|exists|distinct|join|left|right|inner|on|insert|into|update|delete|set|values|create|drop|alter|table|waitfor|delay|exec|using|collate|rlike|elt|convert|concat|cast|count|sleep|benchmark|chr|char|ascii|substr|substring|mid|length|if|ifnull|coalesce|pg_sleep|md5|gtid_subset|extractvalue|updatexml)\b/gi;
+
+function sql(text) {
+  const out = [];
+  let last = 0;
+  for (const match of text.matchAll(SQL_REGEX)) {
+    out.push(text.slice(last, match.index), h("span", { class: match[1] ? "sql-comment" : match[2] ? "sql-text" : match[3] ? "sql-number" : "sql-word" }, match[0]));
+    last = match.index + match[0].length;
+  }
+  return [...out, text.slice(last)];
+}
+
+// Note: quote at the start of the payload closes the string of the original statement
+function markSql(text) {
+  const [prefix] = /^['")\s;]*/.exec(text);
+  return h("mark", {}, prefix, sql(text.slice(prefix.length)));
+}
+
+const DBMS_BADGES = [[/mariadb/i, "Ma", "mariadb"], [/mysql/i, "My", "mysql"], [/postgres/i, "Pg", "pgsql"], [/microsoft sql/i, "MS", "mssql"], [/oracle/i, "Or", "oracle"], [/sqlite/i, "Li", "sqlite"], [/db2/i, "D2", "db2"], [/clickhouse/i, "Ch", "clickhouse"]];
+
+function dbmsBadge(name) {
+  const [, label, type] = DBMS_BADGES.find(_ => _[0].test(name || "")) || [null, (name || "DB").slice(0, 2), "other"];
+  return h("span", { class: "dbms " + type, "aria-hidden": "true" }, label);
 }
 
 // Renders Markdown made by the switch '--proof' (NOTE: same subset as in renderMarkdown() of ui.py)
@@ -186,39 +231,106 @@ const refreshCommand = debounce(guard(async () => {
   if ($("command")) $("command").replaceChildren(...command.split(/ (?=--?[a-z])/).flatMap((_, i) => [i ? " " : "", h("span", {}, _)]));
 }), 120);
 
-const parse = debounce(async () => {
+const parseNow = async pasted => {
   const text = S.text;
   let parsed = null, error = "";
   if (text.trim()) {
     try { parsed = await api("parse", { text, options: S.manual }); } catch (ex) { error = ex.message; }
   }
   if (text !== S.text) return;
-  S.parsed = parsed; S.error = error; S.params.clear();
+  // Pasted request is spread over the fields, so that any part of it can be changed
+  if (pasted === true && parsed && ["curl", "request"].includes(parsed.kind) && parsed.options.url) {
+    const { url, ...rest } = parsed.options, kind = kindOf(parsed);
+    S.text = url; Object.assign(S.manual, rest); S.pane = rest.data ? "body" : "parameters";
+    if ($("paste")) { $("paste").value = url; grow($("paste")); }
+    toast("Filled in from the pasted " + kind);
+    return parseNow();
+  }
+  S.parsed = parsed; S.error = error; S.done = text;
+  for (const name of [...S.params]) if (!parsed || !parsed.parameters.some(_ => _.name === name)) S.params.delete(name);
   refreshComposer();
-}, 220);
+};
+const parse = debounce(parseNow, 220);
 
 function hasTarget() {
   const options = currentOptions();
   return ["url", "direct", "requestFile", "bulkFile", "logFile", "googleDork", "openApiFile"].some(_ => options[_]);
 }
 
+const kindOf = p => ({ url: "URL", curl: "cURL command", request: "HTTP request", command: "sqlmap command", config: "configuration file", direct: "direct connection", list: plural(p.count, "target") })[p.kind];
+
 function showUnder() {
-  const p = S.parsed;
+  const p = S.parsed, out = [];
   if (S.error) return h("span", { class: "muted" }, "Not there yet: " + S.error);
-  if (!p) return h("span", { class: "muted small" }, "Understands URLs (one or many), raw HTTP requests, \u201cCopy as cURL\u201d from the browser, sqlmap command lines and .conf files, and connection strings like mysql://user:pass@host:3306/db");
-  const kinds = { url: "URL", curl: "cURL", request: "HTTP request", command: "sqlmap command", config: "configuration", direct: "direct connection", list: plural(p.count, "target") };
-  const out = [h("div", { class: "row" }, h("span", { class: "badge accent" }, kinds[p.kind]), p.url && h("span", { class: "badge" }, p.method), h("span", { class: "mono grow ellipsis", title: p.url || "" }, p.url || p.options.direct || p.options.googleDork || ""))];
-  if (p.parameters.length)
-    out.push(h("div", { class: "row" }, h("span", { class: "small muted" }, "Test:"),
-      h("button", { class: "chip", "aria-pressed": String(!S.params.size), onclick: () => { S.params.clear(); refreshComposer(); } }, "all"),
-      p.parameters.map(({ place, name }) => h("button", { class: "chip", title: place + " parameter", "aria-pressed": String(S.params.has(name)), onclick: () => { S.params.has(name) ? S.params.delete(name) : S.params.add(name); refreshComposer(); } }, name))));
-  else if (p.url && !/\*/.test(p.url + (p.options.data || "")) && !p.options.data && !S.manual.data && !p.options.requestFile)
-    out.push(h("div", { class: "row small" }, h("span", { class: "muted" }, "No parameters in here. Want sqlmap to look for some?"),
-      [["forms", true, "In forms on the page"], ["crawlDepth", 2, "By crawling the site"], ["mineParams", true, "Hidden ones"]].map(([dest, value, label]) => h("label", { class: "check" }, h("input", { type: "checkbox", checked: !!S.manual[dest], onchange: e => setOption(dest, e.target.checked && value) }), label))));
+  if (!p) return h("div", { class: "accepts" }, [["globe", "URLs"], ["file", "Raw HTTP request"], ["terminal", "\u201cCopy as cURL\u201d"], ["logo", "sqlmap command or .conf"], ["data", "mysql://user:pass@host/db"]].map(([name, label]) => h("span", {}, icon(name, 15), label)));
+  if (p.kind !== "url") out.push(h("div", { class: "row" }, h("span", { class: "badge" }, kindOf(p)), h("span", { class: "mono grow ellipsis", title: p.url || "" }, p.url || p.options.direct || p.options.googleDork || "")));
   if (p.local.length) out.push(h("div", { class: "small CRITICAL" }, "Careful: " + p.local.join(", ") + " runs code on your own computer. Continue only if you trust the source of this."));
   if (p.ignored.length) out.push(h("div", { class: "small muted" }, "Left out, as it needs a terminal: " + p.ignored.join(", ")));
-  return h("div", { class: "stack" }, out);
+  return out.length ? h("div", { class: "stack" }, out) : null;
 }
+
+// Note: sqlmap accepts (literal) \\n as a separator too
+const headerLines = options => String(options.headers || "").split(/\\n|\r?\n/).map(_ => _.trim()).filter(_ => _.includes(":"));
+
+const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"];
+
+// Request consists of those pasted as a file too (e.g. having a multi-line body)
+function currentMethod(options) {
+  return String(options.method || (options.data ? "POST" : S.parsed && S.parsed.options.requestFile ? S.parsed.method : "GET")).toUpperCase();
+}
+
+function pickMethod(value) {
+  const hasBody = !!currentOptions().data;
+  setOption("method", value === (hasBody ? "POST" : "GET") ? "" : value);
+  if (value !== "GET" && value !== "DELETE" && !hasBody) { S.pane = "body"; refreshComposer(); $("body").focus(); }
+}
+
+function bodyKind(text) {
+  text = text.trim();
+  if (!text) return "";
+  if (/^[\[{]/.test(text)) { try { JSON.parse(text.replace(/\*/g, "")); return "JSON"; } catch (ex) { return "Looks like JSON, but isn't valid"; } }
+  return /^</.test(text) ? "XML" : /^--\S+[\r\n]/.test(text) ? "Multipart" : /^[^=\s]+=/.test(text) ? "Form" : "Raw";
+}
+
+// Note: values are taken over while typing, without redrawing (i.e. interrupting)
+function area(dest, id, placeholder, rows, after) {
+  return h("textarea", { id, class: "mono", rows, spellcheck: "false", autocomplete: "off", "aria-label": id, placeholder, value: dest === "headers" ? headerLines(currentOptions()).join("\n") : currentOptions()[dest] || "", oninput: e => { setOption(dest, e.target.value.trim() ? e.target.value : ""); if (after) after(e.target.value); },
+    onkeydown: e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); start(); } } });
+}
+
+const PANES = {
+  parameters: ["Parameters", "list", () => {
+    const p = S.parsed, values = {}, options = currentOptions();
+    if (!p || p.kind === "direct" || p.kind === "list") return h("p", { class: "muted" }, p ? "Nothing to pick in here." : "Parameters of the target will show up in here. Everything can be typed in by hand too.");
+    try { for (const [place, text] of [["GET", new URL(p.url).search.slice(1)], ["POST", options.data || ""]]) for (const [name, value] of new URLSearchParams(text)) values[place + name] = value; } catch (ex) { /* shown without values */ }
+    const structured = /^\s*[\[{<]/.test(options.data || ""), pick = name => {
+      const all = p.parameters.map(_ => _.name), chosen = new Set(S.params.size ? S.params : all);
+      chosen.has(name) ? chosen.delete(name) : chosen.add(name);
+      S.params = chosen.size && all.some(_ => !chosen.has(_)) ? chosen : new Set();
+      refreshComposer();
+    };
+    return [p.parameters.length > 0 && h("table", { class: "params" }, h("thead", {}, h("tr", {}, ["Test", "Name", "Value", "Sent in"].map(_ => h("th", {}, _)))), h("tbody", {}, p.parameters.map(({ place, name }) => h("tr", {},
+      h("td", {}, h("input", { type: "checkbox", "aria-label": "Test " + name, checked: !S.params.size || S.params.has(name), onchange: () => pick(name) })), h("td", { class: "mono" }, h("b", {}, name)), h("td", { class: "mono ellipsis" }, values[place + name] || ""), h("td", {}, h("span", { class: "badge" }, place === "GET" ? "URL" : "Body")))))),
+    structured && h("p", { class: "small muted" }, "Values inside of the body are found and tested automatically. To test only one of them, put a * after it."),
+    !p.parameters.length && !structured && !/\*/.test(p.url + (options.data || "")) && !p.options.requestFile && h("div", { class: "row" }, h("span", { class: "muted" }, "No parameters in here. Look for some:"),
+      [["forms", true, "in forms on the page"], ["crawlDepth", 2, "by crawling the site"], ["mineParams", true, "hidden ones"]].map(([dest, value, label]) => toggle(dest, label, value)))];
+  }],
+  body: ["Body", "edit", () => {
+    const kind = h("span", { class: "badge" }), update = text => { kind.textContent = bodyKind(text); kind.hidden = !text.trim(); };
+    update(currentOptions().data || "");
+    if (S.parsed && S.parsed.options.requestFile) return h("p", { class: "muted" }, "Taken as is from the pasted HTTP request.");
+    return [area("data", "body", "user=admin&pass=test     or     {\"user\": \"admin\"}     or     <xml>\u2026", 4, update), h("div", { class: "row small muted" }, kind, "Sent with the request. A body turns GET into POST.")];
+  }],
+  headers: ["Headers", "gear", () => [area("headers", "headers", "X-Api-Key: 1234\nX-Forwarded-For: 127.0.0.1", 4), h("p", { class: "small muted" }, "One per line.")]],
+  cookies: ["Cookies", "cookie", () => [area("cookie", "cookie", "PHPSESSID=\u2026; role=user", 2), h("p", { class: "small muted" }, "Copy them from your browser to scan as a logged in user.")]],
+  login: ["Login", "lock", () => {
+    const options = currentOptions(), type = h("select", { "aria-label": "Type", onchange: () => update() }, ["", "Basic", "Digest", "Bearer", "NTLM"].map(_ => h("option", { value: _, selected: String(options.authType || "").toLowerCase() === _.toLowerCase() }, _ || "None")));
+    const credentials = h("input", { id: "login", type: "text", class: "mono grow", spellcheck: "false", autocomplete: "off", "aria-label": "Credentials", value: options.authCred || "", oninput: () => update() });
+    const update = () => { credentials.disabled = !type.value; credentials.placeholder = type.value === "Bearer" ? "token" : type.value === "NTLM" ? "DOMAIN\\username:password" : "username:password"; setOption("authType", type.value); setOption("authCred", type.value ? credentials.value.trim() : ""); };
+    credentials.disabled = !options.authType; credentials.placeholder = "username:password";
+    return [h("div", { class: "row nowrap" }, type, credentials), h("p", { class: "small muted" }, "For HTTP authentication. If there is a login form, use the cookies of a logged in user instead.")];
+  }],
+};
 
 // Note: value is taken over once the field is left, as redrawing would otherwise interrupt the typing
 function field(dest, label, placeholder, clean) {
@@ -230,35 +342,43 @@ function toggle(dest, label, value = true) {
   return h("label", { class: "check" }, h("input", { type: "checkbox", checked: !!currentOptions()[dest], onchange: e => setOption(dest, e.target.checked && value) }), label);
 }
 
+function drawRequest(options) {
+  const p = S.parsed, method = currentMethod(options), usable = !p || !!p.url, pane = PANES[S.pane] ? S.pane : "parameters";
+  const filled = { parameters: p ? p.parameters.length : 0, body: options.data || (p && p.options.requestFile && !["GET", "HEAD"].includes(p.method)), headers: headerLines(options).length, cookies: options.cookie, login: options.authType };
+  paint($("method"), [method, usable], () => [...new Set([...METHODS, method])].map(_ => h("option", { value: _, selected: _ === method }, _)));
+  $("method").className = "method " + method.toLowerCase();
+  $("method").disabled = !usable || !!(p && p.options.requestFile);
+  paint($("panes"), [pane, filled], () => Object.entries(PANES).map(([name, [label, image]]) => h("button", { role: "tab", "aria-selected": String(name === pane), onclick: () => { S.pane = name; refreshComposer(); } }, icon(image, 15), label, typeof filled[name] === "number" && filled[name] > 0 ? h("span", { class: "count" }, filled[name]) : filled[name] && typeof filled[name] !== "number" ? h("span", { class: "dot on" }) : null)));
+  paint($("fields"), [pane, S.text, pane === "parameters" && [p, [...S.params], options.data, options.forms, options.crawlDepth, options.mineParams]], PANES[pane][2]);
+}
+
+const DEPTH_ICONS = ["bolt", "layers", "flame"];
+
 function refreshComposer() {
+  if (!$("settings")) return;
   const options = currentOptions();
-  paint($("under"), [S.parsed, S.error, [...S.params], S.manual, S.text === ""], showUnder);
-  paint($("settings"), [S.depth, S.overview, S.manual, S.parsed && S.parsed.options], () => {
+  $("start").disabled = !hasTarget();
+  paint($("under"), [S.parsed, S.error, S.text === ""], showUnder);
+  drawRequest(options);
+  paint($("settings"), [S.depth, S.overview, Object.assign({}, S.manual, { data: 0, headers: 0, cookie: 0, authType: 0, authCred: 0 }), S.parsed && S.parsed.options], () => {
     const seg = (items, current, pick) => h("div", { class: "seg" }, items.map(([label, value]) => h("button", { "aria-pressed": String(value === current), onclick: () => pick(value) }, label)));
     const level = Number(options.level || 1), risk = Number(options.risk || 1);
     const activeDepth = DEPTHS.findIndex(_ => (_[1].level || 1) === level && (_[1].risk || 1) === risk);
-    const custom = Object.keys(S.manual).filter(_ => S.manual[_] !== null && !["threads", "randomAgent", "tor", "forceSSL", "forms", "crawlDepth", "mineParams", "cookie", "proxy", "tamper"].includes(_));
+    const custom = Object.keys(S.manual).filter(_ => S.manual[_] !== null && !["threads", "randomAgent", "tor", "forceSSL", "forms", "crawlDepth", "mineParams", "cookie", "proxy", "tamper", "data", "method", "headers", "authType", "authCred"].includes(_));
     const tampers = String(options.tamper || "").split(",").filter(_ => _.trim());
+    const setting = (image, label, ...content) => h("div", { class: "setting" }, h("div", { class: "label" }, icon(image), label), h("div", { class: "row" }, content));
     return [
-      h("div", {}, "How thorough"),
-      h("div", { class: "stack" }, h("div", {}, seg(DEPTHS.map((_, i) => [_[0], i]), activeDepth, value => { S.depth = value; delete S.manual.level; delete S.manual.risk; if (S.parsed) { delete S.parsed.options.level; delete S.parsed.options.risk; } refreshComposer(); })), h("span", { class: "small muted" }, activeDepth >= 0 ? DEPTHS[activeDepth][2] : "Custom (level " + level + ", risk " + risk + ")")),
-      h("div", {}, "How fast"),
-      h("div", {}, seg([["Gentle", 1], ["Normal", 4], ["Fast", 10]], Number(options.threads || 1), value => setOption("threads", value === 1 ? "" : value))),
-      h("div", {}, "Connection"),
-      h("div", { class: "row", }, toggle("randomAgent", "Look like a browser"), toggle("tor", "Through Tor"), S.parsed && S.parsed.kind !== "direct" && (S.parsed.url || "").startsWith("http:") && toggle("forceSSL", "Use HTTPS")),
-      h("div", {}, "Logged in?"),
-      h("div", { class: "row" }, field("cookie", "Cookie", "Cookie from your browser, e.g. PHPSESSID=\u2026", _ => _.replace(/^cookie:\s*/i, ""))),
-      h("div", {}, "Proxy"),
-      h("div", { class: "row" }, field("proxy", "Proxy", "None. For Burp or ZAP use http://127.0.0.1:8080")),
-      h("div", {}, "Firewall in the way?"),
-      h("div", { class: "row" }, h("button", { onclick: () => openOptions("--tamper") }, tampers.length ? "Change\u2026" : "Disguise payloads\u2026"), h("span", { class: "small muted" }, tampers.length ? tampers.join(", ") : "Rewrites the payloads, so that a WAF doesn't recognize them")),
-      h("div", {}, "If vulnerable"),
-      h("label", { class: "check" }, h("input", { type: "checkbox", checked: S.overview, onchange: e => { S.overview = e.target.checked; for (const dest of Object.keys(OVERVIEW)) delete S.manual[dest]; refreshComposer(); } }), "Get the version, current user and list of databases"),
-      h("div", {}, "Everything else"),
-      h("div", { class: "row" }, h("button", { onclick: () => openOptions() }, "All options\u2026"), h("span", { class: "small muted" }, custom.length ? custom.length + " set: " + custom.map(flagOf).join(" ") : "Ctrl+K")),
+      h("div", { class: "depths" }, DEPTHS.map((_, i) => h("button", { class: "depth", "aria-pressed": String(activeDepth === i), onclick: () => { S.depth = i; delete S.manual.level; delete S.manual.risk; if (S.parsed) { delete S.parsed.options.level; delete S.parsed.options.risk; } refreshComposer(); } }, icon(DEPTH_ICONS[i], 20), h("b", {}, _[0]), h("span", { class: "small muted" }, _[2])))),
+      h("div", { class: "card settings" },
+        activeDepth < 0 && setting("search", "How thorough", h("span", {}, "Custom (level " + level + ", risk " + risk + ")")),
+        setting("speed", "Speed", seg([["Gentle", 1], ["Normal", 4], ["Fast", 10]], Number(options.threads || 1), value => setOption("threads", value === 1 ? "" : value))),
+        setting("globe", "Connection", toggle("randomAgent", "Look like a browser"), toggle("tor", "Through Tor"), S.parsed && S.parsed.kind !== "direct" && (S.parsed.url || "").startsWith("http:") && toggle("forceSSL", "Use HTTPS")),
+        setting("server", "Proxy", field("proxy", "Proxy", "For Burp or ZAP: http://127.0.0.1:8080")),
+        setting("proof", "Get past a WAF", h("button", { onclick: () => openOptions("--tamper") }, tampers.length ? "Change\u2026" : "Disguise payloads\u2026"), h("span", { class: "small muted" }, tampers.join(", "))),
+        setting("eye", "If vulnerable", h("label", { class: "check" }, h("input", { type: "checkbox", checked: S.overview, onchange: e => { S.overview = e.target.checked; for (const dest of Object.keys(OVERVIEW)) delete S.manual[dest]; refreshComposer(); } }), "Get version, user and databases")),
+        setting("gear", "Everything else", h("button", { onclick: () => openOptions() }, "All options\u2026"), h("span", { class: "small muted" }, custom.length ? custom.map(flagOf).join(" ") : "Ctrl+K"))),
     ];
   });
-  if ($("start")) $("start").disabled = !hasTarget();
   refreshCommand();
 }
 
@@ -268,6 +388,7 @@ function flagOf(dest) {
 }
 
 const start = guard(async () => {
+  if (S.done !== S.text) await parseNow();                             // Note: otherwise the target from before the last change could be scanned
   if (!hasTarget()) return;
   const { id } = await api("scan", { options: currentOptions() });
   S.tab = "findings";
@@ -276,13 +397,13 @@ const start = guard(async () => {
 });
 
 function reset(text, manual) {
-  S.text = text; S.parsed = null; S.error = ""; S.params.clear(); S.manual = manual || {}; S.depth = 0; S.overview = true;
+  S.text = S.done = text; S.pane = ""; S.parsed = null; S.error = ""; S.params.clear(); S.manual = manual || {}; S.depth = 0; S.overview = true;
 }
 
 function fill(text, manual) {
   reset(text, manual);
   show(null);
-  parse();
+  parseNow();
 }
 
 function edit(options) {
@@ -291,29 +412,28 @@ function edit(options) {
   for (const dest of Object.keys(OVERVIEW)) delete manual[dest];
   S.depth = Math.max(0, DEPTHS.findIndex(_ => (_[1].level || 1) === (manual.level || 1) && (_[1].risk || 1) === (manual.risk || 1)));
   if (S.depth || (!manual.level && !manual.risk)) { delete manual.level; delete manual.risk; }
-  S.text = ""; S.error = ""; S.params.clear(); S.manual = manual; S.parsed = null;
-  if (manual.url || manual.direct) { S.text = manual.url || manual.direct; delete manual.url; delete manual.direct; parse(); }
+  S.text = S.done = ""; S.pane = ""; S.error = ""; S.params.clear(); S.manual = manual; S.parsed = null;
+  if (manual.url || manual.direct) { S.text = manual.url || manual.direct; delete manual.url; delete manual.direct; parseNow(); }
   show(null);
 }
 
 function composer() {
-  const area = h("textarea", { id: "paste", spellcheck: "false", "aria-label": "Target", placeholder: "Paste a URL, HTTP request or cURL command\u2026", value: S.text,
-    oninput: e => { S.text = e.target.value; grow(e.target); parse(); },
-    onkeydown: e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); start(); } } });
+  const target = h("textarea", { id: "paste", rows: 1, spellcheck: "false", "aria-label": "Target", placeholder: "https://www.target.com/page.php?id=1", value: S.text,
+    oninput: e => { S.text = e.target.value; grow(e.target); parse(/^insertFromPaste/.test(e.inputType || "")); },
+    onkeydown: e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey || (!e.shiftKey && (/^\S*$/.test(S.text) || (S.parsed && S.done === S.text && !["request", "list"].includes(S.parsed.kind)))))) { e.preventDefault(); start(); } } });
   const el = h("div", { class: "composer" },
-    h("h1", {}, "What do you want to test?"),
-    h("div", { class: "paste" }, area, h("div", { class: "under" }, h("div", { class: "grow", id: "under" }), h("button", { class: "primary big", id: "start", title: "Ctrl+Enter", onclick: start }, icon("play"), "Start scan"))),
-    h("div", { class: "card settings", id: "settings" }),
-    h("div", { class: "command" }, h("code", { id: "command" }), h("button", { onclick: () => copy($("command").textContent, "Command") }, "Copy")),
-    h("p", { class: "small muted" }, "Only test what you have permission to test."),
-    S.history.length > 0 && h("section", {}, h("h2", {}, "Previous targets"), h("p", { class: "small muted" }, "What is already known about them is reused, so picking up where you left off is quick."),
-      h("table", { class: "list card" }, S.history.slice(0, 8).map(item => h("tr", {}, h("td", {}, h("button", { onclick: () => fill(item.url, item.data ? { data: item.data } : {}) },
-        h("span", { class: "mono grow ellipsis", title: item.url }, item.url), item.dumps > 0 && h("span", { class: "small" }, plural(item.dumps, "dumped table")), h("span", { class: "small muted" }, ago(item.time)))))))));
-  setTimeout(() => { grow(area); area.focus(); });
+    h("div", {}, h("h1", {}, "New scan"), h("p", { class: "muted" }, "Paste what you have, or fill it in. Only test what you have permission to test.")),
+    h("div", { class: "card request" },
+      h("div", { class: "urlbar" }, h("select", { id: "method", "aria-label": "HTTP method", onchange: e => pickMethod(e.target.value) }), target, h("button", { class: "primary big", id: "start", title: "Ctrl+Enter", onclick: start }, icon("play"), "Start scan")),
+      h("div", { class: "under", id: "under" }),
+      h("div", { class: "panes", id: "panes", role: "tablist" }), h("div", { class: "fields", id: "fields" })),
+    h("div", { class: "stack", id: "settings" }),
+    h("div", { class: "command" }, h("code", { id: "command" }), h("button", { onclick: () => copy($("command").textContent, "Command") }, icon("copy", 14), "Copy")));
+  setTimeout(() => { grow(target); target.focus(); });
   return el;
 }
 
-function grow(area) { area.style.height = "auto"; area.style.height = Math.max(84, area.scrollHeight) + "px"; }
+function grow(area) { area.style.height = "auto"; area.style.height = Math.min(400, Math.max(44, area.scrollHeight)) + "px"; }
 
 /* -------------------------------------------------------------- all options */
 
@@ -331,7 +451,7 @@ function openOptions(text) {
   search.focus();
 }
 
-function closeOptions() { $("drawer").hidden = true; refreshComposer(); }
+function closeOptions() { $("drawer").hidden = true; $("fields")._key = null; refreshComposer(); }
 
 function drawOptions() {
   const options = currentOptions();
@@ -379,17 +499,14 @@ function tamperPicker(value, change) {
 
 /* --------------------------------------------------------------- workspace */
 
-const TABS = [["findings", "Findings"], ["data", "Data"], ["sql", "SQL"], ["system", "System"], ["log", "Log"]];
+const TABS = [["findings", "Findings", "alert"], ["data", "Data", "data"], ["sql", "SQL", "sql"], ["system", "System", "terminal"], ["log", "Log", "list"]];
 
 const act = guard(async (kind, args) => { await api(S.view + "/action", Object.assign({ kind }, args)); await poll(); });
 
 function injectable() { return S.active && S.active.model.targets.some(_ => _.injections.length) || S.active && !!S.active.options.direct; }
 
 function workspace() {
-  return h("div", { class: "work" },
-    h("div", { class: "nav", role: "tablist" }, TABS.map(([id, label]) => h("button", { role: "tab", id: "tab-" + id, "aria-selected": String(S.tab === id), onclick: () => openTab(id) }, icon({ findings: "alert", system: "terminal", log: "table" }[id] || id), label)), h("span", { class: "grow" }),
-      h("button", { class: "plain small", onclick: () => edit(S.active.options) }, "Edit and scan again")),
-    h("div", { class: "pane", id: "pane" }, { findings: () => h("div", { class: "page", id: "findings" }), data: dataView, sql: sqlView, system: systemView, log: logView }[S.tab]()));
+  return h("div", { class: "pane", id: "pane" }, { findings: () => h("div", { class: "page", id: "findings" }), data: dataView, sql: sqlView, system: systemView, log: logView }[S.tab]());
 }
 
 function updateWorkspace() {
@@ -434,6 +551,69 @@ function openTab(tab, focus) {
   if (focus && $(focus)) $(focus).focus();
 }
 
+function methodOf(options, target) { return String(options.method || (target.data ? "POST" : "GET")).toUpperCase(); }
+
+// Shows how the attacker gets to the data
+function attackPath(model, options, target) {
+  const info = model.info, injections = target.injections, names = [...new Set(injections.map(_ => _.parameter || _.place))], ways = new Set(injections.flatMap(_ => (_.data || []).map(x => x.technique))).size;
+  const tables = Object.values(model.tables).reduce((all, _) => all + Object.keys(_).length, 0);
+  const [technology, ...others] = (info.TECHNOLOGY || info.HOSTNAME || "Application").split(", ").sort((a, b) => /^(apache|nginx|microsoft iis|litespeed|caddy)/i.test(b) - /^(apache|nginx|microsoft iis|litespeed|caddy)/i.test(a));
+  let path = target.url;
+  try { path = new URL(target.url).pathname; } catch (ex) { /* shown as is */ }
+  const step = (kind, image, label, name, note) => h("li", { class: "step " + kind }, h("span", { class: "node" }, image), h("span", { class: "small muted" }, label), h("b", { class: "ellipsis", title: name }, name), h("span", { class: "small muted ellipsis", title: note || "" }, note || "\u00a0"));
+  return h("section", { class: "card" }, h("h2", {}, "Attack path"), h("ol", { class: "path" },
+    step("", icon("user", 24), "Attacker", methodOf(options, target) + " request", path),
+    step("bad", icon("bug", 24), "Vulnerable parameter", names.join(", "), plural(ways, "technique")),
+    step("", icon("server", 24), "Web server", technology, [...others, info.OS].filter(_ => _).join(", ")),
+    step("", dbmsBadge(info.DBMS), "Database server", (info.DBMS || "DBMS").replace(/ [<>=].*/, "") + (info.BANNER && info.BANNER.length < 16 ? " " + info.BANNER : ""), info.CURRENT_USER),
+    step(info.IS_DBA ? "bad" : "", icon("data", 24), "Within reach", model.dbs.length ? plural(model.dbs.length, "database") + (tables ? ", " + plural(tables, "table") : "") : info.CURRENT_DB || "Data", info.IS_DBA ? "administrator" : info.IS_DBA === false ? "limited account" : "")));
+}
+
+// Request with the payload in place (null if that place can't be shown). NOTE: not encoded, for the sake of readability
+function injectedRequest(target, injection, payload, options) {
+  let url;
+  try { url = new URL(target.url); } catch (ex) { return null; }
+  const decode = _ => { try { return decodeURIComponent(_.replace(/\+/g, " ")); } catch (ex) { return _; } };
+  const place = injection.place, parts = { query: decode(url.search.slice(1)), cookie: options.cookie || "", body: target.data || "" };
+  const part = place === "GET" ? "query" : /POST$/.test(place) ? "body" : place === "Cookie" ? "cookie" : /^(User-Agent|Referer|Host)$/.test(place) ? "header" : null;
+  if (!part) return null;
+
+  // Only what differs from the original request is marked
+  const original = part === "body" ? (/^\s*[\[{<]/.test(parts.body) ? parts.body : decode(parts.body)) : parts[part] || "";
+  let head = 0, tail = 0;
+  while (head < original.length && original[head] === payload[head]) head++;
+  while (tail < original.length - head && original[original.length - 1 - tail] === payload[payload.length - 1 - tail]) tail++;
+  const marked = [payload.slice(0, head), markSql(payload.slice(head, payload.length - tail)), payload.slice(payload.length - tail)];
+  const name = _ => h("span", { class: "header" }, _ + ": "), line = (...content) => h("div", {}, content), headers = headerLines(options);
+  const type = /^\s*[\[{]/.test(parts.body) ? "application/json" : /^\s*</.test(parts.body) ? "application/xml" : "application/x-www-form-urlencoded";
+
+  // Note: it ends up in screenshots, while the session of the tester has no place in a report
+  const masked = text => h("span", { title: "Masked, so that it can be safely put into a report" }, text.replace(/=[^;]*/g, "=\u2022\u2022\u2022\u2022"));
+  const secret = _ => /^(authorization|x-api-key|.*token)$/i.test(_.split(":")[0].trim());
+
+  // The same thing, but ready to be run
+  const quote = _ => "'" + _.replace(/'/g, "'\\''") + "'", encode = _ => encodeURI(_).replace(/#/g, "%23").replace(/\+/g, "%2B").replace(/'/g, "%27");
+  const method = methodOf(options, target), body = part === "body" ? payload : target.data;
+  const curl = ["curl " + quote(url.origin + url.pathname + (part === "query" ? "?" + encode(payload) : url.search)), method !== (body ? "POST" : "GET") && "-X " + quote(method), ...headers.map(_ => "-H " + quote(_)), part === "header" && "-H " + quote(place + ": " + payload),
+    (part === "cookie" || options.cookie) && "-b " + quote(part === "cookie" ? payload : options.cookie), body && type !== "application/x-www-form-urlencoded" && !headers.some(_ => /^content-type:/i.test(_)) && "-H " + quote("Content-Type: " + type), body && "--data-raw " + quote(part === "body" && type === "application/x-www-form-urlencoded" ? encode(body) : body)].filter(_ => _).join(" ");
+
+  return { curl, lines: [line(h("span", { class: "verb" }, method), " " + url.pathname, part === "query" ? ["?", marked] : parts.query && "?" + parts.query, h("span", { class: "header" }, " HTTP/1.1")), place !== "Host" && line(name("Host"), url.host),
+    headers.map(_ => line(name(_.split(":")[0]), secret(_) ? "\u2022\u2022\u2022\u2022" : _.slice(_.indexOf(":") + 1).trim())), part === "header" && line(name(place), marked), (part === "cookie" || options.cookie) && line(name("Cookie"), part === "cookie" ? marked : masked(options.cookie)),
+    body && !headers.some(_ => /^content-type:/i.test(_)) && line(name("Content-Type"), type), body && [line("\u00a0"), line(part === "body" ? marked : body)]] };
+}
+
+const placeName = _ => (_ || "").replace(/^\(custom\) /, "");
+const TECHNIQUE_ICONS = [[/boolean/i, "eye"], [/error/i, "alert"], [/union/i, "layers"], [/time/i, "clock"], [/stacked/i, "list"]];
+
+function finding(target, injection, options) {
+  const ways = injection.data || [], key = [S.view, target.url, injection.place, injection.parameter].join("\0"), current = ways[S.technique[key]] || ways[0], request = current && current.payload && injectedRequest(target, injection, current.payload, options);
+  return h("div", { class: "card finding" },
+    h("header", {}, h("span", { class: "mark" }, icon("bug", 18)), h("h2", {}, "Parameter ", h("code", {}, injection.parameter || "-")), h("span", { class: "badge" }, placeName(injection.place)), h("span", { class: "grow" }), h("span", { class: "small muted" }, "exploitable in " + plural(ways.length, "way"))),
+    h("div", { class: "ways", role: "tablist" }, ways.map((_, i) => h("button", { role: "tab", "aria-selected": String(_ === current), title: _.title, onclick: () => { S.technique[key] = i; $("findings")._key = null; updateFindings(); } }, icon((TECHNIQUE_ICONS.find(x => x[0].test(_.technique)) || [null, "sql"])[1], 15), _.technique[0].toUpperCase() + _.technique.slice(1)))),
+    current && h("div", { class: "evidence" }, h("p", { class: "small muted" }, current.title), h("div", { class: "http" }, h("div", { class: "code" }, request ? request.lines : markSql(current.payload || ""))),
+      h("div", { class: "row" }, h("button", { onclick: () => copy(current.payload, "Payload") }, icon("copy", 14), "Copy payload"), request && h("button", { title: "Properly encoded, hence can be run in a terminal", onclick: () => copy(request.curl, "Command") }, icon("terminal", 14), "Copy as cURL"), h("span", { class: "small muted" }, "Marked part is what sqlmap has added."))));
+}
+
 function updateFindings() {
   const { model, multiple, jobs, options, log } = S.active;
   const scan = jobs[0], busy = ["queued", "running", "stopping"].includes(scan.status), proving = working("proof"), title = S.state.workspaces.find(_ => _.id === S.view).title;
@@ -443,22 +623,25 @@ function updateFindings() {
     const names = found.length === 1 ? found[0].injections.map(_ => _.parameter || _.place).filter((_, i, all) => all.indexOf(_) === i) : [];
     const [state, badge, heading] = found.length ? ["bad", "Vulnerable", found.length > 1 ? "SQL injection in " + found.length + " targets" : "SQL injection in " + names.join(", ")]
       : direct ? ["good", "Connected", "Connected to " + (info.DBMS || "the database")] : busy ? ["busy", "Scanning", "Looking for a way in\u2026"] : scan.status === "stopped" ? ["", "Stopped", "Stopped before the end"]
-        : scan.status === "failed" ? ["", "Not finished", "The scan didn't work out"] : ["good", "Not vulnerable", "No SQL injection found"];
-    const hero = h("section", { class: "hero " + state }, h("div", { class: "mark" }, icon({ bad: "alert", good: "proof", busy: "search" }[state] || "stop", 30)), h("div", { class: "grow" }, h("span", { class: "verdict" }, badge), h("h1", {}, heading), h("p", { class: "mono muted" }, (model.targets.length === 1 && model.targets[0].url) || options.url || title)));
+        : scan.status === "failed" ? ["", "Not finished", "The scan didn't work out"] : ["good", "Nothing found", "No SQL injection found"];
+    const danger = found.length > 0, target = found[0] || model.targets[0] || { url: options.url || options.direct || title, data: options.data };
+    const hero = h("section", { class: "hero " + state }, h("div", { class: "mark" }, icon({ bad: "bug", good: "proof", busy: "search" }[state] || "stop", 30)), h("div", { class: "grow" }, h("h1", {}, heading), h("p", { class: "mono url" }, options.direct ? null : h("b", { class: "verb method " + methodOf(options, target).toLowerCase() }, methodOf(options, target)), (model.targets.length === 1 && target.url) || options.url || title),
+      h("div", { class: "row tags" }, danger ? [h("span", { class: "severity" }, info.IS_DBA ? "Critical" : "High"), S.advisory.classification.map(_ => h("span", { class: "badge" }, _)), model.proof && model.proof.proven && h("span", { class: "badge good" }, "Proven")] : h("span", { class: "badge " + (state === "bad" ? "" : state) }, badge))),
+      h("div", { class: "actions" }, !busy && h("button", { title: "One HTML file with the findings, proof and advice. Retrieved values are left out", onclick: guard(async () => save("sqlmap-" + slug(title) + ".html", (await api(S.view + "/report")).content, "text/html")) }, icon("download"), "Save report"),
+        h("button", { class: "plain", onclick: () => edit(options) }, icon("edit"), "Edit and rescan")));
 
-    const facts = [["DBMS", info.DBMS], ["Version", info.BANNER], ["User", info.CURRENT_USER], ["Administrator", info.IS_DBA === undefined ? null : info.IS_DBA ? "yes" : "no"], ["Database", info.CURRENT_DB], ["Host name", info.HOSTNAME], ["Operating system", info.OS], ["Web technology", info.TECHNOLOGY], ["Protection", info.WAF ? "WAF/IPS detected" : null]].filter(_ => _[1]);
-    if (facts.length) aside.push(h("section", { class: "card" }, h("h2", {}, "Target"), h("dl", { class: "facts" }, facts.map(([name, value]) => h("div", {}, h("dt", {}, name), h("dd", {}, value))))));
+    const facts = [["data", "DBMS", info.DBMS], ["chip", "Version", info.BANNER], ["user", "User", info.CURRENT_USER], ["key", "Administrator", info.IS_DBA === undefined ? null : info.IS_DBA ? "yes" : "no"], ["table", "Database", info.CURRENT_DB], ["server", "Host name", info.HOSTNAME], ["terminal", "Operating system", info.OS], ["globe", "Web technology", info.TECHNOLOGY], ["proof", "Protection", info.WAF ? "WAF/IPS detected" : null]].filter(_ => _[2]);
+    if (facts.length) aside.push(h("section", { class: "card" }, h("h2", {}, "Target"), h("dl", { class: "facts" }, facts.map(([image, name, value]) => h("div", {}, icon(image), h("dt", {}, name), h("dd", { class: name === "Administrator" && info.IS_DBA ? "danger" : null }, value))))));
 
-    if (!busy) aside.push(h("section", { class: "card" }, h("h2", {}, "Report"), h("div", { class: "stack pad" }, h("p", { class: "small muted" }, "One HTML file with the findings" + (model.proof ? ", proof" : "") + " and advice. Retrieved values are left out."),
-      h("button", { onclick: guard(async () => save("sqlmap-" + slug(title) + ".html", (await api(S.view + "/report")).content, "text/html")) }, icon("download"), "Save report"))));
+    if (danger && !multiple && !busy) out.push(attackPath(model, options, target));
 
     if (progress) out.push(h("section", { class: "stack" }, !multiple && !options.direct && h("ol", { class: "steps" }, STAGES.map(([name], i) => h("li", { class: i < progress.stage ? "done" : i === progress.stage ? "now" : "" }, h("span", { class: "bullet" }, i < progress.stage ? icon("check", 12) : i + 1), name))),
       progress.found.length > 0 && h("div", { class: "card" }, h("h2", {}, "Found so far"), progress.found.map(([parameter, name]) => h("div", { class: "hit" }, h("span", { class: "badge bad" }, parameter), h("span", { class: "small" }, name))))));
 
     if (usable) {
-      const admin = info.IS_DBA === false ? "Needs an administrator" : null, tile = (name, label, note, action, extra) => h("button", Object.assign({ class: "tile", onclick: action }, extra), icon(name, 22), h("b", {}, label), h("span", { class: "small muted" }, note));
+      const admin = info.IS_DBA === false ? "Needs an administrator" : null, tile = (name, label, note, action, extra) => h("button", Object.assign({ class: "tile do-" + name, onclick: action }, extra), h("span", { class: "mark" }, icon(name, 20)), h("b", {}, label), h("span", { class: "small muted" }, note));
       out.push(h("section", { class: "tiles" },
-        tile("data", "Browse data", model.dbs.length ? plural(model.dbs.length, "database") + " within reach" : "Databases, tables, rows", () => openTab("data"), { class: "tile main" }),
+        tile("data", "Browse data", model.dbs.length ? plural(model.dbs.length, "database") + " within reach" : "Databases, tables, rows", () => openTab("data")),
         tile("key", "Password hashes", admin || "Of the DBMS users, with cracking", () => { act("passwords"); openTab("system"); }),
         tile("sql", "Run SQL", "Any query you like", () => openTab("sql", "sql")),
         tile("file", "Read files", admin || "From the server's disk", () => openTab("system", "file")),
@@ -473,9 +656,7 @@ function updateFindings() {
 
     for (const target of found) out.push(h("section", { class: "stack" },
       multiple && h("div", { class: "row" }, h("h2", { class: "mono grow ellipsis" }, target.url), h("button", { class: "primary", onclick: guard(async () => show((await api(S.view + "/explore", { index: model.targets.indexOf(target) })).id)) }, "Explore this one")),
-      target.injections.map(injection => h("div", { class: "card" },
-        h("header", {}, h("b", { class: "mono" }, injection.parameter || "-"), h("span", { class: "badge" }, injection.place), h("span", { class: "grow" }), h("span", { class: "small muted" }, "works in " + plural((injection.data || []).length, "way"))),
-        (injection.data || []).map(_ => h("div", { class: "tech" }, h("b", {}, _.technique), h("span", { class: "small muted" }, _.title), h("button", { title: "Copy the payload", onclick: () => copy(_.payload, "Payload") }, "Copy"), h("code", {}, _.payload)))))));
+      target.injections.map(injection => finding(target, injection, options))));
 
     if (model.proof) out.push(h("div", { class: "entry" }, h("header", {}, h("span", { class: "badge " + (model.proof.proven ? "good" : "bad") }, model.proof.proven ? "proven" : "not proven"), h("b", { class: "grow" }, "Proof of exploitation"),
       jobs.some(_ => _.kind === "proof") && h("button", { class: "plain small", title: "Raw requests and responses, ready to be replayed elsewhere", onclick: guard(async () => save("sqlmap-" + slug(title) + "-http.txt", (await api(S.view + "/traffic")).content, "text/plain")) }, "Save HTTP traffic"),
@@ -495,7 +676,7 @@ function updateFindings() {
         h("button", { onclick: () => edit(options) }, "Change options"), h("button", { class: "plain", onclick: () => { S.job = scan.id; openTab("log"); } }, "See the log"))));
     }
 
-    if (model.audit.length && !busy) out.push(h("section", { class: "card" }, h("h2", {}, "What was tested"), model.audit.map(_ => h("div", { class: "audit" }, h("b", { class: "mono ellipsis", title: _.name }, _.name), h("span", { class: "small muted" }, _.place), h("span", { class: "small " + _.status }, AUDIT[_.status]),
+    if (model.audit.length && !busy) out.push(h("section", { class: "card" }, h("h2", {}, "What was tested"), model.audit.map(_ => h("div", { class: "audit" }, h("b", { class: "mono ellipsis", title: _.name }, _.name), h("span", { class: "small muted" }, placeName(_.place)), h("span", { class: "small " + _.status }, AUDIT[_.status]),
       _.status === "untested" && h("button", { title: "sqlmap stops at the first injectable parameter", onclick: guard(async () => show((await api("scan", { options: Object.assign({}, options, { testParameter: _.name }) })).id)) }, "Test it too")))));
     return [hero, h("div", { class: "columns" + (aside.length ? "" : " single") }, h("div", { class: "main" }, out), aside.length > 0 && h("aside", {}, aside))];
   });
@@ -513,6 +694,7 @@ function dataView() {
 const working = (kind, text) => S.active.jobs.some(_ => _.kind === kind && ["queued", "running"].includes(_.status) && (!text || _.label.includes(text)));
 // Shipped with the DBMS, hence rarely of any interest
 const SYSTEM_DBS = /^(information_schema|performance_schema|mysql|sys|pg_catalog|pg_toast|master|model|msdb|tempdb|system|xdb|ctxsys|mdsys|wmsys|outln|dbsnmp|appqossys|gsmadmin_internal|ordsys|orddata|olapsys|lbacsys|dvsys|audsys|sysibm|syscat|sysstat|systools|syspublic|rdb\$.*)$/i;
+const SENSITIVE = /pass|pwd|secret|token|session|credit|card|cvv|iban|ssn|salary|user|account|admin|member|customer|email|phone/i;
 const fullName = (db, table) => [db, table].filter(_ => _).join(".") || "current database";
 
 function updateData() {
@@ -542,7 +724,7 @@ function updateData() {
         h("span", { class: "arrow" }, open ? "\u25be" : "\u25b8"), icon("data", 14), h("span", { class: "ellipsis" }, dbLabel(db)), db && db === model.info.CURRENT_DB && h("span", { class: "badge accent" }, "current"), listed && h("span", { class: "count" }, Object.keys(tables).length)),
       open && loading && h("div", { class: "sub" }, "Loading\u2026"),
       open && !loading && names.map(name => h("button", { class: "item table" + (S.db === db && S.table === name ? " on" : ""), title: name, onclick: () => pick(db, name) },
-        icon("table", 14), h("span", { class: "ellipsis" }, name), h("span", { class: "count" }, tables[name].count === null ? "" : tables[name].count.toLocaleString()))),
+        icon("table", 14), h("span", { class: "ellipsis" }, name), SENSITIVE.test(name) && rank(db) !== 2 && h("span", { class: "hot", title: "Could hold sensitive data" }, icon("key", 13)), h("span", { class: "count" }, tables[name].count === null ? "" : tables[name].count.toLocaleString()))),
       open && !loading && (tables && names.length ? listed && Object.values(tables).some(_ => _.count === null) && h("div", { class: "sub" }, working("count", fullName(db)) ? "Counting rows\u2026" : h("button", { class: "link", onclick: () => act("count", { db }) }, "Count rows"))
         : h("div", { class: "sub" }, tables ? "No tables. " : "Nothing retrieved. ", h("button", { class: "link", onclick: () => act("tables", { db }) }, "Retry"), " or ", h("button", { class: "link", onclick: () => act("guess", { db }) }, "guess common names"))),
       open && listed && names.length > 0 && !needle && h("div", { class: "sub" }, working("dump", fullName(db)) ? "Getting everything\u2026" : h("button", { class: "link", title: "Retrieves all rows of all tables", onclick: () => { if (confirm("Get all rows of " + plural(names.length, "table") + " in " + dbLabel(db) + "? This can take long and leaves a lot of traces.")) act("dump", { db }); } }, "Get everything")),
@@ -691,21 +873,21 @@ function output(item) {
 
 function updateSql() {
   const examples = (QUERIES.find(_ => _[0].test(S.active.model.info.DBMS || "")) || [null, []])[1];
-  paint($("examples"), examples, () => examples.length > 0 && [h("span", { class: "small muted" }, "Try:"), examples.map(_ => h("button", { class: "chip", onclick: () => { S.sql = $("sql").value = _; $("sql").focus(); } }, _))]);
+  paint($("examples"), examples, () => examples.length > 0 && [h("span", { class: "small muted" }, "Try:"), examples.map(_ => h("button", { class: "chip", onclick: () => { S.sql = $("sql").value = _; $("sql").focus(); } }, sql(_)))]);
   updateHistory(["sql"]);
 }
 
 function updateHistory(kinds) {
   const items = S.active.model.history.filter(_ => kinds.includes(_.kind)).reverse();
   paint($("history"), [items, S.active.model.warnings, blocked(), items.map(_ => Object.keys(S.files[S.view + "/" + _.id] || {}))], () => blocked() ? h("p", { class: "muted" }, S.active.multiple ? "Pick one of the targets in Findings first." : "Available once the target turns out to be injectable.")
-    : items.map(item => { const warning = item.output === null && S.active.model.warnings.find(_ => _.id === item.id); return h("div", { class: "entry" }, h("header", {}, h("code", { class: "grow ellipsis", title: item.input }, item.input), item.output !== null && item.kind === "file" ? (S.files[S.view + "/" + item.id] || {}).bytes && h("button", { class: "plain small", onclick: () => save(item.input.split(/[\\/]/).pop() || "file", S.files[S.view + "/" + item.id].bytes, "application/octet-stream") }, "Save") : item.output !== null && h("button", { class: "plain small", onclick: () => copy([].concat(item.output).join("\n"), "Output") }, "Copy")), warning ? h("pre", { class: "CRITICAL" }, warning.message) : output(item)); }));
+    : items.map(item => { const warning = item.output === null && S.active.model.warnings.find(_ => _.id === item.id); return h("div", { class: "entry " + item.kind }, h("header", {}, icon({ sql: "sql", os: "terminal", file: "file" }[item.kind]), h("code", { class: "grow ellipsis", title: item.input }, item.kind === "sql" ? sql(item.input) : item.input), item.output !== null && item.kind === "file" ? (S.files[S.view + "/" + item.id] || {}).bytes && h("button", { class: "plain small", onclick: () => save(item.input.split(/[\\/]/).pop() || "file", S.files[S.view + "/" + item.id].bytes, "application/octet-stream") }, "Save") : item.output !== null && h("button", { class: "plain small", onclick: () => copy([].concat(item.output).join("\n"), "Output") }, "Copy")), warning ? h("pre", { class: "CRITICAL" }, warning.message) : output(item)); }));
 }
 
 const LISTS = { USERS: "Users", PASSWORDS: "Password hashes", PRIVILEGES: "Privileges", ROLES: "Roles", STATEMENTS: "Running statements", PROCEDURES: "Stored procedures", LINKS: "Database links", AUDIT: "Security audit", SEARCH: "Search results" };
 
 function systemView() {
   return h("div", { class: "page" },
-    h("div", { class: "stack" }, h("h2", {}, "Accounts"), h("div", { class: "row" }, h("button", { onclick: () => act("users") }, "Get users and privileges"), h("button", { onclick: () => act("passwords") }, "Get password hashes"), h("span", { class: "small muted" }, "Hashes are also tried against a wordlist, which can take a while.")), h("div", { class: "stack", id: "lists" })),
+    h("div", { class: "stack" }, h("h2", {}, "Accounts"), h("div", { class: "row" }, h("button", { onclick: () => act("users") }, icon("user"), "Get users and privileges"), h("button", { onclick: () => act("passwords") }, icon("key"), "Get password hashes"), h("span", { class: "small muted" }, "Hashes are also tried against a wordlist, which can take a while.")), h("div", { class: "stack", id: "lists" })),
     h("div", { class: "stack" }, h("h2", {}, "Read a file from the server"), prompt("file", "file", "File path", "Read", "/etc/passwd")),
     h("div", { class: "stack" }, h("h2", {}, "Run a command on the server"), prompt("os", "os", "Command", "Run", "id"), h("p", { class: "small muted" }, "Both need a privileged database user. For running a command sqlmap may leave a helper (e.g. a UDF or web shell) behind. For an interactive shell use --os-shell in a terminal.")),
     h("div", { class: "stack", id: "history" }));
@@ -762,13 +944,20 @@ function updateLog() {
 /* ------------------------------------------------------------------- shell */
 
 function drawTop() {
-  const dark = document.documentElement.dataset.theme === "dark";
-  paint($("top"), [S.state.workspaces, S.view, S.version, dark], () => [
-    h("div", { class: "brand" }, icon("logo", 20), h("b", {}, "sqlmap"), h("span", {}, S.version)),
-    h("nav", { class: "tabs", "aria-label": "Scans" }, h("div", { class: "tab" + (S.view === null ? " on" : "") }, h("button", { onclick: () => show(null) }, "+ New scan")),
-      S.state.workspaces.map(_ => h("div", { class: "tab" + (S.view === _.id ? " on" : "") }, h("button", { onclick: () => { if (S.view !== _.id) S.tab = "findings"; show(_.id); }, title: _.title }, h("span", { class: "dot" + (_.busy ? " busy" : _.vulnerable ? " vuln" : "") }), h("span", { class: "ellipsis" }, _.title, S.state.workspaces.filter(x => x.title === _.title).length > 1 && h("span", { class: "muted" }, _.path))),
-        h("button", { class: "x", "aria-label": "Close " + _.title, onclick: guard(async () => { if (_.busy && !confirm("This scan is still running. Stop and close it?")) return; await api(_.id + "/close"); if (S.view === _.id) show(null); else poll(); }) }, "\u00d7")))),
-    h("button", { class: "plain icononly", title: "Switch theme", "aria-label": "Switch theme", onclick: () => { document.documentElement.dataset.theme = dark ? "light" : "dark"; localStorage.setItem("theme", document.documentElement.dataset.theme); drawTop(); } }, icon(dark ? "sun" : "moon", 18)),
+  const dark = document.documentElement.dataset.theme === "dark", model = S.active && S.active.model;
+  const counts = model ? { findings: model.targets.reduce((all, _) => all + _.injections.length, 0), data: Object.values(model.tables).reduce((all, _) => all + Object.values(_).filter(x => x.loaded).length, 0), sql: model.history.filter(_ => _.kind === "sql").length } : {};
+  const same = title => S.state.workspaces.filter(_ => _.title === title).length > 1;
+  paint($("top"), [S.history, S.state.workspaces, S.view, S.tab, S.version, dark, counts], () => [
+    h("div", { class: "brand" }, h("span", { class: "mark" }, icon("logo", 20)), h("div", {}, h("b", {}, "sqlmap"), h("span", {}, S.version))),
+    h("button", { class: "new" + (S.view === null ? " on" : ""), onclick: () => show(null) }, icon("plus"), "New scan"),
+    h("nav", { class: "targets", "aria-label": "Scans" }, S.state.workspaces.length > 0 && h("div", { class: "caption" }, "Targets"),
+      S.state.workspaces.map(_ => h("div", { class: "target" + (S.view === _.id ? " on" : "") },
+        h("div", { class: "name" }, h("button", { onclick: () => { if (S.view !== _.id) S.tab = "findings"; show(_.id); }, title: _.title + (_.path || "") }, _.busy ? h("span", { class: "dot busy" }) : h("span", { class: "state " + (_.vulnerable ? "bad" : "") }, icon(_.vulnerable ? "bug" : "check", 14)), h("span", { class: "ellipsis" }, _.title, same(_.title) && h("span", { class: "muted" }, _.path))),
+          h("button", { class: "x", "aria-label": "Close " + _.title, onclick: guard(async () => { if (_.busy && !confirm("This scan is still running. Stop and close it?")) return; await api(_.id + "/close"); if (S.view === _.id) show(null); else poll(); }) }, icon("clear", 13))),
+        S.view === _.id && h("div", { class: "sections", role: "tablist" }, TABS.map(([id, label, image]) => h("button", { role: "tab", id: "tab-" + id, "aria-selected": String(S.tab === id), onclick: () => openTab(id) }, icon(image), label, counts[id] > 0 && h("span", { class: "count" + (id === "findings" ? " bad" : "") }, counts[id]))))))),
+    S.view === null && S.history.length > 0 && h("nav", { class: "previous", "aria-label": "Previous targets" }, h("div", { class: "caption", title: "What is already known about them is reused, so picking up where you left off is quick" }, "Previous targets"),
+      S.history.slice(0, 12).map(_ => { const [, host, path] = /^(?:\w+:\/\/)?([^\/?]*)(.*)$/.exec(_.url); return h("button", { title: _.url + (_.data ? "\n\n" + _.data : ""), onclick: () => fill(_.url, _.data ? { data: _.data } : {}) }, h("span", { class: "ellipsis" }, host, h("span", { class: "muted" }, path)), h("span", { class: "small muted" }, ago(_.time) + (_.dumps ? ", " + plural(_.dumps, "dumped table") : ""))); })),
+    h("button", { class: "theme", title: "Switch theme", "aria-label": "Switch theme", onclick: () => { document.documentElement.dataset.theme = dark ? "light" : "dark"; localStorage.setItem("theme", document.documentElement.dataset.theme); drawTop(); } }, icon(dark ? "sun" : "moon"), h("span", {}, dark ? "Light theme" : "Dark theme")),
   ]);
 }
 
@@ -786,6 +975,7 @@ function show(id) {
   S.view = id;
   $("view").replaceChildren(id === null ? composer() : workspace());
   if (id === null) { S.active = null; refreshComposer(); } else updateWorkspace();
+  drawTop();
   poll();
 }
 

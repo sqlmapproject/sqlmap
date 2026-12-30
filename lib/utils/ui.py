@@ -114,6 +114,7 @@ AUDIT_REGEXES = (
 
 # Explanation of the finding (used both in the interface and report)
 ADVISORY = {
+    "classification": ("CWE-89", "OWASP A05:2025 Injection"),
     "impact": "The value of this parameter becomes a part of an SQL statement. Anybody who can send such a request may be able to read everything that the application's database account can, and depending on its privileges also to change data, read files or run commands on the server.",
     "admin": "The account in use is a database administrator, so this is not limited to the data of this application.",
     "fix": (
@@ -125,7 +126,28 @@ ADVISORY = {
     "references": ("https://cwe.mitre.org/data/definitions/89.html", "https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html"),
 }
 
-REPORT_STYLE = "body{font:15px/1.55 system-ui,'Segoe UI',Roboto,sans-serif;color:#1d2126;max-width:900px;margin:40px auto;padding:0 24px}h1{font-size:26px;margin:0}h2{font-size:18px;margin:32px 0 8px}h3{font-size:15px;margin:20px 0 6px}h4{font-size:15px;margin:20px 0 6px}h5{font-size:14px;margin:18px 0 6px}h6{font-size:13px;margin:12px 0 6px;color:#666c75}code,pre{font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}pre{white-space:pre-wrap;background:#f3f3f0;padding:12px;border-radius:6px}table{border-collapse:collapse;width:100%}th,td{text-align:left;vertical-align:top;padding:6px 10px;border-bottom:1px solid #dcdad3}th{color:#666c75;font-weight:600}.muted{color:#666c75}@media print{body{margin:0}h3,h4,h5,h6,tr{break-inside:avoid}}"
+REPORT_STYLE = """
+*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+body{font:15px/1.55 system-ui,'Segoe UI',Roboto,sans-serif;color:#14171f;background:#f3f4f7;margin:0}
+main{max-width:960px;margin:0 auto;padding:0 24px 48px}
+header{background:#12151d;color:#e8ebf2;border-bottom:5px solid #ffb000;padding:32px 24px;margin-bottom:28px}
+header.vulnerable{border-color:#e5173f}
+header div{max-width:912px;margin:0 auto}
+header p{margin:6px 0 0}
+header .muted{color:#929bb0}
+h1{font-size:28px;line-height:1.25;margin:0}h2{font-size:20px;margin:36px 0 10px}h3{font-size:15px;margin:20px 0 6px;overflow-wrap:anywhere}h4{font-size:15px;margin:20px 0 6px}h5{font-size:14px;margin:18px 0 6px}h6{font-size:13px;margin:12px 0 6px;color:#5b6272}
+code,pre{font:13px/1.6 ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+pre{white-space:pre-wrap;background:#161a24;color:#dfe4ee;padding:14px 16px;border-radius:8px}
+table{border-collapse:separate;border-spacing:0;width:100%;background:#fff;border:1px solid #dfe2e9;border-radius:8px;margin:8px 0}
+th,td{text-align:left;vertical-align:top;padding:8px 14px;border-top:1px solid #dfe2e9}tr:first-child>*{border-top:0}
+th{color:#5b6272;font-weight:600}
+.payload{display:block;margin-top:6px;background:#161a24;color:#ffd766;padding:8px 12px;border-radius:6px}
+.badge{display:inline-block;font-size:13px;font-weight:600;background:#e6e9ef;border-radius:4px;padding:2px 9px;margin-right:6px}
+.severity{background:#e5173f;color:#fff}
+.injectable{color:#d0103a;font-weight:600}.clean{color:#0b7a4b}
+.muted{color:#5b6272}
+@media print{body{background:#fff}h2,h3{break-after:avoid}h4,h5,h6,tr{break-inside:avoid}}
+"""
 
 AUDIT_LABELS = {"injectable": "injectable", "clean": "not injectable", "skipped": "skipped", "incomplete": "not finished", "untested": "not tested"}
 
@@ -1337,11 +1359,13 @@ def createReport(workspace):
 
     _add('<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8"><title>SQL injection report: %s</title>', workspace.title)
     out.append("<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\"><style>%s</style></head><body>" % REPORT_STYLE)
+    out.append("<header%s><div>" % (' class="vulnerable"' if found else ""))
     _add("<h1>SQL injection report</h1><p><code>%s</code></p>", workspace.title)
-    _add('<p class="muted">Scanned on %s with sqlmap %s</p>', time.strftime("%Y-%m-%d %H:%M", time.localtime(scan.started or time.time())), VERSION_STRING.split('/')[-1])
+    _add('<p class="muted">Scanned on %s with sqlmap %s</p></div></header><main>', time.strftime("%Y-%m-%d %H:%M", time.localtime(scan.started or time.time())), VERSION_STRING.split('/')[-1])
 
     out.append("<h2>Summary</h2>")
     if found:
+        _add('<p><span class="badge severity">%s</span>%s</p>' % ("%s", '<span class="badge">%s</span>' * len(ADVISORY["classification"])), "Critical" if model["info"].get("IS_DBA") else "High", *ADVISORY["classification"])
         _add("<p><b>%s</b></p><p>%s</p>", "SQL injection was found in %s." % ", ".join(sorted(set("'%s'" % (injection.get("parameter") or injection.get("place")) for target in found for injection in target["injections"]))), " ".join(ADVISORY[_] for _ in ("impact", "admin") if _ == "impact" or model["info"].get("IS_DBA")))
     elif workspace.options.get("direct"):
         out.append("<p>Direct connection to the database. No web application was tested.</p>")
@@ -1362,7 +1386,7 @@ def createReport(workspace):
             _add("<p>Parameter <b>%s</b> (%s)</p>", injection.get("parameter") or "-", injection.get("place") or "-")
             out.append("<table><tr><th>Technique</th><th>Payload</th></tr>")
             for _ in injection.get("data") or []:
-                _add('<tr><td>%s</td><td>%s<br><code>%s</code></td></tr>', _.get("technique") or "", _.get("title") or "", _.get("payload") or "")
+                _add('<tr><td>%s</td><td>%s<code class="payload">%s</code></td></tr>', _.get("technique") or "", _.get("title") or "", _.get("payload") or "")
             out.append("</table>")
 
     if model["proof"]:
@@ -1388,7 +1412,7 @@ def createReport(workspace):
             _table(("Table", "Rows", "Retrieved during the test"), tables)
         out.append('<p class="muted">Retrieved values are left out on purpose.</p>')
 
-    out.append("</body></html>\n")
+    out.append("</main></body></html>\n")
 
     return "\n".join(out)
 
