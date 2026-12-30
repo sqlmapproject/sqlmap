@@ -339,6 +339,23 @@ class TestMultiTargetTaskId(_CollectorCase):
         self.assertEqual(first[0]["value"]["url"], "http://host1/?id=1")    # not clobbered by target #2
         self.assertEqual(second[0]["value"]["url"], "http://host2/?id=1")
 
+    def test_structured_body_is_reported(self):
+        from lib.controller.controller import _targetInfo
+        kb.reportTaskId = 1
+        from lib.core.settings import ASTERISK_MARKER
+        saved = conf.parameters, conf.data, conf.url, kb.customInjectionMark
+        try:
+            kb.customInjectionMark = '*'
+            conf.url = "http://host/?id=1"
+            conf.parameters, conf.data = {"GET": "id=1"}, '{"a": "x%sy*"}' % ASTERISK_MARKER
+            self.assertEqual(_targetInfo(), {"url": "http://host/?id=1", "query": "id=1", "data": '{"a": "x*y"}'})
+            conf.parameters, conf.data = {"POST": "a=1"}, "a=1"
+            self.assertEqual(_targetInfo()["data"], "a=1")
+            conf.parameters, conf.data = {"GET": "id=1"}, None
+            self.assertIsNone(_targetInfo()["data"])
+        finally:
+            conf.parameters, conf.data, conf.url, kb.customInjectionMark = saved
+
     def test_all_results_of_the_same_run_are_kept(self):
         kb.reportTaskId = 1
         for table in ("users", "cards"):
