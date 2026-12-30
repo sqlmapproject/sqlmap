@@ -28,6 +28,7 @@ from lib.core.settings import IS_WIN
 from lib.core.settings import LOCALHOST
 from lib.core.settings import VERSION_STRING
 from lib.utils.flaws import FLAWS
+from lib.utils.flaws import SQL
 from lib.utils.remedy import LANGUAGES
 from lib.utils.remedy import renderRemedy
 from lib.utils.ui import createAssessment
@@ -205,6 +206,9 @@ def createApp(engine, tokens):
                 "queued": workspace.jobs[0].status == "queued",
                 "started": workspace.jobs[0].started,
                 "vulnerable": any(_["injections"] for _ in model["targets"]),
+                "engines": [_ for _ in FLAWS if any((injection.get("engine") or SQL) == _ for target in model["targets"] for injection in target["injections"])],
+                "severity": (model["severity"] or {}).get("rating"),
+                "dbms": None if workspace.multiple else re.split(r" (?=[<>=\d(])", model["info"].get("DBMS") or model["info"].get("BACKEND") or "")[0] or None,
                 "state": model["outcome"]["state"],
                 "retrieved": any(_["loaded"] for tables in model["tables"].values() for _ in tables.values()) or bool(model["proof"]),
             })

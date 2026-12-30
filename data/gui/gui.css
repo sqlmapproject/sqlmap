@@ -6,7 +6,7 @@
   --accent: #1b57d1; --accent-fill: #ffb000; --accent-hover: #ffc233; --accent-ink: #1c1300; --soft: #fff0cc;
   --on: #1b1f2a; --on-ink: #ffffff; --mark: #ffd766; --mark-ink: #1c1300;
   --good: #0b7a4b; --bad: #d0103a; --bad-soft: #fde8ec; --warn: #9a5b00; --info: #6a3fc4;
-  --blue: #1b63e0; --purple: #7c3aed; --teal: #0a7472; --green: #15803d; --slate: #475064; --amber: #965900; --focus: #1b57d1;
+  --blue: #1b63e0; --purple: #7c3aed; --teal: #0a7472; --green: #15803d; --slate: #475064; --amber: #965900; --rose: #b3216b; --focus: #1b57d1;
   --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
   /* same in both themes */
   --side: #12151d; --side-raised: #1f2430; --side-line: #2a303e; --side-text: #e8ebf2; --side-muted: #929bb0;
@@ -17,7 +17,7 @@
   --bg: #171a22; --panel: #1f232d; --raised: #252a35; --field: #69738a; --line: #343b49; --text: #e8ebf2; --muted: #9fa8ba; --hover: #2c3240;
   --accent: #7fb0ff; --soft: #3a2f14; --on: #3a4358; --on-ink: #ffffff; --focus: #ffb000;
   --good: #46cf91; --bad: #ff5c77; --bad-soft: #43202b; --warn: #ffc04d; --info: #b79bff;
-  --blue: #6ea5ff; --purple: #b18cff; --teal: #45cbc7; --green: #55cf85; --slate: #a9b3c6; --amber: #ffc04d;
+  --blue: #6ea5ff; --purple: #b18cff; --teal: #45cbc7; --green: #55cf85; --slate: #a9b3c6; --amber: #ffc04d; --rose: #ff8fc0;
   --side: #0f1219; --term: #10131a;
 }
 
@@ -100,7 +100,7 @@ label.check { display: inline-flex; align-items: center; gap: 7px; cursor: point
 .state { width: 20px; height: 20px; border-radius: 5px; display: grid; place-items: center; background: var(--side-raised); color: var(--side-muted); flex: none; }
 .state.bad { background: #e5173f; color: #fff; }
 .state.good { color: #46cf91; }
-.target .where { display: block; line-height: 1.3; font-size: 12px; }
+.target .where, .previous .where { display: flex; align-items: center; gap: 5px; margin-top: 1px; line-height: 1.3; font-size: 12px; }
 .sections { display: grid; gap: 1px; margin: 2px 0 10px 17px; padding-left: 8px; border-left: 1px solid var(--side-line); }
 .sections button { display: flex; align-items: center; gap: 10px; padding: 6px 10px; text-align: left; color: var(--side-muted); }
 #top .sections [aria-selected=true] { background: var(--side-raised); color: #fff; }
@@ -115,7 +115,6 @@ label.check { display: inline-flex; align-items: center; gap: 7px; cursor: point
 .previous { flex: 1 1 0; min-height: 0; overflow: auto; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 2px; }
 .previous button { display: flex; align-items: center; gap: 8px; text-align: left; padding: 5px 8px; min-width: 0; line-height: 1.35; color: var(--side-text); }
 .previous .icon { margin: 0; }
-.previous .where { display: block; font-size: 12px; }
 .state.was { color: #ff5c77; }
 #top .all { display: flex; align-items: center; text-align: left; padding: 8px 12px; border-color: var(--side-line); }
 #top .all .count { margin-left: auto; background: var(--side-line); }
@@ -137,6 +136,20 @@ label.check { display: inline-flex; align-items: center; gap: 7px; cursor: point
 .known-host .state { background: var(--hover); color: var(--muted); }
 .known-host .state.bad { background: #e5173f; color: #fff; }
 .known .state.bad { background: #e5173f; color: #fff; }
+#top .state.bad.Critical, .known .state.bad.Critical { background: #a80a30; }
+#top .state.bad.Medium, .known .state.bad.Medium { background: #b45309; }
+#top .state.bad.Low, .known .state.bad.Low { background: #475064; }
+#top .state.was.Medium { color: #ffb454; } #top .state.was.Low { color: #a9b3c6; }
+
+/* Kind of the flaw. Related ones share a color */
+.tag { --kind: var(--blue); font: 650 10.5px/1.35 var(--mono); padding: 0 5px; border-radius: 4px; color: var(--kind); background: color-mix(in srgb, var(--kind) 14%, transparent); white-space: nowrap; flex: none; }
+.tag.nosql { --kind: var(--green); }
+.tag.xpath, .tag.xxe, .tag.xslt { --kind: var(--purple); }
+.tag.ldap, .tag.sparql, .tag.odata { --kind: var(--teal); }
+.tag.ssti, .tag.graphql { --kind: var(--rose); }
+.tag.jwt { --kind: var(--amber); }
+.known .tag { font-size: 11.5px; padding: 1px 6px; }
+#top { --blue: #7db1ff; --green: #55cf85; --purple: #b99aff; --teal: #45cbc7; --rose: #ff8fc0; --amber: #ffc04d; }
 .previous .muted { color: var(--side-muted); }
 #top .theme { margin-top: auto; text-align: left; color: var(--side-muted); }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--line); flex: none; }
