@@ -203,6 +203,7 @@ def createApp(engine, tokens):
                 "url": workspace.options.get("url"),
                 "busy": any(_.ended is None and not (_.stopped and _.started is None) for _ in workspace.jobs),
                 "queued": workspace.jobs[0].status == "queued",
+                "started": workspace.jobs[0].started,
                 "vulnerable": any(_["injections"] for _ in model["targets"]),
                 "state": model["outcome"]["state"],
                 "retrieved": any(_["loaded"] for tables in model["tables"].values() for _ in tables.values()) or bool(model["proof"]),

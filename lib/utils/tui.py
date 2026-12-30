@@ -400,7 +400,7 @@ class Tui(object):
         common = "F10 quit   %s   n new%s" % ("x stop" if busy else "Tab view", "   w next scan" if len(self.engine.workspaces) > 1 else "")
 
         if self.tab == 0:
-            return "%s   Up/Down scroll%s" % (common, "   r continue" if self.scan().status == "stopped" else "   r scan deeper   s report" if self.failed() else "" if busy else "   p prove   s report" if self.workspace.model()["sql"] else "   s report")
+            return "%s   Up/Down scroll%s" % (common, "   r continue" if self.scan().status == "stopped" else "   r scan deeper   s report" if self.failed() else "" if busy else "   p prove   s report   r scan again" if self.workspace.model()["sql"] else "   s report   r scan again")
         elif self.tab == 1 and self.focus == "grid":
             return "arrows move   g more rows   a all rows   f where   k crack hashes   e export   Enter show value   Esc tables"
         elif self.tab == 1:
@@ -834,14 +834,16 @@ class Tui(object):
         elif key == "s" and self.scan().ended is not None:
             self.ask("Save report to", "sqlmap-report-%s-%s.html" % (re.sub(r"[^\w.-]+", "_", self.workspace.title), time.strftime("%Y-%m-%d")), self.saveReport)
             return True
-        elif key == "r" and (self.failed() or self.scan().status == "stopped"):
+        elif key == "r" and self.scan().ended is not None:
             options = dict(self.workspace.options)
             if self.scan().stopped:                                        # Note: picking up where it was left off
                 options.pop("flushSession", None)
                 options.pop("freshQueries", None)
-            else:
+            elif self.failed():
                 options.update(DEPTHS[2 if options.get("level", 1) >= 3 else 1][1])
-            self.workspace = self.engine.scan(options)
+            else:
+                options["flushSession"] = True
+            self.workspace = self.engine.scan(options, [_["engine"] for _ in self.workspace.model()["looks"]])
             self.resetWork()
             return True
         return False

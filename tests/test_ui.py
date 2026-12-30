@@ -1533,6 +1533,18 @@ class TestTerminalKeys(unittest.TestCase):
         self.assertEqual(explored, [0, 9])
 
     @unittest.skipIf(tui.curses is None, "missing 'curses'")
+    def test_scan_again(self):
+        for injections, stopped, expected in (([{}], False, {"level": 1, "flushSession": True}), ([], False, {"level": 3, "risk": 2}), ([{}], True, {"level": 1})):
+            scans = []
+            job = type("Job", (), {"ended": 1, "stopped": stopped, "status": "stopped" if stopped else "done"})()
+            instance = tui.Tui.__new__(tui.Tui)
+            instance.resetWork()
+            instance.workspace = type("Workspace", (), {"multiple": False, "jobs": [job], "options": {"level": 1}, "model": lambda self: {"targets": [{"injections": injections}], "looks": [{"engine": "sql"}, {"engine": "ldap"}], "hints": [], "sql": False}})()
+            instance.engine = type("Engine", (), {"scan": lambda self, options, looks=None: scans.append((options, looks))})()
+            instance.keyFindings("char", "r")
+            self.assertEqual(scans, [(expected, ["sql", "ldap"])])
+
+    @unittest.skipIf(tui.curses is None, "missing 'curses'")
     def test_option_value_is_taken_as_typed(self):
         instance = tui.Tui.__new__(tui.Tui)
         instance.resetNew()

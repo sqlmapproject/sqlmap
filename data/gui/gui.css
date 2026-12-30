@@ -454,6 +454,11 @@ table.grid { border-collapse: separate; border-spacing: 0; font: 12.5px var(--mo
 .INFO { color: var(--good); } .WARNING { color: var(--warn); } .ERROR, .CRITICAL { color: var(--bad); } .DEBUG, .PAYLOAD, .OUTPUT { color: var(--info); }
 
 #status { display: flex; align-items: center; gap: 12px; height: 36px; padding: 0 16px; border-top: 1px solid var(--line); background: var(--panel); flex: none; }
+#status { position: relative; }
+#status::before { content: ""; position: absolute; top: -2px; left: 0; right: 0; height: 3px; background: linear-gradient(90deg, transparent, var(--accent-fill), transparent) no-repeat 0 0 / 30% 100%; animation: glide 1.6s linear infinite; }
+@keyframes glide { from { background-position: -45% 0; } to { background-position: 145% 0; } }
+.reading { display: inline-flex; align-items: center; gap: 7px; } .tree .reading { display: flex; padding-top: 8px; }
+.sections .dot { margin-left: auto; } .sections .count + .dot { margin-left: 6px; }
 #status .msg { flex: 1; min-width: 0; color: var(--muted); font: 12.5px var(--mono); }
 #status .msg b { color: var(--accent); font-weight: 600; }
 
