@@ -89,6 +89,13 @@ class Dump(object):
         elif console:
             dataToStdout(text)
 
+        self._writeLog(text)
+
+    def _writeLog(self, text):
+        """
+        Writes the text to the log file only
+        """
+
         if self._outputFP:
             multiThreadMode = kb.multiThreadMode
             if multiThreadMode:
@@ -104,6 +111,15 @@ class Dump(object):
                     self._lock.release()
 
             kb.dataOutputFlag = True
+
+    def _sendData(self, data, content_type):
+        """
+        Passes the raw value to the REST API. Note: it must not end up inside the log file, as that one gets the
+        (readable) text
+        """
+
+        if conf.api:
+            dataToStdout(data, contentType=content_type, status=CONTENT_STATUS.COMPLETE)
 
     def _reportData(self, data, content_type):
         """
@@ -155,8 +171,7 @@ class Dump(object):
 
         self._reportData(data, content_type)
 
-        if conf.api:
-            self._write(data, content_type=content_type)
+        self._sendData(data, content_type)
 
         data = unArrayizeValue(data)
 
@@ -188,8 +203,7 @@ class Dump(object):
 
         self._reportData(elements, content_type)
 
-        if conf.api:
-            self._write(elements, content_type=content_type)
+        self._sendData(elements, content_type)
 
         if elements:
             self._write("%s [%d]:" % (header, len(elements)))
@@ -250,8 +264,7 @@ class Dump(object):
 
         self._reportData(userSettings, content_type)
 
-        if conf.api:
-            self._write(userSettings, content_type=content_type)
+        self._sendData(userSettings, content_type)
 
         if userSettings:
             self._write("%s:" % header)
@@ -285,8 +298,7 @@ class Dump(object):
         if isinstance(dbTables, dict) and len(dbTables) > 0:
             self._reportData(dbTables, CONTENT_TYPE.TABLES)
 
-            if conf.api:
-                self._write(dbTables, content_type=CONTENT_TYPE.TABLES)
+            self._sendData(dbTables, CONTENT_TYPE.TABLES)
 
             maxlength = 0
 
@@ -329,8 +341,7 @@ class Dump(object):
         if isinstance(tableColumns, dict) and len(tableColumns) > 0:
             self._reportData(tableColumns, content_type)
 
-            if conf.api:
-                self._write(tableColumns, content_type=content_type)
+            self._sendData(tableColumns, content_type)
 
             for db, tables in tableColumns.items():
                 if not db:
@@ -406,8 +417,7 @@ class Dump(object):
         if isinstance(dbTables, dict) and len(dbTables) > 0:
             self._reportData(dbTables, CONTENT_TYPE.COUNT)
 
-            if conf.api:
-                self._write(dbTables, content_type=CONTENT_TYPE.COUNT)
+            self._sendData(dbTables, CONTENT_TYPE.COUNT)
 
             maxlength1 = len("Table")
             maxlength2 = len("Entries")
@@ -484,8 +494,7 @@ class Dump(object):
 
         self._reportData(tableValues, CONTENT_TYPE.DUMP_TABLE)
 
-        if conf.api:
-            self._write(tableValues, content_type=CONTENT_TYPE.DUMP_TABLE)
+        self._sendData(tableValues, CONTENT_TYPE.DUMP_TABLE)
 
         try:
             dumpDbPath = os.path.join(conf.dumpPath, safeDb)
@@ -835,8 +844,7 @@ class Dump(object):
     def dbColumns(self, dbColumnsDict, colConsider, dbs):
         self._reportData(dbColumnsDict, CONTENT_TYPE.COLUMNS)
 
-        if conf.api:
-            self._write(dbColumnsDict, content_type=CONTENT_TYPE.COLUMNS)
+        self._sendData(dbColumnsDict, CONTENT_TYPE.COLUMNS)
 
         for column in dbColumnsDict.keys():
             if colConsider == "1":

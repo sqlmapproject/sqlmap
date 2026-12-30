@@ -244,16 +244,18 @@ def _showInjections():
     else:
         header = "sqlmap resumed the following injection point(s) from stored session"
 
+    data = "".join(set(_formatInjection(_) for _ in kb.injections)).rstrip("\n")
+
     if conf.api:
-        conf.dumper.string("", _targetInfo(), content_type=CONTENT_TYPE.TARGET)
-        conf.dumper.string("", kb.injections, content_type=CONTENT_TYPE.TECHNIQUES)
+        conf.dumper._sendData(_targetInfo(), CONTENT_TYPE.TARGET)
+        conf.dumper._sendData(kb.injections, CONTENT_TYPE.TECHNIQUES)
+        conf.dumper._writeLog("%s:\n---\n%s\n---\n" % (header, data))
     else:
         # --report-json: capture the same TECHNIQUES structure the API emits, without printing it (the
         # human-readable injection points are rendered just below); TARGET is reported per target in start()
         if conf.reportJson:
             conf.dumper._reportData(kb.injections, CONTENT_TYPE.TECHNIQUES)
 
-        data = "".join(set(_formatInjection(_) for _ in kb.injections)).rstrip("\n")
         conf.dumper.string(header, data)
 
     # when results were resumed (no test requests this run), nudge if the session file is stale -

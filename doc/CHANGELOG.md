@@ -218,6 +218,7 @@
 * Corrected a crash of the options `--os-shell` and `--os-cmd` on MySQL. It happened when sqlmap uploaded the file stager with a UNION query after a blind query.
 * Corrected the option `--report-json` and the REST API for runs with more results of the same kind. Only the last dumped table (or SQL query) was kept.
 * Corrected the reported request body (`--report-json` and the REST API) when it is JSON, XML, or similar. It was left out.
+* Corrected the log file of a target scanned through the REST API or `--gui`. It holds the same readable text as after a normal run, instead of raw Python data.
 * Corrected the start of the REST API server on macOS. It could take more than 30 seconds.
 
 ## Changed behavior
