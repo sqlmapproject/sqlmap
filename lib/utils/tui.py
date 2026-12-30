@@ -28,6 +28,7 @@ from lib.core.exception import SqlmapSystemException
 from lib.core.settings import CONSOLE_LOG_LEVEL
 from lib.core.settings import UNICODE_ENCODING
 from lib.core.settings import VERSION_STRING
+from lib.utils.remedy import renderRemedy
 from lib.utils.ui import ADVISORY
 from lib.utils.ui import AUDIT_LABELS
 from lib.utils.ui import createReport
@@ -777,6 +778,9 @@ class Tui(object):
 
         if found and not busy:
             lines.append([("How to fix it", "bold")])
+            if model["remedy"]:
+                lines.extend([[("  %s" % _, None)] for line in renderRemedy(model["remedy"]).split("\n") for _ in wrapText(line, width - 6) or [""]])
+                lines.append([])
             for item in ADVISORY["fix"]:
                 lines.extend([[("%s %s" % ("  " if i else " -", _), None)] for i, _ in enumerate(wrapText(item, width - 8))])
             lines.append([])

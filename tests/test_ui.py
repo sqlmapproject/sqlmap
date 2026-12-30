@@ -32,6 +32,8 @@ from lib.utils import api
 from lib.utils import gui
 from lib.utils import tui
 from lib.utils import ui
+from lib.utils.remedy import LANGUAGES
+from lib.utils.remedy import renderRemedy
 from thirdparty.six.moves import http_client as _http_client
 
 
@@ -609,11 +611,72 @@ class TestModel(unittest.TestCase):
             self.assertEqual(model["proof"], {"text": "# sqlmap %s\n\n## Parameter `id` (GET)\n\n%s" % (header, verdict), "proven": proven})
 
 
+class TestRemedy(unittest.TestCase):
+    def _jobs(self, query, name, payload, statement=None, url="http://t/product.php", **values):
+        jobs = [_Job("scan", [("TARGET", {"url": url, "query": query, "data": None}), ("TECHNIQUES", [{"place": "GET", "parameter": name, "data": [{"technique": "UNION query", "payload": payload}]}])], [(CONSOLE_LOG_LEVEL, "web application technology: PHP 8.2\nback-end DBMS: MySQL >= 5")], **dict({"url": "%s?%s" % (url, query)}, **values))]
+        return jobs + ([_Job("statement", [("SQL_QUERY", [statement])])] if statement else [])
+
+    def _flaw(self, *args, **values):
+        model = ui.buildModel(self._jobs(*args, **values))[0]
+        return model["remedy"]["flaws"][0]
+
+    def test_inferred(self):
+        text = lambda parts: "".join(_[1] for _ in parts)
+        for query, name, payload, kind, fixed in (
+            ("id=1", "id", "id=1 UNION ALL SELECT 1-- -", "number", "SELECT * FROM products WHERE id=?"),
+            ("search=foo", "search", "search=foo%' UNION ALL SELECT 1-- -", "like", "LIKE ?"),
+            ("user=foo", "user", "user=foo') UNION ALL SELECT 1-- -", "string", "user=?)"),
+            ("sort=price", "sort", "sort=price,(SELECT 1)", "name", "ORDER BY <one of the allowed names>"),
+        ):
+            flaw = self._flaw(query, name, payload)
+            self.assertEqual((flaw["kind"], flaw["exact"]), (kind, False))
+            self.assertIn(fixed, text(flaw["fixed"]))
+            self.assertNotEqual(flaw["before"], flaw["after"])
+
+    def test_real_statement(self):
+        flaw = self._flaw("id=1", "id", "id=1 UNION ALL SELECT 1-- -", "SELECT a FROM goods WHERE gid=1 UNION ALL SELECT 1-- - LIMIT 0, 1")
+        self.assertTrue(flaw["exact"])
+        self.assertEqual("".join(_[1] for _ in flaw["fixed"]), "SELECT a FROM goods WHERE gid=? LIMIT 0, 1")
+        self.assertIn("goods WHERE gid=?", flaw["after"])
+
+    def test_languages(self):
+        for language in LANGUAGES:
+            for query, name, payload in (("id=1", "id", "id=1 AND 1=1"), ("q=a", "q", "q=a%' AND 1=1-- -"), ("sort=a", "sort", "sort=a,(SELECT 1)")):
+                remedy = ui.buildModel(self._jobs(query, name, payload), None, language)[0]["remedy"]
+                self.assertEqual((remedy["language"], remedy["detected"]), (language, "PHP"))
+                self.assertNotEqual(remedy["flaws"][0]["before"], remedy["flaws"][0]["after"])
+                self.assertIn(remedy["flaws"][0]["after"], renderRemedy(remedy))
+
+    def test_hostile_names(self):
+        # Note: made to be pasted into a shell or configuration of the web server
+        for url in ("http://t/a\"$(id)'`id`.php", "http://t/a\nSecRuleEngine Off.php"):
+            for name in ("id", "a$(id)", "a\"'`id`", "a\nb"):
+                remedy = ui.buildModel(self._jobs("id=1", name, "id=1 AND 1=1", url=url))[0]["remedy"]
+                for step in remedy["steps"]:
+                    for value in ("$(id)", "`id`", "\nSecRuleEngine", "\nb"):
+                        self.assertNotIn(value, step["code"] or "")
+
+    def test_retest(self):
+        jobs = self._jobs("id=1", "id", "id=1 AND 1=1")
+        self.assertIsNone(ui.buildModel(jobs)[0]["retest"])
+        clean = [("CRITICAL", "all tested parameters do not appear to be injectable.")]
+        for data, log, state in (([jobs[0]._data[1]], [], "vulnerable"), ([], clean, "fixed"), ([], [("CRITICAL", "connection timed out to the target URL")], "inconclusive")):
+            retest = _Job("retest", [], log)
+            retest._data = data
+            model = ui.buildModel(jobs + [retest])[0]
+            self.assertEqual(model["retest"]["state"], state)
+            self.assertEqual(len(model["targets"][0]["injections"]), 1)
+
+    def test_not_available(self):
+        jobs = self._jobs("id=1", "id", "id=1 AND 1=1") + self._jobs("id=2", "id", "id=2 AND 1=1", url="http://t/b.php")
+        self.assertIsNone(ui.buildModel(jobs)[0]["remedy"])
+
+
 class TestWorkspace(unittest.TestCase):
     def _workspace(self, **options):
         class _Directory(object):
             directory = "/tmp"
-            groups = [{"options": [{"dest": dest, "flag": flag, "type": kind, "default": None} for dest, flag, kind in (("url", "-u", "string"), ("cookie", "--cookie", "string"), ("proxy", "--proxy", "string"), ("proof", "--proof", "bool"), ("tamper", "--tamper", "string"), ("randomAgent", "--random-agent", "bool"), ("headers", "--headers", "string"))]}]
+            groups = [{"options": [{"dest": dest, "flag": flag, "type": kind, "default": None} for dest, flag, kind in (("url", "-u", "string"), ("cookie", "--cookie", "string"), ("proxy", "--proxy", "string"), ("proof", "--proof", "bool"), ("flushSession", "--flush-session", "bool"), ("tamper", "--tamper", "string"), ("randomAgent", "--random-agent", "bool"), ("headers", "--headers", "string"))]}]
         return ui.Workspace(_Directory(), options)
 
     def test_base_options(self):
@@ -755,6 +818,9 @@ class TestWorkspace(unittest.TestCase):
         self.assertIn("Cookies or credentials", _report(False, headers="Authorization: Bearer x", *data))
         self.assertNotIn('<span class="clean">', _report(False, log=[("WARNING", "the web server responded with an HTTP error code (500) which could"), ("WARNING", "GET parameter 'id' does not seem to be injectable")]))
 
+        for value in ("How to fix it", "Under attack", "Check that it is fixed", "--flush-session"):
+            self.assertIn(value, _report(False, *data))
+
         report = _report(False, ("TABLES", {"shop": ["users", "<b>"]}), *data)
         for value in ("Tables (2)", "&lt;b&gt;"):
             self.assertIn(value, report)
@@ -870,6 +936,9 @@ class TestJobs(unittest.TestCase):
 
     def tearDown(self):
         for workspace in self.engine.workspaces:
+            for job in workspace.jobs:
+                if job.process and job.process.returncode is None:         # Note: otherwise it would be waited for
+                    job.process.returncode = -15
             workspace.kill()
         api.DataStore.current_db.disconnect()
         ui.subprocess, api.DataStore.current_db, api.DataStore.tasks, api.Database.filepath = self.saved
@@ -1029,6 +1098,19 @@ class TestJobs(unittest.TestCase):
         workspace.tick()
         workspace.stop()
         self.assertEqual(self._status(workspace), ["done", "done", "stopping", "stopped", "done"])
+
+    def test_statement(self):
+        # vulnerable statement is asked for only when it can be retrieved at once
+        for i, (technique, dbms, expected) in enumerate((("UNION query", "MySQL >= 5", 1), ("error-based", "PostgreSQL", 1), ("time-based blind", "MySQL >= 5", 0), ("UNION query", "SQLite", 0))):
+            workspace = self._workspace(url="http://t%d/?id=1" % i)
+            workspace.overview = ["getBanner"]
+            scan = workspace.add("scan", "Scan", {"url": "http://t%d/?id=1" % i})
+            workspace.tick()
+            for kind, value in ((0, {"url": "http://t%d/" % i, "query": "id=1", "data": None}), (1, [{"place": "GET", "parameter": "id", "data": [{"technique": technique, "payload": "1"}]}]), (2, "back-end DBMS: %s" % dbms)):
+                api.DataStore.current_db.execute("INSERT INTO data VALUES(NULL, ?, ?, ?, ?)", (scan.taskid, 1, kind, json.dumps(value)))
+            scan.process.returncode = 0
+            workspace.tick()
+            self.assertEqual(len([_ for _ in workspace.jobs if _.kind == "statement"]), expected)
 
     def test_model_is_refreshed(self):
         workspace = self._workspace(url="http://t/?id=1")

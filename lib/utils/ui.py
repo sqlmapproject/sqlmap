@@ -72,6 +72,8 @@ from lib.utils.api import DataStore
 from lib.utils.api import Database
 from lib.utils.api import scan_data
 from lib.utils.api import Task
+from lib.utils.remedy import getRemedy
+from lib.utils.remedy import STATEMENT_QUERIES
 from thirdparty import six
 from thirdparty.six.moves import configparser as _configparser
 from thirdparty.six.moves import urllib as _urllib
@@ -250,7 +252,8 @@ th{color:#5b6272;font-weight:600;font-size:13.5px}thead th,tr:first-child>th{bor
 .node{width:54px;height:54px;border-radius:50%;border:2px solid #c6cbd6;display:grid;place-items:center;margin:0 auto 8px;color:#475064;background:#fff}
 .bad .node{background:#e5173f;border-color:#e5173f;color:#fff}
 .path li+li::before{content:"";position:absolute;top:26px;left:calc(-50% + 34px);width:calc(100% - 68px);height:2px;background:#e5173f}
-.seal{display:flex;gap:18px;align-items:center;border:2px solid #0b7a4b;border-radius:10px;padding:16px 20px;margin:14px 0 20px;color:#0b7a4b}.seal b{display:block;font-size:18px;line-height:1.3}.seal span{color:#5b6272;font-size:13.5px}
+.seal{display:flex;gap:18px;align-items:center;border:2px solid #0b7a4b;border-radius:10px;padding:16px 20px;margin:14px 0 20px;color:#0b7a4b}.seal b{display:block;font-size:18px;line-height:1.3}.seal span{color:#5b6272;font-size:13.5px}.seal.bad{border-color:#d0103a;color:#d0103a}
+.statements tr>th{width:120px;border-bottom:1px solid #dfe2e9}.statements .attack td{background:#fde8ec}.statements .attack mark{background:#d0103a;color:#fff}.statements .fixed mark{background:#0b7a4b;color:#fff}pre.old{border-left:4px solid #e5173f}pre.new{border-left:4px solid #46cf91}
 mark{background:#ffd766;color:#1c1300;border-radius:3px;padding:1px 3px;-webkit-box-decoration-break:clone;box-decoration-break:clone}
 .http{color:#8fb7ff}
 .injectable{color:#d0103a;font-weight:600}.clean{color:#0b7a4b;font-weight:600}
@@ -1053,6 +1056,7 @@ class Workspace(object):
         self.options = options
         self.jobs = []
         self.login = None                                                  # Note: one of LOGINS
+        self.language = None                                               # Note: one of LANGUAGES
         self.overview = []                                                 # Note: names of options left for after the initial run
         self._signature = None
         self._model = None
@@ -1248,6 +1252,14 @@ class Workspace(object):
                 options["db"] = ",".join(wanted)
             else:
                 options["excludeSysDbs"] = True
+        elif kind == "statement":
+            label, options = "Vulnerable statement", {"sqlQuery": self._statementQuery()}
+        elif kind == "retest":
+            # Note: everything already known is left out, while (real) session file stays as it is
+            names = [_.get("parameter") for target in self.model()["targets"] for _ in target["injections"]]
+            label, options = "Checking if it is fixed", {"outputDir": tempfile.mkdtemp(prefix="retest", dir=self.engine.directory)}
+            if names and all(re.search(r"\A[\w.-]+\Z", _ or "") for _ in names):
+                options["testParameter"] = ",".join(sorted(set(names)))
         elif kind == "proof":
             label, options = "Proof of exploitation", {"proof": True, "trafficFile": self.trafficFile}
         elif kind == "sql" and value:
@@ -1297,6 +1309,18 @@ class Workspace(object):
                     job.started = job.ended = time.time()
                     DataStore.current_db.execute("INSERT INTO logs VALUES(NULL, ?, ?, ?, ?)", (job.taskid, time.strftime("%X"), "CRITICAL", "unable to start sqlmap (%s)" % getSafeExString(ex)))
 
+    def _statementQuery(self):
+        """
+        Returns query for getting the vulnerable statement from the database (None if not possible, or if not possible at once,
+        as it changes with each request)
+        """
+
+        model = self.model()
+        techniques = [_.get("technique") for target in model["targets"] for injection in target["injections"] for _ in injection.get("data") or [] if isinstance(_, dict)]
+        dbms = (model["info"].get("DBMS") or "").lower()
+
+        return next((query for name, query in STATEMENT_QUERIES.items() if dbms.startswith(name.lower())), None) if any(_ in ("UNION query", "error-based") for _ in techniques) else None
+
     def _addOverview(self):
         """
         Queues retrieval of the basic information (Note: apart from the initial run, so that the finding is presented, and other things done, without waiting for it)
@@ -1307,6 +1331,10 @@ class Workspace(object):
                 options = dict((_, True) for _ in names if _ in self.overview)
                 if options:
                     self.add("overview", label, options, background=True)
+
+            query = self._statementQuery()
+            if query:
+                self.add("statement", "Vulnerable statement", {"sqlQuery": query}, background=True)
 
     def stop(self, jobid=None):
         """
@@ -1364,13 +1392,13 @@ class Workspace(object):
         """
 
         with self._lock:
-            signature = [self.login] + [(_.status, _.signature()) for _ in self.jobs]
+            signature = [self.login, self.language] + [(_.status, _.signature()) for _ in self.jobs]
 
             if self.multiple:                                              # Note: what is being tested is known only from the log
                 signature.append(DataStore.current_db.execute("SELECT MAX(id) FROM logs WHERE taskid = ? AND (message LIKE '[%] URL:%' OR message LIKE '[%] Form:%' OR message LIKE '%skipping %')", (self.jobs[0].taskid,)))
 
             if signature != self._signature:
-                self._model, self._rows = buildModel(self.jobs, self.login)
+                self._model, self._rows = buildModel(self.jobs, self.login, self.language)
                 self._signature = signature
 
             return self._model
@@ -1504,12 +1532,12 @@ def getSeverity(change, login=None, options=None):
         "note": "Only what was shown by the scan is counted." + ("" if change else " If the vulnerable statement itself changes data (i.e. INSERT, UPDATE or DELETE), the score is %s." % CVSS_SCORES[True][privileges][0]),
     }
 
-def buildModel(jobs, login=None):
+def buildModel(jobs, login=None, language=None):
     """
     Merges results of all runs into a single structure
     """
 
-    model = {"targets": [], "info": {}, "dbs": [], "tables": {}, "listed": [], "found": None, "proof": None, "severity": None, "impact": None, "bypass": {}, "url": None, "outcome": None, "scope": [], "audit": [], "lists": {}, "history": [], "warnings": []}
+    model = {"targets": [], "info": {}, "dbs": [], "tables": {}, "listed": [], "found": None, "proof": None, "severity": None, "impact": None, "bypass": {}, "url": None, "outcome": None, "scope": [], "audit": [], "lists": {}, "history": [], "warnings": [], "statement": None, "remedy": None, "retest": None}
     rows = {}
     scan = None                                                            # Note: log of the initial run
 
@@ -1533,6 +1561,13 @@ def buildModel(jobs, login=None):
 
         if scan is None:
             scan = log
+
+        if job.kind == "retest":                                           # Note: has nothing to do with the results of other runs
+            found = any(_["type_name"] == "TECHNIQUES" and _["value"] for _ in job.data())
+            outcome = getOutcome(job, log, {"targets": [], "scope": []})
+            state = "vulnerable" if found else {"clean": "fixed", "running": "running", "stopped": "stopped"}.get(outcome["state"], "inconclusive")
+            model["retest"] = {"state": state, "reason": outcome["reason"] if state == "inconclusive" else None, "time": int(job.ended or 0)}
+            continue
 
         if job.kind in ("sql", "os", "file"):
             entry = {"id": job.jobid, "kind": job.kind, "input": job.label, "status": job.status, "output": None, "message": None, "warnings": 0}
@@ -1596,6 +1631,8 @@ def buildModel(jobs, login=None):
                             _table(db, _)["count"] = int(count) if count.isdigit() else None
             elif name == "DUMP_TABLE" and isinstance(value, dict):
                 _mergeRows(rows, job, value, _table(value.get("db"), value.get("table")))
+            elif name == "SQL_QUERY" and job.kind == "statement":
+                model["statement"] = _unescape(unArrayizeValue(value))
             elif name in ("SQL_QUERY", "OS_CMD", "FILE_READ") and entry:
                 value = _unescape(value) if entry["kind"] == "sql" else value
                 entry["output"] = value if entry["output"] is None else ([entry["output"]] if not isinstance(entry["output"], list) else entry["output"]) + (value if isinstance(value, list) else [value])     # Note: e.g. multiple SQL statements
@@ -1665,10 +1702,12 @@ def buildModel(jobs, login=None):
         model["url"] = maskSecrets(jobs[0].values["url"]) if jobs[0].values.get("url") else None
         model["outcome"] = getOutcome(jobs[0], scan, model)
 
+    settings = {}
     for target in model["targets"]:
         names = [_.get("parameter") for _ in target["injections"]]
         target["shown"] = {"url": maskSecrets(target["url"], names), "data": maskSecrets(target["data"], names) if target["data"] else None}
         values = target.pop("options", {})
+        settings[target["url"]] = values
         for injection in target["injections"]:
             for technique in injection.get("data") or []:
                 if isinstance(technique, dict) and technique.get("payload"):
@@ -1709,6 +1748,12 @@ def buildModel(jobs, login=None):
 
     for (db, name), result in rows.items():
         _table(db, name).update({"loaded": len(result["rows"]), "next": None if result["complete"] else result["first"] + len(result["rows"]), "first": result["first"], "cracked": result["cracked"], "selected": result["selected"], "where": result["where"]})
+
+    if len(model["targets"]) == 1 and vulnerable and not jobs[0].values.get("direct"):
+        try:
+            model["remedy"] = getRemedy(model, vulnerable[0], settings[vulnerable[0]["url"]], rows, language)
+        except Exception as ex:                                            # Note: made out of the untrusted data, while everything else must stay available
+            logger.debug("unable to make the advice ('%s')" % getSafeExString(ex))
 
     return model, rows
 
@@ -2182,9 +2227,10 @@ def _getProduct(info):
 
     return retVal
 
-def _getRepeatable(workspace):
+def getRepeatable(workspace, retest=False):
     """
-    Returns command for repeating the scan, without secrets and with nothing specific for this computer (None if not possible)
+    Returns command for repeating the scan, without secrets and with nothing specific for this computer (None if not possible).
+    In case of the retest, everything already known about the target is left out
     """
 
     options = dict((_, workspace.options[_]) for _ in workspace.options if _ not in REPORT_LOCAL_OPTIONS)
@@ -2203,7 +2249,9 @@ def _getRepeatable(workspace):
     if options.get("authCred"):
         options["authCred"] = MASK
 
-    if (workspace.model()["proof"] or {}).get("proven"):
+    if retest:
+        options["flushSession"] = True
+    elif (workspace.model()["proof"] or {}).get("proven"):
         options["proof"] = True
 
     if workspace.model()["bypass"]:                                        # Note: otherwise it would have to be found again
@@ -2385,6 +2433,32 @@ def createReport(workspace):
 
     if found:
         _section("How to fix it")
+        remedy, retest = model["remedy"], model["retest"]
+
+        if retest and retest["state"] in ("fixed", "vulnerable"):
+            _add('<div class="seal%%s">%s<div><b>%%s</b><span>%%s</span></div></div>' % _icon("proof" if retest["state"] == "fixed" else "alert", 44), "" if retest["state"] == "fixed" else " bad", "Fixed" if retest["state"] == "fixed" else "Not fixed yet", "Scanned again from scratch on %s, and sqlmap %s." % (time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(retest["time"])), "can't find it anymore" if retest["state"] == "fixed" else "still finds it"))
+
+        for flaw in (remedy or {}).get("flaws", ()):
+            _add("<h3>Parameter %s</h3><p><b>%s.</b> %s</p>", flaw["parameter"], flaw["title"], flaw["why"])
+            out.append('<table class="statements">')
+            for label, key in (("Statement", "normal"), ("Under attack", "attack"), ("Fixed", "fixed")):
+                _add('<tr class="%%s"><th>%%s</th><td><code>%s</code></td></tr>' % "".join("<mark>%s</mark>" if kind else "%s" for kind, _ in flaw[key]), key, label, *[_[1] for _ in flaw[key]])
+            _add('</table><p class="muted">%s</p>', "This is the statement of the application, as reported by the database itself." if flaw["exact"] else "The statement is inferred from the payload that works and from the names, so the names can be different.")
+            _add('<h4>Vulnerable (%s)</h4><pre class="old">%s</pre><h4>Fixed</h4><pre class="new">%s</pre>', remedy["language"], flaw["before"], flaw["after"])
+
+        if remedy:
+            if not remedy["detected"]:
+                _add('<p class="muted">The programming language could not be recognized, so %s is only an example.</p>', remedy["language"])
+            _add("<h3>What else to do</h3>")
+            for number, step in enumerate(remedy["steps"], 1):
+                _add("<h4>%s. %s</h4><p>%s</p>", number, step["title"], step["text"])
+                if step["code"]:
+                    _add("<pre>%s</pre>", step["code"])
+            command = getRepeatable(workspace, True)
+            if command:
+                _add("<h4>%s. Check that it is fixed</h4><p>Nothing should be found by this command anymore.</p><pre>%s</pre>", len(remedy["steps"]) + 1, command)
+            _add("<h3>The rules</h3>")
+
         out.append("<ol>")
         for _ in ADVISORY["fix"]:
             _add("<li>%s</li>", _)
@@ -2415,7 +2489,7 @@ def createReport(workspace):
             settings.append(("Cookies or credentials", "provided"))
     _table(("", ""), settings, "facts")
 
-    command = _getRepeatable(workspace)
+    command = getRepeatable(workspace)
     if command:
         _add("<h4>Repeat it with sqlmap</h4><pre>%s</pre>", command)
         if MASK in command:

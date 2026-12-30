@@ -27,10 +27,13 @@ from lib.core.settings import GUI_DEFAULT_PORT
 from lib.core.settings import IS_WIN
 from lib.core.settings import LOCALHOST
 from lib.core.settings import VERSION_STRING
+from lib.utils.remedy import LANGUAGES
+from lib.utils.remedy import renderRemedy
 from lib.utils.ui import ADVISORY
 from lib.utils.ui import createReport
 from lib.utils.ui import Engine
 from lib.utils.ui import getHistory
+from lib.utils.ui import getRepeatable
 from lib.utils.ui import getTampers
 from lib.utils.ui import LOGINS
 from lib.utils.ui import UIException
@@ -255,6 +258,17 @@ def createApp(engine, tokens):
     @_api("/api/<id_>/login")
     def setLogin(body, id_):
         engine.get(id_).login = body["value"] if body.get("value") in LOGINS else None
+
+    @_api("/api/<id_>/language")
+    def setLanguage(body, id_):
+        engine.get(id_).language = body["value"] if body.get("value") in LANGUAGES else None
+
+    @_api("/api/<id_>/remedy")
+    def remedy(body, id_):
+        workspace = engine.get(id_)
+        if not workspace.model()["remedy"]:
+            raise UIException("nothing to fix")
+        return {"content": renderRemedy(workspace.model()["remedy"], getRepeatable(workspace, True))}
 
     @_api("/api/<id_>/close")
     def close(body, id_):

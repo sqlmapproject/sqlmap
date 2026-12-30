@@ -227,7 +227,7 @@
 
 * The option `-X` now sets the HTTP method, the same as `--method`. Its old function (the identifiers that sqlmap must not enumerate) is now in the option `--exclude`.
 * Removed the switches `--keep-alive` and `--predict-output`. sqlmap now does both on its own.
-* The user interfaces `--gui` and `--tui` are rewritten. `--gui` is now a web page that is served locally. It asks for a token. It gives a CVSS score with the reason for each metric, and it counts only what the scan has shown.
+* The user interfaces `--gui` and `--tui` are rewritten. `--gui` is now a web page that is served locally. It asks for a token. It gives a CVSS score with the reason for each metric, and it counts only what the scan has shown. It also shows how to fix the flaw: the vulnerable statement, the vulnerable and the fixed code in the language of the site, and the further steps. One click checks if the flaw is fixed.
 * The names of the databases, tables, and columns now keep their letter case. On Oracle, IBM DB2, Firebird, H2, and others, sqlmap still turns a name like `-T users` into upper case, but a quoted one (e.g. `-T '"MyTable"'`) is used as it is.
 * The error-based and the blind dumps now send one or two more requests for each table. They use them to find a safe order of the rows.
 * The option `-D` now works like the statement `USE` for custom queries (`--sql-query`, `--sql-shell`, and `--sql-file`). A table name without a database is taken from that database, if the table exists there.
