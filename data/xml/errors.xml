@@ -12,8 +12,8 @@
         <error regexp="check the manual that (corresponds to|fits) your MySQL server version"/>
         <error regexp="check the manual that (corresponds to|fits) your MariaDB server version" fork="MariaDB"/>
         <error regexp="check the manual that (corresponds to|fits) your Drizzle server version" fork="Drizzle"/>
-        <error regexp="check the manual that (corresponds to|fits) your TiDB server version" fork="TiDB"/>
-        <error regexp="Unknown column '[^ ]+' in 'field list'"/>
+        <error regexp="check the manual that (corresponds to|fits) your TiDB (server )?version" fork="TiDB"/>
+        <error regexp="Unknown column '[^ ]+' in '"/>
         <error regexp="MySqlClient\."/>
         <error regexp="com\.mysql\.jdbc"/>
         <error regexp="Zend_Db_(Adapter|Statement)_Mysqli_Exception"/>
@@ -42,9 +42,10 @@
         <error regexp="Npgsql\."/>
         <error regexp="PG::SyntaxError:"/>
         <error regexp="org\.postgresql\.util\.PSQLException"/>
-        <error regexp="ERROR:\s+syntax error at or near"/>
+        <error regexp="ERROR:\s+syntax error at (or near|end of input)"/>
         <error regexp="ERROR: parser: parse error at or near"/>
         <error regexp="unterminated quoted (string|identifier) at or near"/>
+        <error regexp="Unterminated (string literal|identifier) started at position \d+ in SQL"/>
         <error regexp="PostgreSQL query failed"/>
         <error regexp="org\.postgresql\.jdbc"/>
         <error regexp="Pdo[./_\\]Pgsql"/>
@@ -117,6 +118,7 @@
         <error regexp="CLI Driver\]\[IDS/"/>
         <error regexp="Exception.*?Informix"/>
         <error regexp="Informix ODBC Driver"/>
+        <error regexp="Found a quote for which there is no matching quote"/>
         <error regexp="ODBC Informix driver"/>
         <error regexp="com\.informix\.jdbc"/>
         <error regexp="weblogic\.jdbc\.informix"/>

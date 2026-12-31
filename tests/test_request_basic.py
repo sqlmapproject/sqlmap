@@ -633,6 +633,16 @@ class TestCsrfTokenParsing(unittest.TestCase):
         conf.cj = [AttribDict({"name": "csrf", "value": None})]
         self.assertEqual(self._sent(u"foobar"), "csrf=")
 
+    def test_cookie_to_header(self):
+        class _(type(u"")):
+            pass
+
+        # Angular, Axios and Laravel send back the decoded value of cookie 'XSRF-TOKEN' inside of header 'X-XSRF-TOKEN'
+        conf.csrfToken = _(u"XSRF\\-TOKEN")
+        conf.httpHeaders = [("Foo", "bar"), ("X-XSRF-TOKEN", "old")]
+        self.assertEqual(self._sent(u"foobar", {"Set-Cookie": "XSRF-TOKEN=ab%2Bcd%0D%0Aef%3D; path=/"}), "csrf=1")
+        self.assertEqual(conf.httpHeaders, [("Foo", "bar"), ("X-XSRF-TOKEN", "ab+cdef=")])
+
 
 class TestCsrfTokenEncoding(unittest.TestCase):
     def setUp(self):

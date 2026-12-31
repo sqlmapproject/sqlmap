@@ -5119,6 +5119,21 @@ def isNullValue(value):
 
     return hasattr(value, "upper") and value.upper() == NULL
 
+def isCsrfHeader(header, token):
+    """
+    Returns whether the HTTP header is the one used for sending back the anti-CSRF
+    token from the cookie of a similar name (e.g. Angular, Axios, Laravel and Django)
+
+    >>> isCsrfHeader("X-XSRF-TOKEN", "XSRF-TOKEN")
+    True
+    >>> isCsrfHeader("X-CSRFToken", "csrftoken")
+    True
+    >>> isCsrfHeader("X-Token", "csrftoken")
+    False
+    """
+
+    return header.lower().replace('_', '-') == "x-%s" % token.lower().replace('_', '-')
+
 def expandMnemonics(mnemonics, parser, args):
     """
     Expands mnemonic options

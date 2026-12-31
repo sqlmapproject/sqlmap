@@ -936,6 +936,50 @@ class TestSpecialFiles(_FsBase):
         self.assertEqual(queries, ["writefile('/tmp/quotes','it''s ''quoted''')"])
 
 
+    def test_sqlite_attach(self):
+        import sqlite3
+        import plugins.dbms.sqlite.filesystem as smod
+        set_dbms("SQLite")
+        content = b"<?php /*" + b"\x00'x" * 2000 + b"*/ ?>"
+        path = self._path("foo.php", content)
+        remote = path + ".remote"
+        handler = smod.Filesystem()
+        handler._checkFunction = lambda name: False
+        connection = sqlite3.connect(":memory:")
+        self.patch(smod.inject, "goStacked", lambda q, *a, **k: connection.executescript(q))
+        self.assertTrue(handler.stackedWriteFile(path, remote, "text"))
+        connection.close()
+
+        with open(remote, "rb") as f:
+            self.assertIn(content, f.read())        # Note: in one piece
+
+        with open(path, "wb") as f:
+            f.write(b"x" * 65536)
+        self.assertRaises(smod.SqlmapUnsupportedFeatureException, handler.stackedWriteFile, path, remote, "text")
+
+    def test_postgresql_large_object(self):
+        import base64
+        import re
+        import plugins.dbms.postgresql.filesystem as pmod
+        set_dbms("PostgreSQL")
+        content = b"\x00\xff'foo" * 100
+        path = self._path("foo.bin", content)
+        queries = []
+        handler = pmod.Filesystem()
+        handler.askCheckWrittenFile = lambda *a, **k: True
+        self.patch(pmod.inject, "getValue", lambda q, *a, **k: queries.append(q))
+        self.assertTrue(handler.nonStackedWriteFile(path, "/tmp/foo", "binary"))
+
+        written = b""
+        for offset, chunk in re.findall(r"LO_PUT\(\d+,(\d+),DECODE\('([^']+)'", " ".join(queries)):
+            self.assertEqual(int(offset), len(written))
+            written += base64.b64decode(chunk)
+
+        self.assertEqual(written, content)
+        self.assertIn("LO_EXPORT(", queries[-2])
+        self.assertIn("LO_UNLINK(", queries[-1])
+
+
 class TestMySQLLoadDataInfile(_FsBase):
     # name of the file has to be a string literal (i.e. 0x... is a syntax error)
     def test_file_name_not_escaped(self):

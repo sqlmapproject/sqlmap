@@ -71,6 +71,10 @@
 * Added PostgreSQL command execution through a PL extension.
 * Added the running of non-query statements without stacked queries through a gadget. On PostgreSQL, when the `dblink` extension is there and the current user can run it, `--sql-query`, `--file-write`, `--os-cmd`, and `--os-shell` now work from a plain (e.g. boolean-based) injection point.
 * Added file read and file write support for SQLite through the `fileio` extension functions `readfile` and `writefile`.
+* Added file write support for SQLite without that extension. With stacked queries, `--file-write` puts the content inside a new SQLite database file, which is enough for PHP code.
+* Added file write support for PostgreSQL without stacked queries and without the `dblink` extension. The switch `--file-read` without stacked queries now also reads files outside the data directory on PostgreSQL 9.4 to 10.
+* Added file read support for HSQLDB and DuckDB.
+* Added error signatures for PostgreSQL, MySQL, TiDB, and Informix messages that do not carry the name of the driver.
 * Added the data access and the security type of a routine to the output of `--procs` on MySQL and PostgreSQL, so a routine that runs as its definer or that modifies data stands out.
 * Added stacked query payloads for Microsoft SQL Server and Sybase that carry no semicolon, so a filtered semicolon alone no longer hides the technique.
 * Added the error signatures that tell the MySQL and the PostgreSQL forks apart: Doris, StarRocks, CockroachDB, YugabyteDB, OpenGauss, DuckDB, and Trino. These forks keep the wording of the engine that they come from, so only a leaked driver package or an engine-internal source reference gives them away.
@@ -235,6 +239,8 @@
 * The switch `--ssti` now also knows Tornado, Smarty, EJS, Eta, Lodash, Underscore, doT and Nunjucks. It also finds the injection inside of an existing expression (e.g. `{{ "Hello " + "VALUE" }}`).
 * The switch `--xxe` with `--file-read` can now read a file through a local DTD also from PHP with a newer libxml, without a connection to the outside.
 * sqlmap now finds the time-based injection in the text values of the `INSERT` and `UPDATE` statements for MySQL (e.g. a logged `User-Agent`) at the default level.
+* The option `--csrf-token` now also refreshes a token that a cookie carries and a request header sends back, such as the cookie `XSRF-TOKEN` with the header `X-XSRF-TOKEN` (Laravel, Angular, Axios) or `csrftoken` with `X-CSRFToken` (Django).
+* The option `-d` now runs the SQLite statements `ATTACH DATABASE` and `DETACH DATABASE`. Before, they failed with a syntax error.
 
 ## Changed behavior
 

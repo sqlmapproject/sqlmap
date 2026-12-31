@@ -46,6 +46,7 @@ from lib.core.common import getRequestHeader
 from lib.core.common import getSafeExString
 from lib.core.common import getTechnique
 from lib.core.common import incrementCounter
+from lib.core.common import isCsrfHeader
 from lib.core.common import isDigit
 from lib.core.common import listToStrValue
 from lib.core.common import logHTTPTraffic
@@ -1729,7 +1730,7 @@ class Connect(object):
                         for _ in conf.cj:
                             if re.search(conf.csrfToken, _.name, re.I):
                                 token.name, token.value = _.name, _.value or ""  # Note: 'Set-Cookie: foo' (i.e. without '=') has a value of None
-                                if not any(re.search(conf.csrfToken, ' '.join(_), re.I) for _ in (conf.paramDict.get(PLACE.GET, {}), conf.paramDict.get(PLACE.POST, {}))):
+                                if not any(re.search(conf.csrfToken, ' '.join(_), re.I) for _ in (conf.paramDict.get(PLACE.GET, {}), conf.paramDict.get(PLACE.POST, {}))) and not any(isCsrfHeader(_[0], token.name) for _ in conf.httpHeaders):
                                     if post:
                                         post = "%s%s%s=%s" % (post, conf.paramDel or DEFAULT_GET_POST_DELIMITER, token.name, token.value)
                                     elif get:
@@ -1764,6 +1765,8 @@ class Connect(object):
                 for i in xrange(len(conf.httpHeaders)):
                     if conf.httpHeaders[i][0].lower() == token.name.lower():
                         conf.httpHeaders[i] = (conf.httpHeaders[i][0], token.value)
+                    elif isCsrfHeader(conf.httpHeaders[i][0], token.name):
+                        conf.httpHeaders[i] = (conf.httpHeaders[i][0], re.sub(r"[\r\n]+", "", urldecode(token.value, convall=True, spaceplus=False)))  # Note: same as in JavaScript frameworks (decoded value of the cookie)
 
         if conf.rParam:
             def _randomizeParameter(paramString, randomParameter, delimiter=conf.paramDel):

@@ -66,6 +66,18 @@ class TestOptimizedErrorRegexes(unittest.TestCase):
             kb.cache.parsedDbms.clear()
             self.assertEqual(htmlParser(page), DBMS.SQLITE)
 
+    def test_messages_without_driver_name(self):
+        for page, expected in (
+            ("Unterminated string literal started at position 36 in SQL SELECT * FROM users WHERE id = '1''. Expected  char", DBMS.PGSQL),
+            ("ERROR: syntax error at end of input\n  Position: 36", DBMS.PGSQL),
+            ("Unknown column 'foobar' in 'where clause'", DBMS.MYSQL),
+            ("Unknown column 'foobar' in 'WHERE'", DBMS.MYSQL),
+            ("You have an error in your SQL syntax; check the manual that corresponds to your TiDB version for the right syntax to use", DBMS.MYSQL),
+            ("Found a quote for which there is no matching quote.", DBMS.INFORMIX),
+        ):
+            kb.cache.parsedDbms.clear()
+            self.assertEqual(htmlParser(page), expected, page)
+
 class TestHtmlParserForks(unittest.TestCase):
     def setUp(self):
         kb.forkNote = None

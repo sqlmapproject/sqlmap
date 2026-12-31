@@ -379,6 +379,8 @@ SQL_STATEMENTS = {
         "drop ",
         "truncate ",
         "alter ",
+        "attach database ",
+        "detach database ",
     ),
 
     "SQL data manipulation": (
