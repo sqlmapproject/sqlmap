@@ -9,7 +9,7 @@ See the file 'LICENSE' for copying permission
 ORM filter leak ('--orm').
 
 An application that hands request parameters over to a filter of an ORM as they came (e.g. Django
-'filter(**request.GET)', Prisma 'where: req.query', Ransack 'ransack(params[:q])') lets the sender choose
+'filter(**request.GET)', Prisma and Sequelize 'where: req.query', Ransack 'ransack(params[:q])') lets the sender choose
 the column, the operator and the relation. Values are bound, hence there is no SQL injection, but
 'author__password__startswith=a' still answers a question about the password.
 
@@ -148,27 +148,33 @@ class Prisma(object):
     keys = ("id",)
     block = 16                                                             # Note: parsers of the query string limit the length of lists
     lists = True
-    operators = {"starts": "startsWith"}
+    operators = {"equals": "equals", "contains": "contains", "starts": "startsWith", "gt": "gt", "gte": "gte", "lt": "lt", "lte": "lte", "present": "not", "exclude": "notIn", "any": "OR"}
+    pattern = {}                                                           # Note: form of the value for operators that don't have it on their own
     lookups = r"\A(equals|not|in|notIn|contains|startsWith|endsWith|gte?|lte?|mode|search)\Z"
 
-    @staticmethod
-    def split(names):
-        if len(names) > 1 and re.search(Prisma.lookups, names[-1]):
+    @classmethod
+    def split(cls, names):
+        if len(names) > 1 and re.search(cls.lookups, names[-1]):
             names = names[:-1]
         return names[:-1], names[-1]
 
     @staticmethod
-    def build(conditions):
+    def locate(tree, path):
+        """Object that holds the field, along with the name of the field inside of it"""
+        for name in path[:-1]:
+            tree = tree.setdefault(name, {})
+        return tree, path[-1]
+
+    @classmethod
+    def build(cls, conditions):
         retVal = {}
         for path, operator, value in conditions:
-            node = retVal
-            for name in path[:-1]:
-                node = node.setdefault(name, {})
+            node, name = cls.locate(retVal, path)
             if operator == "any":
-                node["OR"] = [{path[-1]: {"startsWith": _}} for _ in value]
+                node[cls.operators["any"]] = [{name: {cls.operators["starts"]: cls.pattern.get("starts", "%s") % _}} for _ in value]
             else:
-                operator, value = {"present": ("not", SENTINEL), "exclude": ("notIn", value)}.get(operator, (Prisma.operators.get(operator, operator), value))
-                node.setdefault(path[-1], {})[operator] = value
+                value = SENTINEL if operator == "present" else cls.pattern[operator] % value if operator in cls.pattern else value
+                node.setdefault(name, {})[cls.operators.get(operator, operator)] = value
         return retVal
 
     @staticmethod
@@ -181,6 +187,33 @@ class Prisma(object):
         for name, kind in re.findall(r"\?\s+(\w+)\?:\s*([^\n]+)", htmlUnescape(page)):
             if name not in ("AND", "OR", "NOT"):
                 yield name, "list" if "ListRelationFilter" in kind else "relation" if "WhereInput" in kind else "field"
+
+
+class Strapi(Prisma):
+    """The same, with own names of the operators (e.g. 'filters[author][password][$startsWith]=a')"""
+
+    name = "Strapi"
+    title = "Strapi filter boolean-based blind"
+    lists = False
+    operators = {"equals": "$eq", "contains": "$contains", "starts": "$startsWith", "gt": "$gt", "gte": "$gte", "lt": "$lt", "lte": "$lte", "present": "$ne", "exclude": "$notIn", "any": "$or"}
+    lookups = r"\A\$\w+\Z"
+
+    @staticmethod
+    def names(fetch, path):
+        return ()
+
+
+class Sequelize(Strapi):
+    """Here, field of a relation has a name of its own (e.g. '$author.password$[$like]=a%')"""
+
+    name = "Sequelize"
+    title = "Sequelize operator boolean-based blind"
+    operators = dict(Strapi.operators, contains="$like", starts="$like")
+    pattern = {"contains": "%%%s%%", "starts": "%s%%"}
+
+    @staticmethod
+    def locate(tree, path):
+        return tree, "$%s$" % ".".join(path) if len(path) > 1 else path[0]
 
 
 class Ransack(object):
@@ -215,7 +248,7 @@ class Ransack(object):
         return ()
 
 
-DIALECTS = (Django, Prisma, Ransack)
+DIALECTS = (Django, Sequelize, Strapi, Prisma, Ransack)
 
 
 def _flatten(names, value):
@@ -451,33 +484,38 @@ class Oracle(object):
         return retVal
 
 
-def _pairsFor(slot, dialect):
+def _pairsFor(slot, dialect, textual):
     """Matching and non-matching conditions used for the detection, as (function, drop)"""
 
-    if slot.field:
-        path, value = (slot.field,), slot.value
-        if value not in (None, "") and not isinstance(value, bool):
-            text = value if isinstance(value, six.string_types) else None
-            if text:
-                yield lambda operators: ([Condition(path, operators("contains"), text)], [Condition(path, operators("contains"), _random())]), True
-            if text is None or isDigit(text):
-                yield lambda operators: ([Condition(path, operators("gte"), value), Condition(path, operators("lte"), value)], [Condition(path, operators("gt"), value), Condition(path, operators("lt"), value)]), True
-        elif value in (None, ""):
+    path, value = (slot.field,), slot.value
+    text = value if isinstance(value, six.string_types) else None
+
+    if textual:
+        if slot.field and value in (None, ""):
             yield lambda operators: ([Condition(path, operators("present"), None)], [Condition(path, operators("starts"), _random())]), True
+        elif slot.field and text:
+            yield lambda operators: ([Condition(path, operators("contains"), text)], [Condition(path, operators("contains"), _random())]), True
+        return
+
+    if slot.field and value not in (None, "") and not isinstance(value, bool) and (text is None or isDigit(text)):
+        yield lambda operators: ([Condition(path, operators("gte"), value), Condition(path, operators("lte"), value)], [Condition(path, operators("gt"), value), Condition(path, operators("lt"), value)]), True
 
     for drop in (True, False) if slot.key else (False,):
         for key in dialect.keys:
             yield lambda operators, key=key: ([Condition((key,), operators("gte"), 0)], [Condition((key,), operators("lt"), 0)]), drop
 
 
-def _detect(dialect, place, parameter):
-    """Returns oracle and the matching condition, if the names from the request are used by the filter"""
+def _detect(dialect, place, parameter, textual):
+    """
+    Returns oracle and the matching condition, if the names from the request are used by the filter. Here, 'textual' is for operators
+    that work with texts, as those tell frameworks apart, while the names of the numeric ones are often the same
+    """
 
     slot = _slot(dialect, place, parameter)
     if slot is None:
         return None, None
 
-    for pair, drop in _pairsFor(slot, dialect):
+    for pair, drop in _pairsFor(slot, dialect, textual):
         def fetch(operators=lambda _: _):
             return [_send(slot, dialect, _, drop) for _ in pair(operators)]
 
@@ -501,7 +539,9 @@ def _detect(dialect, place, parameter):
         if _differ(first, second) and _same(first, truthy) and _same(second, falsy):
             continue
 
-        return Oracle(slot, dialect, drop, falsy), pair(lambda _: _)[0]
+        oracle, conditions = Oracle(slot, dialect, drop, falsy), pair(lambda _: _)[0]
+        if textual or not issubclass(dialect, Strapi) or oracle.some([Condition(conditions[0].path, "starts", "")]):
+            return oracle, conditions
 
     return None, None
 
@@ -511,7 +551,7 @@ def _confirm(oracle, conditions):
 
     dialect = oracle.dialect
     pairs = [(Condition((key,), "gte", 0), Condition((key,), "lt", 0)) for key in dialect.keys]
-    if conditions[0].path[0] in dialect.keys or dialect is Prisma:         # Note: Prisma has got an object where a text is expected
+    if conditions[0].path[0] in dialect.keys or issubclass(dialect, Prisma):          # Note: the rest has got an object where a text is expected
         return conditions
     pairs.extend(dialect.proof(conditions[0].path[0]))
     return next((conditions + [first] for first, second in pairs if oracle.some(conditions + [first]) and not oracle.some(conditions + [second])), None)
@@ -707,7 +747,7 @@ def _candidates(oracle, prefix):
     fields = [name for name, kind in known if kind in (None, "field")] or list(ORM_COMMON_FIELDS)
     relations = [((name,), kind) for name, kind in known if kind != "field"] or [((name,), None) for name in ORM_COMMON_RELATIONS]
 
-    if not known and oracle.dialect is Prisma:
+    if not known and issubclass(oracle.dialect, Prisma):
         fields = [name for _ in fields for name in ((_, _camel(_)) if "_" in _ else (_,))]
         relations = [((_camel(name[0]),), kind) for name, kind in relations]
     if conf.col:
@@ -747,7 +787,7 @@ def _dump(oracle, prefix, fields):
         if columns is None:
             columns = []
             for name in fields:
-                if name in (key, "id", "pk") or re.search(ORM_LONG_FIELDS, name):
+                if name in (key, "id", "pk") or re.search(ORM_LONG_FIELDS, name) or any(_.replace("_", "").lower() == name.replace("_", "").lower() for _ in columns):      # Note: same one under the name of its column (e.g. Strapi)
                     continue
                 path = prefix + (name,)
                 try:
@@ -846,8 +886,8 @@ def ormScan():
             tested += 1
             logger.info("testing ORM filter leak on %s parameter '%s'" % (place, parameter))
 
-            for dialect in DIALECTS:
-                oracle, conditions = _detect(dialect, place, parameter)
+            for textual, dialect in ((textual, dialect) for textual in (True, False) for dialect in DIALECTS):
+                oracle, conditions = _detect(dialect, place, parameter, textual)
                 if oracle is None:
                     continue
 
@@ -875,7 +915,7 @@ def ormScan():
 
     if not found:
         if tested:
-            logger.warning("no parameter appears to be prone to ORM filter leak (%d tested)" % tested)
+            logger.warning("no parameter appears to be injectable via ORM filter (%d tested)" % tested)
         else:
             logger.warning("no parameters found to test for ORM filter leak")
 

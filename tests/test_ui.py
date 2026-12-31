@@ -10,6 +10,7 @@ optparse via a lightweight stand-in).
 """
 
 import argparse
+import io
 import json
 import os
 import re
@@ -867,6 +868,23 @@ class TestFlaws(unittest.TestCase):
                 self.assertTrue(flaw["before"] and flaw["after"] and flaw["before"] != flaw["after"], (engine, language))
                 self.assertNotEqual(flaw["attack"], flaw["fixed"], (engine, language))
                 self.assertIsNone(re.search(r"@[A-Z_]+@", renderRemedy(remedy)), (engine, language))
+
+    def test_messages(self):
+        # wording of the engines is what the outcome, "What was tested" and previous targets are made of
+        for engine in NONSQL_TECHNIQUES:
+            with io.open(os.path.join(paths.SQLMAP_ROOT_PATH, "lib", "techniques", engine, "inject.py"), encoding="utf8") as f:
+                content = f.read()
+            for message in re.findall(r"\"(testing [^\"]+ on %s parameter '%s')\"", content):
+                self.assertTrue(any(re.search(_[1], message % ("GET", "q")) for _ in ui.AUDIT_REGEXES), message)
+            for message in re.findall(r"\"(no parameter appears [^\"]+)\"", content):
+                self.assertIn("injectable via", message)
+        self.assertEqual(re.search(ui.FLAW_REGEX, "    Type: ORM filter leak").group(1), "ORM filter leak")
+
+    def test_orm_frameworks(self):
+        for backend, parameter, code in (("Django ORM", "title__contains", "objects.filter"), ("Prisma", "filter[title][contains]", "prisma.article"), ("Sequelize", "title[$like]", "Op.eq"), ("Strapi", "filters[title][$eq]", "sanitizeQuery"), ("Ransack", "q[title_cont]", "ransackable_attributes")):
+            remedy = getFlawRemedy({"engine": "orm", "place": "GET", "parameter": parameter, "backend": backend, "data": [{"payload": "%s=x" % parameter}]}, {"url": "http://t/?%s=x" % parameter, "data": None}, {}, {})
+            self.assertIn(code, remedy["flaw"]["after"], backend)
+            self.assertIn("title=", "".join(_[1] for _ in remedy["flaw"]["normal"]), backend)
 
     def test_context(self):
         # shown statement and code have to be the ones that the payload breaks out of

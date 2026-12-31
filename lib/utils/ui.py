@@ -177,7 +177,7 @@ PROOF_REGEX = r"(?s)\A(sqlmap (?:could NOT prove|proved) exploitation of [^\n]+)
 AUDIT_REGEXES = (
     ("incomplete", r"\Atesting for SQL injection on (?:(.+?) )?parameter '(.+)'\Z"),
     ("clean", r"\A(?:(.+?) )?parameter '(.+)' does not seem to be injectable\Z"),
-    ("incomplete", r"\Atesting (?:%s)(?: injection)? on (?:(.+?) )?parameter '(.+)'\Z" % "|".join(re.escape(FLAWS[_]["label"]) for _ in NONSQL_TECHNIQUES)),
+    ("incomplete", r"\Atesting (?:%s)(?: injection| filter leak)? on (?:(.+?) )?parameter '(.+)'\Z" % "|".join(re.escape(FLAWS[_]["label"]) for _ in NONSQL_TECHNIQUES)),
     ("incomplete", r"\Atesting (?:mutation )?(argument) (\S+\(\w+:\))"),
     ("incomplete", r"\Atesting XXE injection on the (XML) (request body)"),
     ("incomplete", r"\Afound a (JSON Web Token) in the (.+?) \("),
@@ -188,7 +188,7 @@ AUDIT_REGEXES = (
 HISTORY_REGEX = r"(?m)^sqlmap (?:identified|resumed) the following injection point|^\[?\{.*'place': "
 
 # The same for the other kinds of flaws
-FLAW_REGEX = r"(?m)^    Type: ((?:%s) injection|SSTI)$" % "|".join(re.escape(FLAWS[_]["label"]) for _ in NONSQL_TECHNIQUES)
+FLAW_REGEX = r"(?m)^    Type: ((?:%s) (?:injection|filter leak)|SSTI)$" % "|".join(re.escape(FLAWS[_]["label"]) for _ in NONSQL_TECHNIQUES)
 
 # Targets scanned from the user interface (inside of the output directory)
 HISTORY_FILE = "targets.json"

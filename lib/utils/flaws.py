@@ -182,7 +182,7 @@ FLAWS = {
         "references": (_CWE % 943, _SHEET % "Injection_Prevention"),
     },
     "orm": {
-        "name": "ORM filter leak", "label": "ORM", "about": "Filters of Django, Prisma and Ransack (Ruby on Rails) made out of the request",
+        "name": "ORM filter leak", "label": "ORM", "about": "Filters of Django, Prisma, Sequelize, Strapi or Ransack made out of the request",
         "classification": ("CWE-943", _INJECTION),
         "impact": "Names of the parameters choose what the database is asked about. Anybody who can send such a request may be able to read fields that the application never shows (e.g. passwords and tokens), of related records too, by guessing them character by character.",
         "reads": "All of the fields reachable from the filtered records are exposed",
@@ -233,7 +233,7 @@ _MARKS = {
     "hql": (r"['\\\"()]", r"%27|%22|(%20|\+)(or|and)(%20|\+)"),
     "sparql": (r"['\\\"{}|&]", r"%27|%22|(\||%7C){2}|(&|%26){2}"),
     "odata": (r"['()]", r"%27|(%20|\+)(or|and|eq)(%20|\+)"),
-    "orm": (None, r"__[a-z]+=|_(start|cont|eq|gteq|not_in)(_any)?(\]|%5D|=)|(\[|%5B)(startsWith|contains|gte|not|notIn|OR)(\]|%5D)"),
+    "orm": (None, r"__[a-z]+=|_(start|cont|eq|gteq|not_in)(_any)?(\]|%5D|=)|(\[|%5B)(\$|%24)?(startsWith|contains|like|eq|ne|gte|not|notIn|or|OR)(\]|%5D)"),
 }
 
 # Regular expression for finding of the suspicious source code
@@ -367,6 +367,8 @@ _CODE = {
     "orm": {
         "Python": ("rows = Article.objects.filter(**request.GET.dict())", "rows = Article.objects.filter(@NAME@=request.GET.get(\"@NAME@\", \"\"))"),
         "Node.js": ("const rows = await prisma.article.findMany({ where: req.query });", "const rows = await prisma.article.findMany({ where: { @NAME@: String(req.query.@NAME@) } });"),
+        "Sequelize": ("const rows = await Article.findAll({ where: req.query });", "const { Op } = require(\"sequelize\");\nconst rows = await Article.findAll({ where: { @NAME@: { [Op.eq]: String(req.query.@NAME@) } } });"),
+        "Strapi": ("const rows = await strapi.entityService.findMany(\"api::article.article\", ctx.query);", "await this.validateQuery(ctx);\nconst query = await this.sanitizeQuery(ctx);\nconst rows = await strapi.entityService.findMany(\"api::article.article\", query);"),
         "Ruby": ("rows = Article.ransack(params[:q]).result", "class Article < ApplicationRecord\n  def self.ransackable_attributes(auth = nil) = [\"@NAME@\"]\n  def self.ransackable_associations(auth = nil) = []\nend\n\nrows = Article.ransack(params[:q]).result"),
     },
     "graphql": {
@@ -690,15 +692,20 @@ def getFlawRemedy(injection, target, options, info, detected=None, language=None
         title, why = "The value is pasted into the $filter as it came", "A quote inside of the value ends the text early. When doubled, it is just a character, and the very same value matches nothing."
 
     elif engine == "orm":
-        chosen = "Node.js" if "Prisma" in backend else "Ruby" if "Ransack" in backend else "Python"
-        assign, codes = False, {chosen: codes[chosen]}
-        name = re.sub(r"__[a-z]+\Z|_(cont|eq|start|end|matches|gteq|lteq|gt|lt|in)\Z", "", (re.findall(r"[^\[\]]+", name) or ["name"])[-1])
+        framework = next((_ for _ in ("Prisma", "Sequelize", "Strapi") if _ in backend), None)
+        chosen = "Node.js" if framework else "Ruby" if "Ransack" in backend else "Python"
+        assign, codes = False, {chosen: codes.get(framework, codes[chosen])}
+        name = re.sub(r"__[a-z]+\Z|_(cont|eq|start|end|matches|gteq|lteq|gt|lt|in)\Z", "", ([_ for _ in re.findall(r"[^\[\]]+", name) if not re.search(r"\A(\$.*|equals|not|in|notIn|contains|startsWith|endsWith|gte?|lte?)\Z", _)] or ["name"])[-1])
         name = name if re.search(r"\A[A-Za-z]\w*\Z", name) else "name"
         payload = next((getUnicode(_["payload"]) for _ in injection.get("data") or [] if _.get("payload")), payload)      # Note: has all of the parameters
         payload = (payload.replace("&", ", ") if chosen == "Python" else payload)[:300]
-        head, tail = {"Python": ("Article.objects.filter(", ")"), "Node.js": ("prisma.article.findMany({ where: ", " })"), "Ruby": ("Article.ransack(", ")")}[chosen]
+        head, tail = {"Python": ("Article.objects.filter(", ")"), "Node.js": ({"Sequelize": "Article.findAll({ where: ", "Strapi": "findMany(\"api::article.article\", { "}.get(framework, "prisma.article.findMany({ where: "), " })"), "Ruby": ("Article.ransack(", ")")}[chosen]
         normal, attack, fixed = (head, "%s=%s" % (name, value), tail), (head, payload, tail), (head, "%s=" % name, "..." + tail)
         title, why = "The request chooses the names used by the filter", "Values are sent to the database in a safe way, but names are not checked at all. A name can hold another field, a comparison (e.g. \"starts with\") or a related record, so the number of shown records answers any question about the data."
+        if framework == "Strapi":
+            steps.append(("Update Strapi", "Versions before 4.8.0 have this flaw in the generated API itself (CVE-2023-22894), so nothing has to be wrong in your own code. Update to the latest version.", None))
+        elif framework == "Sequelize":
+            steps.append(("Turn off the operator aliases", "Versions before 5 turn names like $like into operators. Update, and don't use the option operatorsAliases.", None))
         steps.append(("Change the secrets", "Passwords and tokens stored in the database could have been read already, so replace them once this is fixed.", None))
 
     else:

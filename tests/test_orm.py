@@ -4,8 +4,8 @@
 Copyright (c) 2006-2026 sqlmap developers (https://sqlmap.org)
 See the file 'LICENSE' for copying permission
 
-Offline tests for the ORM filter leak engine ('--orm'), against small models of the filters of Django (vulnserver), Prisma and
-Ransack. The latter two act as those do on top of the SQLite: search is case-insensitive, while comparison is not
+Offline tests for the ORM filter leak engine ('--orm'), against small models of the filters of Django (vulnserver), Prisma,
+Sequelize, Strapi and Ransack. All but the first one act as those do on top of the SQLite: search is case-insensitive, while comparison is not
 """
 
 import json
@@ -53,6 +53,8 @@ def _compare(operator, current, value):
         return _like(current, "%%%s" % value)
     elif operator in ("startsWith", "start"):
         return _like(current, value)
+    elif operator == "like":
+        return _like(current + "\0", "%s\0" % value)
     elif operator == "start_any":
         return any(_like(current, _) for _ in value)
     elif operator in ("notIn", "not_in"):
@@ -118,7 +120,7 @@ class TestORM(unittest.TestCase):
         def getPage(get=None, post=None, **kwargs):
             try:
                 rows = application(json.loads(post) if post else dict(_urllib.parse.parse_qsl(get, keep_blank_values=True)), get or "")
-                return "<html><menu>%s</menu>%s</html>" % ("static " * 2000, "".join("<li>%s</li>" % _["title"] for _ in rows)), {}, 200
+                return "<html><menu>%s</menu>%s</html>" % ("static " * 200, "".join("<li>%s</li>" % _["title"] for _ in rows)), {}, 200
             except ValueError as ex:
                 return str(ex), {}, 500
 
@@ -153,6 +155,31 @@ class TestORM(unittest.TestCase):
     def test_prisma(self):
         self._scan(lambda body, _: [_ for _ in ARTICLES if _prisma(_, body["where"])], data='{"where": {"title": "luther blisset"}, "take": 5}', parameter="JSON title")
         self.assertEqual([_["is_admin"] for _ in self._check()], ["true", "false"])
+
+    def test_aliases(self):
+        def _record(record, relation):                                     # Note: Sequelize has relations as '$author.password$'
+            return dict([(k, v) for k, v in record.items() if k != "author"] + [("$author.%s$" % k, v) for k, v in record["author"].items()]) if relation else record
+
+        def _where(where, relation):
+            retVal = {}
+            for name, value in where.items():
+                if name == "$or":
+                    retVal["OR"] = [_where(_, relation) for _ in value]
+                    continue
+                if isinstance(value, dict):
+                    value = dict((NAMES[relation].get(k, k), v) for k, v in _where(value, relation).items())
+                retVal[name] = value
+            return retVal
+
+        NAMES = {True: {"$eq": "equals", "$ne": "not", "$notIn": "notIn", "$like": "like"}, False: {"$eq": "equals", "$ne": "not", "$notIn": "notIn", "$contains": "contains", "$startsWith": "startsWith"}}
+        for _ in NAMES.values():
+            _.update((("$gt", "gt"), ("$gte", "gte"), ("$lt", "lt"), ("$lte", "lte")))
+
+        for relation, backend in ((True, "Sequelize"), (False, "Strapi")):
+            self.records, self.findings = {}, []
+            self._scan(lambda body, _: [_ for _ in ARTICLES if _prisma(_record(_, relation), _where(body["where"], relation))], data='{"where": {"title": "luther blisset"}}', parameter="JSON title")
+            self._check()
+            self.assertIn(backend, repr(self.findings[0]))
 
     def test_ransack(self):
         def application(_, query):

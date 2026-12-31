@@ -831,7 +831,7 @@ def cmdLineParser(argv=None):
             help="Test for OData $filter injection")
 
         nonsql.add_argument("--orm", dest="orm", action="store_true",
-            help="Test for ORM filter leak (Django, Prisma, Ransack)")
+            help="Test for ORM filter leak (e.g. Django, Prisma)")
 
         nonsql.add_argument("--sparql", dest="sparql", action="store_true",
             help="Test for SPARQL injection")
