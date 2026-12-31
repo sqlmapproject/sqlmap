@@ -26,6 +26,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 
@@ -2091,13 +2092,22 @@ class TestAttachedShortOptions(unittest.TestCase):
 
 
 class TestSocketPreConnect(unittest.TestCase):
+    def _start(self):
+        # Note: thread has to notice the 'kb.threadContinue' before it is restored, or it would stay running along with the other tests
+        threads = threading.enumerate()
+        option._setSocketPreConnect()
+        for thread in threading.enumerate():
+            if thread not in threads:
+                thread.join(10)
+                self.assertFalse(thread.is_alive())
+
     def test_first_connection_goes_first(self):
         # single-threaded server would otherwise wait for the idle one
         create_connection, seen, connection = socket.create_connection, [], object()
         with _preserve(conf, "disablePrecon"), _preserve(kb, "threadContinue"):
             try:
                 conf.disablePrecon, kb.threadContinue = False, False
-                option._setSocketPreConnect()
+                self._start()
                 socket._create_connection = lambda address: seen.append(list(socket._ready)) or connection
                 self.assertIs(socket.create_connection(("127.0.0.1", 1)), connection)
                 self.assertEqual((seen, len(socket._ready)), ([[]], 1))
@@ -2117,7 +2127,7 @@ class TestSocketPreConnect(unittest.TestCase):
                 server.bind(("127.0.0.1", 0))
                 server.listen(5)
                 conf.disablePrecon, kb.threadContinue = False, False
-                option._setSocketPreConnect()
+                self._start()
                 address = server.getsockname()
                 for closed in (True, False):
                     ready = socket._create_connection(address)
