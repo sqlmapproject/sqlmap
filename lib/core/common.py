@@ -5995,7 +5995,7 @@ def removeTemporaryDirectory(directory, force=False):
     Removes a temporary directory, unless it contains something that user could be interested in (e.g. stored hashes)
 
     >>> directory = tempfile.mkdtemp()
-    >>> handle, filename = tempfile.mkstemp(prefix=MKSTEMP_PREFIX.HASHES, dir=directory); os.close(handle)
+    >>> handle, filename = tempfile.mkstemp(prefix=MKSTEMP_PREFIX.HASHES, suffix=".txt", dir=directory); os.close(handle)
     >>> removeTemporaryDirectory(directory); os.path.isfile(filename)
     True
     >>> removeTemporaryDirectory(directory, force=True); os.path.isdir(directory)
