@@ -156,7 +156,7 @@ label.check { display: inline-flex; align-items: center; gap: 7px; cursor: point
 .tag.xpath, .tag.xxe, .tag.xslt { --kind: var(--purple); }
 .tag.ldap, .tag.sparql, .tag.odata { --kind: var(--teal); }
 .tag.ssti, .tag.graphql { --kind: var(--rose); }
-.tag.jwt { --kind: var(--amber); }
+.tag.jwt, .tag.orm { --kind: var(--amber); }
 .known .tag { font-size: 11.5px; padding: 1px 6px; }
 #top { --blue: #7db1ff; --green: #55cf85; --purple: #b99aff; --teal: #45cbc7; --rose: #ff8fc0; --amber: #ffc04d; }
 .previous .muted { color: var(--side-muted); }

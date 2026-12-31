@@ -96,6 +96,7 @@ from lib.core.settings import HQL_ERROR_REGEX
 from lib.core.settings import INFERENCE_EQUALS_CHAR
 from lib.core.settings import LDAP_ERROR_REGEX
 from lib.core.settings import ODATA_ERROR_REGEX
+from lib.core.settings import ORM_ERROR_REGEX
 from lib.core.settings import SPARQL_ERROR_REGEX
 from lib.core.settings import SSTI_ERROR_REGEX
 from lib.core.settings import XPATH_ERROR_REGEX
@@ -1494,6 +1495,13 @@ def heuristicCheckSqlInjection(place, parameter):
         if conf.beep:
             beep()
 
+    if not conf.orm and _search(ORM_ERROR_REGEX):
+        infoMsg = "heuristic (ORM) test shows that %sparameter '%s' might be prone to ORM filter leak (rerun with switch '--orm')" % ("%s " % paramType if paramType != parameter else "", parameter)
+        logger.info(infoMsg)
+
+        if conf.beep:
+            beep()
+
     if not conf.xxe and kb.postHint in (POST_HINT.XML, POST_HINT.SOAP) and _search(XXE_ERROR_REGEX):
         infoMsg = "heuristic (XXE) test shows that the XML request body might be vulnerable to XML External Entity injection (rerun with switch '--xxe')"
         logger.info(infoMsg)
@@ -1854,6 +1862,12 @@ def checkWaf():
             # Note: target can differ for a harmless value too (e.g. API refusing any unknown parameter or a repeated change request) or only by accident (e.g. HTTP 500 under a load)
             if kb.identifiedWafs:
                 retVal = True
+            elif re.search(ORM_ERROR_REGEX, getUnicode(getCurrentThreadData().lastPage or "")):                   # Note: name of the used (random) parameter was taken as a field
+                infoMsg = "heuristic (ORM) test shows that the target might be prone to ORM filter leak (rerun with switch '--orm')"
+                logger.info(infoMsg)
+
+                if conf.beep:
+                    beep()
             elif _differs(value.replace(payload, str(randomInt()))):
                 lastCode = getCurrentThreadData().lastCode
                 retVal = blockedStatus(lastCode) or (code in WAF_BLOCK_HTTP_CODES and code != lastCode)   # Note: refused in a different way (e.g. WAF/IPS in front of such API)

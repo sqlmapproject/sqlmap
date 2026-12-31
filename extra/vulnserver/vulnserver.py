@@ -442,6 +442,46 @@ def sparql_evaluate(value):
     # the untouched original value simply matches its row
     return any(o == value for _s, p, o in SPARQL_TRIPLES if p.endswith("name"))
 
+# --- ORM endpoint (names of the parameters are used by the filter, as in Django's filter(**request.GET.dict())) ---
+
+ORM_AUTHORS = (
+    {"id": 1, "username": "luther", "password": "pbkdf2_sha256$S3cR3t=", "is_superuser": "1"},
+    {"id": 2, "username": "fluffy", "password": "hunter2", "is_superuser": "0"},
+)
+ORM_ARTICLES = (
+    {"id": 1, "title": "luther blisset", "author": ORM_AUTHORS[0]},
+    {"id": 2, "title": "fluffy bunny", "author": ORM_AUTHORS[1]},
+)
+
+def orm_filter(params):
+    """Articles that fit all of the 'name__lookup=value' conditions. Error lists valid names, just as the one from Django"""
+
+    retVal = []
+    for article in ORM_ARTICLES:
+        for name, value in params.items():
+            current, parts = article, name.split("__")
+            while isinstance(current, dict):
+                part = parts.pop(0) if parts else "id"
+                part = "id" if part == "pk" else part
+                if part not in current:
+                    raise ValueError("FieldError: Cannot resolve keyword '%s' into field. Choices are: %s" % (part, ", ".join(sorted(ORM_ARTICLES[0]))) if current is article else "FieldError: Unsupported lookup '%s' for ForeignKey or join on the field not permitted." % part)
+                current = current[part]
+            lookup = "__".join(parts) or "exact"
+            value = int(value) if isinstance(current, int) and lookup in ("exact", "gt", "gte", "lt", "lte") else value
+            text = str(current)
+            lookups = {
+                "exact": lambda: current == value, "contains": lambda: value in text, "startswith": lambda: text.startswith(value),
+                "regex": lambda: re.search(value, text), "iregex": lambda: re.search(value, text, re.I),
+                "gt": lambda: current > value, "gte": lambda: current >= value, "lt": lambda: current < value, "lte": lambda: current <= value,
+            }
+            if lookup not in lookups:
+                raise ValueError("FieldError: Unsupported lookup '%s' for CharField or join on the field not permitted." % lookup)
+            if not lookups[lookup]():
+                break
+        else:
+            retVal.append(article)
+    return retVal
+
 # --- OData endpoint (vulnerable $filter over a tiny in-memory entity set) --------------------------
 
 class _ODataError(Exception):
@@ -1573,6 +1613,19 @@ class ReqHandler(BaseHTTPRequestHandler):
                 self.send_header("Connection", "close")
                 self.end_headers()
                 self.wfile.write(json.dumps({"error": {"message": str(ex)}}).encode(UNICODE_ENCODING))
+            return
+
+        if self.url == "/orm/search":
+            # VULNERABLE: filter is made out of the names of the parameters (values are used in a safe way)
+            try:
+                code, content = OK, "<ul>%s</ul>" % "".join("<li>%s: %s</li>" % (_["id"], _["title"]) for _ in orm_filter(dict((name, value[-1]) for name, value in parse_qs(query).items())))
+            except ValueError as ex:
+                code, content = INTERNAL_SERVER_ERROR, "<pre>%s</pre>" % ex
+            self.send_response(code)
+            self.send_header("Content-type", "text/html; charset=%s" % UNICODE_ENCODING)
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.wfile.write(("<html><body>%s</body></html>" % content).encode(UNICODE_ENCODING))
             return
 
         if self.url == "/list":

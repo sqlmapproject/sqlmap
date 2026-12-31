@@ -181,6 +181,20 @@ FLAWS = {
         ),
         "references": (_CWE % 943, _SHEET % "Injection_Prevention"),
     },
+    "orm": {
+        "name": "ORM filter leak", "label": "ORM", "about": "Filters of Django, Prisma and Ransack (Ruby on Rails) made out of the request",
+        "classification": ("CWE-943", _INJECTION),
+        "impact": "Names of the parameters choose what the database is asked about. Anybody who can send such a request may be able to read fields that the application never shows (e.g. passwords and tokens), of related records too, by guessing them character by character.",
+        "reads": "All of the fields reachable from the filtered records are exposed",
+        "back": "Database (through the ORM)",
+        "fix": (
+            "Never pass the whole request to the filter. Take the expected values one by one, and use fixed names for the fields.",
+            "If users have to choose the field or operator, pick it from a fixed list of the allowed ones.",
+            "Accept only the expected type. A text must stay a text, and never become an object with operators.",
+            "Don't show errors of the ORM, as those list the names of the fields. That hides the flaw, but doesn't fix it.",
+        ),
+        "references": (_CWE % 943, _SHEET % "Injection_Prevention"),
+    },
     "jwt": {
         "name": "Weak JSON Web Token", "label": "JWT", "about": "Tokens that say who the user is",
         "classification": ("CWE-347", "OWASP A04:2025 Cryptographic Failures"),
@@ -219,6 +233,7 @@ _MARKS = {
     "hql": (r"['\\\"()]", r"%27|%22|(%20|\+)(or|and)(%20|\+)"),
     "sparql": (r"['\\\"{}|&]", r"%27|%22|(\||%7C){2}|(&|%26){2}"),
     "odata": (r"['()]", r"%27|(%20|\+)(or|and|eq)(%20|\+)"),
+    "orm": (None, r"__[a-z]+=|_(start|cont|eq|gteq|not_in)(_any)?(\]|%5D|=)|(\[|%5B)(startsWith|contains|gte|not|notIn|OR)(\]|%5D)"),
 }
 
 # Regular expression for finding of the suspicious source code
@@ -233,6 +248,7 @@ _SIBLINGS = {
     "hql": r"create(Query|SQLQuery|NativeQuery)\(.*\" *\+",
     "sparql": r"(select|ask|construct) .*\{.*[\"'] *[+.%]|QueryFactory\.create\(.*\+",
     "odata": r"\$filter.*([\"'] *[+.%]|\{)",
+    "orm": r"(filter|exclude|get)\(\*\*|where: *(req\.|request\.|JSON\.parse)|ransack\(params",
     "jwt": r"verify_signature|algorithms? *[=:].*none|jwt\.decode\(|ParseUnverified|ReadJwtToken|JWT_SECRET *=",
 }
 
@@ -347,6 +363,11 @@ _CODE = {
         "Python": ("rows = requests.get(service, params={\"$filter\": \"@NAME@ eq '%s'\" % @VAR@})", "rows = requests.get(service, params={\"$filter\": \"@NAME@ eq '%s'\" % @VAR@.replace(\"'\", \"''\")})"),
         "Node.js": ("const filter = \"@NAME@ eq '\" + @VAR@ + \"'\";\nconst rows = await fetch(service + \"?$filter=\" + encodeURIComponent(filter));", "const filter = \"@NAME@ eq '\" + String(@VAR@).replaceAll(\"'\", \"''\") + \"'\";\nconst rows = await fetch(service + \"?$filter=\" + encodeURIComponent(filter));"),
         "PHP": ("$filter = \"@NAME@ eq '\" . @VAR@ . \"'\";\n$rows = file_get_contents($service . '?$filter=' . rawurlencode($filter));", "$filter = \"@NAME@ eq '\" . str_replace(\"'\", \"''\", @VAR@) . \"'\";\n$rows = file_get_contents($service . '?$filter=' . rawurlencode($filter));"),
+    },
+    "orm": {
+        "Python": ("rows = Article.objects.filter(**request.GET.dict())", "rows = Article.objects.filter(@NAME@=request.GET.get(\"@NAME@\", \"\"))"),
+        "Node.js": ("const rows = await prisma.article.findMany({ where: req.query });", "const rows = await prisma.article.findMany({ where: { @NAME@: String(req.query.@NAME@) } });"),
+        "Ruby": ("rows = Article.ransack(params[:q]).result", "class Article < ApplicationRecord\n  def self.ransackable_attributes(auth = nil) = [\"@NAME@\"]\n  def self.ransackable_associations(auth = nil) = []\nend\n\nrows = Article.ransack(params[:q]).result"),
     },
     "graphql": {
         "Node.js": ("@FIELD@: (_, { @NAME@ }) =>\n    db.query(\"SELECT * FROM users WHERE @NAME@ = '\" + @NAME@ + \"'\")", "@FIELD@: (_, { @NAME@ }) =>\n    db.query(\"SELECT * FROM users WHERE @NAME@ = ?\", [@NAME@])"),
@@ -667,6 +688,18 @@ def getFlawRemedy(injection, target, options, info, detected=None, language=None
         head, tail = "$filter=%s eq '" % name, "'"
         normal, attack, fixed = (head, value, tail), (head, payload, tail), (head, payload.replace("'", "''"), tail)
         title, why = "The value is pasted into the $filter as it came", "A quote inside of the value ends the text early. When doubled, it is just a character, and the very same value matches nothing."
+
+    elif engine == "orm":
+        chosen = "Node.js" if "Prisma" in backend else "Ruby" if "Ransack" in backend else "Python"
+        assign, codes = False, {chosen: codes[chosen]}
+        name = re.sub(r"__[a-z]+\Z|_(cont|eq|start|end|matches|gteq|lteq|gt|lt|in)\Z", "", (re.findall(r"[^\[\]]+", name) or ["name"])[-1])
+        name = name if re.search(r"\A[A-Za-z]\w*\Z", name) else "name"
+        payload = next((getUnicode(_["payload"]) for _ in injection.get("data") or [] if _.get("payload")), payload)      # Note: has all of the parameters
+        payload = (payload.replace("&", ", ") if chosen == "Python" else payload)[:300]
+        head, tail = {"Python": ("Article.objects.filter(", ")"), "Node.js": ("prisma.article.findMany({ where: ", " })"), "Ruby": ("Article.ransack(", ")")}[chosen]
+        normal, attack, fixed = (head, "%s=%s" % (name, value), tail), (head, payload, tail), (head, "%s=" % name, "..." + tail)
+        title, why = "The request chooses the names used by the filter", "Values are sent to the database in a safe way, but names are not checked at all. A name can hold another field, a comparison (e.g. \"starts with\") or a related record, so the number of shown records answers any question about the data."
+        steps.append(("Change the secrets", "Passwords and tokens stored in the database could have been read already, so replace them once this is fixed.", None))
 
     else:
         assign, name = False, "token"

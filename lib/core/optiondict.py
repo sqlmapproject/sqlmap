@@ -136,6 +136,7 @@ optDict = {
         "hql": "boolean",
         "sparql": "boolean",
         "odata": "boolean",
+        "orm": "boolean",
         "jwt": "boolean",
         "oobServer": "string",
         "oobToken": "string",

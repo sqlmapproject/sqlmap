@@ -310,7 +310,7 @@ function targetsView() {
 }
 
 // Tells the kinds of flaws apart at a glance: the icon and the tag say what was found, while the color of the icon says how bad it is
-const FLAW_ICONS = { sql: "data", nosql: "braces", graphql: "graph", ldap: "tree", xpath: "sql", ssti: "layout", xxe: "file", xslt: "layers", hql: "table", sparql: "globe", odata: "list", jwt: "key" };
+const FLAW_ICONS = { sql: "data", nosql: "braces", graphql: "graph", ldap: "tree", xpath: "sql", ssti: "layout", xxe: "file", xslt: "layers", hql: "table", sparql: "globe", odata: "list", orm: "list", jwt: "key" };
 const enginesOf = _ => !_.vulnerable ? [] : _.engines && _.engines.length ? _.engines : S.flaws.filter(x => x.name === (_.flaw || "SQL injection") || (_.flaw || "").startsWith(x.label + " ")).map(x => x.engine);
 const flawNames = _ => enginesOf(_).map(x => flawOf(x).name).join(", ") || _.flaw || "Vulnerable";
 const flawIcon = _ => enginesOf(_).length === 1 ? FLAW_ICONS[enginesOf(_)[0]] : "bug";

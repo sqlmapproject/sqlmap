@@ -145,7 +145,7 @@ Once a parameter is injectable, value extraction is dispatched by
 `getCurrentThreadData()` (`lib/core/threads.py`).
 
 **Non-SQL engines.** `--nosql`, `--xpath`, `--ldap`, `--ssti`, `--graphql`, `--hql`, `--sparql`,
-`--odata`, `--xslt`, `--xxe` and `--jwt` do not go through the pipeline above at all. Each one is a
+`--odata`, `--orm`, `--xslt`, `--xxe` and `--jwt` do not go through the pipeline above at all. Each one is a
 self-contained scanner in `lib/techniques/<family>/inject.py`, dispatched from `controller.py` and
 registered once in `NONSQL_TECHNIQUES` (`lib/core/settings.py`) - that tuple is what the rest of the
 code tests against, so a new family is declared there and nowhere else. The response comparison,

@@ -834,6 +834,7 @@ class TestFlaws(unittest.TestCase):
         "hql": ("q", "GET", "HQL boolean-based blind", "q=x' OR '1'='1", "Hibernate", None),
         "sparql": ("q", "GET", "SPARQL boolean-based blind", "q=abcd\" || (1=1) || \"\"!=\"", "Apache Jena / Fuseki", None),
         "odata": ("q", "GET", "OData $filter boolean-based blind", "q=abcd' or (1 eq 1) or '1' eq '2", "Microsoft OData (WebAPI/.NET) v4", None),
+        "orm": ("q", "GET", "Django ORM lookup boolean-based blind", "q__contains=x&pk__gte=0", "Django ORM", None),
         "jwt": ("JSON Web Token", None, "server accepts an unsigned ('alg':'none') token", TOKEN, "any claim can be forged without a key", None),
     }
 

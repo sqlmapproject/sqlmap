@@ -19,7 +19,7 @@ from lib.core.enums import OS
 from thirdparty import six
 
 # sqlmap version (<major>.<release>[.<commit>])
-VERSION = "1.10.12.497"
+VERSION = "1.10.12.498"
 TYPE = "dev" if VERSION.count('.') > 1 else "stable"
 TYPE_COLORS = {"dev": 33, "stable": 90, "pip": 34}
 VERSION_STRING = "sqlmap/%s#%s" % (VERSION, TYPE)
@@ -1529,7 +1529,7 @@ HQL_ERROR_REGEX = r"(?i)(?:%s)" % '|'.join(regex for _, regex in HQL_ERROR_SIGNA
 # loop branches on them and the option validation rejects a pair. Kept in ONE place because it used to
 # be spelled out at every site and had already drifted - '--jwt' was missing from the validation, which
 # let '--jwt --nosql' through to run neither (conf.jwt also suppresses the passive JWT heuristic)
-NONSQL_TECHNIQUES = ("graphql", "nosql", "ldap", "xpath", "ssti", "xxe", "xslt", "hql", "sparql", "odata", "jwt")
+NONSQL_TECHNIQUES = ("graphql", "nosql", "ldap", "xpath", "ssti", "xxe", "xslt", "hql", "sparql", "odata", "orm", "jwt")
 
 # Small, fast dictionary the always-on JWT heuristic tries against an HS* signature (the full
 # '--jwt' audit streams the shipped wordlist instead); these are the secrets seen over and over in
@@ -1637,6 +1637,39 @@ ODATA_COMMON_FIELDS = (
     "FullName", "Phone", "Address", "City", "Country", "Status", "Type", "Code", "Hash", "Salt",
     "Note", "Comment", "Value", "Content", "Data", "Owner", "Category", "Product", "Company",
 )
+
+# Error signatures of the ORMs whose filters can be controlled through the names of request parameters ('--orm')
+ORM_ERROR_SIGNATURES = (
+    ("Django ORM", r"django\.core\.exceptions\.FieldError|Cannot resolve keyword '[^']*' into field|Unsupported lookup '[^']*' for \w+"),
+    ("Prisma", r"PrismaClientValidationError|Invalid `[^`]*prisma\.\w+\.\w+\(\)` invocation"),
+    ("Ransack", r"Ransack::InvalidSearchError|Invalid search term \w+|Ransack needs \w+ (?:attributes|associations) explicitly allowlisted"),
+)
+
+ORM_ERROR_REGEX = r"(?i)(?:%s)" % '|'.join(regex for _, regex in ORM_ERROR_SIGNATURES)
+
+ORM_MAX_LENGTH = 256            # a single value
+ORM_MAX_RECORDS = 20            # records read from each of the models
+
+# Fields usable for telling the records apart, when there is no (readable) numeric key
+ORM_KEY_CANDIDATES = ("uuid", "username", "login", "email", "name", "title", "label")
+
+# Fields tried on each of the models when their names are not known (Note: mostly the ones that an application would never show)
+ORM_COMMON_FIELDS = (
+    "username", "login", "email", "name", "password", "passwd", "password_hash", "hashed_password", "encrypted_password",
+    "password_digest", "hash", "salt", "secret", "token", "api_key", "api_token", "access_token", "refresh_token", "auth_token",
+    "reset_token", "password_reset_token", "reset_password_token", "confirmation_token", "remember_token", "session_key",
+    "otp_secret", "totp_secret", "two_factor_secret", "pin", "phone", "ssn", "role", "admin", "is_admin", "is_staff", "is_superuser",
+)
+
+# Relations tried when their names are not known
+ORM_COMMON_RELATIONS = (
+    "user", "users", "author", "authors", "owner", "creator", "created_by", "updated_by", "customer", "client", "account", "accounts",
+    "member", "members", "profile", "person", "employee", "manager", "assignee", "admin", "team", "group", "groups", "company",
+    "organization", "tenant", "session", "sessions", "token", "tokens", "api_keys",
+)
+
+# Fields with (regularly) long and visible values, not worth reading in a blind way
+ORM_LONG_FIELDS = r"(?i)\A(body|content|text|description|summary|html|excerpt)\Z"
 
 XXE_IMPACT_FILES = (
     ("file:///etc/os-release", r"(?i)^(?:NAME|ID|VERSION)="),                     # anchored, high-signal

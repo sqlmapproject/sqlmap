@@ -367,13 +367,14 @@ def _store(content_type, **values):
 
 def storeFinding(parameter, place, kind, title, payload, backend=None, severity=None, name=None):
     """
-    Stores a finding. Here, 'name' is the changed name of the parameter inside of the payload, if any (e.g. 'id[$ne]')
+    Stores a finding. Here, 'name' is the changed name of the parameter inside of the payload, if any (e.g. 'id[$ne]'), while
+    it is empty when the payload has all of the parameters
     """
 
     if conf.get("api") or conf.get("reportCollector") is not None:
         from lib.controller.controller import _targetInfo
 
-        full = customPostPayload(place, parameter, payload) if place == PLACE.CUSTOM_POST and not name else None
+        full = customPostPayload(place, parameter, payload) if place == PLACE.CUSTOM_POST and name is None else payload if name == "" else None
         _store(CONTENT_TYPE.FINDINGS, target=_targetInfo(), parameter=parameter, place=place, kind=kind, title=title, payload=full or ("%s=%s" % (name or parameter, payload) if place else payload), backend=backend, severity=severity)
 
 
@@ -383,7 +384,7 @@ def reportFinding(parameter, place, kind, title, payload, backend=None, extra=()
     """
 
     lines = ["---", "Parameter: %s (%s)" % (parameter, place), "    Type: %s" % kind, "    Title: %s" % title]
-    lines += ["    Payload: %s=%s" % (name or parameter, payload)] + ["    %s" % _ for _ in extra] + ["---"]
+    lines += ["    Payload: %s" % (payload if name == "" else "%s=%s" % (name or parameter, payload))] + ["    %s" % _ for _ in extra] + ["---"]
     conf.dumper.singleString("\n".join(lines))
     storeFinding(parameter, place, kind, title, payload, backend, name=name)
 

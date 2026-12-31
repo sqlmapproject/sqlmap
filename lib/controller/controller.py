@@ -575,7 +575,8 @@ def start():
                     if options:
                         kb.randomPool[name] = options
 
-            checkWaf()
+            if not conf.orm:                                               # Note: used (random) parameter gives an error in case of a filter made out of the request
+                checkWaf()
 
             checkJWT()
 
@@ -634,6 +635,11 @@ def start():
             if conf.odata:
                 from lib.techniques.odata.inject import odataScan
                 odataScan()
+                continue
+
+            if conf.orm:
+                from lib.techniques.orm.inject import ormScan
+                ormScan()
                 continue
 
             if conf.jwt:

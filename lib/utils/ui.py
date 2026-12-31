@@ -2699,7 +2699,7 @@ def describeRequest(target, injection, payload, options):
     replaced = False
     separator = {"query": "&", "body": "&" if form else None, "cookie": ";"}.get(part)
 
-    if separator:
+    if separator and injection.get("engine") != "orm":                     # Note: there, payload has all of the parameters
         regex = r"(?s)(?:\A|%s\s*)%s=(.*?)(?=%s\s*[^=%s\s]+=|\Z)" % (separator, re.escape(name), separator, separator)
         old, new = re.search(regex, original), re.search(regex, payload)
         if old and new:
