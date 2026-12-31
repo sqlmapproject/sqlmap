@@ -13,9 +13,12 @@ exercised in isolation - WITHOUT a live target, network, or DBMS.
 stdlib unittest only (no pytest / no pip); works on Python 2.7 and 3.x.
 """
 
+import atexit
 import os
 import re
+import shutil
 import sys
+import tempfile
 import time
 import warnings
 
@@ -28,6 +31,12 @@ warnings.filterwarnings("ignore", message=".*line buffering.*binary mode.*")
 
 # CPU time of a process (Note: unlike the elapsed time, not affected by other processes on a busy machine)
 cpuTime = getattr(time, "process_time", None) or time.clock
+
+# Note: whatever is left behind by the tests (and processes started by them) goes away along with this directory
+SCRATCH = tempfile.mkdtemp(prefix="sqlmap-tests-")
+atexit.register(shutil.rmtree, SCRATCH, True)
+tempfile.tempdir = SCRATCH
+os.environ.update((_, SCRATCH) for _ in ("TMPDIR", "TEMP", "TMP"))
 
 _BOOTSTRAPPED = False
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

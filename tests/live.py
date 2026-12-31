@@ -158,7 +158,7 @@ def main(name):
         home = os.path.join(tmpdir, label)
         os.mkdir(home)
 
-        env = dict(os.environ, HOME=home, XDG_DATA_HOME=home, LOCALAPPDATA=home, PYTHONIOENCODING="utf-8")
+        env = dict(os.environ, HOME=home, XDG_DATA_HOME=home, LOCALAPPDATA=home, TMPDIR=home, TEMP=home, TMP=home, PYTHONIOENCODING="utf-8")
         command = [sys.executable, "-B", os.path.join(ROOT, "sqlmap.py")] + options + ["--batch", "--non-interactive", "--disable-coloring", "--time-sec=1"] + (single if label in "ST" else everything)
         output = subprocess.Popen(command, cwd=home, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT).communicate()[0].decode("utf-8", "replace")
 

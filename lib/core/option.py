@@ -20,6 +20,7 @@ import os
 import random
 import re
 import socket
+import stat
 import sys
 import tempfile
 import threading
@@ -51,6 +52,7 @@ from lib.core.common import paths
 from lib.core.common import randomStr
 from lib.core.common import readCachedFileContent
 from lib.core.common import readInput
+from lib.core.common import removeTemporaryDirectory
 from lib.core.common import resetCookieJar
 from lib.core.common import runningAsAdmin
 from lib.core.common import safeExpandUser
@@ -139,6 +141,7 @@ from lib.core.settings import NONSQL_TECHNIQUES
 from lib.core.settings import SQLMAP_ENVIRONMENT_PREFIX
 from lib.core.settings import SUPPORTED_DBMS
 from lib.core.settings import SUPPORTED_OS
+from lib.core.settings import TEMP_DIR_STALE_DAYS
 from lib.core.settings import TIME_DELAY_CANDIDATES
 from lib.core.settings import UNKNOWN_DBMS_VERSION
 from lib.core.settings import URI_INJECTABLE_REGEX
@@ -1872,6 +1875,28 @@ def _createHomeDirectories():
 def _pympTempLeakPatch(tempDir):  # Cross-referenced function
     raise NotImplementedError
 
+def _removeStaleTemporaryDirectories():
+    """
+    Removes temporary directories of sqlmap processes that had no chance to do it themselves (e.g. killed ones)
+    """
+
+    if IS_WIN:      # Note: os.kill() terminates the process there (whatever the signal)
+        return
+
+    for directory in glob.glob(os.path.join(tempfile.gettempdir(), "sqlmap*")):
+        match = re.search(r"\Asqlmap(ui-)?\w+-(\d+)\Z", os.path.basename(directory))
+        if match:
+            try:
+                info = os.lstat(directory)
+                # Note: age is important in case of a shared directory, where process can be a live one, just not visible from here (e.g. containers)
+                if stat.S_ISDIR(info.st_mode) and info.st_uid == os.geteuid() and time.time() - info.st_mtime > TEMP_DIR_STALE_DAYS * 24 * 60 * 60:
+                    os.kill(int(match.group(2)), 0)
+            except OverflowError:
+                pass
+            except OSError as ex:
+                if ex.errno == errno.ESRCH:
+                    removeTemporaryDirectory(directory, force=bool(match.group(1)))     # Note: user interface always removes everything
+
 def _createTemporaryDirectory():
     """
     Creates temporary directory for this run.
@@ -1908,11 +1933,13 @@ def _createTemporaryDirectory():
             logger.warning(warnMsg)
 
     # Note: only a directory made by this very process can be reused, as it is being removed at the end (i.e. not the user's one just having 'sqlmap' in its path)
-    if not re.search(r"\Asqlmap\w+%d\Z" % os.getpid(), os.path.basename(tempfile.tempdir or "")) or conf.tmpDir and tempfile.tempdir == conf.tmpDir:
+    if not re.search(r"\Asqlmap\w+-%d\Z" % os.getpid(), os.path.basename(tempfile.tempdir or "")) or conf.tmpDir and tempfile.tempdir == conf.tmpDir:
+        _removeStaleTemporaryDirectories()
+
         try:
-            tempfile.tempdir = tempfile.mkdtemp(prefix="sqlmap", suffix=str(os.getpid()))
+            tempfile.tempdir = tempfile.mkdtemp(prefix="sqlmap", suffix="-%d" % os.getpid())
         except:
-            tempfile.tempdir = os.path.join(paths.SQLMAP_HOME_PATH, "tmp", "sqlmap%s%d" % (randomStr(6), os.getpid()))
+            tempfile.tempdir = os.path.join(paths.SQLMAP_HOME_PATH, "tmp", "sqlmap%s-%d" % (randomStr(6), os.getpid()))
 
     kb.tempDir = tempfile.tempdir
 

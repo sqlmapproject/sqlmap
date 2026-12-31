@@ -3625,7 +3625,7 @@ class Engine(object):
     def __init__(self, parser):
         self.groups = getOptionGroups(parser)
         self.workspaces = []
-        self.directory = tempfile.mkdtemp(prefix="sqlmapui")               # Note: accessible to the current user only
+        self.directory = tempfile.mkdtemp(prefix="sqlmapui-", suffix="-%d" % os.getpid())   # Note: accessible to the current user only
         self._closed = threading.Event()
         self._lock = threading.Lock()
 

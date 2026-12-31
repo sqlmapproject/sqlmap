@@ -38,6 +38,7 @@ from lib.core.data import kb
 from lib.core.data import logger
 from lib.core.data import paths
 from lib.core.data import queries
+from lib.core.enums import MKSTEMP_PREFIX
 from lib.core.patch import unisonRandom
 from lib.core.settings import IS_WIN
 from lib.core.settings import MAX_NUMBER_OF_THREADS
@@ -120,7 +121,7 @@ def vulnTest(tests=None, label="vuln"):
         ("-u \"<base>odata/search?name=luther\" -p name --odata --flush-session --disable-hashing", ("is vulnerable to OData injection", "Microsoft OData (WebAPI/.NET)' v4", "key property 'Id'", "S3CR3Tvalue", "OData scan complete")),   # OData: Microsoft-OData error fingerprint + version (contains vs substringof) + boolean oracle confirmed by length()/startswith() + blind dump reaching the never-$select-ed 'Secret' property
         ("-u \"<base>jwt?x=1\" --cookie=\"session=%s\" --jwt --flush-session" % vulnserver.JWT_TOKEN, ("found a JSON Web Token", "HMAC secret recovered ('secret')", "server accepts an unsigned", "vulnerable to error-based SQL injection")),   # JWT: offline weak-secret crack + active oracle confirming alg:none acceptance + 'kid' error-based SQL injection
         ("-u <url> --flush-session --esperanto --technique=B --banner", ("using the DBMS-agnostic 'Esperanto' engine", "Esperanto identified the back-end SQL dialect: SQLite", "banner: '3.")),   # Esperanto: DBMS-agnostic boolean-oracle engine drives --banner end-to-end through the real sqlmap handler (fingerprinting skipped, dialect discovered from scratch, banner blind-extracted)
-        ("-u \"<base>xxe\" --data=\"<root><q>x</q></root>\" --xxe --file-read=\"%s\" --flush-session" % vulnserver.XXE_READ_FILE, ("the XML parser processes DTD/internal entities", "in-band XXE file read", "Type: XXE injection", "XXE scan complete")),   # XXE: in-band internal-entity reflection (real libxml2/lxml parser) + external file:// entity file read
+        ("-u \"<base>xxe\" --data=\"<root><q>x</q></root>\" --xxe --file-read=\"<secret>\" --flush-session", ("the XML parser processes DTD/internal entities", "in-band XXE file read", "Type: XXE injection", "XXE scan complete")),   # XXE: in-band internal-entity reflection (real libxml2/lxml parser) + external file:// entity file read
         ("-u \"<url>&query=*\" --flush-session --technique=Q --banner", ("Title: SQLite inline queries", "banner: '3.")),
         ("-d \"<direct>\" --flush-session --dump -T creds --dump-format=SQLITE --binary-fields=password_hash --where \"user_id=5\"", ("3137396164343563366365326362393763663130323965323132303436653831", "dumped to SQLite database")),
         ("-d \"<direct>\" --flush-session --banner --schema --sql-query=\"UPDATE users SET name='foobar' WHERE id=4; SELECT * FROM users; SELECT 987654321\"", ("banner: '3.", "INTEGER", "TEXT", "id", "name", "surname", "4,foobar,nameisnull", "'987654321'",)),
@@ -257,11 +258,12 @@ def vulnTest(tests=None, label="vuln"):
         "<request>": content,
         "<log>": '<port>%d</port><request base64="true"><![CDATA[%s]]></request>' % (port, encodeBase64(content, binary=False)),
         "<multiple>": "%s?%s=%d\n%s?%s=%d\n%s&%s=1" % (base, randomStr(), randomInt(), base, randomStr(), randomInt(), url, randomStr()),
+        "<secret>": randomStr(20),
     }
 
     os.environ["SQLMAP_UNSAFE_EVAL"] = '1'
 
-    tmpdir = tempfile.mkdtemp()
+    tmpdir = tempfile.mkdtemp(prefix=MKSTEMP_PREFIX.TESTING)
     lock = threading.Lock()
     pending = sorted(enumerate(groups), key=lambda _: not re.search(r"--browser|--timeless", _[1][0][0]))  # Note: slowest first
     total = sum(len(_) for _ in groups)
@@ -315,7 +317,7 @@ def vulnTest(tests=None, label="vuln"):
                 os.mkdir(home)
 
                 env = dict(os.environ)
-                env.update((_, home) for _ in ("HOME", "XDG_DATA_HOME", "LOCALAPPDATA"))
+                env.update((_, home) for _ in ("HOME", "XDG_DATA_HOME", "LOCALAPPDATA", "TMPDIR", "TEMP", "TMP"))
 
                 database = os.path.join(home, "direct.sqlite")
                 with contextlib.closing(sqlite3.connect(database)) as conn:     # Note: sqlite3's own context manager only commits (it does not close the connection)

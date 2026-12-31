@@ -317,6 +317,7 @@ class Database(object):
     def connect(self, who="server"):
         self.connection = sqlite3.connect(self.database, timeout=3, isolation_level=None, check_same_thread=False)
         self.cursor = self.connection.cursor()
+        self.cursor.execute("PRAGMA synchronous=OFF")     # Note: otherwise, each (log) message waits for the disk
         self.lock = threading.Lock()
         logger.debug("REST API %s connected to IPC database" % who)
 
@@ -353,6 +354,9 @@ class Database(object):
         self.execute("CREATE TABLE IF NOT EXISTS logs(id INTEGER PRIMARY KEY AUTOINCREMENT, taskid INTEGER, time TEXT, level TEXT, message TEXT)")
         self.execute("CREATE TABLE IF NOT EXISTS data(id INTEGER PRIMARY KEY AUTOINCREMENT, taskid INTEGER, status INTEGER, content_type INTEGER, value TEXT)")
         self.execute("CREATE TABLE IF NOT EXISTS errors(id INTEGER PRIMARY KEY AUTOINCREMENT, taskid INTEGER, error TEXT)")
+
+        for table in ("logs", "data", "errors"):
+            self.execute("CREATE INDEX IF NOT EXISTS %s_taskid ON %s(taskid)" % (table, table))
 
 class Task(object):
     def __init__(self, taskid, remote_addr):
@@ -1055,6 +1059,15 @@ def server(host=RESTAPI_DEFAULT_ADDRESS, port=RESTAPI_DEFAULT_PORT, adapter=REST
             errMsg += "(Note: you can try to install it with 'apt install python-%s' or 'pip%s install %s')" % (adapter, '3' if six.PY3 else "", adapter)
         logger.critical(errMsg)
         return False
+    finally:
+        DataStore.current_db.disconnect()
+
+        # Note: still running scans (if any) are writing to it
+        if not database and not any(_.engine_process() and not _.engine_has_terminated() for _ in DataStore.tasks.values()):
+            try:
+                os.remove(Database.filepath)
+            except OSError:
+                pass
 
 def _client(url, options=None, check=False):
     logger.debug("Calling '%s'" % url)

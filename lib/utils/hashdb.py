@@ -38,6 +38,7 @@ class HashDB(object):
         self._write_cache = {}
         self._read_cache = LRUDict(capacity=100)
         self._cache_lock = threading.Lock()
+        self._flush_lock = threading.Lock()
         self._connections = []
         self._last_flush_time = time.time()
         self._flush_failed = False
@@ -164,6 +165,13 @@ class HashDB(object):
                 self.flush()
 
     def flush(self):
+        if getCurrentThreadData().inTransaction:    # Note: owner of an (outer) transaction must not wait for those waiting for it
+            self._flush()
+        else:
+            with self._flush_lock:                  # Note: overlapping writers prevent the reuse of WAL file (i.e. it can grow to gigabytes)
+                self._flush()
+
+    def _flush(self):
         with self._cache_lock:
             if not self._write_cache:
                 return

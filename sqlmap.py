@@ -32,13 +32,11 @@ try:
         sys.exit("[!] wrong installation detected (missing modules). Visit 'https://github.com/sqlmapproject/sqlmap/#installation' for further details")
 
     import bdb
-    import glob
     import inspect
     import json
     import logging
     import os
     import re
-    import shutil
     import signal
     import sys
     import tempfile
@@ -74,12 +72,12 @@ try:
     from lib.core.common import createGithubIssue
     from lib.core.common import dataToStdout
     from lib.core.common import extractRegexResult
-    from lib.core.common import filterNone
     from lib.core.common import getDaysFromLastUpdate
     from lib.core.common import getFileItems
     from lib.core.common import getSafeExString
     from lib.core.common import maskSensitiveData
     from lib.core.common import openFile
+    from lib.core.common import removeTemporaryDirectory
     from lib.core.common import setPaths
     from lib.core.common import weAreFrozen
     from lib.core.convert import getUnicode
@@ -91,7 +89,6 @@ try:
     from lib.core.data import conf
     from lib.core.data import kb
     from lib.core.datatype import OrderedSet
-    from lib.core.enums import MKSTEMP_PREFIX
     from lib.core.exception import SqlmapBaseException
     from lib.core.exception import SqlmapShellQuitException
     from lib.core.exception import SqlmapSilentQuitException
@@ -669,18 +666,7 @@ def main():
         kb.threadException = True
 
         for tempDir in conf.get("tempDirs", []):
-            for prefix in (MKSTEMP_PREFIX.IPC, MKSTEMP_PREFIX.TESTING, MKSTEMP_PREFIX.COOKIE_JAR, MKSTEMP_PREFIX.BIG_ARRAY):
-                for filepath in glob.glob(os.path.join(tempDir, "%s*" % prefix)):
-                    try:
-                        os.remove(filepath)
-                    except OSError:
-                        pass
-
-            if any((conf.vulnTest, conf.fpTest, conf.smokeTest, conf.payloadLint, conf.apiTest)) or not filterNone(filepath for filepath in glob.glob(os.path.join(tempDir, '*')) if not any(filepath.endswith(_) for _ in (".lock", ".exe", ".so", '_'))):  # ignore junk files
-                try:
-                    shutil.rmtree(tempDir, ignore_errors=True)
-                except OSError:
-                    pass
+            removeTemporaryDirectory(tempDir, force=any((conf.vulnTest, conf.fpTest, conf.smokeTest, conf.payloadLint, conf.apiTest)))
 
         # Note: --time-limit must not interrupt the final cleanup (e.g. session flush or HAR file writing)
         conf.timeLimit = None

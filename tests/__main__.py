@@ -16,6 +16,7 @@ listed at the end, as otherwise a test that never runs anywhere would look the s
 
 from __future__ import print_function
 
+import atexit
 import glob
 import multiprocessing
 import os
@@ -42,6 +43,7 @@ def main():
 
     start = time.time()
     tmpdir = tempfile.mkdtemp(prefix="sqlmaptests")
+    atexit.register(shutil.rmtree, tmpdir, True)        # Note: in case of Ctrl-C too
     lock = threading.Lock()
     results, reasons = [], {}
 
@@ -74,8 +76,6 @@ def main():
     for thread in threads:
         while thread.is_alive():
             thread.join(1)
-
-    shutil.rmtree(tmpdir, ignore_errors=True)
 
     for reason in sorted(reasons):
         print("skipped (%d): %s" % (reasons[reason], reason))

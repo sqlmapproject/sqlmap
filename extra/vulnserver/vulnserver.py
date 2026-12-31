@@ -30,18 +30,6 @@ PY3 = sys.version_info >= (3, 0)
 UNICODE_ENCODING = "utf-8"
 DEBUG = False
 
-# A benign file with random content/name that the XXE endpoint can disclose via a file://
-# external entity, so '--xxe --file-read' has a target in the vuln-test. Randomized (never a
-# static literal) to match sqlmap's below-the-radar convention, so nothing here becomes a
-# blacklistable signature. In-process server, so callers read these same values.
-XXE_READ_MARKER = "".join(random.choice(string.ascii_lowercase + string.digits) for _ in range(20))
-XXE_READ_FILE = os.path.join(tempfile.gettempdir(), "%s.txt" % "".join(random.choice(string.ascii_lowercase) for _ in range(12)))
-try:
-    with open(XXE_READ_FILE, "w") as _f:
-        _f.write(XXE_READ_MARKER + "\n")
-except (IOError, OSError):
-    pass
-
 # Self-contained JSON Web Token forge/parse for the '/jwt' endpoint, so '--jwt' has a live target in the
 # vuln-test. The signing secret is a common one (crackable from the shipped wordlist), the endpoint accepts
 # unsigned 'alg':'none' tokens (VULN) and reflects 'kid' into a SQL error (injectable key lookup).
@@ -1920,6 +1908,7 @@ def run_h2(address=LISTEN_ADDRESS, port=LISTEN_PORT + 1):
 
     context = ssl.SSLContext(getattr(ssl, "PROTOCOL_TLS_SERVER", ssl.PROTOCOL_SSLv23))   # Note: not available in Python 2
     context.load_cert_chain(certFile)
+    os.remove(certFile)
     context.set_alpn_protocols(["h2"])
     local = threading.local()
 

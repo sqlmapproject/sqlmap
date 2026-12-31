@@ -19,7 +19,7 @@ from lib.core.enums import OS
 from thirdparty import six
 
 # sqlmap version (<major>.<release>[.<commit>])
-VERSION = "1.10.12.495"
+VERSION = "1.10.12.496"
 TYPE = "dev" if VERSION.count('.') > 1 else "stable"
 TYPE_COLORS = {"dev": 33, "stable": 90, "pip": 34}
 VERSION_STRING = "sqlmap/%s#%s" % (VERSION, TYPE)
@@ -1019,6 +1019,9 @@ GITHUB_REPORT_PAT_TOKEN = "0EZh0n8npcacTH4oBcdKKWvfZLcdGWx0N5XFHD2xYaQDOkmI9LWae
 
 # Age (in days) past which a resumed session file is considered stale (triggers a one-time nudge)
 HASHDB_STALE_DAYS = 7
+
+# Age (in days) past which a temporary directory of a dead (e.g. killed) sqlmap process gets removed
+TEMP_DIR_STALE_DAYS = 1
 
 # Flush HashDB threshold number of cached items
 HASHDB_FLUSH_THRESHOLD_ITEMS = 200

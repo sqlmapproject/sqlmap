@@ -20,6 +20,7 @@ import os
 import sqlite3
 import sys
 import tempfile
+import threading
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -238,6 +239,27 @@ class TestFailedFlush(_HashDBCase):
             self.db._read_cache.clear()
             self.assertEqual(self.db.retrieve("%s0" % type(ex).__name__), "newer")
         self.assertEqual(self._stored(), 100)
+
+
+class TestParallelWriters(_HashDBCase):
+    def test_wal_file_stays_small(self):
+        def _write(index):
+            for i in range(10000):
+                self.db.write("%d-%d" % (index, i), "x" * 100)
+
+        threads = [threading.Thread(target=_write, args=(_,)) for _ in range(8)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.db.flush()
+
+        connection = sqlite3.connect(self.path)
+        self.assertEqual(connection.execute("SELECT COUNT(*) FROM storage").fetchone()[0], 80000)
+        connection.close()
+
+        if os.path.exists("%s-wal" % self.path):    # Note: not used in case of PyPy
+            self.assertLess(os.path.getsize("%s-wal" % self.path), 32 * 1024 * 1024)
 
 
 class TestUnusableSessionFile(unittest.TestCase):

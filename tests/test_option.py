@@ -23,6 +23,7 @@ import os
 import re
 import shutil
 import socket
+import subprocess
 import sys
 import tempfile
 import time
@@ -39,10 +40,12 @@ from lib.core.common import Backend
 from lib.core.enums import AUTH_TYPE
 from lib.core.optiondict import optDict
 from lib.core.enums import HTTP_HEADER
+from lib.core.enums import MKSTEMP_PREFIX
 from lib.core.settings import DEFAULT_USER_AGENT
 from lib.core.settings import IGNORE_CODE_WILDCARD
 from lib.core.settings import MAX_CONNECT_RETRIES
 from lib.core.settings import NONSQL_TECHNIQUES
+from lib.core.settings import TEMP_DIR_STALE_DAYS
 from lib.core.exception import SqlmapFilePathException
 from lib.core.exception import SqlmapGenericException
 from lib.core.exception import SqlmapMissingDependence
@@ -2134,6 +2137,36 @@ class TestTemporaryDirectory(unittest.TestCase):
             self.assertNotIn(parent, conf.tempDirs)
         finally:
             tempfile.tempdir, conf.tmpDir, conf.tempDirs, kb.tempDir = saved
+            shutil.rmtree(parent, ignore_errors=True)
+
+    @unittest.skipIf(os.name == "nt", "stale directories are not being removed on Windows")
+    def test_directories_of_killed_processes_are_removed(self):
+        process = subprocess.Popen([sys.executable, "-c", ""])
+        process.wait()
+
+        def _make(name, content=None, age=2 * TEMP_DIR_STALE_DAYS):
+            directory = os.path.join(parent, name)
+            os.mkdir(directory)
+            if content:
+                open(os.path.join(directory, content), "w").close()
+            os.utime(directory, (time.time() - age * 24 * 60 * 60,) * 2)
+
+        saved = tempfile.tempdir
+        parent = tempfile.tempdir = tempfile.mkdtemp()
+        try:
+            _make("sqlmapabcdefgh-%d" % process.pid)
+            _make("sqlmapbigarray-%d" % process.pid, "%sfoo" % MKSTEMP_PREFIX.BIG_ARRAY)
+            _make("sqlmapui-abcdefgh-%d" % process.pid, "ipc.sqlite")
+            kept = ("sqlmaphijklmno-%d" % process.pid, "sqlmapuiabcdef-%d" % process.pid, "sqlmaprecently-%d" % process.pid, "sqlmaprunning_-%d" % os.getpid(), "sqlmap-work-%d" % process.pid)
+            _make(kept[0], "%sfoo.txt" % MKSTEMP_PREFIX.HASHES)
+            _make(kept[1], "%sfoo.txt" % MKSTEMP_PREFIX.HASHES)
+            _make(kept[2], age=0)
+            _make(kept[3])
+            _make(kept[4])
+            option._removeStaleTemporaryDirectories()
+            self.assertEqual(sorted(os.listdir(parent)), sorted(kept))
+        finally:
+            tempfile.tempdir = saved
             shutil.rmtree(parent, ignore_errors=True)
 
 

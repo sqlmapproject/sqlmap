@@ -13,6 +13,7 @@ import contextlib
 import copy
 import functools
 import getpass
+import glob
 import hmac
 import hashlib
 import inspect
@@ -28,6 +29,7 @@ import platform
 import posixpath
 import random
 import re
+import shutil
 import signal
 import socket
 import string
@@ -5987,6 +5989,31 @@ def decloakToTemp(filename):
         f.write(content)
 
     return filename
+
+def removeTemporaryDirectory(directory, force=False):
+    """
+    Removes a temporary directory, unless it contains something that user could be interested in (e.g. stored hashes)
+
+    >>> directory = tempfile.mkdtemp()
+    >>> handle, filename = tempfile.mkstemp(prefix=MKSTEMP_PREFIX.HASHES, dir=directory); os.close(handle)
+    >>> removeTemporaryDirectory(directory); os.path.isfile(filename)
+    True
+    >>> removeTemporaryDirectory(directory, force=True); os.path.isdir(directory)
+    False
+    """
+
+    for prefix in (MKSTEMP_PREFIX.IPC, MKSTEMP_PREFIX.TESTING, MKSTEMP_PREFIX.COOKIE_JAR, MKSTEMP_PREFIX.BIG_ARRAY):
+        for filepath in glob.glob(os.path.join(directory, "%s*" % prefix)):
+            try:
+                if os.path.isdir(filepath):
+                    shutil.rmtree(filepath, ignore_errors=True)
+                else:
+                    os.remove(filepath)
+            except OSError:
+                pass
+
+    if force or not filterNone(filepath for filepath in glob.glob(os.path.join(directory, '*')) if not any(filepath.endswith(_) for _ in (".lock", ".exe", ".so", '_'))):  # ignore junk files
+        shutil.rmtree(directory, ignore_errors=True)
 
 def prioritySortColumns(columns):
     """

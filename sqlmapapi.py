@@ -13,6 +13,7 @@ __import__("lib.utils.versioncheck")  # this has to be the first non-standard im
 
 import logging
 import os
+import signal
 import warnings
 
 warnings.filterwarnings(action="ignore", category=UserWarning)
@@ -111,6 +112,7 @@ def main():
     # Start the client or the server
     result = None
     if args.server:
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit())    # Note: (temporary) IPC database has to be removed
         result = server(args.host, args.port, adapter=args.adapter, username=args.username, password=args.password, database=args.database)
     elif args.client:
         result = client(args.host, args.port, username=args.username, password=args.password)
