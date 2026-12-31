@@ -2091,6 +2091,22 @@ class TestAttachedShortOptions(unittest.TestCase):
 
 
 class TestSocketPreConnect(unittest.TestCase):
+    def test_first_connection_goes_first(self):
+        # single-threaded server would otherwise wait for the idle one
+        create_connection, seen, connection = socket.create_connection, [], object()
+        with _preserve(conf, "disablePrecon"), _preserve(kb, "threadContinue"):
+            try:
+                conf.disablePrecon, kb.threadContinue = False, False
+                option._setSocketPreConnect()
+                socket._create_connection = lambda address: seen.append(list(socket._ready)) or connection
+                self.assertIs(socket.create_connection(("127.0.0.1", 1)), connection)
+                self.assertEqual((seen, len(socket._ready)), ([[]], 1))
+            finally:
+                socket.create_connection = create_connection
+                for _ in ("_create_connection", "_ready"):
+                    if hasattr(socket, _):
+                        delattr(socket, _)
+
     def test_closed_connection_is_not_used(self):
         # server can drop idle (i.e. made in advance) connections sooner than those get used
         server = socket.socket()

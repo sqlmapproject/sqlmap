@@ -1298,10 +1298,7 @@ def _setSocketPreConnect():
 
         key = (tuple(args), frozenset(kwargs.items()))
         with kb.locks.socket:
-            if key not in socket._ready:
-                socket._ready[key] = collections.deque()
-
-            q = socket._ready[key]
+            q = socket._ready.get(key, ())
             while len(q) > 0:
                 candidate, created = q.popleft()
                 if (time.time() - created) < PRECONNECT_CANDIDATE_TIMEOUT and not _closed(candidate):
@@ -1319,6 +1316,8 @@ def _setSocketPreConnect():
 
         if not retVal:
             retVal = socket._create_connection(*args, **kwargs)
+            with kb.locks.socket:
+                socket._ready.setdefault(key, collections.deque())         # Note: not before, as (e.g.) single-threaded server would wait for the idle connection made in the meantime
         else:
             try:
                 retVal.settimeout(kwargs.get("timeout", socket.getdefaulttimeout()))
