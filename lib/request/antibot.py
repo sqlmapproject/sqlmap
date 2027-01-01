@@ -258,14 +258,19 @@ def solveBrowser(page, headers, url):
         cookies, ua, target = None, None, None
 
         try:
-            process = subprocess.Popen(args, stdout=devnull, stderr=devnull)
             opener = _urllib.request.build_opener(_urllib.request.ProxyHandler({}))
 
-            while not target and time.time() - start < BROWSER_CHALLENGE_TIMEOUT and process.poll() is None:
-                try:
-                    target = [_ for _ in json.loads(opener.open("http://127.0.0.1:%d/json/list" % port, timeout=1).read().decode("utf8")) if _.get("type") == "page"][0]["webSocketDebuggerUrl"]
-                except (IOError, ValueError, IndexError, KeyError):
-                    time.sleep(0.5)
+            for _ in range(2):          # Note: browser can occasionally crash at its start (e.g. busy machine)
+                process = subprocess.Popen(args, stdout=devnull, stderr=devnull)
+
+                while not target and time.time() - start < BROWSER_CHALLENGE_TIMEOUT and process.poll() is None:
+                    try:
+                        target = [_ for _ in json.loads(opener.open("http://127.0.0.1:%d/json/list" % port, timeout=1).read().decode("utf8")) if _.get("type") == "page"][0]["webSocketDebuggerUrl"]
+                    except (IOError, ValueError, IndexError, KeyError):
+                        time.sleep(0.5)
+
+                if target or process.poll() is None:
+                    break
 
             if not target:
                 raise WebSocketException("unable to connect to the browser's DevTools")
