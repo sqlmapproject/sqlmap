@@ -450,7 +450,7 @@ def _evasion():
     if kb.identifiedWafs:
         retVal.append("protection identified: %s" % _code(", ".join(sorted(kb.identifiedWafs))))
     elif kb.wafBypass is not None:
-        retVal.append("protection detected in front of the application (not fingerprinted)")
+        retVal.append("protection detected in front of the application")
     if kb.wafBypass:
         retVal.append("automatic bypass applied: non-scanner User-Agent and browser-like headers")
     names = ", ".join(sorted(_.__name__.rsplit('.', 1)[-1] for _ in (kb.tamperFunctions or [])))

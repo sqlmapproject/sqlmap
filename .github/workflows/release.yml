@@ -57,7 +57,7 @@ jobs:
           python3 -m venv /tmp/build
           /tmp/build/bin/pip install -q setuptools wheel twine
           sed -i "s/^VERSION = .*/VERSION = \"$VERSION\"/" lib/core/settings.py
-          git -c user.name=build -c user.email=build@localhost commit -qam "$VERSION"
+          git -c user.name=build -c user.email=build@localhost commit -qam "$VERSION" --allow-empty
           PATH="/tmp/build/bin:$PATH" bash extra/shutils/pypi.sh dist
           ls -l dist
 
@@ -95,9 +95,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1     # v7.0.1
 
-      - name: Tag and release
+      - name: Tag
         env:
-          GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.build.outputs.version }}
         # Note: refused if there was a push in the meantime (i.e. nothing is being released)
         run: |
@@ -107,6 +106,22 @@ jobs:
           git commit -qam "Release $VERSION" --allow-empty
           git tag -m "$VERSION" "$VERSION"
           git push --atomic origin HEAD:master "$VERSION"
+
+  # Note: separate job, so it could be run again on its own (i.e. tag can't be)
+  github:
+    needs: [ build, tag ]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+
+    steps:
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
           gh release create "$VERSION" --verify-tag --title "$VERSION" --notes "Stable version $VERSION ([changes](https://github.com/$GITHUB_REPOSITORY/blob/$VERSION/doc/CHANGELOG.md))"
 
   pypi:
@@ -124,3 +139,5 @@ jobs:
           path: dist/
 
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086     # v1.14.3
+        with:
+          skip-existing: true     # Note: in case of running again after an incomplete upload

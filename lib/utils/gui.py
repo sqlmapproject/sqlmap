@@ -166,7 +166,9 @@ def createApp(engine, tokens):
         token = tokens.login(body.get("token"), isOwnConnection(request.environ.get("REMOTE_PORT"), request.environ.get("SERVER_PORT")))
         if not token:
             raise UIException("this link can't be used (anymore). Please open the one printed in the terminal")
-        return {"token": token}
+        retVal = {"token": token, "pasted": engine.pasted}
+        engine.pasted = ""                                                 # Note: only for the first one
+        return retVal
 
     @_api("/api/init")
     def init(body):
@@ -335,8 +337,9 @@ def createServer(app, port=GUI_DEFAULT_PORT):
     except socket.error:                                                   # Note: already in use
         return make_server(LOCALHOST, 0, app, _Server, _Handler)
 
-def runGui(parser):
+def runGui(parser, command=""):
     engine = Engine(parser)
+    engine.pasted = command
     tokens = Tokens()
     server = createServer(createApp(engine, tokens))
     address = "http://%s:%d/" % (LOCALHOST, server.server_port)

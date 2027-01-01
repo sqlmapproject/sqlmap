@@ -70,6 +70,7 @@ from lib.core.settings import PGSQL_SYSTEM_DBS
 from lib.core.settings import SITE
 from lib.core.settings import SLEEP_TIME_MARKER
 from lib.core.settings import SUPPORTED_DBMS
+from lib.core.settings import TYPE
 from lib.core.settings import UNICODE_ENCODING
 from lib.core.settings import VERSION_STRING
 from lib.parse.configfile import getConfigValue
@@ -149,6 +150,7 @@ SLOW_TECHNIQUES = ("time-based blind", "stacked queries")
 # DBMSes where sqlmap can read files, or run commands
 FILE_DBMSES = (DBMS.MYSQL, DBMS.PGSQL, DBMS.MSSQL, DBMS.ORACLE, DBMS.SQLITE, DBMS.H2)
 COMMAND_DBMSES = (DBMS.MYSQL, DBMS.PGSQL, DBMS.MSSQL, DBMS.H2)
+UNSEARCHABLE_DBMSES = (DBMS.SQLITE, DBMS.ACCESS, DBMS.INFORMIX, DBMS.SYBASE, DBMS.RAIMA, DBMS.MCKOI, DBMS.EXTREMEDB, DBMS.SNOWFLAKE, DBMS.VIRTUOSO)
 HASH_DBMSES = (DBMS.MYSQL, DBMS.PGSQL, DBMS.MSSQL, DBMS.ORACLE, DBMS.SYBASE, DBMS.HSQLDB, DBMS.INFORMIX, DBMS.VERTICA, DBMS.ALTIBASE, DBMS.FRONTBASE)
 
 # Parts of the console output that are not a part of the value being retrieved (e.g. answered questions)
@@ -525,7 +527,7 @@ def buildCommand(groups, options):
     Returns equivalent command line for given options
     """
 
-    parts = [u"sqlmap.py" if IS_WIN else u"./sqlmap.py"]
+    parts = [u"sqlmap" if TYPE == "pip" else u"sqlmap.py" if IS_WIN else u"./sqlmap.py"]
     options = normalizeOptions(groups, options)
 
     for group in groups:
@@ -972,7 +974,7 @@ def parseTarget(text, directory=None, extra=None):
         if dest in UNSUPPORTED_DESTS:
             del options[dest]
             if dest != "batch":
-                ignored.append(dest)
+                ignored.append({"osSmb": "--os-smbrelay", "updateAll": "--update", "saveConfig": "--save", "configFile": "-c", "mnemonics": "-z"}.get(dest) or "--%s" % re.sub(r"([A-Z])", r"-\1", dest).lower())
 
     url = url or options.get("url")
     extra = extra or {}
@@ -1172,7 +1174,7 @@ def _getKnown():
                     "flaw": FLAWS[SQL]["name"] if sql else flaw.group(1).replace("SSTI", FLAWS["ssti"]["name"]) if flaw else None,
                     "looks": [SQL] if sql or not flaw else [_ for _ in NONSQL_TECHNIQUES if flaw.group(1).startswith(FLAWS[_]["label"])],
                     "dbms": dbms.group(1) if dbms else None,
-                    "dumps": len(glob.glob(os.path.join(escape(directory), "dump", "*", "*"))),
+                    "dumps": len([_ for _ in glob.glob(os.path.join(escape(directory), "dump", "*", "*")) if not re.search(r"\.\d+\Z", _)]) if sql or not flaw else 0,     # Note: without the backups of the previous ones
                 })
         except (IOError, OSError, SqlmapBaseException):                    # Note: openFile() raises its own exception
             pass
@@ -2181,6 +2183,7 @@ def buildModel(jobs, login=None, language=None):
     Merges results of all runs into a single structure
     """
 
+    passwords = {}
     model = {"targets": [], "info": {}, "dbs": [], "tables": {}, "listed": [], "found": None, "proof": None, "severity": None, "impact": None, "bypass": {}, "url": None, "outcome": None, "advisory": mergeAdvisory([SQL]), "sql": False, "sources": {}, "abilities": {}, "notes": [], "hints": [], "looks": [], "behind": None, "heading": None, "scope": [], "total": None, "audit": [], "lists": {}, "history": [], "warnings": [], "statement": None, "remedy": None, "retest": None, "retests": []}
     rows = {}
     files = {}
@@ -2373,7 +2376,7 @@ def buildModel(jobs, login=None, language=None):
                         for _ in tables:
                             _table(db, _)["count"] = int(count) if count.isdigit() else None
             elif name == "DUMP_TABLE" and isinstance(value, dict):
-                _mergeRows(rows, job, value, _table(value.get("db"), value.get("table")))
+                _mergeRows(rows, job, value, _table(value.get("db"), value.get("table")), passwords)
             elif name == "SQL_QUERY" and job.kind == "statement":
                 model["statement"] = _unescape(unArrayizeValue(value))
             elif name == "SQL_ROWS":
@@ -2382,7 +2385,7 @@ def buildModel(jobs, login=None, language=None):
             elif name in ("SQL_QUERY", "OS_CMD", "FILE_READ") and entry:
                 value = _unescape(value) if entry["kind"] == "sql" else value
                 entry["output"] = value if entry["output"] is None else ([entry["output"]] if not isinstance(entry["output"], list) else entry["output"]) + (value if isinstance(value, list) else [value])     # Note: e.g. multiple SQL statements
-            elif value not in (None, "", [], {}):
+            elif value not in (None, "", [], {}) and name != "PAGE":
                 model["lists"][name or "OTHER"] = _unescape(value)
 
         if job.kind == "proof" or job.values.get("proof"):
@@ -2430,7 +2433,7 @@ def buildModel(jobs, login=None, language=None):
         if entry and job.status in ("done", "failed"):
             warnings = [_["message"] for _ in log if _["level"] == "WARNING" and not re.search(r"\Areflective value|\Aturning off pre-connect", _["message"])]
             entry["warnings"] = len(warnings)
-            entry["message"] = critical[-1] if critical else next((_ for _ in warnings if "query provided is valid" in _), warnings[-1] if warnings and not entry["output"] else None)
+            entry["message"] = critical[-1] if critical else next((_ for _ in warnings if re.search(r"query provided is (not )?valid", _)), warnings[-1] if warnings and not entry["output"] else None)
 
         if job.kind == "search":
             model["found"]["message"] = critical[-1] if critical and job.status in ("done", "failed") else None
@@ -2463,6 +2466,7 @@ def buildModel(jobs, login=None, language=None):
 
     product = next((_ for _ in DBMS_DICT if re.search(r"(?i)\A%s\b" % re.escape(_), model["info"].get("DBMS") or "")), None)
     model["can"] = dict((name, name in model["abilities"] or model["sql"] and (product is None or product in dbmses)) for name, dbmses in (("file", FILE_DBMSES), ("os", COMMAND_DBMSES), ("passwords", HASH_DBMSES)))
+    model["can"]["search"] = product not in UNSEARCHABLE_DBMSES
 
     if jobs and any(jobs[0].values.get(_) for _ in MULTI_TARGET_DESTS):
         model["scope"] = getScope(jobs[0], scan, model["targets"])
@@ -2550,7 +2554,7 @@ def buildModel(jobs, login=None, language=None):
                     check["status"] = "inconclusive" if check["status"] == "clean" else check["status"]
 
     for (db, name), result in rows.items():
-        _table(db, name).update({"loaded": len(result["rows"]), "next": None if result["complete"] else result["first"] + len(result["rows"]), "first": result["first"], "cracked": result["cracked"], "selected": result["selected"], "where": result["where"], "whole": len(result["whole"]["rows"]) if result["whole"] else 0})
+        _table(db, name).update({"loaded": len(result["rows"]), "next": None if result["complete"] else result["first"] + len(result["rows"]), "first": result["first"], "cracked": result["cracked"], "passwords": len(set(_ for row in result["rows"] for _ in row) & set(passwords.get((db, name), {}).values())), "selected": result["selected"], "where": result["where"], "whole": len(result["whole"]["rows"]) if result["whole"] else 0})
 
     if vulnerable and not jobs[0].values.get("direct"):
         try:
@@ -2851,8 +2855,9 @@ def _getDoubt(log, url, method=None):
         if match and int(match.group(2)) >= MIN_BLOCKED_REQUESTS:
             return {"kind": "waf", "message": "%s requests were refused (HTTP error %s), so something in front of the application (e.g. a filter or a WAF) could be hiding the flaw." % (match.group(2), match.group(1))}
 
-        if "detected that the target is protected by some kind of WAF" in message:
-            return {"kind": "waf", "message": "Requests were blocked by some kind of WAF/IPS, so there could be more to it. Try again with the payloads disguised."}
+    # Note: question is there for the identified ones too, but only if an obvious attack was really refused
+    if any(re.search(r"detected that the target is protected by some kind of WAF|\Aare you sure that you want to continue with further target testing", _) for _ in log):
+        return {"kind": "waf", "message": "An obvious attack was refused, so some kind of WAF/IPS could be hiding the flaw. Try again with the payloads disguised."}
 
     return None
 
@@ -3330,6 +3335,7 @@ def createReport(workspace, records=None):
 
     _section("Summary")
     if found:
+        flaw = re.sub(r"\A[A-Z][a-z]+\b", lambda match: match.group(0).lower(), flaw)     # Note: inside of a sentence (e.g. 'server-side template injection')
         _add("<p><b>%s</b></p><p>%s</p>", "sqlmap found %s%s." % (heading if multiple else "%s in %s" % (flaw, ("the XML body" if names[0] == "XML body" else "parameter '%s'" % names[0]) if len(names) == 1 else "parameters %s" % ", ".join("'%s'" % _ for _ in names)), " and proved that it can be exploited" if proven else ""), model["impact"])
         rows = [("Severity", severity["rating"]), ("CVSS 3.1", "%s  %s" % (severity["score"], severity["vector"])), ("CVSS 4.0", "%s  %s" % (severity["score4"], severity["vector4"])), ("Classification", ", ".join(advisory["classification"]))]
         _table(("", ""), rows, "facts")
@@ -3583,7 +3589,7 @@ def createAssessment(workspaces):
 
     return "\n".join(out)
 
-def _mergeRows(rows, job, value, info):
+def _mergeRows(rows, job, value, info, passwords):
     """
     Appends freshly dumped page to already retrieved rows of the same table (if being consecutive)
     """
@@ -3606,6 +3612,16 @@ def _mergeRows(rows, job, value, info):
     if job.stopped and existing and existing["where"] == where and existing["first"] == first and set(existing["columns"]) == set(order) and count < len(existing["rows"]):     # Note: more of the same rows are already there
         return
 
+    # Note: cracked ones come as 'hash (password)', and are kept for the same table being retrieved again
+    passwords = passwords.setdefault(key, {})
+    if job.kind == "crack" and existing:
+        before = set(_ for row in existing["rows"] for _ in row)
+        for item in set(_ for row in page for _ in row if _) - before:
+            match = re.search(r"(?s)\A(\S+) \(.*\)\Z", item)
+            if match and match.group(1) in before:
+                passwords[match.group(1)] = item
+    page = [[passwords.get(_, _) for _ in row] for row in page]
+
     cracked = job.kind == "crack" and not job.stopped
 
     if existing and existing["where"] == where and set(existing["columns"]) == set(order) and first == existing["first"] + len(existing["rows"]):
@@ -3625,6 +3641,7 @@ class Engine(object):
     def __init__(self, parser):
         self.groups = getOptionGroups(parser)
         self.workspaces = []
+        self.pasted = ""                                                   # Note: command used for running the (graphical) user interface
         self.directory = tempfile.mkdtemp(prefix="sqlmapui-", suffix="-%d" % os.getpid())   # Note: accessible to the current user only
         self._closed = threading.Event()
         self._lock = threading.Lock()

@@ -18,6 +18,11 @@ try:
 except ImportError:
     curses = None
 
+try:
+    import termios
+except ImportError:                                                        # Note: e.g. Windows
+    termios = None
+
 from lib.core.common import getSafeExString
 from lib.core.common import openFile
 from lib.core.compat import xrange
@@ -393,21 +398,21 @@ class Tui(object):
 
     def hints(self, busy):
         if self.screen == "new":
-            return "F10 quit   F2 start   F3 all options   Up/Down move   Left/Right change%s" % ("   Esc back" if self.engine.workspaces else "")
+            return "F10 quit  F2 start  F3 options%s  Up/Down move  Left/Right change" % ("  Esc back" if self.engine.workspaces else "")
         elif self.screen == "options":
             return "type to filter   Up/Down move   Enter change   Del clear   Esc done"
 
-        common = "F10 quit   %s   n new%s" % ("x stop" if busy else "Tab view", "   w next scan" if len(self.engine.workspaces) > 1 else "")
+        common = "F10 quit  %s  n new%s" % ("x stop" if busy else "Tab view", "  w next" if len(self.engine.workspaces) > 1 else "")
 
         if self.tab == 0:
-            return "%s   Up/Down scroll%s" % (common, "   r continue" if self.scan().status == "stopped" else "   r scan deeper   s report" if self.failed() else "" if busy else "   p prove   s report   r scan again" if self.workspace.model()["sql"] else "   s report   r scan again")
+            return "%s%s  Up/Down scroll" % (common, "  r continue" if self.scan().status == "stopped" else "  r try again  s report" if self.unreached() else "  r scan deeper  s report" if self.failed() else "" if busy else "  p prove  s report  r scan again" if self.workspace.model()["sql"] else "  s report  r scan again")
         elif self.tab == 1 and self.focus == "grid":
-            return "arrows move   g more rows   a all rows   f where   k crack hashes   e export   Enter show value   Esc tables"
+            return "Esc tables  Enter value  g more  a all  f where  k crack hashes  e export"
         elif self.tab == 1:
-            return "%s   Enter open   g rows   c count   / filter" % common
+            return "%s  Enter open  g rows  c count  / filter" % common
         elif self.tab == 2:
-            return "F10 quit   F1-F4 view   Enter run   !cmd OS command   <path read file"
-        return "%s   Up/Down scroll   Left/Right run   End follow" % common
+            return "F10 quit  F1-F4 view  Enter run  !cmd OS command  <path read file"
+        return "%s  Up/Down scroll  Left/Right run  End follow" % common
 
     def notify(self, message):
         self.message = (message, time.time() + 4)
@@ -534,9 +539,10 @@ class Tui(object):
         if self.history and y + 2 < bottom:
             y += 1
             self.put(y, 2, "Previous targets", "bold")
-            for index, item in enumerate(self.history[:bottom - y]):
+            offset = max(0, self.row - len(rows) - (bottom - y) + 1)
+            for index, item in enumerate(self.history[offset:offset + bottom - y]):
                 y += 1
-                selected = self.row == len(rows) + index
+                selected = self.row == len(rows) + offset + index
                 self.put(y, 2, item["url"], "select" if selected else None, min(width - 38, getConsoleLength(item["url"])))
                 self.put(y, width - 34, "%s  %s" % (time.strftime("%Y-%m-%d", time.localtime(item.get("found") or item["time"])), (item.get("flaw") or "vulnerable") if item["vulnerable"] else ""), "bad" if item["vulnerable"] else "muted", 32)
 
@@ -581,6 +587,8 @@ class Tui(object):
                 self.row = len(self.rowsNew()) - 1
 
     def start(self):
+        if self.error and not self.parsed:
+            raise UIException(self.error)
         self.workspace = self.engine.scan(self.options())
         self.resetWork()
         self.show("work")
@@ -702,6 +710,11 @@ class Tui(object):
             if key == "n":
                 self.resetNew()
                 self.history = getHistory(8)
+            elif not self.target.value:                                    # Note: opened from the previous targets
+                self.resetNew(self.workspace.options.get("url") or self.workspace.options.get("direct") or "")
+                self.manual = dict((_, self.workspace.options[_]) for _ in self.workspace.options if _ not in ("url", "direct"))
+                self.overview = bool(self.manual.get("getDbs"))
+                self.parse()
             self.show("new")
         elif key == "x":
             self.workspace.stop()
@@ -716,6 +729,9 @@ class Tui(object):
     def failed(self):
         model = self.workspace.model()
         return self.scan().ended is not None and not self.usable(model)
+
+    def unreached(self):
+        return self.failed() and (self.workspace.model().get("outcome") or {}).get("state") == "failed"
 
     def usable(self, model):
         return any(_["injections"] for _ in model["targets"]) or bool(self.workspace.options.get("direct"))
@@ -815,7 +831,11 @@ class Tui(object):
         else:
             reason = model["outcome"]["reason"] or next((_["message"] for _ in model["warnings"] if _["id"] == scan.jobid), None)
             lines.extend([[(_, None)] for _ in wrapText(reason or "None of the tested parameters looks injectable", width - 4)])
-            lines.extend([[], [("Press r to scan deeper, or Esc to change the options", "good")]])
+            if model["outcome"]["kind"] == "waf":
+                lines.extend([[], [("Payloads are disguised with the option --tamper (press Esc and then F3)", "good")]])
+            elif (reason or "").startswith("No parameter(s) found"):
+                lines.extend([[], [("To look for the parameters, press Esc and turn on one of the 'Find' choices", "good")]])
+            lines.extend([[], [("Press r to %s, or Esc to change the options" % ("try again" if self.unreached() else "scan deeper"), "good")]])
 
         self.drawLines(lines, top, bottom)
 
@@ -837,13 +857,15 @@ class Tui(object):
             self.workspace.action("proof")
             return True
         elif key == "s" and self.scan().ended is not None:
-            self.ask("Save report to", "sqlmap-report-%s-%s.html" % (re.sub(r"[^\w.-]+", "_", self.workspace.title), time.strftime("%Y-%m-%d")), self.saveReport)
+            self.ask("Save report to", "sqlmap-report-%s-%s.html" % (re.sub(r"[^\w.-]+", "_", self.workspace.title), time.strftime("%Y-%m-%d-%H%M%S")), self.saveReport)
             return True
         elif key == "r" and self.scan().ended is not None:
             options = dict(self.workspace.options)
             if self.scan().stopped:                                        # Note: picking up where it was left off
                 options.pop("flushSession", None)
                 options.pop("freshQueries", None)
+            elif self.unreached():
+                pass
             elif self.failed():
                 options.update(DEPTHS[2 if options.get("level", 1) >= 3 else 1][1])
             else:
@@ -894,6 +916,10 @@ class Tui(object):
             self.put(top, 2, "Pick one of the targets in Findings first" if self.workspace.multiple else "Available once the target turns out to be injectable", "muted")
             return
 
+        if not model["sql"] and not model["tables"]:
+            self.put(top, 2, "There is nothing to browse in case of such flaw", "muted")
+            return
+
         nodes = self.nodes(model)
         self.node = max(0, min(self.node, len(nodes) - 1))
         left = min(36, width // 3)
@@ -907,7 +933,7 @@ class Tui(object):
             selected = offset + i == self.node
             tables = model["tables"].get(db)
             if name is None:
-                text = "%s %s" % ("v" if db in self.open or self.treeFilter else ">", db or "(current database)")
+                text = "%s %s" % ("v" if db in self.open or self.treeFilter else ">", db or "(current)")
                 count = len(tables) if tables is not None else ""
             else:
                 text = "    %s" % name
@@ -1216,11 +1242,14 @@ UTF8 = True
 # Note: successfully cracked hashes are presented as 'hash (password)'
 CRACKED_REGEX = re.compile(r"\A[0-9a-zA-Z*$./=:_-]{13,} \(.*\)\Z")
 
-def runTui(parser):
+def runTui(parser, command=""):
     global UTF8
 
     if curses is None:
         raise SqlmapMissingDependence("missing 'curses' module (e.g. on Windows run 'pip install windows-curses')")
+
+    if not all(hasattr(_, "fileno") and os.isatty(_.fileno()) for _ in (sys.stdin, sys.stdout)) or os.environ.get("TERM") == "dumb":
+        raise SqlmapSystemException("switch '--tui' needs a (real) terminal (e.g. 'docker run -it ...' or 'ssh -t ...')")
 
     # Note: ncurses follows the size of the terminal only without another signal handler and fixed size in the environment (both left by module readline)
     if hasattr(signal, "SIGWINCH"):
@@ -1255,7 +1284,16 @@ def runTui(parser):
 
     def _main(stdscr):
         _bracketedPaste(True)
-        Tui(stdscr, engine).loop()
+        tui = Tui(stdscr, engine)
+        if command:
+            tui.target.set(command)
+            tui.parse()
+        tui.loop()
+
+    # Note: otherwise Ctrl+S would freeze the terminal, while Ctrl+Q would never come
+    settings = termios.tcgetattr(sys.stdin.fileno()) if termios else None
+    if settings:
+        termios.tcsetattr(sys.stdin.fileno(), termios.TCSANOW, [settings[0] & ~termios.IXON] + settings[1:])
 
     try:
         curses.wrapper(_main)
@@ -1266,3 +1304,5 @@ def runTui(parser):
     finally:
         engine.close()                                                     # Note: has to be the first one as writing to a closed terminal fails
         _bracketedPaste(False)
+        if settings:
+            termios.tcsetattr(sys.stdin.fileno(), termios.TCSANOW, settings)

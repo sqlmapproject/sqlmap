@@ -71,7 +71,7 @@ button.icononly > .icon { margin: 0; }
 label.check { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; }
 
 /* sidebar */
-#top { width: 236px; flex: none; display: flex; flex-direction: column; gap: 14px; padding: 16px 12px 12px; background: var(--side); color: var(--side-text); overflow: hidden; }
+#top { width: 236px; flex: none; display: flex; flex-direction: column; gap: 14px; padding: 16px 12px 12px; background: var(--side); color: var(--side-text); overflow: hidden; color-scheme: dark; }
 #top button { border-color: transparent; background: none; }
 #top button:hover:not(:disabled) { background: var(--side-raised); }
 #content { flex: 1; min-width: 0; display: flex; flex-direction: column; }
@@ -115,7 +115,7 @@ label.check { display: inline-flex; align-items: center; gap: 7px; cursor: point
 .count { font: 600 11.5px var(--mono); border-radius: 99px; padding: 1px 7px; background: var(--hover); }
 .sections .count { margin-left: auto; background: var(--side-line); color: var(--side-text); }
 .sections .count.bad { background: #e5173f; color: #fff; }
-.targets { flex: none; max-height: 60%; }
+.targets { flex: 0 1 auto; max-height: 60%; }
 .targets:empty { display: none; }
 .previous { mask-image: linear-gradient(#000 calc(100% - 28px), transparent); padding-bottom: 20px; }
 #top .previous .on { background: var(--side-raised); }
@@ -547,6 +547,8 @@ table.grid { border-collapse: separate; border-spacing: 0; font: 12.5px var(--mo
   .step + .step::after { display: none; }
 }
 @media (max-width: 760px) {
+  .known-host { flex-wrap: wrap; }
+  .known-host .grow { flex-basis: 70%; }
   .log .bar .row { flex-wrap: wrap; }
   .scope .mono { white-space: normal; overflow-wrap: anywhere; }
   .chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }

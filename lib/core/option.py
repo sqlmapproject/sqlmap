@@ -455,6 +455,7 @@ def _setStdinPipeTargets():
         class _(object):
             def __init__(self):
                 self.__rest = OrderedSet()
+                self.__found = False
 
             def __iter__(self):
                 return self
@@ -474,6 +475,7 @@ def _setStdinPipeTargets():
                     if line:
                         match = re.search(r"\bhttps?://[^\s'\"]+|(?<![\w./:-])(?:localhost|[\w-]+(?:\.[\w-]+)+)(?::\d+)?(?:/[^\s'\"?]*)?\?[^\s'\"]+", line, re.I)
                         if match:
+                            self.__found = True
                             return (match.group(0), conf.method, conf.data, conf.cookie, None)
                         # Note: a non-empty line that is not a target (blank line, comment,
                         # non-parameterized URL) must be skipped, not treated as end-of-input
@@ -482,6 +484,10 @@ def _setStdinPipeTargets():
                     # end-of-input (or read error): drain any queued targets, then stop
                     if self.__rest:
                         return self.__rest.pop()
+
+                    if not self.__found:
+                        errMsg = "no usable targets found in 'STDIN'. Use -h for basic and -hh for advanced help"
+                        raise SqlmapSyntaxException(errMsg)
 
                     raise StopIteration()
 
@@ -2203,6 +2209,8 @@ def _cleanupOptions():
         for _ in WIZARD.ALL:
             conf.__setitem__(_, True)
 
+        conf.dumpTable = False  # Note: everything is already being dumped
+
     if conf.noCast:
         DUMP_REPLACEMENTS.pop("", None)     # Note: an empty value could be a NULL too, while ' ' is a regular NULL marker
 
@@ -2978,12 +2986,12 @@ def _basicOptionValidation():
         errMsg = "value for option '--last' (lastChar) must be an integer value greater than zero (>0)"
         raise SqlmapSyntaxException(errMsg)
 
-    for option, value in (("--delay", conf.delay), ("--time-limit", conf.timeLimit)):
+    for option, value in (("--delay", conf.delay), ("--time-limit", conf.timeLimit), ("--timeout", conf.timeout)):
         if value is not None and not (0 <= value < 10 ** 9):  # Note: also catches NaN, while time.sleep() fails for too big values
             errMsg = "value for option '%s' must be a finite non-negative number" % option
             raise SqlmapSyntaxException(errMsg)
 
-    for option, value in (("--csrf-retries", conf.csrfRetries), ("--crawl", conf.crawlDepth)):
+    for option, value in (("--csrf-retries", conf.csrfRetries), ("--crawl", conf.crawlDepth), ("--retries", conf.retries)):
         if value is not None and value < 0:
             errMsg = "value for option '%s' must be a non-negative integer" % option
             raise SqlmapSyntaxException(errMsg)
@@ -3072,6 +3080,10 @@ def _basicOptionValidation():
 
     if conf.dumpTable and conf.search:
         errMsg = "switch '--dump' is incompatible with switch '--search'"
+        raise SqlmapSyntaxException(errMsg)
+
+    if conf.search and not any((conf.db, conf.tbl, conf.col)):
+        errMsg = "switch '--search' requires usage of option '-D', '-T' or '-C'"
         raise SqlmapSyntaxException(errMsg)
 
     if conf.alert and os.environ.get("SQLMAP_UNSAFE_ALERT") != '1':
@@ -3277,8 +3289,9 @@ def _basicOptionValidation():
         errMsg = "value for option '--tor-port' must be in range [0, 65535]"
         raise SqlmapSyntaxException(errMsg)
 
-    if conf.torType not in getPublicTypeMembers(PROXY_TYPE, True):
-        errMsg = "option '--tor-type' accepts one of the following values: %s" % ", ".join(getPublicTypeMembers(PROXY_TYPE, True))
+    torTypes = [_ for _ in getPublicTypeMembers(PROXY_TYPE, True) if _ != PROXY_TYPE.HTTPS]
+    if conf.torType not in torTypes:
+        errMsg = "option '--tor-type' accepts one of the following values: %s" % ", ".join(torTypes)
         raise SqlmapSyntaxException(errMsg)
 
     if conf.dumpFormat not in getPublicTypeMembers(DUMP_FORMAT, True):
@@ -3321,7 +3334,7 @@ def _basicOptionValidation():
         raise SqlmapSyntaxException(errMsg)
 
     if isinstance(conf.uCols, six.string_types):
-        if not conf.uCols.isdigit() and ("-" not in conf.uCols or len(conf.uCols.split("-")) != 2):
+        if not re.search(r"\A\d+(-\d+)?\Z", conf.uCols.replace(' ', "")):
             errMsg = "value for option '--union-cols' must be a range with hyphen "
             errMsg += "(e.g. 1-10) or integer value (e.g. 5)"
             raise SqlmapSyntaxException(errMsg)

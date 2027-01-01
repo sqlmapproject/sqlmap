@@ -10,6 +10,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import time
 import zipfile
 
@@ -50,7 +51,7 @@ def update():
 
         output = ""
         try:
-            process = subprocess.Popen("pip install -U sqlmap", shell=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, cwd=paths.SQLMAP_ROOT_PATH)
+            process = subprocess.Popen([sys.executable or "python", "-m", "pip", "install", "-U", "sqlmap"], shell=False, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, cwd=paths.SQLMAP_ROOT_PATH)
             output, _ = process.communicate()
             success = not process.returncode
         except Exception as ex:
@@ -119,7 +120,7 @@ def update():
                         if os.path.isfile(filepath):
                             with openFile(filepath, "r") as f:
                                 version = re.search(r"(?m)^VERSION\s*=\s*['\"]([^'\"]+)", f.read()).group(1)
-                                logger.info("updated to the latest version '%s#dev'" % version)
+                                logger.info("updated to the latest version '%s'" % version)
                                 success = True
                     except Exception as ex:
                         logger.error("update could not be completed ('%s')" % getSafeExString(ex))

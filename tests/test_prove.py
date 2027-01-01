@@ -396,7 +396,7 @@ class TestProveFlow(unittest.TestCase):
     def test_evasion(self):
         self.assertEqual(prove._evasion(), [])
         kb.wafBypass = False
-        self.assertEqual(prove._evasion(), ["protection detected in front of the application (not fingerprinted)"])
+        self.assertEqual(prove._evasion(), ["protection detected in front of the application"])
         kb.wafBypass, kb.identifiedWafs, kb.httpErrorCodes, kb.droppingRequests, conf.delay = True, ["b", "a"], {403: 7, 500: 9, 429: 1}, True, 0.5
         kb.tamperFunctions = [type("tamper", (object,), {"__name__": "tamper.space2comment"})()]
         self.assertEqual(prove._evasion(), [

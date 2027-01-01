@@ -959,6 +959,17 @@ class TestBasicOptionValidation(_BackendGuard):
             conf.level = 99
             self.assertRaises(SqlmapSyntaxException, option._basicOptionValidation)
 
+    def test_bad_values_raise(self):
+        """e.g. 'HTTPS' for Tor was silently ending as SOCKS4 (i.e. DNS leak)"""
+        keys = self._KEYS + ("search", "db", "tbl", "col", "uCols", "retries", "timeout")
+        for key, value, valid in (("torType", "HTTPS", "HTTP"), ("search", True, None), ("uCols", "a-b", "1-10"), ("uCols", "1-2-3", "5"), ("retries", -1, 0), ("timeout", -1, 30)):
+            with _preserve(conf, *keys):
+                self._base()
+                conf[key] = valid
+                option._basicOptionValidation()  # must not raise
+                conf[key] = value
+                self.assertRaises(SqlmapSyntaxException, option._basicOptionValidation)
+
     def test_bad_risk_raises(self):
         with _preserve(conf, *self._KEYS):
             self._base()
@@ -2058,6 +2069,72 @@ class TestStandaloneModesIgnoreStdin(unittest.TestCase):
 
 
 class TestMistypedOption(unittest.TestCase):
+    def test_user_interfaces_are_started(self):
+        from lib.core.exception import SqlmapSilentQuitException
+        from lib.parse import cmdline
+        from lib.utils import gui
+
+        started = []
+        saved, gui.runGui = gui.runGui, lambda parser, command: started.append(command)
+        try:
+            for switch in ("--gui", "--gu", "-gui"):
+                self.assertRaises(SqlmapSilentQuitException, cmdline.cmdLineParser, ["sqlmap.py", "-u", "http://a/?b=1&c=2", switch])
+            self.assertEqual(started, ["sqlmap -u 'http://a/?b=1&c=2'"] * 3)
+
+            _, sys.stdout = sys.stdout, six.StringIO()
+            try:
+                self.assertRaises(SystemExit, cmdline.cmdLineParser, ["sqlmap.py", "--gui", "-h"])
+                self.assertIn("--gui", sys.stdout.getvalue())
+            finally:
+                sys.stdout = _
+            self.assertEqual(len(started), 3)
+        finally:
+            gui.runGui = saved
+
+    def test_user_interfaces_are_offered(self):
+        """New user has to find them in the error about a missing target and in the basic help"""
+        from lib.parse import cmdline
+
+        class _Terminal(object):
+            encoding = "utf8"
+
+            def fileno(self):
+                return slave
+
+        master, slave = os.openpty() if hasattr(os, "openpty") else (None, None)
+        if master is None:
+            self.skipTest("no pseudo-terminal")
+
+        for argv in ([], ["-h"]):
+            saved = sys.stdin, sys.stdout, sys.stderr, cmdline._input
+            sys.stdin, sys.stdout, sys.stderr, cmdline._input = _Terminal(), six.StringIO(), six.StringIO(), lambda *args: ""
+            try:
+                self.assertRaises(SystemExit, cmdline.cmdLineParser, ["sqlmap.py"] + argv)
+                output = sys.stdout.getvalue() + sys.stderr.getvalue()
+            finally:
+                sys.stdin, sys.stdout, sys.stderr, cmdline._input = saved
+            for switch in ("--gui", "--tui", "--wizard", "--shell"):
+                self.assertIn(switch, output, argv)
+        os.close(master)
+        os.close(slave)
+
+    def test_stray_arguments_are_reported(self):
+        from lib.parse.cmdline import cmdLineParser
+
+        for argv, expected in ((["--dump", "users"], "ignoring argument 'users'"), (["-T", "--dump"], "option '-T' took '--dump'"), (["--tamper", "a", "--tamper", "b", "-v", "3", "-T", "users"], None)):
+            saved, sys.stdout = (sys.stdout, kb.wizardMode), six.StringIO()
+            kb.wizardMode = False
+            try:
+                args = cmdLineParser(["sqlmap.py", "-u", "http://a/?id=1"] + argv)
+                output = sys.stdout.getvalue()
+            finally:
+                sys.stdout, kb.wizardMode = saved
+            self.assertIn(expected, output) if expected else self.assertEqual(output, "")
+        self.assertEqual(args.tamper, "a,b")
+
+        for target in ("127.0.0.1:8080/?id=1", "localhost/?id=1", "HTTP://a/?id=1", "www.site.com/?id=1"):
+            self.assertEqual(cmdLineParser(["sqlmap.py", target]).url, target)
+
     def test_closest_option_is_suggested(self):
         from lib.parse import cmdline
 

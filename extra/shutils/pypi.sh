@@ -99,6 +99,9 @@ Screenshots
 .. figure:: https://raw.github.com/wiki/sqlmapproject/sqlmap/images/sqlmap_screenshot.png
    :alt: Screenshot
 
+.. figure:: https://raw.github.com/wiki/sqlmapproject/sqlmap/images/sqlmap_gui_findings.png
+   :alt: Graphical user interface
+
 
 You can visit the `collection of
 screenshots <https://github.com/sqlmapproject/sqlmap/wiki/Screenshots>`__
@@ -147,6 +150,12 @@ To use the graphical user interface (in the web browser) use:
 ::
 
     sqlmap --gui
+
+To use the textual user interface (inside of the terminal) use:
+
+::
+
+    sqlmap --tui
 
 You can find a sample run `here <https://asciinema.org/a/46601>`__. To
 get an overview of sqlmap capabilities, a list of supported features, and a

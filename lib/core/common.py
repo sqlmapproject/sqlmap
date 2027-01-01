@@ -2069,7 +2069,7 @@ def expandAsteriskForColumns(expression):
 
         if columnsDict and conf.db in columnsDict and conf.tbl in columnsDict[conf.db]:
             columns = list(columnsDict[conf.db][conf.tbl].keys())
-            columns.sort()
+            columns.sort(key=unsafeSQLIdentificatorNaming)                 # Note: otherwise the quoted ones would go first
             columnsStr = ", ".join(column for column in columns)
             kb.expandedColumns = [unsafeSQLIdentificatorNaming(_) for _ in columns]
             expression = expression.replace('*', columnsStr, 1)

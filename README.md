@@ -39,6 +39,10 @@ To use the graphical user interface (in the web browser) use:
 
     python sqlmap.py --gui
 
+To use the textual user interface (inside of the terminal) use:
+
+    python sqlmap.py --tui
+
 You can find a sample run [here](https://asciinema.org/a/46601).
 To get an overview of sqlmap capabilities, a list of supported features, and a description of all options and switches, along with examples, you are advised to consult the [user's manual](https://github.com/sqlmapproject/sqlmap/wiki/Usage).
 

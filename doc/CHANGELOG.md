@@ -81,7 +81,7 @@
 * Added a boolean-based blind payload for the MySQL ORDER BY clause.
 * The option `--suffix` now also applies to the DNS exfiltration queries.
 * Added out-of-band DNS channels for H2 and ClickHouse.
-* The option `--dns-domain` now also accepts the value `interactsh`. sqlmap then uses a public interactsh server, so you do not need your own domain.
+* The option `--dns-domain` now also accepts the value `interactsh`. sqlmap then uses a public interactsh server, so you do not need your own domain. It needs the optional package `pycryptodome`.
 * Added PostgreSQL command execution through a PL extension.
 * Added the running of non-query statements without stacked queries through a gadget. On PostgreSQL, when the `dblink` extension is there and the current user can run it, `--sql-query`, `--file-write`, `--os-cmd`, and `--os-shell` now work from a plain (e.g. boolean-based) injection point.
 * Added file read and file write support for SQLite through the `fileio` extension functions `readfile` and `writefile`.
@@ -117,6 +117,7 @@
 * Hardened the Brotli and the Zstandard decoders against hostile input.
 * The target can no longer send control characters (e.g. escape sequences) to your terminal.
 * sqlmap no longer sends the credentials to a different host after a redirection.
+* The option `--tor-type` no longer accepts the value `HTTPS`. It used to end as SOCKS4, so the name of the target was resolved outside of Tor.
 
 ## Correctness
 
@@ -125,6 +126,8 @@
 * sqlmap no longer loses the retrieved data when the session file is locked, when the disk is full, or after Ctrl+C.
 * The REST API now reports the errors of a scan in `error`, as `--report-json` does. An inactive connection no longer blocks the server.
 * sqlmap now warns about each unknown option in a configuration file.
+* sqlmap now warns about each argument that does not belong to any option (e.g. `users` in `--dump users`, which dumps everything).
+* The switch `--update` of the PyPI package now updates the Python environment that runs sqlmap. Note: in versions before 2.0, `--update` can keep printing dots after a big update is already done. In that case, press Ctrl+C.
 * When sqlmap is used as a library, the relative paths now start from the current directory.
 * Made the boolean inference more reliable when the network has much jitter.
 * Added automatic recovery when the page charset and the data charset do not agree.

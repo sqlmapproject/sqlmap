@@ -28,6 +28,7 @@ bootstrap()
 
 from lib.core.common import getSafeExString
 from lib.core.data import paths
+from lib.core.exception import SqlmapSystemException
 from lib.core.settings import CONSOLE_LOG_LEVEL
 from lib.core.settings import NONSQL_TECHNIQUES
 from lib.utils import api
@@ -47,7 +48,8 @@ class TestTerminalResize(unittest.TestCase):
     def test_ncurses_follows_the_terminal(self):
         # Note: ncurses ignores resizing in case of another signal handler and/or size in the environment (both are left by module readline)
         state = []
-        wrapper, engine, stdout = tui.curses.wrapper, tui.Engine, sys.stdout
+        term = {"TERM": os.environ["TERM"]} if "TERM" in os.environ else None
+        wrapper, engine, stdout, isatty, termios = tui.curses.wrapper, tui.Engine, sys.stdout, os.isatty, tui.termios
         handler = signal.signal(signal.SIGWINCH, lambda *_: None)
         os.putenv("LINES", "7")
         os.putenv("COLUMNS", "7")
@@ -56,11 +58,17 @@ class TestTerminalResize(unittest.TestCase):
             tui.Engine = lambda parser: type("Engine", (), {"close": lambda self: None})()
             tui.curses.wrapper = lambda _: state.extend((signal.getsignal(signal.SIGWINCH), subprocess.check_output(["sh", "-c", "env"])))
             sys.stdout = open(os.devnull, "w")
+            os.isatty, tui.termios = lambda fd: False, None
+            self.assertRaises(SqlmapSystemException, tui.runTui, None)
+            os.isatty = lambda fd: True
+            os.environ["TERM"] = "xterm"
             tui.runTui(None)
         finally:
+            os.isatty, tui.termios = isatty, termios
             sys.stdout.close()
             tui.curses.wrapper, tui.Engine, sys.stdout = wrapper, engine, stdout
             signal.signal(signal.SIGWINCH, handler)
+            os.environ.update(term) if term else os.environ.pop("TERM", None)
             os.unsetenv("LINES")
             os.unsetenv("COLUMNS")
 
@@ -238,7 +246,7 @@ class TestParseTarget(unittest.TestCase):
     def test_command(self):
         result = ui.parseTarget('python sqlmap.py -u "http://www.target.com/?id=1" --level=3 --dbs --os-shell -H "X-Foo: bar" --batch')
         self.assertEqual(result["options"], {"url": "http://www.target.com/?id=1", "level": 3, "getDbs": True, "headers": "X-Foo: bar"})
-        self.assertEqual(result["ignored"], ["osShell"])
+        self.assertEqual(result["ignored"], ["--os-shell"])
 
     def test_quoting(self):
         # Note: command is to be copied into a shell, hence values must not be able to end the argument
@@ -595,6 +603,9 @@ class TestModel(unittest.TestCase):
             ([(CONSOLE_LOG_LEVEL, "got a 302 redirect to 'http://t/thanks'. Do you"), nothing], {"data": "a=1"}, "clean", None),
             ([("WARNING", "the web server responded with an HTTP error code (500) which could"), nothing], {}, "inconclusive", "error"),
             ([("CRITICAL", "heuristics detected that the target is protected by some kind of WAF/IPS"), nothing], {}, "inconclusive", "waf"),
+            ([("CRITICAL", "WAF/IPS identified as 'CloudFlare'"), nothing], {}, "clean", None),
+            ([("CRITICAL", "WAF/IPS identified as 'CloudFlare'"), (CONSOLE_LOG_LEVEL, "are you sure that you want to continue with further target testing? [Y/n] Y"), nothing], {}, "inconclusive", "waf"),
+            ([("CRITICAL", "previous heuristics detected that the target is protected by some kind of WAF/IPS"), nothing], {}, "inconclusive", "waf"),
             ([("CRITICAL", "unable to connect to the target URL")], {}, "failed", None),
             ([], {"direct": "mysql://h"}, "connected", None),
         ):
@@ -944,6 +955,22 @@ class TestFlaws(unittest.TestCase):
         self.assertEqual(model["advisory"]["name"], "LDAP injection")
         self.assertIn((SQL, "clean"), [(_["engine"], _["status"]) for _ in model["audit"][0]["checks"]])
 
+    def test_page_is_not_presented(self):
+        job = _Job("scan", [("TARGET", {"url": "http://t/", "query": "q=x", "data": None}), ("PAGE", {"url": "http://t/", "words": [1, 2]}), ("USERS", ["root"])], [], url="http://t/?q=x")
+        self.assertEqual(ui.buildModel([job])[0]["lists"], {"USERS": ["root"]})
+
+    def test_cracked_passwords_survive_reload(self):
+        dump = lambda kind, *values: _Job(kind, [("DUMP_TABLE", {"db": "a", "table": "b", "columns": {"pass": list(values)}})], [], dumpTable=True, tbl="b", db="a", limitStart=1, limitStop=3)
+        rows = ("abc", "def", "abc (x)")
+        jobs = [_Job("scan", [], [], url="http://t/?id=1"), dump("rows", *rows), dump("crack", "abc (test)", "def", "abc (x)"), dump("rows", *rows)]
+        model, result = ui.buildModel(jobs)
+        self.assertEqual(list(result.values())[0]["rows"], [["abc (test)"], ["def"], ["abc (x)"]])
+        self.assertEqual(list(model["tables"].values())[0]["b"]["passwords"], 1)
+
+    def test_searchable(self):
+        for dbms, expected in (("SQLite", False), ("MySQL >= 5.0", True)):
+            self.assertEqual(ui.buildModel([_Job("scan", [], [("INFO", "the back-end DBMS is %s" % dbms)], url="http://t/")])[0]["can"]["search"], expected)
+
     def test_protection(self):
         job = self._job("ssti", log=[("CRITICAL", "WAF/IPS identified as 'CloudFlare'")], found=False)
         model, _ = ui.buildModel([job])
@@ -1021,10 +1048,10 @@ class TestWorkspace(unittest.TestCase):
         for stopped, expected in ((True, False), (False, True)):
             job = _Job("rows", [], limitStart=1, limitStop=50)
             job.stopped = stopped
-            ui._mergeRows(rows, job, {"db": "a", "table": "b", "columns": {"id": ["1", "2"]}}, {"columns": {}})
+            ui._mergeRows(rows, job, {"db": "a", "table": "b", "columns": {"id": ["1", "2"]}}, {"columns": {}}, {})
             self.assertEqual(rows[("a", "b")]["complete"], expected)
         rows, job.stopped = {}, True
-        ui._mergeRows(rows, job, {"db": "a", "table": "b", "columns": {"id": []}}, {"columns": {}})
+        ui._mergeRows(rows, job, {"db": "a", "table": "b", "columns": {"id": []}}, {"columns": {}}, {})
         self.assertEqual(rows, {})
 
     def test_stopped_cracking_keeps_rows(self):
@@ -1032,7 +1059,7 @@ class TestWorkspace(unittest.TestCase):
         for kind, values in (("rows", ["1", "2", "3"]), ("crack", ["1"])):
             job = _Job(kind, [])
             job.stopped = kind == "crack"
-            ui._mergeRows(rows, job, {"db": "a", "table": "b", "columns": {"id": values}}, {"columns": {}})
+            ui._mergeRows(rows, job, {"db": "a", "table": "b", "columns": {"id": values}}, {"columns": {}}, {})
         self.assertEqual((len(rows[("a", "b")]["rows"]), rows[("a", "b")]["complete"]), (3, True))
 
     def test_table_with_a_comma(self):
@@ -1757,6 +1784,19 @@ class TestTerminalKeys(unittest.TestCase):
         self.assertEqual(explored, [0, 9])
 
     @unittest.skipIf(tui.curses is None, "missing 'curses'")
+    def test_hints_fit_the_terminal(self):
+        class _Hints(tui.Tui):
+            def __init__(self, **values):
+                self.__dict__.update(values)
+
+            scan = lambda self: type("Job", (), {"status": "done", "ended": 1})()
+
+        engine = type("Engine", (), {"workspaces": [1, 2]})()
+        workspace = type("Workspace", (), {"model": lambda self: {"sql": True, "targets": [{"injections": [1]}]}, "options": {}})()
+        for values in ({"screen": "new"}, {"screen": "options"}, {"screen": "work", "tab": 0}, {"screen": "work", "tab": 1, "focus": "grid"}, {"screen": "work", "tab": 1, "focus": "tree"}, {"screen": "work", "tab": 2}, {"screen": "work", "tab": 3}):
+            hints = _Hints(engine=engine, workspace=workspace, **values).hints(False)
+            self.assertLessEqual(len(re.sub(r"  Up/Down scroll\Z", "", hints)), 78, hints)
+
     def test_scan_again(self):
         for injections, stopped, expected in (([{}], False, {"level": 1, "flushSession": True}), ([], False, {"level": 3, "risk": 2}), ([{}], True, {"level": 1})):
             scans = []
@@ -1877,7 +1917,7 @@ class TestTerminalKeys(unittest.TestCase):
 
 
 class _Engine(object):
-    groups, workspaces = [], []
+    groups, workspaces, pasted = [], [], ""
 
     def parse(self, text, extra=None):
         return ui.parseTarget(text)
