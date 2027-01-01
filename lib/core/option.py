@@ -2996,6 +2996,23 @@ def _basicOptionValidation():
             errMsg = "value for option '%s' must be a non-negative integer" % option
             raise SqlmapSyntaxException(errMsg)
 
+    for option, value in (("--jitter", conf.get("jitter")), ("--proxy-freq", conf.get("proxyFreq")), ("--safe-freq", conf.get("safeFreq"))):
+        if value is not None and not (isinstance(value, int) and value >= 0):
+            errMsg = "value for option '%s' must be a non-negative integer" % option
+            raise SqlmapSyntaxException(errMsg)
+
+    if conf.get("googlePage") is not None and not (isinstance(conf.googlePage, int) and conf.googlePage > 0):
+        errMsg = "value for option '--gpage' must be an integer value greater than zero (>0)"
+        raise SqlmapSyntaxException(errMsg)
+
+    if conf.get("code") is not None and not (isinstance(conf.code, int) and 100 <= conf.code <= 599):
+        errMsg = "value for option '--code' must be an HTTP status code from range [100, 599]"
+        raise SqlmapSyntaxException(errMsg)
+
+    if conf.get("verbose") is not None and not (isinstance(conf.verbose, int) and 0 <= conf.verbose <= 6):
+        errMsg = "value for option '-v' (verbose) must be an integer value from range [0, 6]"
+        raise SqlmapSyntaxException(errMsg)
+
     if conf.level is not None and not (isinstance(conf.level, int) and conf.level >= 1 and conf.level <= 5):
         errMsg = "value for option '--level' must be an integer value from range [1, 5]"
         raise SqlmapSyntaxException(errMsg)

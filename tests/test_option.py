@@ -970,6 +970,18 @@ class TestBasicOptionValidation(_BackendGuard):
                 conf[key] = value
                 self.assertRaises(SqlmapSyntaxException, option._basicOptionValidation)
 
+    def test_bad_numeric_values_raise(self):
+        keys = self._KEYS + ("code", "jitter", "googlePage", "proxyFreq", "safeFreq")
+        for key, value, valid in (("code", 999, 200), ("code", -1, 200), ("jitter", -1, 0),
+                                  ("googlePage", 0, 1), ("proxyFreq", -1, 0), ("safeFreq", -1, 0),
+                                  ("verbose", 99, 1), ("verbose", -1, 1)):
+            with _preserve(conf, *keys):
+                self._base()
+                conf[key] = valid
+                option._basicOptionValidation()  # must not raise
+                conf[key] = value
+                self.assertRaises(SqlmapSyntaxException, option._basicOptionValidation)
+
     def test_bad_risk_raises(self):
         with _preserve(conf, *self._KEYS):
             self._base()
