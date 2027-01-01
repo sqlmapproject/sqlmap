@@ -1,4 +1,4 @@
-/* Copyright (c) 2006-2026 sqlmap developers (https://sqlmap.org) */
+/* Copyright (c) 2006-2027 sqlmap developers (https://sqlmap.org) */
 
 "use strict";
 

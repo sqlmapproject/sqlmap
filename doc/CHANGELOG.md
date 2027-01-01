@@ -1,6 +1,6 @@
-# Version 2.0 (WIP)
+# Version 2.0 (2027-01-01)
 
-* [View changes](https://github.com/sqlmapproject/sqlmap/compare/1.10...master)
+* [View changes](https://github.com/sqlmapproject/sqlmap/compare/1.10...2.0)
 * [View issues](https://github.com/sqlmapproject/sqlmap/milestone/12?closed=1)
 
 ## Injection techniques
@@ -127,7 +127,7 @@
 * The REST API now reports the errors of a scan in `error`, as `--report-json` does. An inactive connection no longer blocks the server.
 * sqlmap now warns about each unknown option in a configuration file.
 * sqlmap now warns about each argument that does not belong to any option (e.g. `users` in `--dump users`, which dumps everything).
-* The switch `--update` of the PyPI package now updates the Python environment that runs sqlmap. Note: in versions before 2.0, `--update` can keep printing dots after a big update is already done. In that case, press Ctrl+C.
+* The switch `--update` of the PyPI package now updates the Python environment that runs sqlmap. Note: in versions before 1.10.7, `--update` can keep printing dots after a big update is already done. In that case, press Ctrl+C.
 * When sqlmap is used as a library, the relative paths now start from the current directory.
 * Made the boolean inference more reliable when the network has much jitter.
 * Added automatic recovery when the page charset and the data charset do not agree.
