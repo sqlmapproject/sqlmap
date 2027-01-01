@@ -142,6 +142,12 @@ To get a list of all options and switches use:
 
     sqlmap -hh
 
+To use the graphical user interface (in the web browser) use:
+
+::
+
+    sqlmap --gui
+
 You can find a sample run `here <https://asciinema.org/a/46601>`__. To
 get an overview of sqlmap capabilities, a list of supported features, and a
 description of all options and switches, along with examples, you are

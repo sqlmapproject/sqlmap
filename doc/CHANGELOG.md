@@ -19,6 +19,18 @@
 * Added the switch `--jwt`. It examines JSON Web Tokens for weak keys and for injection in the claims.
 * sqlmap now offers to get around a WAF/IPS on its own. Once it identifies one and the ordinary payloads come back blocked, it drops the scanner fingerprint and tries the tamper scripts that suit that WAF, and it keeps the first one that brings the injection back.
 
+## User interfaces
+
+* Rewrote the switch `--gui`. It used to be a window with a form for the options. It is now a complete application in the web browser, for everything from the first request to the final report. It is served only from your own computer, and a token protects it. It needs no additional packages. It has a light and a dark theme.
+* A scan starts from whatever you have: a URL, a raw HTTP request, a command from "Copy as cURL" in the browser, a sqlmap command, a configuration file, or a database address. `--gui` also opens recorded traffic (HAR, Burp) and OpenAPI specifications, and it asks which of the hosts and requests to test.
+* Each finding in `--gui` comes with an explanation in plain words: the path of the attack, the request with the payload marked in it, what is within reach, and the CVSS score (3.1 and 4.0) with the reason for each metric. The score counts only what the scan has shown.
+* `--gui` shows how to fix the flaw: the vulnerable statement (the real one, when the database gives it), the vulnerable and the fixed code in the language of the site, and the further steps (e.g. a temporary WAF rule). One click checks if the flaw can still be found. The answer is 'Not found anymore', because a filter can hide the flaw too, or 'Couldn't tell' when the page looks different, asks for a login, or refuses the requests.
+* `--gui` has a browser for the data. Pick a database and a table, filter the rows with a condition, look for columns in all databases, crack the hashes, and save the rows as CSV or JSON. Only what you open is retrieved from the target. It can also run SQL queries, read files, and run commands, where the target allows that.
+* `--gui` makes evidence and reports: the proof with its requests and responses, the finding as Markdown for a ticket, a report in one HTML file, and one report on all of the targets.
+* All of that also works for the flaws other than SQL injection (e.g. LDAP injection, template injection, XXE, ORM filter leak, or a weak JSON Web Token), and one scan can look for several of them.
+* Rewrote the switch `--tui`. It offers the same scans, findings, fixes, data, and reports inside of the terminal (e.g. over SSH).
+* `--gui` and `--tui` store each scan (the results, the log, the date and the version). A stored scan can be opened and reported at any time, without a new request to the target. A finding stays, with its date, also when a later scan does not find it. The files are in the directory `.scans` of the output directory, only the current user can read them, and they hold the used options (e.g. cookies) and the retrieved data. A target can be forgotten, and `--purge` removes everything.
+
 ## Speed
 
 * Added the switch `--timeless`. It reads each blind bit from the HTTP/2 response order. It does not use a delay. sqlmap calibrates the target first, and it uses the usual time-based technique if the target does not support it.
@@ -249,11 +261,6 @@
 
 * The option `-X` now sets the HTTP method, the same as `--method`. Its old function (the identifiers that sqlmap must not enumerate) is now in the option `--exclude`.
 * Removed the switches `--keep-alive` and `--predict-output`. sqlmap now does both on its own.
-* The user interfaces `--gui` and `--tui` are rewritten. `--gui` is now a web page that is served locally. It asks for a token. It gives a CVSS score with the reason for each metric, and it counts only what the scan has shown. It also shows how to fix the flaw: the vulnerable statement, the vulnerable and the fixed code in the language of the site, and the further steps. One click checks if the flaw is fixed. All of that also works for the flaws other than SQL injection (e.g. LDAP injection, template injection, XXE, or a weak JSON Web Token), and one scan can look for several of them. `--gui` also opens recorded traffic (HAR, Burp) and OpenAPI specifications, asks which of the hosts and requests to test, and makes one report on all of the targets.
-* `--gui` and `--tui` store each scan (the results, the log, the date and the version). A stored scan can be opened and reported at any time, without a new request to the target. A finding stays, with its date, also when a later scan does not find it. The files are in the directory `.scans` of the output directory, only the current user can read them, and they hold the used options (e.g. cookies) and the retrieved data. A target can be forgotten, and `--purge` removes everything.
-* `--gui` tells during the scan that the page asks for a login. It also shows the requests and responses of the proof, and a click on the row number shows the whole row.
-* The check for a fixed flaw in `--gui` now says 'Not found anymore', because a filter can hide the flaw too. It says 'Couldn't tell' when the page looks different, asks for a login, or refuses the requests.
-* 'Reload' in `--gui` now reads the rows from the target again, instead of the stored ones. A filter no longer throws away the whole table that is already there. The results of a custom SQL query keep their columns apart, also when a value has a comma.
 * The switch `--flush-session` no longer deletes the results of the previous targets from the same host in the same run (e.g. with `-m`). In `--gui`, `--tui` and the REST API it clears only the current page, and not the whole host.
 * With several targets, sqlmap no longer skips the other forms of a page (e.g. a POST request) after it has found an injection in one of them.
 * The option `--report-json` and the REST API now also contain the findings and the data of the non-SQL switches (e.g. `--nosql`).
