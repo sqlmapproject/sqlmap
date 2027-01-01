@@ -1,6 +1,8 @@
 # Note: release (tag, GitHub release and PyPI package). It is being skipped if there is nothing new since the last one
 on:
   workflow_dispatch:
+  schedule:
+    - cron: '17 6 1 * *'     # Note: monthly
 
 concurrency:
   group: release
