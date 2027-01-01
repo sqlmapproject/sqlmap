@@ -2075,7 +2075,8 @@ class TestMistypedOption(unittest.TestCase):
         from lib.utils import gui
 
         started = []
-        saved, gui.runGui = gui.runGui, lambda parser, command: started.append(command)
+        saved, gui.runGui = (gui.runGui, cmdline._input), lambda parser, command: started.append(command)
+        cmdline._input = lambda *args: ""   # Note: waiting for Enter on Windows
         try:
             for switch in ("--gui", "--gu", "-gui"):
                 self.assertRaises(SqlmapSilentQuitException, cmdline.cmdLineParser, ["sqlmap.py", "-u", "http://a/?b=1&c=2", switch])
@@ -2089,7 +2090,7 @@ class TestMistypedOption(unittest.TestCase):
                 sys.stdout = _
             self.assertEqual(len(started), 3)
         finally:
-            gui.runGui = saved
+            gui.runGui, cmdline._input = saved
 
     def test_user_interfaces_are_offered(self):
         """New user has to find them in the error about a missing target and in the basic help"""

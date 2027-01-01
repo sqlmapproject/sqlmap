@@ -1797,6 +1797,7 @@ class TestTerminalKeys(unittest.TestCase):
             hints = _Hints(engine=engine, workspace=workspace, **values).hints(False)
             self.assertLessEqual(len(re.sub(r"  Up/Down scroll\Z", "", hints)), 78, hints)
 
+    @unittest.skipIf(tui.curses is None, "missing 'curses'")
     def test_scan_again(self):
         for injections, stopped, expected in (([{}], False, {"level": 1, "flushSession": True}), ([], False, {"level": 3, "risk": 2}), ([{}], True, {"level": 1})):
             scans = []
