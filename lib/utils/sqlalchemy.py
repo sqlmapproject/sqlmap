@@ -145,6 +145,9 @@ class SQLAlchemy(GenericConnector):
         else:
             raise SqlmapMissingDependence("SQLAlchemy not available (e.g. 'pip%s install SQLAlchemy')" % ('3' if six.PY3 else ""))
 
+    def cancel(self, connection=None):
+        GenericConnector.cancel(self, connection or self.connector.connection.connection)
+
     def close(self):
         try:
             GenericConnector.close(self)

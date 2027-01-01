@@ -144,6 +144,42 @@ class TestDirectStatements(unittest.TestCase):
         finally:
             dmod.hashDBRetrieve, dmod.hashDBWrite, conf.dbmsConnector, conf.direct = saved
 
+    def test_hung_query_is_cancelled(self):
+        # closing of the connection waits for the running query in (e.g.) psycopg2, hence it has to be stopped first
+        import threading
+        import lib.request.direct as dmod
+        from lib.core.data import conf
+        from plugins.generic.connector import Connector as GenericConnector
+
+        calls, stopped = [], threading.Event()
+
+        class Connection(object):
+            def cancel(self):
+                calls.append("cancel")
+                stopped.set()
+
+            def close(self):
+                calls.append("close")
+
+        class Connector(GenericConnector):
+            def connect(self):
+                calls.append("connect")
+
+            def select(self, query):
+                stopped.wait(10)
+
+        saved = (dmod.hashDBRetrieve, dmod.hashDBWrite, conf.get("dbmsConnector"), conf.get("timeout"))
+        dmod.hashDBRetrieve = dmod.hashDBWrite = lambda *args: None
+        conf.dbmsConnector, conf.timeout = Connector(), 0.1
+        conf.dbmsConnector.connector = Connection()
+
+        try:
+            self.assertIsNone(dmod.direct("SELECT 1"))
+            self.assertEqual(calls, ["cancel", "close", "connect"])
+        finally:
+            stopped.set()
+            dmod.hashDBRetrieve, dmod.hashDBWrite, conf.dbmsConnector, conf.timeout = saved
+
     def test_null_values_while_dumping(self):
         # has to be distinguishable from a string 'NULL' (e.g. in case of --dump-format=JSONL)
         import lib.request.direct as dmod

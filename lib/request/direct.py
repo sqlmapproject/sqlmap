@@ -101,6 +101,8 @@ def direct(query, content=True, resume=True, dump=False):
         # recovers instead of every following query being silently swallowed to None (wrong/empty data)
         # or getting the answer of the previous one.
         # A genuinely dead DB makes connect() raise here and the scan aborts cleanly, as with TIMEOUT.
+        if state == TIMEOUT_STATE.TIMEOUT:
+            timeout(func=conf.dbmsConnector.cancel, duration=conf.timeout)
         conf.dbmsConnector.close()
         conf.dbmsConnector.connect()
 
