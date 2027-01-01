@@ -1,6 +1,7 @@
 # Version 2.0 (WIP)
 
 * [View changes](https://github.com/sqlmapproject/sqlmap/compare/1.10...master)
+* [View issues](https://github.com/sqlmapproject/sqlmap/milestone/12?closed=1)
 
 ## Injection techniques
 
@@ -200,7 +201,7 @@
 * Corrected the dumps on DBMSes without row numbers (e.g. Microsoft Access) and with `--force-pivoting`. Duplicate rows, and rows without a unique column, were lost.
 * Corrected the injection into the values of INSERT and UPDATE. Some of its boundaries were not valid SQL until sqlmap knew the back-end DBMS.
 * Corrected the option `--dbms`. An error message from the target could override it. Also, SAP HANA errors were reported as SAP MaxDB.
-* Corrected the connections made in advance. sqlmap could use one that the server had already closed, and then report that it cannot connect.
+* Corrected the connections made in advance. sqlmap could use one that the server had already closed, and then report that it cannot connect. Also, a web server that handles only one connection at a time could stop responding.
 * Corrected SAP MaxDB, now tested on a real one: `--tables` and the dumps cover all schemas, LONG and BYTE columns can be dumped (UNION), underscores and non-ASCII characters are kept, and `--hostname` works.
 * Corrected the dumps of columns with short uppercase names (e.g. `A`) on DBMSes without row numbers and with `--force-pivoting`. The values came back blank or wrong.
 * When the column names can't be read, the option `-C` now makes sqlmap check only the given columns.
@@ -242,6 +243,7 @@
 * sqlmap now finds the time-based injection in the text values of the `INSERT` and `UPDATE` statements for MySQL (e.g. a logged `User-Agent`) at the default level.
 * The option `--csrf-token` now also refreshes a token that a cookie carries and a request header sends back, such as the cookie `XSRF-TOKEN` with the header `X-XSRF-TOKEN` (Laravel, Angular, Axios) or `csrftoken` with `X-CSRFToken` (Django).
 * The option `-d` now runs the SQLite statements `ATTACH DATABASE` and `DETACH DATABASE`. Before, they failed with a syntax error.
+* Corrected the option `--timeout` with the option `-d`. On PostgreSQL, sqlmap still waited for the end of the slow query. It now stops the query and continues.
 
 ## Changed behavior
 
