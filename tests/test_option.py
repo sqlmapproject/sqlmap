@@ -972,7 +972,7 @@ class TestBasicOptionValidation(_BackendGuard):
 
     def test_bad_numeric_values_raise(self):
         keys = self._KEYS + ("code", "jitter", "googlePage", "proxyFreq", "safeFreq")
-        for key, value, valid in (("code", 999, 200), ("code", -1, 200), ("jitter", -1, 0),
+        for key, value, valid in (("code", 1000, 999), ("code", -1, 200), ("jitter", -1, 0),
                                   ("googlePage", 0, 1), ("proxyFreq", -1, 0), ("safeFreq", -1, 0),
                                   ("verbose", 99, 1), ("verbose", -1, 1)):
             with _preserve(conf, *keys):

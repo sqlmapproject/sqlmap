@@ -2991,25 +2991,20 @@ def _basicOptionValidation():
             errMsg = "value for option '%s' must be a finite non-negative number" % option
             raise SqlmapSyntaxException(errMsg)
 
-    for option, value in (("--csrf-retries", conf.csrfRetries), ("--crawl", conf.crawlDepth), ("--retries", conf.retries)):
+    for option, value in (("--csrf-retries", conf.csrfRetries), ("--crawl", conf.crawlDepth), ("--retries", conf.retries), ("--jitter", conf.jitter), ("--proxy-freq", conf.proxyFreq), ("--safe-freq", conf.safeFreq)):
         if value is not None and value < 0:
             errMsg = "value for option '%s' must be a non-negative integer" % option
             raise SqlmapSyntaxException(errMsg)
 
-    for option, value in (("--jitter", conf.get("jitter")), ("--proxy-freq", conf.get("proxyFreq")), ("--safe-freq", conf.get("safeFreq"))):
-        if value is not None and not (isinstance(value, int) and value >= 0):
-            errMsg = "value for option '%s' must be a non-negative integer" % option
-            raise SqlmapSyntaxException(errMsg)
-
-    if conf.get("googlePage") is not None and not (isinstance(conf.googlePage, int) and conf.googlePage > 0):
+    if conf.googlePage is not None and not (isinstance(conf.googlePage, int) and conf.googlePage > 0):
         errMsg = "value for option '--gpage' must be an integer value greater than zero (>0)"
         raise SqlmapSyntaxException(errMsg)
 
-    if conf.get("code") is not None and not (isinstance(conf.code, int) and 100 <= conf.code <= 599):
-        errMsg = "value for option '--code' must be an HTTP status code from range [100, 599]"
+    if conf.code is not None and not (isinstance(conf.code, int) and 100 <= conf.code <= 999):  # Note: non-standard ones are being used too (e.g. 999 by LinkedIn)
+        errMsg = "value for option '--code' must be an HTTP status code from range [100, 999]"
         raise SqlmapSyntaxException(errMsg)
 
-    if conf.get("verbose") is not None and not (isinstance(conf.verbose, int) and 0 <= conf.verbose <= 6):
+    if conf.verbose is not None and not (isinstance(conf.verbose, int) and 0 <= conf.verbose <= 6):
         errMsg = "value for option '-v' (verbose) must be an integer value from range [0, 6]"
         raise SqlmapSyntaxException(errMsg)
 

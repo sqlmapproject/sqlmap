@@ -19,7 +19,7 @@ from lib.core.enums import OS
 from thirdparty import six
 
 # sqlmap version (<major>.<release>[.<commit>])
-VERSION = "2.0.2"
+VERSION = "2.0.3"
 TYPE = "dev" if VERSION.count('.') > 1 else "stable"
 TYPE_COLORS = {"dev": 33, "stable": 90, "pip": 34}
 VERSION_STRING = "sqlmap/%s#%s" % (VERSION, TYPE)
