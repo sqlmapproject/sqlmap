@@ -15,6 +15,7 @@ def timeout(func, args=None, kwargs=None, duration=1, default=None):
     class InterruptableThread(threading.Thread):
         def __init__(self):
             threading.Thread.__init__(self)
+            self.daemon = True
             self.result = None
             self.timeout_state = None
 
