@@ -99,6 +99,12 @@ Screenshots
 .. figure:: https://raw.github.com/wiki/sqlmapproject/sqlmap/images/sqlmap_screenshot.png
    :alt: Screenshot
 
+The same target in the graphical user interface, which opens in the web browser (new in version 2.0):
+
+::
+
+    sqlmap --gui
+
 .. figure:: https://raw.github.com/wiki/sqlmapproject/sqlmap/images/sqlmap_gui_findings.png
    :alt: Graphical user interface
 

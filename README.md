@@ -9,6 +9,10 @@ Screenshots
 
 ![Screenshot](https://raw.github.com/wiki/sqlmapproject/sqlmap/images/sqlmap_screenshot.png)
 
+The same target in the graphical user interface, which opens in the web browser (new in version 2.0):
+
+    python sqlmap.py --gui
+
 ![Graphical user interface](https://raw.github.com/wiki/sqlmapproject/sqlmap/images/sqlmap_gui_findings.png)
 
 You can visit the [collection of screenshots](https://github.com/sqlmapproject/sqlmap/wiki/Screenshots) demonstrating some of the features on the wiki.
